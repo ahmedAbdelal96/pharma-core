@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PharmaCore.Api/PharmaCore.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PharmaCore.IntegrationTests/PharmaCore.IntegrationTests.csproj" />
+    <Project Path="tests/PharmaCore.UnitTests/PharmaCore.UnitTests.csproj" />
+  </Folder>
+</Solution>

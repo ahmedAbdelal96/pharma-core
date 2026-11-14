@@ -1,0 +1,143 @@
+# PharmaCore
+
+PharmaCore is a PostgreSQL-first pharmacy management platform foundation built as a simple modular monolith. This repository currently contains engineering infrastructure and one deliberately technical `Platform` verification slice. It does not contain guessed pharmacy business workflows or legacy data.
+
+## Repository layout
+
+```text
+backend/
+  PharmaCore.slnx
+  src/PharmaCore.Api/
+    Modules/Platform/
+    Infrastructure/Database/
+    Common/
+    Extensions/
+  tests/PharmaCore.UnitTests/
+  tests/PharmaCore.IntegrationTests/
+frontend/
+  src/app/
+  src/modules/platform/
+  src/common/
+  e2e/
+docs/architecture/
+docs/development/
+```
+
+Read `AGENTS.md` and the authoritative architecture contract before extending the system.
+
+## Prerequisites
+
+- .NET SDK 10.x
+- Node.js 20+ and npm
+- PostgreSQL 17+ for database-backed verification
+- A browser runtime for Playwright smoke checks
+
+The repository includes a local `dotnet-ef` tool manifest. Docker is optional; the application does not require the legacy SQL Server backup or a legacy database to run.
+
+## Configuration
+
+The API requires `ConnectionStrings:PharmaCore`. Use environment variables or user secrets; do not put a password in tracked `appsettings` files.
+
+PowerShell example for a dedicated local database:
+
+```powershell
+$env:ConnectionStrings__PharmaCore = "Host=localhost;Port=5432;Database=pharmacore_dev;Username=pharmacore;Password=<local-password>"
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+```
+
+The integration test uses the separate `PHARMACORE_TEST_CONNECTION_STRING` variable. Keep that database isolated from any other application database.
+
+Authentication is intentionally only a foundation. In Development, the technical status endpoints are anonymous until the approved login/role design exists. Outside Development, the API requires `Authentication:Jwt:SigningKey` and fails startup when it is missing.
+
+## Database migrations
+
+From the repository root:
+
+```powershell
+dotnet tool restore
+dotnet dotnet-ef database update `
+  --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj `
+  --startup-project backend/src/PharmaCore.Api/PharmaCore.Api.csproj
+```
+
+The initial migration creates only `platform_installations`, a technical PharmaCore installation metadata table. It does not mirror the legacy SQL Server schema.
+
+## Run the API
+
+```powershell
+dotnet run --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj --urls http://localhost:5080
+```
+
+Useful development endpoints:
+
+- `GET http://localhost:5080/health`
+- `GET http://localhost:5080/api/platform/status`
+- `GET http://localhost:5080/swagger/index.html`
+
+## Run the frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The Vite development proxy forwards `/api` and `/health` to `http://localhost:5080`. Set `VITE_API_BASE_URL` in `frontend/.env.local` only when using a different API origin.
+
+## Quality checks
+
+Backend:
+
+```powershell
+dotnet restore backend/PharmaCore.slnx
+dotnet build backend/PharmaCore.slnx
+dotnet test backend/PharmaCore.slnx
+```
+
+Frontend:
+
+```powershell
+cd frontend
+npm run typecheck
+npm run lint
+npm test -- --run
+npm run build
+```
+
+Architecture safety check:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check-architecture.ps1
+```
+
+Run the real PostgreSQL integration test with a dedicated database:
+
+```powershell
+$env:PHARMACORE_TEST_CONNECTION_STRING = "Host=localhost;Port=5432;Database=pharmacore_integration;Username=pharmacore;Password=<local-password>"
+dotnet test backend/tests/PharmaCore.IntegrationTests/PharmaCore.IntegrationTests.csproj
+```
+
+If the variable is absent, the integration test is skipped and must be reported as unverified—not as a pass.
+
+## End-to-end smoke test
+
+When the API and frontend dev server are running:
+
+```powershell
+cd frontend
+npx playwright install chromium
+npm run test:e2e
+```
+
+The smoke test covers the real `/platform` route and the connected status state. Browser-plugin verification is preferred when available; Playwright is the local fallback.
+
+## Legacy database boundary
+
+The existing SQL Server backup is a future import source only. Do not attach it to PharmaCore, connect ordinary development code to it, copy its schema blindly, or commit the backup/real pharmacy data. A future `LegacyImport` module requires approved mappings, isolated restoration, deterministic transforms, and reconciliation rules.
+
+## Current limitations
+
+- No pharmacy business entities or workflows are approved in this foundation assignment.
+- Authentication has no login/user/role workflow yet.
+- Production Windows Service packaging and deployment are intentionally deferred.
+- The verification record in `docs/development/VERIFICATION.md` must be updated with the actual local database and E2E results after each environment run.
