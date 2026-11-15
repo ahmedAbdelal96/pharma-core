@@ -60,7 +60,22 @@ dotnet dotnet-ef database update `
   --startup-project backend/src/PharmaCore.Api/PharmaCore.Api.csproj
 ```
 
-The initial migration creates only `platform_installations`, a technical PharmaCore installation metadata table. It does not mirror the legacy SQL Server schema.
+The foundation migrations preserve `platform_installations` and add only the justified database foundation for the
+next approved order: pharmacy profile, user identity, roles, permissions, assignments, and employee identity. They do
+not mirror the legacy SQL Server schema and do not seed legacy records or credentials.
+
+To analyze the legacy backup, first restore it into a uniquely named isolated SQL Server/LocalDB database, then run the
+read-only analyzer from the repository root:
+
+```powershell
+& .\scripts\legacy-db\Analyze-LegacyDatabase.ps1 `
+  -ServerInstance "(localdb)\PharmaCoreLegacyAnalysis_20261115" `
+  -Database "PharmaCoreLegacyAnalysis_20261115" `
+  -ConfirmIsolatedRestore
+```
+
+The analyzer writes metadata and safe aggregate reports under `docs/database/`; it never reads source values into the
+repository and must never be pointed at a live pharmacy database.
 
 ## Run the API
 
@@ -134,7 +149,7 @@ The smoke test covers the real `/platform` route and the connected status state.
 
 ## Legacy database boundary
 
-The existing SQL Server backup is a future import source only. Do not attach it to PharmaCore, connect ordinary development code to it, copy its schema blindly, or commit the backup/real pharmacy data. A future `LegacyImport` module requires approved mappings, isolated restoration, deterministic transforms, and reconciliation rules.
+The existing SQL Server system is a mandatory requirements and compatibility source because PharmaCore replaces the current pharmacy system. Before designing a related module, investigate the corresponding legacy tables and semantics from a dated, isolated, read-only restore. Do not attach it to PharmaCore runtime, connect ordinary application code to it, copy its schema blindly, or commit the backup/real pharmacy data. Any import path requires explicit field/identifier/relationship mappings, deterministic transforms, rejection rules, and count/key/financial reconciliation evidence; no password hashes are reused.
 
 ## Current limitations
 

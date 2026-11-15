@@ -1,6 +1,6 @@
 # Reporting and analytics reference
 
-Reporting and analytics is the first commercial direction for PharmaCore. Exact metrics, formulas, filters, freshness, permissions, exports, and reconciliation rules still require product approval and verified legacy semantics.
+Reporting and analytics is a future approved direction for PharmaCore. Exact metrics, formulas, filters, freshness, permissions, exports, and reconciliation rules require product approval and verified legacy semantics; reports must reconcile against migrated legacy history rather than inventing a disconnected dataset.
 
 ## Questions to confirm
 

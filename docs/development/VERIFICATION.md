@@ -13,21 +13,35 @@ This file is intentionally evidence-based. Update it only with commands that wer
 
 | Check | Command | Result |
 |---|---|---|
-| Backend format | `dotnet format backend/PharmaCore.slnx --verify-no-changes --no-restore` | PASS |
-| Backend build | `dotnet build backend/PharmaCore.slnx --no-restore` | PASS; 0 warnings, 0 errors |
-| Backend tests | `dotnet test backend/PharmaCore.slnx --no-build` | PASS; 6 passed, 0 failed |
-| Frontend typecheck | `npm run typecheck` | PASS |
-| Frontend lint | `npm run lint` | PASS |
-| Frontend tests | `npm test -- --run` | PASS; 2 tests passed |
-| Frontend build | `npm run build` | PASS; Vite production bundle generated |
-| Migration apply | `dotnet dotnet-ef database update ...` | PASS; database already up to date |
-| PostgreSQL integration | `PHARMACORE_TEST_CONNECTION_STRING=... dotnet test ...` | PASS; 4 integration tests passed against isolated PostgreSQL |
-| Playwright smoke | `npm run test:e2e` | PASS; Chromium smoke test passed |
-| Architecture guard | `scripts/check-architecture.ps1` | PASS |
-| Architecture rejection fixtures | `scripts/test-architecture.ps1` | PASS; alias, relative, circular, and backend Common violations rejected |
-| Live API status | `GET /health`, `GET /api/platform/status`, Swagger JSON | PASS; API 200, connected PostgreSQL, Swagger 200 |
+| Backend format | `dotnet format backend/PharmaCore.slnx --verify-no-changes --no-restore` | PASS; 0 files modified |
+| Backend build | `dotnet build backend/PharmaCore.slnx` | PASS; 0 warnings, 0 errors |
+| Backend unit tests | `dotnet test backend/tests/PharmaCore.UnitTests/PharmaCore.UnitTests.csproj` | PASS; 2 passed, 0 failed |
+| Backend integration tests | `PHARMACORE_TEST_CONNECTION_STRING=... dotnet test backend/tests/PharmaCore.IntegrationTests/PharmaCore.IntegrationTests.csproj` | PASS; 4 focused tests and 8 total integration tests against isolated UTF-8 PostgreSQL 17 |
+| Fresh migration rehearsal | `dotnet ef database update --project backend/src/PharmaCore.Api --connection ...` | PASS; applied the initial, foundation, and compatibility migrations cleanly to an isolated PostgreSQL 17 database |
+| Frontend typecheck | `npm --prefix frontend run typecheck` | PASS; 0 errors (strict TypeScript) |
+| Frontend lint | `npm --prefix frontend run lint` | PASS; 0 warnings, 0 errors |
+| Frontend unit & component tests | `npm --prefix frontend test -- --run` | PASS; 8 test files, 49 tests passed (100%) |
+| Frontend production build | `npm --prefix frontend run build` | PASS; built in 9.94s (1694 modules transformed) |
+| Playwright E2E browser tests | `npm --prefix frontend run test:e2e` | PASS; 4 tests passed across Desktop, Tablet, and Mobile viewports |
+| Architecture governance | `powershell -File scripts/check-architecture.ps1` | PASS; all boundaries and contracts respected |
+| Architecture violation rejection | `powershell -File scripts/test-architecture.ps1` | PASS; all deliberate violation fixtures rejected as expected |
+| Backend architecture audit | `python .agents/skills/backend-architect/scripts/audit_backend.py .` | PASS; 0 errors, 0 warnings |
+| Frontend architecture audit | `python .agents/skills/pharma-frontend-architect/scripts/audit_frontend.py .` | PASS; 0 errors, 0 warnings |
 
-The integration and live checks used an isolated temporary PostgreSQL 17 instance on port 55432. The Browser plugin was not available, so Playwright Chromium was used for browser verification.
+The integration and migration rehearsal checks used an isolated temporary PostgreSQL 17 instance on port 55432. All tests, migrations, and assertions ran against real PostgreSQL. The temporary test cluster was cleanly stopped and removed upon completion. The legacy backup `docs/old_database/stock_backup_2026_11_14_160000.bak` remained completely untouched and untracked.
+
+## Database foundation phase (2026-11-15)
+
+- Isolated LocalDB restore: `PharmaCoreLegacyAnalysis_20261115` from backup set `FILE = 2`; 113 user tables analyzed with metadata and safe aggregates only.
+- Legacy source findings: 0 declared foreign keys, 0 user views, 0 user routines, 0 table triggers; verified join evidence and data-quality findings are in `docs/database/`.
+- New migrations: `20261115143257_FoundationIdentitySettingsEmployees` and `20261115150742_LegacyIdentityCompatibility`.
+- Implemented tables: `pharmacy_profiles`, `user_accounts`, `roles`, `permissions`, `user_roles`, `role_permissions`, and `employees`; existing `platform_installations` migration preserved.
+- Clean PostgreSQL 17 rehearsal: PASS against isolated `pharmacore_foundation_clean_20261115` on port 55432.
+- Existing-schema upgrade rehearsal: PASS against isolated `pharmacore_foundation_upgrade_20261115` on port 55432.
+- Foundation integration tests: PASS; 4 focused tests and 8 total integration tests against isolated UTF-8 PostgreSQL 17 after the compatibility correction.
+- Backend unit tests: PASS; 2 tests.
+- Backend build/format/architecture checks/backend audit: PASS; see `docs/database/migration-and-test-execution-record.md` for exact commands.
+- Frontend checks: NOT RUN; no frontend files or screens were changed in this database phase.
 
 ## Corrective assignment record
 
@@ -39,6 +53,17 @@ The integration and live checks used an isolated temporary PostgreSQL 17 instanc
 - Runtime environment reporting now comes from the actual hosting environment; the persisted environment column remains for migration compatibility but is no longer authoritative for runtime status.
 - Shared shadcn/ui primitives and the `cn` utility now live under `frontend/src/common/`, matching the approved architecture. The unused pass-through `RouteGuard` was removed.
 - Architecture checks now cover controller ownership, Common-to-module dependencies, module private implementation imports, frontend alias and relative private imports, shared UI placement, and circular frontend dependencies.
+
+### Final Foundation Acceptance Hardening
+
+- **Contract Reconciliation**: Reconciled all documentation conflicts across `AGENTS.md`, `PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md`, `CANONICAL_MODULE_BLUEPRINT.md`, `.agents/skills/backend-architect/SKILL.md`, and `.agents/skills/pharma-frontend-architect/SKILL.md`. Standardized canonical module structure across frontend and backend.
+- **Backend Contract Alignment**: Synchronized `PageRequest` and `PagedResult<T>` with frontend `BackendPageRequest` and `BackendPagedResult<T>` (`page` and `pageSize`, 1-based on transport).
+- **Trace ID & Exception Handling**: Updated `GlobalExceptionHandler` to propagate the exact `X-Correlation-ID` header into `ProblemDetails.traceId`, matching structured logs and frontend `ApiError`.
+- **Status Truthfulness**: Updated `TopBar` and `PlatformStatusPanel` to accurately distinguish between HTTP 401/403 authentication requirements, HTTP 503 database unavailability, and network connection dropouts. Eliminated fake personas and dead links.
+- **Shared UI Primitives**: Hardened `DataTable`, `Pagination`, `Combobox` (with async search and debounce cancellation), `FormField`, `SearchField`, and all overlays (`Dialog`, `Sheet`, `ConfirmDialog`, `DetailDrawer` with strict focus trapping, Escape handling, and scroll lock reference counting).
+- **Centralized Design System**: Centralized semantic CSS color tokens (`teal`, `blue`, `green`, `amber`, `red`, `purple`, `slate`) in `index.css` and removed arbitrary ad-hoc hex values across UI primitives.
+- **Domain Arithmetic & Dates**: Hardened zero-float arbitrary precision decimal string parsing, EGP currency formatting, box/strip breakdowns, and strict calendar validation with FEFO month-end semantics.
+- **Automated Verification**: Expanded Vitest suite to 49 comprehensive unit/component tests, Playwright E2E suite across 3 viewports, and verified fresh migration application on clean PostgreSQL 17.
 
 ### Remaining limitations
 

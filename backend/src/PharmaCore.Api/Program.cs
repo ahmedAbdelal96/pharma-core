@@ -2,7 +2,10 @@
 using PharmaCore.Api.Common.Middleware;
 using PharmaCore.Api.Extensions;
 using PharmaCore.Api.Infrastructure.Database;
+using PharmaCore.Api.Modules.Employees;
+using PharmaCore.Api.Modules.Identity;
 using PharmaCore.Api.Modules.Platform;
+using PharmaCore.Api.Modules.SystemSettings;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +16,9 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddCommonServices(builder.Configuration, builder.Environment);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddPlatformModule();
+builder.Services.AddSystemSettingsModule();
+builder.Services.AddIdentityModule();
+builder.Services.AddEmployeesModule();
 builder.Services.AddCors(options =>
 {
     var frontendOrigin = builder.Configuration["Frontend:Origin"] ?? "http://localhost:5173";

@@ -9,7 +9,7 @@
 
 ## 1. Project Context and Fixed Decisions
 
-We are building a new pharmacy management platform that **starts with reporting and analytics** and can grow into a complete pharmacy management application. Development happens on a separate laptop using a backup of the existing pharmacy system. The existing Windows pharmacy application and its production SQL Server database must remain untouched.
+We are building a new pharmacy management platform that **starts with the database foundation, then System Settings, Users & Permissions, and Employees** and can grow into a complete pharmacy management application. Development happens on a separate laptop using an isolated copy of the existing pharmacy system backup. The existing Windows pharmacy application and its production SQL Server database must remain untouched.
 
 ### Approved decisions
 
@@ -356,7 +356,7 @@ Use shared design tokens and reusable UI primitives. Enforce module import restr
 ### During development (separate laptop)
 
 - Create a **separate PostgreSQL development database** for the new application.
-- Use an isolated restored copy of the legacy SQL Server backup **only when legacy import work begins**; do not require the legacy instance to run for ordinary app development.
+- Before designing a business module or entity, inspect its legacy SQL Server equivalent from a dated, isolated, read-only restore and document field, identifier, relationship, history, data-quality, and operational-semantic decisions. Do not require the legacy instance to run for ordinary app development, and never connect runtime code to it.
 - Development may use Docker Compose for databases if convenient, but Docker is **not** a mandatory Windows production dependency.
 - Do not include real database backups in Git, build artifacts, test fixtures, or CI.
 - Provide a reproducible `README.md` with bootstrap, environment variables, migrations, start/test commands, and the local ports used.
@@ -375,11 +375,13 @@ Use shared design tokens and reusable UI primitives. Enforce module import restr
 ## 10. Implementation Sequence — No Feature Creep
 
 1. **Repository bootstrap:** proper `.gitignore`, .NET solution + one API project, React/Vite app, README, this document. Baseline build/test/lint tooling.
-2. **Infrastructure minimum:** PostgreSQL DbContext/provider/configuration, first meaningful migration, health check. No unnecessary legacy schema mirroring.
-3. **Common minimum:** centralized exceptions/validation/logging/pagination conventions; security foundation sufficient for the first real endpoint.
-4. **One representative real vertical slice:** a small approved feature that proves module controller → service → repository/EF Core → PostgreSQL → frontend module → rendered result. The slice must be chosen/approved with the user; do not fabricate pharmacy business workflows to fill the structure.
-5. **Quality gates:** unit + PostgreSQL integration + frontend test + a basic E2E smoke test for the approved slice.
-6. **Legacy import foundation, then reports:** only when specific import scope, source table semantics and report requirements are agreed.
+2. **Database foundation and legacy analysis:** PostgreSQL DbContext/provider/configuration, safe forward migrations, isolated read-only legacy analysis, and no blind legacy schema mirroring.
+3. **Common minimum:** centralized exceptions/validation/logging/pagination conventions; security foundation sufficient for the first approved endpoint.
+4. **System Settings:** implement only the approved settings/profile contract and its audit requirements.
+5. **Users, Roles, and Permissions:** approve the identity/security contract before implementing authentication workflows.
+6. **Employees:** implement essential employee identity and lifecycle, with optional employee-to-user linkage.
+7. **Additional pharmacy modules:** Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other workflows only after separate approved requirements.
+8. **Quality gates:** unit + PostgreSQL integration + frontend test + a basic E2E smoke test for each approved vertical slice.
 
 **Do not pre-create all module entities, controllers, DTOs, database tables, or frontend pages.** The long-term names in the tree are future module boundaries, not a request to implement them now.
 

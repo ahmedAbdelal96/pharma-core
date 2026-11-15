@@ -18,7 +18,7 @@ Apply decisions in this order:
 
 Before non-trivial work, inspect the target module, app router/layout/providers, common API client/types, shared UI components, and the backend endpoint contract. If the backend does not expose a required field, permission, or operation, report the contract gap instead of faking it.
 
-The current foundation has only the technical Platform module. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or pharmacy authentication without approved requirements. Reporting and analytics is the first commercial direction, not permission to invent its metrics or data model.
+The current foundation has only the technical Platform module. The approved product order is database foundation, System Settings, Users & Permissions, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or pharmacy authentication without approved requirements.
 
 ## Fixed stack and ownership
 
@@ -31,6 +31,7 @@ The current foundation has only the technical Platform module. Do not create emp
 - Keep the one shared apiClient in common/api/. Module services translate typed backend DTOs and query keys; components do not call fetch directly.
 - TanStack Query owns server state. Do not add a global state library without a demonstrated cross-feature requirement.
 - Backend remains authoritative for permissions, stock, financial totals, expiry decisions, and business calculations.
+- Frontend module contracts must follow the backend's documented legacy mapping and operational semantics. Do not invent labels, statuses, identifiers, or relationships when the legacy evidence is unresolved; surface the mapping gap for product approval and preserve source identifiers where the approved workflow needs them.
 
 ## Single-language and mixed-direction policy
 
@@ -44,12 +45,11 @@ Every frontend module in `frontend/src/modules/<module-name>/` must strictly fol
 
 ```
 frontend/src/modules/<module-name>/
-├── api/
-│   └── <module-name>-api.ts       # TanStack Query hooks (useQuery, useMutation) calling common/api/apiClient
 ├── components/                    # Module-specific presentation components composed from common/
+├── hooks/                         # TanStack Query hooks (e.g. useProducts.ts) wrapping services
 ├── pages/                         # Route screens (e.g. ProductsListPage, ProductDetailPage, ProductFormPage)
-├── types/
-│   └── <module-name>.types.ts     # TypeScript interfaces mirroring backend DTOs
+├── services/                      # Typed API client calls (e.g. products.api.ts) using common/api/apiClient
+├── types/                         # TypeScript interfaces mirroring backend DTOs & domain models
 ├── routes.tsx                     # RouteObject[] exported and plugged into app router
 ├── navigation.ts                  # Optional NavItem exported if module appears in main sidebar
 └── index.ts                       # Public barrel export: routes, navigation, and public types only

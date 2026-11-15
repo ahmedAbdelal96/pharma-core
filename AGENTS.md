@@ -19,6 +19,17 @@ The contract governs module ownership, dependency direction, the single ASP.NET 
 - Never connect development code to the live legacy pharmacy database. Never commit `.bak` files, real pharmacy data, passwords, tokens, or production connection strings.
 - Run the relevant backend and frontend checks before claiming a change is complete, and report anything not executed.
 
+## Legacy replacement and migration compatibility policy
+
+PharmaCore is a replacement and modernization of the existing pharmacy system, not an unrelated greenfield application. Existing pharmacy data is a product requirement.
+
+- Before designing or implementing any business module, API, frontend contract, or database entity, investigate the corresponding legacy SQL Server tables, columns, identifiers, relationships, constraints, data quality, and operational semantics using a dated, isolated, read-only restore.
+- Every relevant legacy field, identifier, relationship, historical record, and business meaning must receive an explicit `VERIFIED`, `INFERRED`, or `UNKNOWN` classification and a documented mapping, preservation, rejection, or deferral decision.
+- PostgreSQL may use a cleaner model, but it must not become a disconnected replacement model. Do not silently drop fields, invent relationships, or apply unexplained defaults. Preserve source identifiers where they are needed for deterministic migration and reconciliation.
+- Existing users, roles, permissions, employees, products, stock, and transaction history are real migration requirements. A new target table is not considered safe to rely on until its legacy compatibility evidence is documented.
+- Never connect runtime/development application code to a live legacy database, reuse unverified legacy password hashes, or commit backups, real records, secrets, tokens, or production connection strings. Migration tests use isolated/sanitized data and record reconciliation evidence.
+- Review and correct proven compatibility defects in foundation tables before building on them. Do not start a new business module merely to bypass an unresolved legacy mapping decision.
+
 The current foundation intentionally contains only the approved technical `Platform` module. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and pharmacy-specific authentication workflows require separate approved requirements.
 
 ## Canonical Module Blueprint (Strict Uniform Architecture)
@@ -28,12 +39,11 @@ Every future module in PharmaCore MUST adhere strictly to the following unified 
 ### 1. Frontend Canonical Module Structure (`frontend/src/modules/<module-name>/`)
 ```
 frontend/src/modules/<module-name>/
-├── api/
-│   └── <module-name>-api.ts       # TanStack Query hooks & typed API calls (using common/api/api-client)
 ├── components/                    # Module-specific presentation components composed from common/
+├── hooks/                         # TanStack Query hooks & feature state orchestration
 ├── pages/                         # Route-level screens (ListPage, FormPage, DetailDrawer)
-├── types/
-│   └── <module-name>.types.ts     # TypeScript interfaces mirroring backend DTOs & domain models
+├── services/                      # Typed API transport calls using common/api/api-client
+├── types/                         # TypeScript interfaces mirroring backend DTOs & domain models
 ├── routes.tsx                     # RouteObject[] definition registered in app router
 ├── navigation.ts                  # Module navigation registration item (if top-level in sidebar)
 └── index.ts                       # Public barrel export (routes, navigation, public contracts only)
@@ -42,19 +52,21 @@ frontend/src/modules/<module-name>/
   - Tables & Lists: `<DataTable>`, `<FilterBar>`, `<SearchField>`, `<Pagination>`, `<EmptyState>`, `<ErrorState>`.
   - Forms: `<FormField>`, `<FormSection>`, `<FormActions>`, `<Input>`, `<Combobox>`.
   - Pharmacy Domain: `<MoneyDisplay>`, `<PackQuantityDisplay>`, `<ExpiryBadge>`, `<BatchDisplay>`, `<BarcodeScanInput>`.
-  - Overlays: `<ConfirmDialog>`, `<DetailDrawer>`.
+  - Overlays: `<ConfirmDialog>`, `<DetailDrawer>`, `<Dialog>`, `<Sheet>`.
   - Text & Numbers: `<BidiText>` for codes, Latin drug names, dates, numbers.
-- **Forbidden:** No raw HTML `<table` or ad-hoc select dropdowns or unformatted currency strings. No direct `fetch()` calls (all API access goes through `common/api/api-client.ts`). No cross-module private file imports.
+- **Forbidden:** No raw HTML `<table` or ad-hoc select dropdowns or unformatted currency strings. No direct `fetch()` calls in components (all API access goes through `services/` using `common/api/api-client.ts`). No cross-module private file imports (`components`, `hooks`, `services`, `types`, `pages`).
 
 ### 2. Backend Canonical Module Structure (`backend/src/PharmaCore.Api/Modules/<ModuleName>/`)
 ```
 backend/src/PharmaCore.Api/Modules/<ModuleName>/
 ├── Controllers/
-│   └── <ModuleName>Controller.cs  # Thin [ApiController], [Route("api/v1/[controller]")], returns Result/ProblemDetails
+│   └── <ModuleName>Controller.cs  # Thin [ApiController], [Route("api/[controller]")], returns Result/ProblemDetails
 ├── Services/
-│   ├── I<ModuleName>Service.cs    # Interface for business operations
 │   └── <ModuleName>Service.cs     # Real business logic, transactions, validations
-├── Dtos/
+├── Interfaces/
+│   └── I<ModuleName>Service.cs    # Application service interface
+├── Repositories/                  # OPTIONAL: add only when a query boundary or test seam provides real value
+├── DTOs/
 │   ├── Create<Entity>Request.cs   # Validation-ready request DTOs
 │   ├── Update<Entity>Request.cs
 │   ├── Query<Entity>Request.cs    # Paging, filtering, sorting parameters
@@ -66,7 +78,7 @@ backend/src/PharmaCore.Api/Modules/<ModuleName>/
 ├── DependencyInjection.cs         # Single entry point: Add<ModuleName>Module(this IServiceCollection services)
 └── README.md                      # Module ownership and contract specification
 ```
-- **Thin Controllers:** Controllers only receive requests, call the owning service, and return HTTP responses. Direct `DbContext` usage in controllers is strictly prohibited.
+- **Thin Controllers:** Controllers only receive requests, call the owning service, and return HTTP responses. Route convention is `[Route("api/[controller]")]` (never `/api/v1`). Direct `DbContext` usage in controllers is strictly prohibited.
 - **EF Core Database Setup:** Entity configurations live in `Infrastructure/Database/Configurations/<ModuleName>/`. Migrations live in `Infrastructure/Database/Migrations/`.
 - **Single Registration:** Every module registers its services via its own `DependencyInjection.cs` method `services.Add<ModuleName>Module()`.
 

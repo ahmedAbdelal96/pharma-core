@@ -25,7 +25,8 @@ Before non-trivial work, inspect the relevant module, `Program.cs`, `Common/`, `
 - `Program.cs` is a short composition root. Each implemented module exposes one `DependencyInjection.cs` entry point.
 - `Common/` contains only cross-cutting code. It must not depend on a business module.
 - `Infrastructure/Database/` owns the single `PharmaCoreDbContext`, Npgsql registration, EF configurations, migrations, and design-time factory.
-- PostgreSQL is the application source of truth. The legacy SQL Server backup is not an application database and is out of scope unless a separately approved import task exists.
+- PostgreSQL is the runtime application source of truth for new records, but the legacy SQL Server system is a mandatory product-requirements and compatibility source before designing any corresponding module or entity. Use only a dated, isolated, read-only restore for investigation; never connect application runtime code to it.
+- Before relying on a target table, document the legacy field, identifier, relationship, history, data-quality, and operational-semantic mapping as VERIFIED, INFERRED, or UNKNOWN. Cleaner PostgreSQL structure is allowed, but silent drops, unexplained defaults, invented relationships, unverified password reuse, and disconnected replacement models are forbidden.
 - Current implemented slice: technical `Platform` only. Do not create Products, Inventory, Sales, Purchases, Reports, LegacyImport, or pharmacy authentication workflows without approved requirements.
 
 ### Layer responsibilities
@@ -45,9 +46,13 @@ Modules/<ModuleName>/
 ├── Controllers/
 │   └── <ModuleName>Controller.cs  # Thin controller, [ApiController], [Route("api/[controller]")]
 ├── Services/
-│   ├── I<ModuleName>Service.cs    # Application service interface
 │   └── <ModuleName>Service.cs     # Business logic & orchestration
-├── Dtos/
+├── Interfaces/
+│   ├── I<ModuleName>Service.cs    # Application service interface
+│   └── I<ModuleName>Repository.cs # If repository is needed (optional)
+├── Repositories/                  # Optional: only when providing measurable query encapsulation
+│   └── <ModuleName>Repository.cs
+├── DTOs/
 │   ├── Create<Entity>Request.cs   # Request contracts with validation
 │   ├── Update<Entity>Request.cs
 │   ├── Query<Entity>Request.cs    # Paging / filtering parameters
@@ -83,6 +88,7 @@ Modules/<ModuleName>/
 - Small fix: inspect the affected path, make the narrow change, run focused verification.
 - Feature/module: confirm the approved contract, design data ownership and edge cases, implement end-to-end, and run backend plus relevant frontend verification.
 - Security, authorization, financial, concurrency, or migration work: write a short decision note when the trade-off is non-obvious, add a regression test first, and verify against real PostgreSQL where data is involved.
+- Migration compatibility work: review the legacy equivalent before changing an entity, preserve source identifiers where reconciliation needs them, and record unresolved business decisions instead of guessing.
 
 For every change, use test-first regression coverage when behavior changes. Preserve unrelated local work and do not run project initialization or overwrite commands.
 

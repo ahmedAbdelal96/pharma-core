@@ -2,7 +2,7 @@
 
 The root `README.md` is the quick-start guide. This document records the non-negotiable local setup boundaries.
 
-1. Create a dedicated PostgreSQL development database for PharmaCore. Do not reuse or inspect the legacy SQL Server database.
+1. Create a dedicated PostgreSQL development database for PharmaCore. Ordinary application development does not require a legacy runtime, but legacy compatibility investigation is mandatory before designing a corresponding module and must use only a dated, isolated, read-only SQL Server restore.
 2. Supply `ConnectionStrings__PharmaCore` through the process environment, user secrets, or an ignored local configuration file.
 3. Apply EF Core migrations with the repository-local `dotnet-ef` tool.
 4. Start the API on port 5080 and the Vite frontend on its reported local port.
