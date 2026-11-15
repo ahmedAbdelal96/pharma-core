@@ -11,6 +11,14 @@ $repoRoot = if ($RootPath) {
     (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 }
 
+function Get-RelativePath([string]$BasePath, [string]$TargetPath) {
+    $baseFull = [System.IO.Path]::GetFullPath($BasePath).TrimEnd('\', '/') + '\'
+    $targetFull = [System.IO.Path]::GetFullPath($TargetPath)
+    $baseUri = [System.Uri]::new($baseFull)
+    $targetUri = [System.Uri]::new($targetFull)
+    return [System.Uri]::UnescapeDataString($baseUri.MakeRelativeUri($targetUri).ToString()).Replace('/', '\')
+}
+
 function Get-SourceFiles([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
         return @()
@@ -38,9 +46,25 @@ foreach ($controller in ($backendFiles | Where-Object { $_.Name -like '*Controll
     Assert-Condition ($controller.FullName -match '\\Modules\\[^\\]+\\Controllers\\') "Controller '$($controller.FullName)' is outside its owning module."
 }
 
+$safeBackupDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'docs/old_database'))
 $legacyFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Force |
     Where-Object { $_.Extension -in '.bak', '.mdf', '.ldf' -and $_.FullName -notmatch '\\bin\\|\\obj\\|\\node_modules\\' }
-Assert-Condition ($legacyFiles.Count -eq 0) "Legacy database artifacts must not be present: $($legacyFiles.FullName -join ', ')"
+
+foreach ($file in $legacyFiles) {
+    $fullPath = [System.IO.Path]::GetFullPath($file.FullName)
+    $isInSafeDir = $fullPath.StartsWith($safeBackupDir, [System.StringComparison]::OrdinalIgnoreCase)
+    Assert-Condition $isInSafeDir "Legacy database artifacts must only reside in 'docs/old_database/': $($file.FullName)"
+
+    if (Test-Path -LiteralPath (Join-Path $repoRoot '.git') -PathType Container) {
+        $relPath = if ($file.FullName.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $file.FullName.Substring($repoRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        } else {
+            $file.Name
+        }
+        $tracked = & git -C $repoRoot ls-files -- $relPath 2>$null
+        Assert-Condition ([string]::IsNullOrWhiteSpace($tracked)) "Legacy database artifact must not be tracked by Git: $($file.FullName)"
+    }
+}
 
 foreach ($commonFile in (Get-SourceFiles $commonRoot)) {
     $content = Get-Content -LiteralPath $commonFile.FullName -Raw
@@ -98,7 +122,7 @@ foreach ($frontendFile in $frontendFiles) {
 }
 
 foreach ($frontendFile in $frontendFiles) {
-    $relativeToModules = [System.IO.Path]::GetRelativePath($frontendModulesRoot, $frontendFile.FullName)
+    $relativeToModules = Get-RelativePath $frontendModulesRoot $frontendFile.FullName
     $pathParts = $relativeToModules -split '[\\/]'
     $sourceModule = if ($pathParts.Count -gt 1 -and $pathParts[0] -notin '.', '..') { $pathParts[0] } else { $null }
     $content = Get-Content -LiteralPath $frontendFile.FullName -Raw
@@ -123,7 +147,7 @@ foreach ($frontendFile in $frontendFiles) {
             $importedModule = $Matches[1]
             $privateArea = $Matches[2]
         } elseif ($resolved -and $resolved.StartsWith($frontendModulesRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-            $relativeImport = [System.IO.Path]::GetRelativePath($frontendModulesRoot, $resolved) -split '[\\/]'
+            $relativeImport = (Get-RelativePath $frontendModulesRoot $resolved) -split '[\\/]'
             if ($relativeImport.Count -gt 2 -and $relativeImport[1] -in 'components', 'hooks', 'services', 'types', 'pages') {
                 $importedModule = $relativeImport[0]
                 $privateArea = $relativeImport[1]

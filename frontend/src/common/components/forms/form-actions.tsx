@@ -16,7 +16,7 @@ export interface FormActionsProps {
 
 /**
  * Standard Action Bar for forms and multi-step dialogs.
- * Houses primary submit button with hotkey support, cancel, and secondary actions.
+ * Uses centralized semantic design tokens.
  */
 export function FormActions({
   onSubmit,
@@ -32,8 +32,8 @@ export function FormActions({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white p-4',
-        sticky && 'sticky bottom-0 z-10 shadow-lg rounded-b-xl',
+        'flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card p-4 rounded-b-xl',
+        sticky && 'sticky bottom-0 z-10 shadow-lg',
         className
       )}
     >
@@ -55,11 +55,11 @@ export function FormActions({
           type={onSubmit ? 'button' : 'submit'}
           onClick={onSubmit}
           disabled={isSubmitting}
-          className="bg-teal-700 hover:bg-teal-800 text-white font-semibold gap-2 shadow-sm"
+          className="font-semibold gap-2 shadow-xs"
         >
           <span>{isSubmitting ? 'جاري الحفظ...' : submitLabel}</span>
           {submitHotkey && (
-            <kbd className="hidden sm:inline-flex items-center rounded bg-teal-800/80 px-1.5 py-0.5 text-[10px] font-mono font-normal">
+            <kbd className="hidden sm:inline-flex items-center rounded bg-primary-hover/70 px-1.5 py-0.5 text-[10px] font-mono font-normal text-primary-foreground">
               {submitHotkey}
             </kbd>
           )}

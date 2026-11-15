@@ -17,7 +17,7 @@ export interface PackQuantityDisplayProps {
 /**
  * Pharmacy packaging display component.
  * Breaks down total quantity into Boxes (علبة) and Strips/Units (شريط).
- * Shows low-stock / shortage alerts if below minimum threshold.
+ * Uses centralized semantic design tokens and natural Arabic terminology.
  */
 export function PackQuantityDisplay({
   totalUnits,
@@ -43,12 +43,12 @@ export function PackQuantityDisplay({
 
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
-      <span className="font-semibold text-slate-900 text-sm">
+      <span className="font-semibold text-foreground text-sm">
         <BidiText>{formattedText}</BidiText>
       </span>
 
       {unitsPerBox > 1 && (
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[11px] text-muted-foreground">
           (إجمالي: <BidiText>{totalUnits}</BidiText> {unitLabel})
         </span>
       )}

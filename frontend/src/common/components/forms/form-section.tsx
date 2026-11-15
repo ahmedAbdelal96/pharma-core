@@ -11,8 +11,8 @@ export interface FormSectionProps {
 }
 
 /**
- * High-contrast Form Section container.
- * Groups related inputs cleanly to prevent cluttered screens.
+ * High-contrast Form Section container for PharmaCore.
+ * Uses centralized semantic design tokens.
  */
 export function FormSection({
   title,
@@ -23,10 +23,10 @@ export function FormSection({
 }: FormSectionProps) {
   return (
     <Card className={cn('overflow-hidden', className)}>
-      <CardHeader className="bg-slate-50/70 border-b border-slate-100 p-4 sm:p-5">
+      <CardHeader className="bg-muted/30 border-b border-border-subtle p-4 sm:p-5">
         <div className="flex items-center gap-2.5">
           {icon && (
-            <div className="flex size-7 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+            <div className="flex size-7 items-center justify-center rounded-lg bg-primary-muted text-primary shadow-2xs">
               {icon}
             </div>
           )}

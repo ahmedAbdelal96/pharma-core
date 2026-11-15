@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/common/components/ui/dialog'
 import { Button } from '@/common/components/ui/button'
 import { AlertTriangle, Info } from 'lucide-react'
@@ -15,7 +16,8 @@ export interface ConfirmDialogProps {
 }
 
 /**
- * High-contrast confirmation modal for destructive or critical actions.
+ * Accessible confirmation modal for destructive or critical actions.
+ * Full focus trapping, keyboard ESC support, and semantic design tokens.
  */
 export function ConfirmDialog({
   open,
@@ -28,25 +30,36 @@ export function ConfirmDialog({
   variant = 'danger',
   isLoading = false,
 }: ConfirmDialogProps) {
+  const baseId = useId()
+  const titleId = `${baseId}-title`
+  const descriptionId = `${baseId}-desc`
   const isDanger = variant === 'danger'
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      role="alertdialog"
+      titleId={titleId}
+      descriptionId={descriptionId}
+    >
       <DialogHeader onClose={() => onOpenChange(false)}>
         <div className="flex items-center gap-3">
           <div
             className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${
-              isDanger ? 'bg-red-50 text-red-600' : 'bg-teal-50 text-teal-700'
+              isDanger
+                ? 'bg-destructive-muted text-destructive'
+                : 'bg-primary-muted text-primary'
             }`}
           >
             {isDanger ? <AlertTriangle className="size-5" /> : <Info className="size-5" />}
           </div>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle id={titleId}>{title}</DialogTitle>
         </div>
       </DialogHeader>
 
       <DialogContent>
-        <DialogDescription className="text-sm text-slate-600 leading-relaxed">
+        <DialogDescription id={descriptionId} className="text-sm text-foreground/80 leading-relaxed">
           {message}
         </DialogDescription>
       </DialogContent>
@@ -63,11 +76,8 @@ export function ConfirmDialog({
         <Button
           type="button"
           variant={isDanger ? 'destructive' : 'default'}
-          onClick={() => {
-            onConfirm()
-          }}
+          onClick={() => onConfirm()}
           disabled={isLoading}
-          className={!isDanger ? 'bg-teal-700 hover:bg-teal-800 text-white' : ''}
         >
           {isLoading ? 'جاري التنفيذ...' : confirmLabel}
         </Button>

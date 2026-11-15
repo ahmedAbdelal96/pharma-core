@@ -13,6 +13,7 @@ export interface EmptyStateProps {
 /**
  * Guided Empty State for Arabic interfaces.
  * Provides clear context and actionable next steps when no records or data are found.
+ * Uses centralized semantic design tokens.
  */
 export function EmptyState({
   icon,
@@ -24,16 +25,16 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center text-center p-8 sm:p-12 my-4 w-full rounded-xl border border-slate-200 bg-white shadow-xs',
+        'flex flex-col items-center justify-center text-center p-8 sm:p-12 my-4 w-full rounded-xl border border-border bg-card shadow-2xs',
         className
       )}
     >
-      <div className="flex size-14 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 ring-8 ring-teal-50/50 mb-4">
+      <div className="flex size-14 items-center justify-center rounded-2xl bg-primary-muted text-primary ring-8 ring-primary-muted/50 mb-4 shadow-2xs">
         {icon ?? <PackageOpen className="size-7" />}
       </div>
-      <h3 className="text-base font-bold text-slate-900 mb-1">{title}</h3>
+      <h3 className="text-base font-bold text-foreground mb-1">{title}</h3>
       {description && (
-        <p className="text-xs sm:text-sm text-slate-500 max-w-md leading-relaxed mb-5">
+        <p className="text-xs sm:text-sm text-muted-foreground max-w-md leading-relaxed mb-5">
           {description}
         </p>
       )}

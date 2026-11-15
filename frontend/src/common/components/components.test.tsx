@@ -9,6 +9,8 @@ import {
   SearchField,
   FilterBar,
   Pagination,
+  toPageRequest,
+  fromPagedResult,
   KpiCard,
   ExpiryBadge,
   PackQuantityDisplay,
@@ -100,6 +102,26 @@ describe('Reusable Pharmacy Components', () => {
     expect(host.textContent).toContain('10')
     expect(host.textContent).toContain('45')
     expect(host.textContent).toContain('5') // totalPages
+  })
+
+  it('correctly maps to and from backend PageRequest contracts', () => {
+    const pageReq = toPageRequest(2, 20)
+    expect(pageReq.page).toBe(3)
+    expect(pageReq.pageNumber).toBe(3)
+    expect(pageReq.pageSize).toBe(20)
+
+    const pagedState = fromPagedResult({
+      items: [],
+      totalCount: 50,
+      page: 3,
+      pageSize: 20,
+      totalPages: 3,
+      hasPreviousPage: true,
+      hasNextPage: false,
+    })
+    expect(pagedState.pageIndex).toBe(2)
+    expect(pagedState.pageSize).toBe(20)
+    expect(pagedState.totalCount).toBe(50)
   })
 
   it('renders KpiCard with title, value, and trend', () => {

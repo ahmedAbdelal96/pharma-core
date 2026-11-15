@@ -8,16 +8,15 @@ Every development agent and engineer must follow this identical blueprint. No ag
 
 ## 1. Frontend Canonical Module Blueprint
 
-Every frontend module must be placed in `frontend/src/modules/<module-name>/` and adhere strictly to the following 7-part structure:
+Every frontend module must be placed in `frontend/src/modules/<module-name>/` and adhere strictly to the following canonical structure:
 
 ```
 frontend/src/modules/<module-name>/
-├── api/
-│   └── <module-name>-api.ts       # Typed TanStack Query hooks calling common/api/apiClient
 ├── components/                    # Module-specific presentation components composed from common/
+├── hooks/                         # TanStack Query hooks (e.g. useProducts.ts) wrapping services
 ├── pages/                         # Route screens (ListPage, DetailPage, FormPage)
-├── types/
-│   └── <module-name>.types.ts     # TypeScript interfaces mirroring backend DTOs & domain models
+├── services/                      # Typed API client calls (e.g. products.api.ts) using common/api/apiClient
+├── types/                         # TypeScript interfaces mirroring backend DTOs & domain models
 ├── routes.tsx                     # RouteObject[] definition registered in app router
 ├── navigation.ts                  # Optional NavItem exported if module appears in main sidebar
 └── index.ts                       # Public barrel export (routes, navigation, public contracts only)
@@ -43,7 +42,7 @@ Every screen must be built from the unified design system in `@/common/component
 | **Text Isolation** | `<BidiText>` | Raw Latin names / numbers inside RTL Arabic prose |
 
 ### Frontend Module Rules:
-1. **Zero Direct Network Calls:** Pages and components must NEVER call `fetch()` or `axios` directly. All network interaction must go through typed query hooks in `api/<module-name>-api.ts` using `apiClient`.
+1. **Zero Direct Network Calls:** Pages and components must NEVER call `fetch()` or `axios` directly. All network interaction must go through typed query hooks in `hooks/` using typed API services in `services/<module>.api.ts` with `apiClient`.
 2. **Encapsulation:** Modules may only import from their own folder or from `@/common/`. Direct imports into another module's internal files (e.g. `@/modules/other/components/private.tsx`) are strictly blocked by `audit_frontend.py`.
 3. **Authentic Terminology:** All copy must adhere to authentic Egyptian pharmacy terminology (`أصناف`, `سعر الجمهور`, `سعر الشراء`, `قرب ينتهي`, `منتهي الصلاحية`, `نواقص`, `تشغيلة`). Never use literal translations (`وشيك الانتهاء`, `منتجات`, `سلع`).
 
@@ -51,16 +50,20 @@ Every screen must be built from the unified design system in `@/common/component
 
 ## 2. Backend Canonical Module Blueprint
 
-Every backend module in `backend/src/PharmaCore.Api/Modules/<ModuleName>/` must adhere strictly to the following 7-part structure:
+Every backend module in `backend/src/PharmaCore.Api/Modules/<ModuleName>/` must adhere strictly to the following canonical structure:
 
 ```
 backend/src/PharmaCore.Api/Modules/<ModuleName>/
 ├── Controllers/
 │   └── <ModuleName>Controller.cs  # Thin controller, [ApiController], [Route("api/[controller]")]
 ├── Services/
-│   ├── I<ModuleName>Service.cs    # Application service interface
 │   └── <ModuleName>Service.cs     # Real business logic, validations, transactions
-├── Dtos/
+├── Interfaces/
+│   ├── I<ModuleName>Service.cs    # Application service interface
+│   └── I<ModuleName>Repository.cs # If repository is needed (optional)
+├── Repositories/                  # Optional: only when providing measurable query encapsulation
+│   └── <ModuleName>Repository.cs
+├── DTOs/
 │   ├── Create<Entity>Request.cs   # Validation-ready request DTOs
 │   ├── Update<Entity>Request.cs
 │   ├── Query<Entity>Request.cs    # Paging, filtering, sorting parameters

@@ -9,11 +9,13 @@ export interface BarcodeScanInputProps {
   readonly autoFocus?: boolean
   readonly hotkey?: string
   readonly className?: string
+  readonly id?: string
 }
 
 /**
  * High-speed Barcode Scanner input for Pharmacy POS and Goods Receipt.
  * Features auto-focus, rapid keyboard wedge capture, and visual feedback upon scanning.
+ * Uses centralized semantic design tokens.
  */
 export function BarcodeScanInput({
   onScan,
@@ -21,6 +23,7 @@ export function BarcodeScanInput({
   autoFocus = true,
   hotkey = 'F2',
   className,
+  id,
 }: BarcodeScanInputProps) {
   const [value, setValue] = useState('')
   const [scannedFeedback, setScannedFeedback] = useState(false)
@@ -33,9 +36,16 @@ export function BarcodeScanInput({
 
     const handleKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === hotkey) {
-        e.preventDefault()
-        inputRef.current?.focus()
-        inputRef.current?.select()
+        const isFKey = /^F\d+$/.test(hotkey)
+        const isEditing =
+          document.activeElement instanceof HTMLInputElement ||
+          document.activeElement instanceof HTMLTextAreaElement
+
+        if (isFKey || !isEditing) {
+          e.preventDefault()
+          inputRef.current?.focus()
+          inputRef.current?.select()
+        }
       }
     }
 
@@ -59,6 +69,7 @@ export function BarcodeScanInput({
   return (
     <div className={cn('relative w-full transition-all', className)}>
       <Input
+        id={id}
         ref={inputRef}
         type="text"
         value={value}
@@ -68,14 +79,14 @@ export function BarcodeScanInput({
         shortcut={hotkey}
         startIcon={
           scannedFeedback ? (
-            <Sparkles className="size-4 text-emerald-600 animate-pulse" />
+            <Sparkles className="size-4 text-success animate-pulse" />
           ) : (
-            <ScanBarcode className="size-4 text-teal-700" />
+            <ScanBarcode className="size-4 text-primary" />
           )
         }
         className={cn(
           'transition-all font-mono',
-          scannedFeedback && 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/20'
+          scannedFeedback && 'border-success ring-2 ring-success/30 bg-success-muted/30'
         )}
       />
     </div>

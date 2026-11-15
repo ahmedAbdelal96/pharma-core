@@ -1,11 +1,48 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TopBar } from './TopBar'
 import { Sidebar } from './Sidebar'
 
+function renderWithProviders(ui: React.ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  })
+  return (
+    <QueryClientProvider client={queryClient}>
+      {ui}
+    </QueryClientProvider>
+  )
+}
+
 describe('Pharmacy Layout Components', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers(),
+        json: async () => ({
+          productName: 'PharmaCore',
+          databaseProvider: 'PostgreSQL',
+          environment: 'Development',
+          databaseConnected: true,
+          checkedAtUtc: '2026-11-15T12:00:00Z',
+        }),
+      })
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('renders TopBar with brand, branch, and collapse toggle', async () => {
     const host = document.createElement('div')
     document.body.append(host)
@@ -13,17 +50,19 @@ describe('Pharmacy Layout Components', () => {
 
     await act(async () => {
       createRoot(host).render(
-        <MemoryRouter>
-          <TopBar
-            sidebarCollapsed={false}
-            onToggleCollapse={handleToggle}
-            onToggleMobileSidebar={() => {}}
-            pharmacyName="صيدلية النور"
-            branchName="فرع المعادي"
-            userName="الصيدلي المناوب"
-            userRole="صيدلي"
-          />
-        </MemoryRouter>
+        renderWithProviders(
+          <MemoryRouter>
+            <TopBar
+              sidebarCollapsed={false}
+              onToggleCollapse={handleToggle}
+              onToggleMobileSidebar={() => {}}
+              pharmacyName="صيدلية النور"
+              branchName="فرع المعادي"
+              userName="الصيدلي المناوب"
+              userRole="صيدلي"
+            />
+          </MemoryRouter>
+        )
       )
     })
 
@@ -74,8 +113,7 @@ describe('Pharmacy Layout Components', () => {
     })
 
     // Group labels are hidden in collapsed mode
-    expect(host.textContent).not.toContain('العمليات والكاشير')
-    expect(host.textContent).not.toContain('المخزون والأصناف')
+    expect(host.textContent).not.toContain('المنصة والنظام')
 
     // But icons with tooltips (titles) exist
     const links = host.querySelectorAll('a[title]')

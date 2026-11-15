@@ -7,14 +7,15 @@ export const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: 'border-transparent bg-slate-900 text-white shadow hover:bg-slate-800',
-        secondary: 'border-transparent bg-slate-100 text-slate-800 hover:bg-slate-200',
-        destructive: 'border-red-200 bg-red-50 text-red-700 shadow-sm border',
-        warning: 'border-amber-200 bg-amber-50 text-amber-800 shadow-sm border',
-        success: 'border-emerald-200 bg-emerald-50 text-emerald-800 shadow-sm border',
-        info: 'border-sky-200 bg-sky-50 text-sky-800 shadow-sm border',
-        teal: 'border-teal-200 bg-teal-50 text-teal-800 shadow-sm border',
-        outline: 'border-slate-300 text-slate-700 border bg-white',
+        default: 'border-transparent bg-foreground text-background shadow-xs hover:bg-foreground/90',
+        secondary: 'border-transparent bg-muted text-foreground hover:bg-muted/80',
+        destructive: 'border-destructive/30 bg-destructive-muted text-destructive shadow-2xs border',
+        warning: 'border-warning/30 bg-warning-muted text-warning-foreground shadow-2xs border',
+        success: 'border-success/30 bg-success-muted text-success shadow-2xs border',
+        info: 'border-info/30 bg-info-muted text-info shadow-2xs border',
+        teal: 'border-primary/30 bg-primary-muted text-primary shadow-2xs border',
+        purple: 'border-purple/30 bg-purple-muted text-purple shadow-2xs border',
+        outline: 'border-border text-foreground border bg-card',
       },
       size: {
         sm: 'px-2 py-0.25 text-[11px]',
@@ -47,14 +48,24 @@ export function Badge({
   children,
   ...props
 }: BadgeProps) {
+  const defaultDotColor =
+    variant === 'destructive'
+      ? 'bg-destructive'
+      : variant === 'warning'
+      ? 'bg-warning'
+      : variant === 'success'
+      ? 'bg-success'
+      : variant === 'info'
+      ? 'bg-info'
+      : variant === 'purple'
+      ? 'bg-purple'
+      : 'bg-primary'
+
   return (
     <div className={cn(badgeVariants({ variant, size }), className)} {...props}>
       {dot && (
         <span
-          className={cn(
-            'size-1.5 rounded-full',
-            dotColor ?? (variant === 'destructive' ? 'bg-red-500' : variant === 'warning' ? 'bg-amber-500' : variant === 'success' ? 'bg-emerald-500' : 'bg-teal-500')
-          )}
+          className={cn('size-1.5 rounded-full', dotColor ?? defaultDotColor)}
           aria-hidden="true"
         />
       )}

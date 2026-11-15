@@ -1,6 +1,8 @@
-import { Menu, Activity, Store, User, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { Activity, PanelLeftClose, PanelLeftOpen, ShieldCheck, Store, User } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useState } from 'react'
+import { usePlatformStatus } from '@/modules/platform/hooks/usePlatformStatus'
+import { ApiError } from '@/common/api/api-error'
+import { cn } from '@/common/utils/cn'
 
 export interface TopBarProps {
   readonly sidebarCollapsed: boolean
@@ -12,36 +14,53 @@ export interface TopBarProps {
   readonly userRole?: string
 }
 
+/**
+ * TopBar connected directly to backend platform status.
+ * Reflects real system status and technical preview indicators.
+ */
 export function TopBar({
   sidebarCollapsed,
   onToggleCollapse,
   onToggleMobileSidebar,
-  pharmacyName = 'PharmaCore',
+  pharmacyName,
   branchName,
-  userName = 'المستخدم الحالي',
-  userRole = 'صيدلي',
+  userName,
+  userRole,
 }: TopBarProps) {
-  const [showUserMenu, setShowUserMenu] = useState(false)
+  const { data: status, isSuccess, isError, isLoading, error } = usePlatformStatus()
+
+  const isAuthRequired = isError && error instanceof ApiError && (error.status === 401 || error.status === 403)
+  const isDbUnavailable = isError && error instanceof ApiError && error.status === 503
+
+  const statusLabel = isSuccess
+    ? 'الخادم متصل'
+    : isLoading
+    ? 'جاري التحقق...'
+    : isAuthRequired
+    ? 'يتطلب تسجيل الدخول'
+    : isDbUnavailable
+    ? 'قاعدة البيانات غير متاحة'
+    : 'تعذر الاتصال بالخادم'
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-3 backdrop-blur-md sm:px-4 shadow-2xs">
-      {/* Right side: Toggle Button + Brand Logo & Title */}
+    <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-border bg-card/95 px-3 backdrop-blur-md sm:px-4 shadow-2xs">
+      {/* Right side (in RTL): Toggle Button + Brand Logo & Title */}
       <div className="flex items-center gap-2 sm:gap-3">
         {/* Mobile menu trigger */}
         <button
           type="button"
           onClick={onToggleMobileSidebar}
-          className="inline-flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 lg:hidden"
+          className="inline-flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted lg:hidden"
           aria-label="فتح القائمة الرئيسية"
         >
-          <Menu className="size-4.5" />
+          <Activity className="size-4.5" />
         </button>
 
         {/* Desktop Sidebar Collapse Toggle */}
         <button
           type="button"
           onClick={onToggleCollapse}
-          className="hidden lg:inline-flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+          className="hidden lg:inline-flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           title={sidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
           aria-label={sidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
         >
@@ -53,77 +72,76 @@ export function TopBar({
         </button>
 
         <Link to="/" className="flex items-center gap-2 group">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs group-hover:bg-teal-800 transition-colors">
+          <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs group-hover:bg-primary-hover transition-colors">
             <Activity className="size-4.5" />
           </div>
-          <span className="text-sm font-extrabold tracking-tight text-slate-900 group-hover:text-teal-800 transition-colors">
+          <span className="text-sm font-extrabold tracking-tight text-foreground group-hover:text-primary transition-colors">
             PharmaCore
           </span>
         </Link>
 
-        {branchName && (
+        {pharmacyName && (
           <>
-            <span className="hidden sm:inline-block h-4 w-px bg-slate-200" aria-hidden="true" />
-            <div className="hidden sm:flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">
-              <Store className="size-3 text-teal-700" />
-              <span className="font-semibold text-slate-800">{pharmacyName}</span>
-              <span className="text-slate-300">·</span>
-              <span>{branchName}</span>
+            <span className="hidden sm:inline-block h-4 w-px bg-border" aria-hidden="true" />
+            <div className="hidden sm:flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground">
+              <Store className="size-3 text-primary" />
+              <span className="font-semibold text-foreground">{pharmacyName}</span>
+              {branchName && (
+                <>
+                  <span className="text-muted-foreground/40">·</span>
+                  <span>{branchName}</span>
+                </>
+              )}
             </div>
           </>
         )}
+
+        {/* Technical Preview Pill if no branch specified */}
+        {!pharmacyName && (
+          <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <ShieldCheck className="size-3 text-primary" />
+            <span>معاينة فنية للمنصة</span>
+          </span>
+        )}
       </div>
 
-      {/* Center: System Status */}
-      <div className="hidden md:flex items-center gap-2 text-xs text-slate-500">
-        <span className="size-2 rounded-full bg-emerald-500" />
-        <span>النظام متصل</span>
-      </div>
-
-      {/* Left side: User Session Menu */}
-      <div className="flex items-center gap-2">
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 focus:outline-hidden"
-          >
-            <div className="flex size-6 items-center justify-center rounded-md bg-teal-700 text-white font-bold text-[11px]">
-              <User className="size-3.5" />
-            </div>
-            <div className="hidden text-start sm:block">
-              <p className="font-bold text-slate-900 leading-tight">{userName}</p>
-              <p className="text-[10px] text-slate-500 leading-tight">{userRole}</p>
-            </div>
-          </button>
-
-          {showUserMenu && (
-            <div className="absolute start-0 mt-2 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg z-50">
-              <div className="border-b border-slate-100 pb-1.5 px-2 pt-1">
-                <p className="font-bold text-xs text-slate-900">{userName}</p>
-                <p className="text-[11px] text-slate-500">{userRole}</p>
-              </div>
-              <div className="py-1">
-                <Link
-                  to="/platform"
-                  onClick={() => setShowUserMenu(false)}
-                  className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-100"
-                >
-                  <Activity className="size-3.5 text-slate-400" />
-                  <span>حالة المنصة</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setShowUserMenu(false)}
-                  className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-50 text-start"
-                >
-                  <LogOut className="size-3.5 text-red-500" />
-                  <span>تسجيل الخروج</span>
-                </button>
-              </div>
-            </div>
+      {/* Left side (in RTL): Real System Status Indicator & User/Preview badge */}
+      <div className="flex items-center gap-3">
+        <Link
+          to="/platform"
+          className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors shadow-2xs"
+          title="معاينة تفاصيل اتصال المنصة وقاعدة البيانات"
+        >
+          <span
+            className={cn(
+              'size-2 rounded-full',
+              isSuccess && 'bg-success',
+              isLoading && 'bg-warning animate-pulse',
+              isAuthRequired && 'bg-warning',
+              (isDbUnavailable || (isError && !isAuthRequired)) && 'bg-destructive'
+            )}
+          />
+          <span className="font-medium text-foreground">
+            {statusLabel}
+          </span>
+          {isSuccess && status?.databaseProvider && (
+            <span className="hidden md:inline-block text-[10px] text-muted-foreground font-mono">
+              ({status.databaseProvider})
+            </span>
           )}
-        </div>
+        </Link>
+
+        {userName && (
+          <div className="hidden sm:flex items-center gap-2 rounded-lg border border-border bg-card px-2 py-1 text-xs text-muted-foreground">
+            <div className="flex size-5 items-center justify-center rounded bg-primary-muted text-primary">
+              <User className="size-3" />
+            </div>
+            <div className="text-start leading-none">
+              <span className="font-semibold text-foreground">{userName}</span>
+              {userRole && <span className="ms-1 text-[10px] text-muted-foreground">({userRole})</span>}
+            </div>
+          </div>
+        )}
       </div>
     </header>
   )

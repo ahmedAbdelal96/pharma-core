@@ -14,7 +14,9 @@ public sealed class GlobalExceptionHandler(
         Exception exception,
         CancellationToken cancellationToken)
     {
-        var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
+        var traceId = (httpContext.Items["X-Correlation-ID"] as string)
+            ?? Activity.Current?.Id
+            ?? httpContext.TraceIdentifier;
         var statusCode = exception switch
         {
             ApplicationValidationException => StatusCodes.Status400BadRequest,

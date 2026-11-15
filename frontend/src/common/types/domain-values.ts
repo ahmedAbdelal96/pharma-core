@@ -25,7 +25,7 @@ export interface PackQuantity {
 }
 
 /** Expiry status categories according to FEFO clinical safety policy */
-export type ExpiryStatus = 'expired' | 'near_expiry' | 'approaching' | 'safe'
+export type ExpiryStatus = 'expired' | 'near_expiry' | 'approaching' | 'safe' | 'invalid'
 
 /** Batch and expiry date representation */
 export interface BatchInfo {

@@ -10,10 +10,12 @@ export interface SearchFieldProps {
   readonly shortcut?: string
   readonly className?: string
   readonly autoFocus?: boolean
+  readonly id?: string
 }
 
 /**
  * Fast Search Field with auto-focus, clear button, and global hotkey support (e.g. [F2]).
+ * Avoids shortcut conflict when typing in editable inputs.
  */
 export function SearchField({
   value,
@@ -22,6 +24,7 @@ export function SearchField({
   shortcut = 'F2',
   className,
   autoFocus = false,
+  id,
 }: SearchFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -29,10 +32,19 @@ export function SearchField({
     if (!shortcut) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // If pressing a function key or shortcut
       if (e.key === shortcut) {
-        e.preventDefault()
-        inputRef.current?.focus()
-        inputRef.current?.select()
+        // Prevent default only if not currently focused inside another input/textarea unless it's an F-key
+        const isFKey = /^F\d+$/.test(shortcut)
+        const isEditing =
+          document.activeElement instanceof HTMLInputElement ||
+          document.activeElement instanceof HTMLTextAreaElement
+
+        if (isFKey || !isEditing) {
+          e.preventDefault()
+          inputRef.current?.focus()
+          inputRef.current?.select()
+        }
       }
     }
 
@@ -48,6 +60,7 @@ export function SearchField({
   return (
     <div className={cn('relative w-full max-w-md', className)}>
       <Input
+        id={id}
         ref={inputRef}
         type="search"
         value={value}
@@ -61,7 +74,7 @@ export function SearchField({
             <button
               type="button"
               onClick={handleClear}
-              className="pointer-events-auto rounded p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+              className="pointer-events-auto rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
               aria-label="مسح البحث"
             >
               <X className="size-3.5" />

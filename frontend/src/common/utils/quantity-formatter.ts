@@ -2,25 +2,31 @@ import type { PackQuantity } from '../types/domain-values'
 
 /**
  * Calculates the breakdown of full boxes and loose units/strips from total smallest units.
+ * Safely guards against 0 or negative unitsPerBox.
  */
 export function calculatePackQuantity(totalUnits: number, unitsPerBox: number = 1): PackQuantity {
-  if (unitsPerBox <= 1) {
+  const safeUnitsPerBox = (!unitsPerBox || unitsPerBox <= 0 || isNaN(unitsPerBox)) ? 1 : Math.floor(unitsPerBox)
+  const safeTotalUnits = (isNaN(totalUnits) || !isFinite(totalUnits)) ? 0 : Math.floor(totalUnits)
+
+  if (safeUnitsPerBox <= 1) {
     return {
-      boxes: totalUnits,
+      boxes: safeTotalUnits,
       looseUnits: 0,
       unitsPerBox: 1,
-      totalUnits,
+      totalUnits: safeTotalUnits,
     }
   }
 
-  const boxes = Math.floor(totalUnits / unitsPerBox)
-  const looseUnits = totalUnits % unitsPerBox
+  const isNeg = safeTotalUnits < 0
+  const absUnits = Math.abs(safeTotalUnits)
+  const boxes = Math.floor(absUnits / safeUnitsPerBox)
+  const looseUnits = absUnits % safeUnitsPerBox
 
   return {
-    boxes,
-    looseUnits,
-    unitsPerBox,
-    totalUnits,
+    boxes: isNeg ? -boxes : boxes,
+    looseUnits: isNeg ? -looseUnits : looseUnits,
+    unitsPerBox: safeUnitsPerBox,
+    totalUnits: safeTotalUnits,
   }
 }
 

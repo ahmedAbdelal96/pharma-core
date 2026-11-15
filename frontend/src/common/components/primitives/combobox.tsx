@@ -2,11 +2,12 @@ import {
   useState,
   useRef,
   useEffect,
+  useId,
   type ReactNode,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react'
-import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Loader2, Search, X } from 'lucide-react'
 import { BidiText } from './bidi-text'
 import { Badge } from '@/common/components/ui/badge'
 import { cn } from '@/common/utils/cn'
@@ -21,9 +22,12 @@ export interface ComboboxOption {
 }
 
 export interface ComboboxProps {
-  readonly options: readonly ComboboxOption[]
+  readonly options?: readonly ComboboxOption[]
   readonly value?: string | null
   readonly onChange: (value: string | null) => void
+  readonly onSearch?: (query: string) => void | Promise<void>
+  readonly asyncSearch?: (query: string) => Promise<readonly ComboboxOption[]>
+  readonly isLoading?: boolean
   readonly placeholder?: string
   readonly searchPlaceholder?: string
   readonly emptyMessage?: string
@@ -34,17 +38,21 @@ export interface ComboboxProps {
   readonly error?: boolean
   readonly className?: string
   readonly id?: string
+  readonly debounceMs?: number
 }
 
 /**
- * High-contrast, RTL-native searchable Combobox.
- * Provides accessible autocomplete dropdown with keyboard navigation,
- * real-time filtering, clear action, and custom option badges.
+ * High-contrast, RTL-native Combobox for PharmaCore.
+ * Supports static option lists, debounced async search, stale response cancellation,
+ * accessible keyboard navigation, and full ARIA listbox semantics.
  */
 export function Combobox({
-  options,
+  options = [],
   value,
   onChange,
+  onSearch,
+  asyncSearch,
+  isLoading: externalLoading = false,
   placeholder = 'اختر من القائمة...',
   searchPlaceholder = 'ابحث هنا...',
   emptyMessage = 'لا توجد نتائج مطابقة',
@@ -53,24 +61,82 @@ export function Combobox({
   disabled = false,
   error = false,
   className,
-  id,
+  id: propId,
+  debounceMs = 300,
 }: ComboboxProps) {
+  const generatedId = useId()
+  const comboboxId = propId ?? generatedId
+  const listboxId = `${comboboxId}-listbox`
+
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [internalOptions, setInternalOptions] = useState<readonly ComboboxOption[]>(options)
+  const [isAsyncLoading, setIsAsyncLoading] = useState(false)
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1)
 
   const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  const searchRequestIdRef = useRef<number>(0)
 
-  const selectedOption = options.find((opt) => opt.value === value)
+  // Keep internal options in sync when external options prop changes
+  useEffect(() => {
+    if (!asyncSearch) {
+      setInternalOptions(options)
+    }
+  }, [options, asyncSearch])
 
-  // Filter options based on query
-  const filteredOptions = options.filter(
-    (opt) =>
-      opt.label.toLowerCase().includes(query.toLowerCase()) ||
-      (opt.description && opt.description.toLowerCase().includes(query.toLowerCase()))
+  // Debounced async searching with race condition prevention
+  useEffect(() => {
+    if (!isOpen) return
+
+    if (asyncSearch) {
+      const requestId = ++searchRequestIdRef.current
+      setIsAsyncLoading(true)
+
+      const timer = setTimeout(async () => {
+        try {
+          const results = await asyncSearch(query)
+          if (requestId === searchRequestIdRef.current) {
+            setInternalOptions(results)
+            setHighlightedIndex(results.length > 0 ? 0 : -1)
+          }
+        } catch {
+          if (requestId === searchRequestIdRef.current) {
+            setInternalOptions([])
+          }
+        } finally {
+          if (requestId === searchRequestIdRef.current) {
+            setIsAsyncLoading(false)
+          }
+        }
+      }, debounceMs)
+
+      return () => clearTimeout(timer)
+    } else if (onSearch) {
+      const timer = setTimeout(() => {
+        onSearch(query)
+      }, debounceMs)
+      return () => clearTimeout(timer)
+    }
+  }, [query, isOpen, asyncSearch, onSearch, debounceMs])
+
+  // Selected option lookup
+  const selectedOption = (asyncSearch ? [...internalOptions, ...options] : internalOptions).find(
+    (opt) => opt.value === value
   )
+
+  // Filter options client-side only when not using server-side asyncSearch
+  const displayedOptions = asyncSearch
+    ? internalOptions
+    : internalOptions.filter(
+        (opt) =>
+          opt.label.toLowerCase().includes(query.toLowerCase()) ||
+          (opt.description && opt.description.toLowerCase().includes(query.toLowerCase()))
+      )
+
+  const isLoading = externalLoading || isAsyncLoading
 
   // Close on click outside
   useEffect(() => {
@@ -88,18 +154,19 @@ export function Combobox({
     }
   }, [isOpen])
 
-  // Focus search input when opened
+  // Focus management on open/close
   useEffect(() => {
     if (isOpen) {
       setQuery('')
-      setHighlightedIndex(
-        selectedOption ? filteredOptions.findIndex((o) => o.value === selectedOption.value) : 0
-      )
+      const selIdx = selectedOption
+        ? displayedOptions.findIndex((o) => o.value === selectedOption.value)
+        : 0
+      setHighlightedIndex(selIdx >= 0 ? selIdx : 0)
       setTimeout(() => searchInputRef.current?.focus(), 30)
     }
   }, [isOpen])
 
-  // Scroll highlighted item into view
+  // Scroll active option into view
   useEffect(() => {
     if (isOpen && highlightedIndex >= 0 && listRef.current) {
       const activeItem = listRef.current.children[highlightedIndex] as HTMLElement | undefined
@@ -111,46 +178,47 @@ export function Combobox({
     if (option.disabled) return
     onChange(option.value)
     setIsOpen(false)
+    triggerRef.current?.focus()
   }
 
   const handleClear = (e: ReactMouseEvent) => {
     e.stopPropagation()
     onChange(null)
+    triggerRef.current?.focus()
   }
 
-  // Keyboard navigation
-  const handleKeyDown = (e: KeyboardEvent) => {
+  const handleTriggerKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return
 
-    if (!isOpen) {
-      if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === ' ' || e.key === 'ArrowUp') {
-        e.preventDefault()
-        setIsOpen(true)
-      }
-      return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      setIsOpen(true)
     }
+  }
 
+  const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault()
-        setHighlightedIndex((prev) => (prev < filteredOptions.length - 1 ? prev + 1 : 0))
+        setHighlightedIndex((prev) => (prev < displayedOptions.length - 1 ? prev + 1 : 0))
         break
 
       case 'ArrowUp':
         e.preventDefault()
-        setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : filteredOptions.length - 1))
+        setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : displayedOptions.length - 1))
         break
 
       case 'Enter':
         e.preventDefault()
-        if (highlightedIndex >= 0 && highlightedIndex < filteredOptions.length) {
-          handleSelect(filteredOptions[highlightedIndex])
+        if (highlightedIndex >= 0 && highlightedIndex < displayedOptions.length) {
+          handleSelect(displayedOptions[highlightedIndex])
         }
         break
 
       case 'Escape':
         e.preventDefault()
         setIsOpen(false)
+        triggerRef.current?.focus()
         break
 
       case 'Tab':
@@ -159,146 +227,171 @@ export function Combobox({
     }
   }
 
+  const activeOptionId =
+    highlightedIndex >= 0 && highlightedIndex < displayedOptions.length
+      ? `${comboboxId}-option-${displayedOptions[highlightedIndex].value}`
+      : undefined
+
   return (
-    <div
-      ref={containerRef}
-      className={cn('relative w-full select-none text-start', className)}
-      onKeyDown={handleKeyDown}
-      dir="rtl"
-    >
-      {/* Trigger Button */}
+    <div ref={containerRef} className={cn('relative w-full', className)}>
+      {/* Combobox Trigger Button */}
       <button
-        id={id}
+        ref={triggerRef}
         type="button"
-        disabled={disabled}
-        onClick={() => !disabled && setIsOpen(!isOpen)}
+        id={comboboxId}
+        role="combobox"
         aria-haspopup="listbox"
         aria-expanded={isOpen}
+        aria-controls={listboxId}
+        aria-disabled={disabled}
+        disabled={disabled}
+        onClick={() => !disabled && setIsOpen(!isOpen)}
+        onKeyDown={handleTriggerKeyDown}
         className={cn(
-          'flex h-10 w-full items-center justify-between rounded-lg border bg-white px-3 py-2 text-sm transition-colors text-start shadow-xs',
-          'border-slate-300 hover:border-slate-400 focus-visible:outline-none focus-visible:border-teal-600 focus-visible:ring-2 focus-visible:ring-teal-600/20',
-          error && 'border-red-400 focus-visible:border-red-600 focus-visible:ring-red-500/20',
-          disabled && 'cursor-not-allowed bg-slate-50 text-slate-400 opacity-70'
+          'flex h-10 w-full items-center justify-between rounded-lg border bg-card px-3 py-2 text-sm text-foreground transition-colors',
+          'border-input focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
+          error && 'border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20',
+          isOpen && 'border-primary ring-2 ring-ring'
         )}
       >
-        <div className="flex items-center gap-2 overflow-hidden pe-2">
-          {startIcon && <span className="text-slate-400 shrink-0">{startIcon}</span>}
+        <div className="flex items-center gap-2 overflow-hidden text-start">
+          {startIcon && <span className="shrink-0 text-muted-foreground">{startIcon}</span>}
           {selectedOption ? (
-            <div className="flex items-center gap-2 truncate">
-              <span className="font-semibold text-slate-900 truncate">
-                <BidiText>{selectedOption.label}</BidiText>
-              </span>
+            <span className="flex items-center gap-2 truncate">
+              {selectedOption.icon}
+              <span className="truncate font-medium">{selectedOption.label}</span>
               {selectedOption.badge && (
-                <Badge variant="secondary" size="sm" className="font-normal shrink-0">
+                <Badge variant="outline" size="sm" className="shrink-0">
                   {selectedOption.badge}
                 </Badge>
               )}
-            </div>
+            </span>
           ) : (
-            <span className="text-slate-400 truncate">{placeholder}</span>
+            <span className="text-muted-foreground truncate">{placeholder}</span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 text-slate-400">
+        <div className="flex items-center gap-1 ps-1">
           {clearable && selectedOption && !disabled && (
             <span
               role="button"
               tabIndex={0}
               onClick={handleClear}
-              className="rounded p-0.5 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  handleClear(e as unknown as ReactMouseEvent)
+                }
+              }}
+              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               aria-label="مسح الاختيار"
             >
               <X className="size-3.5" />
             </span>
           )}
           <ChevronDown
-            className={cn('size-4 transition-transform duration-200', isOpen && 'rotate-180 text-teal-700')}
+            className={cn(
+              'size-4 text-muted-foreground transition-transform duration-200',
+              isOpen && 'rotate-180'
+            )}
+            aria-hidden="true"
           />
         </div>
       </button>
 
-      {/* Popover Dropdown */}
+      {/* Dropdown Menu & Search Input */}
       {isOpen && (
-        <div className="absolute z-50 mt-1.5 w-full rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl animate-in fade-in zoom-in-95">
-          {/* Embedded Search Input */}
-          <div className="relative mb-1.5 flex items-center border-b border-slate-100 pb-1.5 px-1">
-            <Search className="absolute start-2.5 size-4 text-slate-400" />
+        <div
+          className="absolute z-50 mt-1.5 w-full rounded-xl border border-border bg-card p-1.5 shadow-xl transition-all animate-in fade-in zoom-in-95"
+          dir="rtl"
+        >
+          {/* Search box inside dropdown */}
+          <div className="relative mb-1.5 flex items-center border-b border-border-subtle pb-1.5 px-1">
+            {isLoading ? (
+              <Loader2 className="size-4 text-primary animate-spin absolute start-2" />
+            ) : (
+              <Search className="size-4 text-muted-foreground absolute start-2" />
+            )}
             <input
               ref={searchInputRef}
               type="text"
+              role="searchbox"
+              aria-label={searchPlaceholder}
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value)
-                setHighlightedIndex(0)
-              }}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleInputKeyDown}
               placeholder={searchPlaceholder}
-              className="h-8 w-full rounded-md bg-slate-50 pe-3 ps-8 text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-teal-600"
+              className="w-full rounded-md bg-muted/50 py-1.5 pe-2 ps-8 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
             />
             {query && (
               <button
                 type="button"
-                onClick={() => {
-                  setQuery('')
-                  searchInputRef.current?.focus()
-                }}
-                className="absolute end-2 text-slate-400 hover:text-slate-600"
+                onClick={() => setQuery('')}
+                className="absolute end-2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                aria-label="مسح نص البحث"
               >
                 <X className="size-3.5" />
               </button>
             )}
           </div>
 
-          {/* Options List */}
+          {/* Listbox */}
           <ul
             ref={listRef}
+            id={listboxId}
             role="listbox"
-            tabIndex={-1}
-            className="max-h-60 overflow-y-auto space-y-0.5 focus:outline-none"
+            aria-activedescendant={activeOptionId}
+            className="max-h-60 overflow-y-auto space-y-0.5 p-0.5 text-sm"
           >
-            {filteredOptions.length === 0 ? (
-              <li className="py-4 text-center text-xs text-slate-400">
-                {emptyMessage}
+            {isLoading && displayedOptions.length === 0 ? (
+              <li className="flex items-center justify-center py-6 text-xs text-muted-foreground gap-2">
+                <Loader2 className="size-4 animate-spin text-primary" />
+                <span>جاري البحث...</span>
               </li>
+            ) : displayedOptions.length === 0 ? (
+              <li className="py-6 text-center text-xs text-muted-foreground">{emptyMessage}</li>
             ) : (
-              filteredOptions.map((opt, idx) => {
-                const isSelected = selectedOption?.value === opt.value
-                const isHighlighted = highlightedIndex === idx
+              displayedOptions.map((option, idx) => {
+                const isSelected = option.value === value
+                const isHighlighted = idx === highlightedIndex
+                const optionId = `${comboboxId}-option-${option.value}`
 
                 return (
                   <li
-                    key={opt.value}
+                    key={option.value}
+                    id={optionId}
                     role="option"
                     aria-selected={isSelected}
-                    onClick={() => handleSelect(opt)}
-                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    aria-disabled={option.disabled}
+                    onClick={() => handleSelect(option)}
+                    onMouseEnter={() => !option.disabled && setHighlightedIndex(idx)}
                     className={cn(
-                      'flex items-center justify-between rounded-lg px-2.5 py-2 text-xs transition-colors cursor-pointer',
-                      isHighlighted && 'bg-teal-50 text-teal-950',
-                      isSelected && 'bg-teal-50/80 font-bold text-teal-900',
-                      opt.disabled && 'cursor-not-allowed opacity-50 bg-transparent text-slate-400'
+                      'flex items-center justify-between rounded-lg px-2.5 py-2 text-xs transition-colors cursor-pointer select-none',
+                      option.disabled && 'cursor-not-allowed opacity-50',
+                      isHighlighted && 'bg-muted text-foreground',
+                      isSelected && 'bg-primary-muted text-primary font-bold'
                     )}
                   >
                     <div className="flex items-center gap-2 overflow-hidden">
-                      {opt.icon && <span className="shrink-0 text-slate-500">{opt.icon}</span>}
-                      <div className="flex flex-col truncate">
-                        <span className="truncate">
-                          <BidiText>{opt.label}</BidiText>
-                        </span>
-                        {opt.description && (
-                          <span className="text-[10px] text-slate-400 font-normal truncate">
-                            <BidiText>{opt.description}</BidiText>
+                      {option.icon}
+                      <div className="flex flex-col">
+                        <span className="truncate">{option.label}</span>
+                        {option.description && (
+                          <span className="text-[11px] text-muted-foreground truncate">
+                            <BidiText>{option.description}</BidiText>
                           </span>
                         )}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0 ms-2">
-                      {opt.badge && (
-                        <Badge variant="outline" size="sm" className="font-normal text-[10px]">
-                          {opt.badge}
+                      {option.badge && (
+                        <Badge variant="outline" size="sm">
+                          {option.badge}
                         </Badge>
                       )}
-                      {isSelected && <Check className="size-4 text-teal-700 shrink-0" />}
+                      {isSelected && <Check className="size-3.5 text-primary" />}
                     </div>
                   </li>
                 )

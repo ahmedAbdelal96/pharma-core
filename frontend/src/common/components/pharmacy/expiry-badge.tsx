@@ -50,11 +50,23 @@ export function ExpiryBadge({
       return (
         <Badge
           variant="secondary"
-          className={`border-amber-300 text-amber-900 bg-amber-50/70 border ${className ?? ''}`}
-          icon={<Clock className="size-3.5 text-amber-600" />}
+          className={`border-warning/40 text-warning bg-warning-muted/60 border ${className ?? ''}`}
+          icon={<Clock className="size-3.5 text-warning" />}
         >
           <span>قريب</span>
           <BidiText className="font-mono">({formattedDate})</BidiText>
+        </Badge>
+      )
+
+    case 'invalid':
+      return (
+        <Badge
+          variant="outline"
+          className={`border-destructive/30 text-destructive bg-destructive-muted/40 ${className ?? ''}`}
+          icon={<AlertTriangle className="size-3.5 text-destructive" />}
+        >
+          <span>تاريخ غير صالح</span>
+          {expiryDate ? <BidiText className="font-mono">({expiryDate})</BidiText> : null}
         </Badge>
       )
 
@@ -63,8 +75,8 @@ export function ExpiryBadge({
       return (
         <Badge
           variant="outline"
-          className={`text-slate-700 border-slate-200 bg-slate-50/50 ${className ?? ''}`}
-          icon={<CheckCircle2 className="size-3 text-emerald-600" />}
+          className={`text-foreground/80 border-border bg-muted/40 ${className ?? ''}`}
+          icon={<CheckCircle2 className="size-3 text-success" />}
         >
           <BidiText className="font-mono">{formattedDate}</BidiText>
         </Badge>

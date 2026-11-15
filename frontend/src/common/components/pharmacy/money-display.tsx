@@ -16,6 +16,7 @@ export interface MoneyDisplayProps {
 /**
  * Currency and Price Display for PharmaCore.
  * Enforces zero-float precision, localized Arabic currency (ج.م), and optional discount comparisons.
+ * Uses centralized semantic design tokens.
  */
 export function MoneyDisplay({
   value,
@@ -36,12 +37,12 @@ export function MoneyDisplay({
 
   return (
     <div className={cn('inline-flex items-center gap-1.5 flex-wrap', className)}>
-      <span className={cn('text-slate-900', sizeClasses)}>
+      <span className={cn('text-foreground', sizeClasses)}>
         <BidiText>{formatted}</BidiText>
       </span>
 
       {originalValue && (
-        <span className="text-xs text-slate-400 line-through">
+        <span className="text-xs text-muted-foreground line-through">
           <BidiText>{formatMoney(originalValue, currency)}</BidiText>
         </span>
       )}

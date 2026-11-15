@@ -15,6 +15,7 @@ export interface FilterBarProps {
 /**
  * High-contrast FilterBar for tables and lists.
  * Groups search, filter controls, active count badges, and clear filters.
+ * Uses centralized semantic design tokens.
  */
 export function FilterBar({
   searchInput,
@@ -26,7 +27,7 @@ export function FilterBar({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xs',
+        'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-2xs',
         className
       )}
     >
@@ -48,10 +49,10 @@ export function FilterBar({
             variant="ghost"
             size="sm"
             onClick={onResetFilters}
-            className="text-xs text-slate-500 hover:text-slate-900 gap-1.5 h-8 px-2.5"
+            className="text-xs text-muted-foreground hover:text-foreground gap-1.5 h-8 px-2.5"
           >
             <FilterX className="size-3.5" />
-            مسح الفلاتر
+            <span>مسح الفلاتر</span>
           </Button>
         )}
       </div>

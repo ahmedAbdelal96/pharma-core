@@ -8,6 +8,8 @@ export interface ColumnDef<T> {
   sortable?: boolean
   align?: 'start' | 'center' | 'end'
   width?: string
+  className?: string
+  headerClassName?: string
 }
 
 export type SortDirection = 'asc' | 'desc'
@@ -22,3 +24,25 @@ export interface PaginationState {
   pageSize: number
   totalCount: number
 }
+
+/**
+ * Backend PageRequest DTO matching C# PageRequest (1-based page).
+ */
+export interface BackendPageRequest {
+  page: number
+  pageSize: number
+}
+
+/**
+ * Backend PagedResult<T> DTO matching C# PagedResult<T>.
+ */
+export interface BackendPagedResult<T> {
+  items: readonly T[]
+  totalCount: number
+  page: number
+  pageSize: number
+  totalPages: number
+  hasPreviousPage: boolean
+  hasNextPage: boolean
+}
+

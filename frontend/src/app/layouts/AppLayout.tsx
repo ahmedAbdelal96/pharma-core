@@ -23,7 +23,7 @@ export function AppLayout() {
   }, [sidebarCollapsed])
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-950 flex flex-col" dir="rtl">
+    <div className="min-h-screen bg-background text-foreground flex flex-col" dir="rtl">
       {/* Sticky TopBar with Desktop Collapse Toggle & Mobile Trigger */}
       <TopBar
         sidebarCollapsed={sidebarCollapsed}
@@ -47,18 +47,18 @@ export function AppLayout() {
           <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
             {/* Backdrop */}
             <div
-              className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity animate-in fade-in"
+              className="fixed inset-0 bg-foreground/60 backdrop-blur-xs transition-opacity animate-in fade-in"
               onClick={() => setMobileSidebarOpen(false)}
             />
 
             {/* Sidebar drawer content */}
-            <div className="relative flex w-72 max-w-[85vw] flex-1 flex-col bg-white shadow-2xl animate-in slide-in-from-right duration-200">
-              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-                <span className="text-sm font-bold text-slate-900">القائمة الرئيسية</span>
+            <div className="relative flex w-72 max-w-[85vw] flex-1 flex-col bg-card shadow-2xl animate-in slide-in-from-right duration-200">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <span className="text-sm font-bold text-foreground">القائمة الرئيسية</span>
                 <button
                   type="button"
                   onClick={() => setMobileSidebarOpen(false)}
-                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                   aria-label="إغلاق القائمة"
                 >
                   <X className="size-5" />
