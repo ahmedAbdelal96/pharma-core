@@ -1,12 +1,13 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Modules.Platform.DTOs;
 using PharmaCore.Api.Modules.Platform.Interfaces;
 
 namespace PharmaCore.Api.Modules.Platform.Controllers;
 
 [ApiController]
-[AllowAnonymous]
+[Authorize(Policy = AuthPolicies.ProtectedApi)]
 [Route("api/platform")]
 public sealed class PlatformController(IPlatformService platformService) : ControllerBase
 {

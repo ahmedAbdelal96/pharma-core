@@ -1,6 +1,6 @@
 import { CheckCircle2, Database, ServerCog } from 'lucide-react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Alert, AlertDescription, AlertTitle } from '@/common/components/ui/alert'
+import { Skeleton } from '@/common/components/ui/skeleton'
 import { ApiError } from '@/common/api/api-error'
 import { usePlatformStatus } from '../hooks/usePlatformStatus'
 

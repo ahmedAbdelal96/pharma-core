@@ -1,6 +1,6 @@
 import { Activity, Languages, ShieldCheck } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/common/components/ui/button'
 
 export function AppLayout() {
   return (

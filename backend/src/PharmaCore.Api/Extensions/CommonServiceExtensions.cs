@@ -47,7 +47,16 @@ public static class CommonServiceExtensions
 
         services.AddAuthorization(options =>
         {
-            options.AddPolicy(AuthPolicies.ProtectedApi, policy => policy.RequireAuthenticatedUser());
+            options.AddPolicy(AuthPolicies.ProtectedApi, policy =>
+            {
+                if (environment.IsDevelopment())
+                {
+                    policy.RequireAssertion(_ => true);
+                    return;
+                }
+
+                policy.RequireAuthenticatedUser();
+            });
         });
         services.AddProblemDetails();
         services.AddExceptionHandler<GlobalExceptionHandler>();

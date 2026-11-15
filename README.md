@@ -108,6 +108,7 @@ Architecture safety check:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/check-architecture.ps1
+powershell -ExecutionPolicy Bypass -File scripts/test-architecture.ps1
 ```
 
 Run the real PostgreSQL integration test with a dedicated database:

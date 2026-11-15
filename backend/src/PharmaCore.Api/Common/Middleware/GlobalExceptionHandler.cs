@@ -15,8 +15,18 @@ public sealed class GlobalExceptionHandler(
         CancellationToken cancellationToken)
     {
         var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
-        var statusCode = exception is ApplicationValidationException ? StatusCodes.Status400BadRequest : StatusCodes.Status500InternalServerError;
-        var title = exception is ApplicationValidationException ? "Validation failed" : "An unexpected error occurred";
+        var statusCode = exception switch
+        {
+            ApplicationValidationException => StatusCodes.Status400BadRequest,
+            ApplicationDataIntegrityException => StatusCodes.Status503ServiceUnavailable,
+            _ => StatusCodes.Status500InternalServerError
+        };
+        var title = exception switch
+        {
+            ApplicationValidationException => "Validation failed",
+            ApplicationDataIntegrityException => "Service temporarily unavailable",
+            _ => "An unexpected error occurred"
+        };
 
         if (statusCode >= 500)
         {
@@ -31,7 +41,12 @@ public sealed class GlobalExceptionHandler(
         {
             Status = statusCode,
             Title = title,
-            Detail = statusCode >= 500 ? "The request could not be completed." : exception.Message,
+            Detail = statusCode switch
+            {
+                StatusCodes.Status400BadRequest => exception.Message,
+                StatusCodes.Status503ServiceUnavailable => "The platform status is temporarily unavailable.",
+                _ => "The request could not be completed."
+            },
             Instance = httpContext.Request.Path
         };
         problem.Extensions["traceId"] = traceId;
