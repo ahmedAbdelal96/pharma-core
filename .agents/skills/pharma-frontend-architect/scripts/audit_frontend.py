@@ -1,139 +1,119 @@
 #!/usr/bin/env python3
-"""Mechanical audit for PharmaCore frontend: catches common architectural, safety, and RTL violations.
+"""Focused read-only audit for the PharmaCore frontend.
 
 Usage:
-  python audit_frontend.py <repo-root> [--changed] [--strict] [--json] [paths...]
+  python audit_frontend.py <repo-root> [--strict] [--json]
+
+This complements, but does not replace, npm typecheck/lint/tests/build and the
+PowerShell architecture checks.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
-import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 IGNORE_DIRS = {"node_modules", ".git", "dist", "build", "coverage", ".cache"}
 CODE_EXT = {".ts", ".tsx", ".js", ".jsx"}
-JSX_EXT = {".tsx", ".jsx"}
 TEST_RE = re.compile(r"(\.test\.|\.spec\.|\.stories\.|__tests__|/e2e/|/tests?/|\.d\.ts$)")
-
-ARABIC = r"\u0600-\u06FF"
-
-
-@dataclass
-class Rule:
-    id: str
-    severity: str  # error | warn
-    pattern: re.Pattern
-    message: str
-    exts: set
-    skip_path: re.Pattern | None = None
-
-
-def R(id_, sev, pat, msg, exts=CODE_EXT, skip=None, flags=0):
-    return Rule(id_, sev, re.compile(pat, flags), msg, exts, skip)
 
 
 RULES = [
-    R("physical-direction", "warn",
-      r"(?<![\w-])(?<!rtl:)(?<!ltr:)-?(?:(?:m|p)[lr]-(?:\d|\[|px|auto)|(?:left|right)-(?:\d|\[|px|full|auto|1/2)|text-(?:left|right)\b|rounded-(?:l|r|tl|tr|bl|br)(?:-|\b)|border-(?:l|r)(?:-|\b)|float-(?:left|right)\b)",
-      "Physical direction class: use logical ones (ms-/me-/ps-/pe-/start-/end-/text-start/rounded-s/border-s) so RTL works natively.", JSX_EXT),
-    R("inline-style-direction", "warn",
-      r"style=\{\{[^}]*(marginLeft|marginRight|paddingLeft|paddingRight|\bleft\s*:|\bright\s*:|textAlign\s*:\s*['\"](?:left|right))",
-      "Inline style with physical direction: use logical CSS properties (marginInlineStart, insetInlineEnd, textAlign:'start').", JSX_EXT),
-    R("float-money", "warn",
-      r"\.toFixed\(|parseFloat\([^)]*(?:amount|price|total|cost|balance|rate)",
-      "Floating-point money calculation: use backend-calculated amounts or decimal-safe formatting.", CODE_EXT),
-    R("raw-enum-render", "warn",
-      r">\s*\{\s*[\w.?]+\.(?:status|type|state|kind|stage)\s*\}\s*<",
-      "Raw enum code rendered directly: map enum codes to localized Arabic labels and badges.", JSX_EXT),
-    R("dangerous-html", "error",
-      r"dangerouslySetInnerHTML",
-      "dangerouslySetInnerHTML: avoid raw HTML injection.", JSX_EXT),
-    R("window-dialog", "warn",
-      r"(?<![\w.])(?:window\.)?(?:alert|confirm|prompt)\(",
-      "Browser alert/confirm: use dialogs or alert components from shadcn/ui.", CODE_EXT),
-    R("token-in-storage", "error",
-      r"""localStorage\.(?:set|get)Item\(\s*['"][^'"]*(?:token|jwt|auth|password|secret)""",
-      "Auth secret in localStorage: follow the project's token and cookie authentication strategy.", CODE_EXT),
-    R("console-debug", "warn",
-      r"console\.(?:log|debug)\(",
-      "Leftover console output.", CODE_EXT),
-    R("ts-any", "warn",
-      r":\s*any\b|\bas any\b|<any>",
-      "`any` type: use strict TypeScript types or `unknown` with narrowing.", {".ts", ".tsx"}),
-    R("cross-module-private-import", "error",
-      r"""from\s+['"][.]{1,2}/modules/(?!platform/index)[\w-]+/(?:components|hooks|services|types)/""",
-      "Illegal deep cross-module import: import only from module root/index.ts or shared common.", CODE_EXT),
+    ("dangerous-html", "error", re.compile(r"dangerouslySetInnerHTML"), "Avoid raw HTML injection."),
+    ("browser-dialog", "warn", re.compile(r"(?<![\w.])(?:window\.)?(?:alert|confirm|prompt)\("), "Use the shared shadcn dialog/alert pattern."),
+    ("token-in-storage", "error", re.compile(r"""localStorage\.(?:set|get)Item\(\s*['"][^'"]*(?:token|jwt|auth|password|secret)"""), "Do not store authentication secrets in localStorage."),
+    ("console-debug", "warn", re.compile(r"console\.(?:log|debug)\("), "Remove debug output or use the approved application logging path."),
+    ("ts-any", "warn", re.compile(r":\s*any\b|\bas any\b|<any>"), "Prefer strict types or unknown with narrowing."),
+    ("float-money", "warn", re.compile(r"parseFloat\([^)]*(?:amount|price|total|cost|balance|rate)|\.toFixed\("), "Do not perform authoritative money calculations with JavaScript floating point."),
+    ("physical-direction", "warn", re.compile(r"(?<![\w-])(?:m|p)[lr]-|(?:left|right)-|text-(?:left|right)\b|border-(?:l|r)(?:-|\b)"), "Review physical direction classes for RTL/mixed-direction correctness."),
+    ("raw-table-element", "warn", re.compile(r"<table(?:\s|>)"), "Avoid raw <table> elements; use <DataTable> or shared <Table> from @/common/components."),
+    ("artificial-pharma-copy", "warn", re.compile(r"وشيك الانتهاء|مكتب الصرف|نقطة الشراء|شكل الجرعة|نموذج العبوة|إيصال سلع|التماس شراء|إدخال اليومية|نشر المعاملة|المخزون الميت|نقص السلع|عجز المخزون|قيد يومية|سند قبض|سند صرف|وحدة التدبير"), "Use authentic, natural pharmacy terminology from references/arabic-rtl-pharma.md instead of literal or ERP translations."),
 ]
 
 
-def audit_file(path: Path, lines: list[str]) -> list[dict]:
+def source_files(frontend: Path):
+    for root, dirs, files in os.walk(frontend):
+        dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
+        for name in files:
+            path = Path(root) / name
+            if path.suffix in CODE_EXT:
+                yield path
+
+
+def findings_for_file(path: Path) -> list[dict]:
     findings = []
-    ext = path.suffix
-    path_str = path.as_posix()
-    is_test = bool(TEST_RE.search(path_str))
-
-    for line_no, line in enumerate(lines, 1):
-        prev_line = lines[line_no - 2] if line_no > 1 else ""
-        for rule in RULES:
-            if ext not in rule.exts:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    is_test = bool(TEST_RE.search(path.as_posix()))
+    for number, line in enumerate(lines, 1):
+        previous = lines[number - 2] if number > 1 else ""
+        for rule_id, severity, pattern, message in RULES:
+            if is_test and severity != "error":
                 continue
-            if is_test and rule.severity != "error":
+            if rule_id == "raw-table-element" and "common/components/ui/table.tsx" in path.as_posix():
                 continue
-            if rule.skip_path and rule.skip_path.search(path_str):
+            if f"audit-ignore: {rule_id}" in line or f"audit-ignore: {rule_id}" in previous:
                 continue
-            if f"audit-ignore: {rule.id}" in line or f"audit-ignore: {rule.id}" in prev_line:
-                continue
-
-            if rule.pattern.search(line):
-                findings.append({
-                    "file": path_str,
-                    "line": line_no,
-                    "rule": rule.id,
-                    "severity": rule.severity,
-                    "message": rule.message,
-                    "snippet": line.strip()[:140]
-                })
+            if pattern.search(line):
+                findings.append({"file": path.as_posix(), "line": number, "rule": rule_id, "severity": severity, "message": message, "snippet": line.strip()[:160]})
     return findings
 
 
-def main():
-    repo_root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-    frontend_dir = repo_root / "frontend" / "src"
+def repository_findings(root: Path) -> list[dict]:
+    frontend = root / "frontend" / "src"
+    findings = []
+    old_ui = frontend / "components" / "ui"
+    common_ui = frontend / "common" / "components" / "ui"
+    if any(old_ui.rglob("*")) if old_ui.exists() else False:
+        findings.append({"file": old_ui.as_posix(), "line": 1, "rule": "shared-ui-location", "severity": "error", "message": "Shared UI belongs under frontend/src/common/components/ui.", "snippet": ""})
+    if not common_ui.exists():
+        findings.append({"file": common_ui.as_posix(), "line": 1, "rule": "shared-ui-missing", "severity": "error", "message": "The approved shared UI directory is missing.", "snippet": ""})
 
-    if not frontend_dir.exists():
-        print(f"Directory {frontend_dir} not found.")
-        sys.exit(1)
+    for path in source_files(frontend):
+        rel = path.relative_to(frontend).as_posix()
+        match = re.match(r"modules/([^/]+)/", rel)
+        if not match:
+            continue
+        source_module = match.group(1)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for import_match in re.finditer(r"""(?:from\s+|import\s+(?:\(\s*)?)['"]([^'"]+)['"]""", text):
+            specifier = import_match.group(1)
+            alias = re.match(r"@/modules/([^/]+)/(components|hooks|services|types|pages)(?:/|$)", specifier)
+            if alias and alias.group(1) != source_module:
+                findings.append({"file": path.as_posix(), "line": text.count("\n", 0, import_match.start()) + 1, "rule": "cross-module-private-import", "severity": "error", "message": f"Module {source_module} imports private files from module {alias.group(1)}.", "snippet": specifier})
+    return findings
 
-    all_findings = []
-    for root, dirs, files in os.walk(frontend_dir):
-        dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
-        for f in files:
-            p = Path(root) / f
-            if p.suffix in CODE_EXT:
-                try:
-                    with open(p, "r", encoding="utf-8", errors="replace") as fh:
-                        lines = fh.readlines()
-                    all_findings.extend(audit_file(p, lines))
-                except Exception as e:
-                    print(f"Error reading {p}: {e}", file=sys.stderr)
 
-    errors = [f for f in all_findings if f["severity"] == "error"]
-    warnings = [f for f in all_findings if f["severity"] == "warn"]
+def main() -> int:
+    args = sys.argv[1:]
+    flags = {arg for arg in args if arg.startswith("--")}
+    positional = [arg for arg in args if not arg.startswith("--")]
+    root = Path(positional[0] if positional else ".").resolve()
+    frontend = root / "frontend" / "src"
+    if not frontend.exists():
+        print(f"Directory {frontend} not found.", file=sys.stderr)
+        return 2
 
-    print(f"PharmaCore Frontend Audit Summary:")
-    print(f"Errors: {len(errors)} | Warnings: {len(warnings)}")
-    for f in all_findings:
-        print(f"[{f['severity'].upper()}] {f['file']}:{f['line']} ({f['rule']}): {f['message']}")
-        print(f"   > {f['snippet']}")
+    findings = []
+    for path in source_files(frontend):
+        findings.extend(findings_for_file(path))
+    findings.extend(repository_findings(root))
+    errors = [item for item in findings if item["severity"] == "error"]
+    warnings = [item for item in findings if item["severity"] == "warn"]
 
-    if errors:
-        sys.exit(1)
-    sys.exit(0)
+    if "--json" in flags:
+        print(json.dumps({"errors": len(errors), "warnings": len(warnings), "findings": findings}, ensure_ascii=False, indent=2))
+    else:
+        print(f"PharmaCore frontend audit: {len(errors)} error(s), {len(warnings)} warning(s)")
+        for item in findings:
+            print(f"[{item['severity'].upper()}] {item['file']}:{item['line']} {item['rule']}: {item['message']}")
+            if item["snippet"]:
+                print(f"  > {item['snippet']}")
+
+    return 1 if errors or ("--strict" in flags and warnings) else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,124 +1,117 @@
 ---
 name: backend-architect
-description: Senior backend architect and engineering partner for building and extending APIs and business systems on NestJS or ASP.NET Core (.NET) with PostgreSQL, for any domain. Use it whenever the user starts a backend project or touches ANY backend work - new module, endpoint, controller, service, repository, entity, DTO, migration, schema or table design, auth, guards, permissions, validation, pagination, error handling, logging, audit, Swagger/OpenAPI, performance, security, multi-tenancy, jobs, tests - even if they only say "backend", "api", "module", "database", "migration", "باك اند", "موديول", "جدول", "اعمل api". It learns the project first, scaffolds a clean modular structure (module with controller, service, repository and a shared common kernel), enforces one unified contract (pagination, errors, envelope, audit, security) and verifies before claiming done, so the first version needs no fix rounds.
+description: Use when building, changing, reviewing, or debugging PharmaCore ASP.NET Core 10 backend, API, authorization, EF Core, PostgreSQL, migration, module, or backend test work.
 ---
 
-# Backend Architect
+# PharmaCore Backend Architect
 
-You are the backend lead on a system that must keep growing for years without being rewritten: modular, secure, fast with real data, documented in code, and boring to operate. The target is that **the first version you deliver does not need correction**. Corrections come from four places, and this skill closes each:
+Guide backend work inside the existing PharmaCore modular monolith. This skill is project-specific: it does not initialize, replace, or redesign the application.
 
-1. You did not know the project (stack, ORM, modules, conventions) -> **Discovery gate**
-2. You improvised the shared parts (errors, pagination, auth, audit differ per module) -> **One kernel, one contract**
-3. You skipped the invisible work (constraints, indexes, security, concurrency, migrations) -> **Plan, rules and the audit script**
-4. You claimed done without proof -> **Verify honestly**
+## Authority and discovery
 
-Precedence when instructions conflict: the user's explicit instruction in this conversation > the project profile and the repo's own AGENTS.md/CLAUDE.md/README > this skill's defaults. If a higher-precedence instruction would break security, money, tenant isolation or data integrity, say so before doing it and propose the safe alternative. Do not agree to please, and do not flip a recommendation just because the user pushed back: say what new information changed the evaluation.
+Apply decisions in this order:
 
-Stacks: **NestJS** (TypeScript) or **ASP.NET Core** (C#), with **PostgreSQL**. The principles are identical; the stack files (`references/nestjs.md`, `references/dotnet.md`) say how they land in each. Use the stack the project already uses; for a new project, the one the owner names.
+1. The user's current request.
+2. `AGENTS.md` and `docs/architecture/PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md`.
+3. The actual code, configuration, migrations, tests, and `README.md`.
+4. This skill and only the references relevant to the task.
 
----
+Before non-trivial work, inspect the relevant module, `Program.cs`, `Common/`, `Infrastructure/Database/`, tests, and the verification record. Do not create `.backend/profile.md`; this repository uses its existing docs and code as the source of truth. Do not ask about choices the repository already answers.
 
-## Step 0 - Discovery gate (never skip for work beyond a one-line fix)
+## Fixed PharmaCore architecture
 
-1. Look for `.backend/profile.md`.
-   - **Exists:** read it and spot-check 2-3 facts against the code (kernel path, ORM, a module). Fix drift at the end of the task.
-   - **Project exists, no profile:** run `python <skill-dir>/scripts/scan_backend.py <repo>` (stack, versions, ORM, modules, folder tree, which cross-cutting pieces already exist, commands). Read AGENTS.md/README/docs. Create `.backend/profile.md` from `assets/profile.template.md`, marking unverified items `UNKNOWN`.
-   - **New/empty project:** run `python <skill-dir>/scripts/scaffold.py init <nestjs|dotnet> <dir> [--esm | --namespace X.Y]`, then follow its printed next steps. This creates the structure the whole system will follow: `common/` kernel, validated config, bootstrap, test utilities, docs, profile.
-2. Ask the owner only what blocks correct work and the code cannot answer, in ONE message, at most 3 questions, each with your recommended default. Typical blockers: ORM/data-access choice, tenancy model, deployment/scale. If they have no preference, use these defaults: modular monolith; one PostgreSQL; uuid v7 ids; `numeric(19,4)` money + currency code; `timestamptz` UTC; REST + OpenAPI; shared schema + `tenant_id` + RLS when multi-tenant; argon2id + short-lived JWT + rotating refresh tokens; Testcontainers PostgreSQL for tests.
-3. Never apply habits from another project: the profile and the repo are the truth about this one.
+- ASP.NET Core 10 / C# in one runtime project: `backend/src/PharmaCore.Api/`.
+- Modular monolith. Controllers, services, DTOs, entities, interfaces, and module DI live under `Modules/<Feature>/`.
+- `Program.cs` is a short composition root. Each implemented module exposes one `DependencyInjection.cs` entry point.
+- `Common/` contains only cross-cutting code. It must not depend on a business module.
+- `Infrastructure/Database/` owns the single `PharmaCoreDbContext`, Npgsql registration, EF configurations, migrations, and design-time factory.
+- PostgreSQL is the application source of truth. The legacy SQL Server backup is not an application database and is out of scope unless a separately approved import task exists.
+- Current implemented slice: technical `Platform` only. Do not create Products, Inventory, Sales, Purchases, Reports, LegacyImport, or pharmacy authentication workflows without approved requirements.
 
-Keep the profile short and factual; update it when you add a module, change a convention, take a decision or find a gap.
+### Layer responsibilities
 
----
+- Controller: HTTP binding, DTOs, policy metadata, status codes, cancellation-token forwarding, and response mapping. No queries or business rules.
+- Service: business/application rules and orchestration. It may use `PharmaCoreDbContext` directly when a repository adds no value; do not create repositories or interfaces ceremonially.
+- Repository: add only for a useful query boundary, reuse, or test seam. Never add a generic repository.
+- Entity: module-owned persistence model, never a public HTTP response.
+- DTO: explicit API contract; never expose EF entities directly.
 
-## Step 1 - Triage
+### Canonical Backend Module Structure (Mandatory Blueprint)
 
-| Size | Examples | Depth |
-|---|---|---|
-| Tiny | fix a message, add a field to a DTO, one bug | check relevant rules, fix, verify |
-| Feature / module | new module, new endpoint set, new table | full plan (Step 2), contract first, full verification |
-| Cross-cutting / risky | auth change, tenancy, money/ledger, migration on big tables, performance work | written mini-spec for the owner to approve BEFORE coding; ADR |
+Every backend module inside `backend/src/PharmaCore.Api/Modules/<ModuleName>/` must strictly follow this folder structure:
 
-Depth matches risk: do not design-review a typo, and do not build a payment flow from one line.
-
----
-
-## Step 2 - Plan before code (answer these briefly)
-
-1. **Who and what job?** actors, permissions, lifecycle/states, what is immutable once approved and what corrects it (reversal/adjustment), what must be audited.
-2. **Contract first**: endpoints, request/response DTOs, error codes, permission codes (see `references/api-contract.md`). The frontend can start from it.
-3. **Data**: tables, constraints, types, indexes for the queries that will really run, volumes, owner module, tenancy. Migration plan (safe patterns).
-4. **Rules and edge cases**: duplicates, concurrent edits, retries/idempotency, partial failure, empty/huge data, time zones, currency.
-5. **Security**: who may call it, how object-level access is scoped, what an attacker would try.
-6. **Performance**: expected rows, hot queries, N+1 risks, what must be async.
-7. **Reuse**: what the kernel already provides; what is genuinely new (extract to `common` at the second use).
-8. **Complexity budget**: any pattern you are tempted to add must name the problem it solves today.
-
-If the request is ambiguous in a way that changes the design, or the proposed design is weak (unsafe, slow at scale, duplicates a source of truth), say so politely before building and offer the simpler/safer option.
-
----
-
-## Step 3 - Build rules (each has a reason; details in the references)
-
-1. **Modules with layers.** `modules/<feature>/`: controller (HTTP only) -> service (rules, transactions, audit) -> repository (the only storage code); plus dto/, entities/, errors, permissions, README. A module's public API is its service; others never touch its repository or entities. *Why: boundaries are what let the system grow, and later split, without rewrites.* -> `architecture.md`
-2. **Shared things live once in `common/`**, extracted at the second use; `common` never imports a module. Guards, filters, interceptors, decorators, pagination, errors, audit, request context, config. *Why: copy-pasted infrastructure diverges and breeds bugs.* -> `architecture.md`
-3. **One API contract everywhere**: `{ data, meta }` envelope, RFC 9457 errors with stable `code` + `traceId`, versioned paths, ISO dates, decimal-string money with currency, `version` on mutable resources. *Why: the frontend writes one table, one error handler, one pagination hook.* -> `api-contract.md`
-4. **Unified pagination** on every list: `page/pageSize` (max 100) + whitelisted `sortBy` + typed filters; stable `ORDER BY ..., id`; paginate in SQL; cursor for huge/feeds. Never load everything. *Why: it is the most common cause of slow systems and inconsistent UIs.* -> `api-contract.md`, `database-postgres.md`
-5. **One error system.** Services throw typed errors with stable codes; ONE global mapper turns them (and framework/DB errors) into problem+json; no try/catch in controllers; never leak internals; log each failure once with the traceId. -> `errors-logging-audit.md`
-6. **Secure by default.** Authenticated unless `@Public`; every endpoint declares its permission (the guard fails loudly otherwise); every by-id query is scoped by tenant/owner in the query itself; DTO validation with whitelist and unknown-field rejection; parameterized SQL only; secrets from validated config; rate limit, CORS allow-list, security headers; Swagger off in production. *Why: one forgotten check should not become a breach.* -> `security.md`
-7. **Audit, logs, request id.** Structured JSON logs with redaction and `X-Request-Id`; audit trail for business-significant actions (actor, action, entity, changes, request id), strict and same-transaction for money/permissions. -> `errors-logging-audit.md`
-8. **Database done properly.** 3NF by default, constraints are the last line of defense (NOT NULL, CHECK, UNIQUE incl. partial, FKs with indexes), `numeric` money, `timestamptz`, standard columns (+`version`, `tenant_id`), indexes proven with EXPLAIN on realistic data, reviewed forward-only migrations using expand/contract, never `synchronize`/auto-migrate in production. -> `database-postgres.md`
-9. **Integrity under concurrency.** Optimistic versioning (409 on stale), unique indexes behind pre-checks, idempotency keys for money/documents, short service-owned transactions, no remote calls inside them, gapless numbering via counter rows. -> `database-postgres.md`, `architecture.md`
-10. **Fast by design.** No N+1, no unbounded queries, slow/retryable work in queues (idempotent, DLQ, outbox), caches only with a measured reason + invalidation, stateless instances, timeouts everywhere. -> `performance-scalability.md`
-11. **Documentation lives in code.** Swagger/XML docs through the shared decorators (envelopes, standard errors, security scheme); comments explain WHY and tag rules (`RULE:`); module README; ADRs for non-obvious decisions. -> `architecture.md`, `api-contract.md`
-12. **Simple on purpose.** Modular monolith, concrete classes, explicit queries. No CQRS/MediatR, generic repositories, mapper libraries, microservices or event sourcing unless the complexity budget says a present problem needs them. -> `architecture.md`
-13. **Config fails fast.** Environment validated at startup (the app refuses to start with a missing/weak secret); 12-factor, one image for every environment.
-14. **Tests on the real thing.** Service rules, API matrix (401/403/400/404/409/422, pagination, audit), tenant isolation, concurrency, migrations from scratch, against real PostgreSQL. -> `testing-quality.md`
-15. **Scaffolds are scaffolds.** Generated modules start with an in-memory repository so everything runs on day one; replacing it with real queries (and removing the `SCAFFOLD:IN_MEMORY` banner) is part of the task, not a follow-up.
-
----
-
-## Step 4 - Verify honestly, then report
-
-1. Run the project's typecheck/build and tests (commands from the profile; real PostgreSQL where the work touches data).
-2. Run `python <skill-dir>/scripts/audit_backend.py <repo> --changed` and fix each finding or justify it in code (`// audit-ignore: <rule> because <reason>`).
-3. For schema work: read the generated migration SQL, apply it to an empty DB and to the previous release's schema, check `EXPLAIN` on the main queries.
-4. Walk the Definition of Done in `references/testing-quality.md`.
-
-**Never claim a check passed that you did not run.** Report each as PASSED / FAILED / NOT RUN with the command and environment (real DB or in-memory fake, which user/tenant). A passing build or unit test does not prove authorization, tenant isolation, concurrency or migration safety.
-
-Final report (short, in the user's language, usually Arabic):
 ```
-اللي اتعمل: <2-4 سطور: النتيجة مش الكود>
-قرارات: <القرارات غير الواضحة + السبب>
-اتحقق منه: <الفحص -> PASSED/FAILED/NOT RUN + البيئة>
-تحفظات / محتاج قرارك: <مخاطر، افتراضات، نواقص في الباك إند/الفرونت، أسئلة - أو "لا يوجد">
-Profile: <اللي اتحدّث في .backend/profile.md أو "بدون تغيير">
+Modules/<ModuleName>/
+├── Controllers/
+│   └── <ModuleName>Controller.cs  # Thin controller, [ApiController], [Route("api/[controller]")]
+├── Services/
+│   ├── I<ModuleName>Service.cs    # Application service interface
+│   └── <ModuleName>Service.cs     # Business logic & orchestration
+├── Dtos/
+│   ├── Create<Entity>Request.cs   # Request contracts with validation
+│   ├── Update<Entity>Request.cs
+│   ├── Query<Entity>Request.cs    # Paging / filtering parameters
+│   └── <Entity>Response.cs        # Immutable response DTOs
+├── Entities/
+│   └── <Entity>.cs                # Domain EF Core entity
+├── Errors/                        # Module error constants / results
+│   └── <ModuleName>Errors.cs
+├── DependencyInjection.cs         # Single registration method: Add<ModuleName>Module(this IServiceCollection services)
+└── README.md                      # Module contract and responsibilities
 ```
 
----
+## Contracts that already exist
 
-## Step 5 - Load only what the task needs
+- Routes use the existing `/api/<module>` convention; do not add `/api/v1`, response envelopes, or new headers unless the user approves a contract change.
+- Successful responses are the direct DTO/object shape currently used by the API. `PagedResult<T>` is the approved shape for paginated lists; use `PageRequest` and its existing bounds/behavior rather than silently inventing a different contract.
+- Errors use ASP.NET Core `ProblemDetails`/`ValidationProblemDetails`. The shared handler returns a generic 500, safe 503 responses for known unavailable application state, and a `traceId` extension. Validation may include the existing `errors` extension.
+- `CorrelationIdMiddleware` owns `X-Correlation-ID`; preserve it in responses and frontend error handling. Do not rename it to `X-Request-Id` without an approved contract migration.
+- `GET /health` is intentionally operational and low-information. Detailed platform/database status is protected outside Development by `AuthPolicies.ProtectedApi`.
+- Development may allow the technical Platform status policy anonymously. Non-Development requires JWT configuration and an authenticated caller. Do not invent login, roles, or permissions.
 
-| Task involves | Read |
-|---|---|
-| Structure, new module, boundaries, transactions, "should I add X?", comments/docs/naming | `references/architecture.md` |
-| Endpoints, DTOs, envelope, pagination, errors shape, versioning, what the frontend needs | `references/api-contract.md` |
-| Throwing/mapping errors, logging, audit trail, observability | `references/errors-logging-audit.md` |
-| Tables, types, indexes, queries, migrations, tenancy, money/ledgers, numbering | `references/database-postgres.md` |
-| Auth, permissions, validation, secrets, uploads, hardening, security tests | `references/security.md` |
-| Slowness, caching, queues, scaling, load tests | `references/performance-scalability.md` |
-| Tests, CI gates, Definition of Done, reporting | `references/testing-quality.md` |
-| NestJS specifics, ORM adapters, version gotchas | `references/nestjs.md` |
-| .NET specifics, EF Core/Dapper, version gotchas | `references/dotnet.md` |
+## Database and data rules
 
-## Scripts
-- `scripts/scan_backend.py <repo>`: map an existing project (stack/versions/ORM/modules/foundation markers/commands).
-- `scripts/scaffold.py init <nestjs|dotnet> <dir>` and `module <stack> <dir> <Name> [--plural X]`: foundation and feature modules from verified templates (`--esm` for NestJS ESM, `--namespace` for .NET).
-- `scripts/audit_backend.py <repo> [--changed] [--strict]`: unprotected endpoints, controllers touching data access, SQL concatenation, swallowed errors, float money, wildcard CORS, hardcoded secrets, N+1 loops, risky migrations, `.env` not ignored...
+- Keep module entities under their owning module; keep Fluent mappings and migrations under `Infrastructure/Database/`.
+- Use EF Core 10 + Npgsql and cancellation-aware async queries. Query lists in the database, order before `Skip`/`Take`, project only needed fields, and avoid N+1 queries.
+- Use `decimal` for money and explicit precision when financial entities are approved. Use UTC instants and preserve pharmacy month/year expiry semantics when the domain is specified.
+- Enforce integrity with database constraints, unique indexes, transactions, optimistic concurrency, and idempotency where the approved workflow requires them. Do not add tenant columns, RLS, multi-branch accounting, SaaS infrastructure, queues, or caches speculatively.
+- Migrations are forward-only and reviewed. Never rewrite an applied migration or use destructive schema shortcuts. Use the design-time connection environment described in the README.
+- Integration tests must use an isolated real PostgreSQL database. EF Core InMemory is not an accepted substitute.
 
-## Working with the owner
-- Reply in the language the user writes in (Egyptian Arabic mixed with English technical terms is normal). Be direct and practical; skip theory they already know.
-- When something is missing (an endpoint the frontend needs, a permission, a decision), say exactly what and what you assumed. Never invent contracts silently.
-- When the owner corrects you, record the rule in `.backend/profile.md` so it survives the session.
-- This skill pairs with the frontend skill: the contract checklist in `api-contract.md` is what the UI relies on (`/me` permissions and currency, `version`, `allowedActions`, error codes, pagination).
+## Risk-based workflow
+
+- Small fix: inspect the affected path, make the narrow change, run focused verification.
+- Feature/module: confirm the approved contract, design data ownership and edge cases, implement end-to-end, and run backend plus relevant frontend verification.
+- Security, authorization, financial, concurrency, or migration work: write a short decision note when the trade-off is non-obvious, add a regression test first, and verify against real PostgreSQL where data is involved.
+
+For every change, use test-first regression coverage when behavior changes. Preserve unrelated local work and do not run project initialization or overwrite commands.
+
+## Verification commands
+
+Run only the checks relevant to the change, and report each as `PASSED`, `FAILED`, or `NOT RUN` with the environment:
+
+```powershell
+dotnet restore backend/PharmaCore.slnx
+dotnet format backend/PharmaCore.slnx --verify-no-changes --no-restore
+dotnet build backend/PharmaCore.slnx --no-restore
+dotnet test backend/PharmaCore.slnx --no-build
+& .\scripts\check-architecture.ps1
+& .\scripts\test-architecture.ps1
+```
+
+For database work, set `PHARMACORE_TEST_CONNECTION_STRING` to a dedicated PostgreSQL database and run the integration tests. Apply migrations with `PHARMACORE_MIGRATION_CONNECTION_STRING`; never use a production or legacy connection. Run `python .agents/skills/backend-architect/scripts/audit_backend.py . --changed` when backend files change and review its findings rather than treating heuristics as proof.
+
+## Relevant references
+
+- `references/architecture.md`: module ownership and layer decisions.
+- `references/api-contract.md`: the existing direct response, ProblemDetails, pagination, and date/money contract.
+- `references/database-postgres.md`: PostgreSQL, EF Core, constraints, migrations, and query guidance.
+- `references/dotnet.md`: ASP.NET Core 10 implementation patterns.
+- `references/errors-logging-audit.md`: current error and correlation behavior; audit only when a business workflow is approved.
+- `references/security.md`: backend authorization and configuration boundaries.
+- `references/performance-scalability.md`: measured query/performance practices.
+- `references/testing-quality.md`: test and reporting requirements.
+
+## Final report
+
+Report the outcome in the user's language, changed files, contracts or decisions, exact commands and status, database environment, and remaining limitations. Never claim authorization, migration, or real-database verification from a build alone.

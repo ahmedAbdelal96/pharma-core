@@ -1,32 +1,14 @@
-# دليل نقطة البيع والكاشير وصرف الأدوية (POS & Dispensing)
+# POS and dispensing reference
 
-## 1. طبيعة وسياق الشاشة
-شاشة الكاشير والصرف هي القلب النابض لأي صيدلية. يقف عليها الصيدلي أو الكاشير لساعات ويجب أن تكون سريعة كالبرق، وتعتمد 100% على لوحة المفاتيح والباركود، وتمنع الأخطاء في الصرف.
+This is domain context only. Do not implement POS, cashier, prescription, payment, return, or controlled-medicine workflows without approved requirements and a verified backend contract.
 
----
+When such a workflow is approved, confirm:
 
-## 2. المكونات الأساسية للشاشة
-1. **شريط الحالة العلوي:**
-   - رقم الوردية الحالية واسم الكاشير/الصيدلي.
-   - حالة الاتصال بالخادم وقاعدة البيانات.
-   - زر الفواتير المعلقة مع عداد الفواتير الجاهزة للاسترجاع.
-2. **شريط الإدخال والبحث فائق السرعة:**
-   - حقل إدخال يقبل قراءة قارئ الباركود (Barcode Scanner) أو كتابة اسم الدواء/المادة الفعالة.
-   - التركيز التلقائي الدائم (Auto Focus) على هذا الحقل.
-3. **جدول أصناف الفاتورة الحالية:**
-   - الأعمدة: اسم الدواء، الشكل والتركيز، التشغيلة وتاريخ الصلاحية، الوحدة (علبة / شريط)، الكمية، السعر، الخصم، الإجمالي، زر الحذف.
-   - مؤشرات واضحة بالألوان للصلاحية (FEFO).
-4. **ملخص الفاتورة وإجراءات الإنهاء السريعة:**
-   - إجمالي الفاتورة، الخصم الممنوح، الصافي المطلوب سداده.
-   - خيارات الدفع: نقدية (Cash)، بطاقة / فيزا (Card)، آجل / تأمين (Insurance / Credit).
-   - حقل المبلغ المدفوع وحساب "الباقي" الفوري للكاشير.
-   - زر الصرف الأساسي: `صرف وطباعة [F9]`.
-   - زر تعليق الفاتورة: `تعليق الفاتورة [F6]`.
+- the primary user and speed/keyboard/barcode needs;
+- product, batch, unit, expiry, price, discount, and payment semantics;
+- expiry and controlled-medicine safety rules;
+- immutable posting and approved return/reversal paths;
+- permissions, audit, concurrency, and real API states.
 
----
+The frontend must display backend-authoritative totals and inventory decisions, handle retry/forbidden/conflict states, and test the real flow. Fixed F-key mappings, FEFO selection, payment methods, and expiry thresholds are product decisions, not defaults from this reference.
 
-## 3. قواعد الأمان الإلزامية في الكاشير
-- **حظر صرف المنتهي:** لا يمكن إضافة صنف انتهت صلاحيته بأي حال.
-- **تنبيه وشيك الانتهاء:** يظهر وميض أو شارة تنبيهية برتقالية إذا كانت الصلاحية أقل من 3 أشهر.
-- **تأكيد العلبة والشريط:** عند بيع شريط، يتم خصم 1 شريط تلقائياً وتحديث الرصيد دون الحاجة لتدخل يدوي معقد.
-- **المرتجع الآمن:** المرتجع يتطلب إدخال رقم الفاتورة الأصلية أو اختيار الصنف والكمية وسبب الإرجاع بدقة.

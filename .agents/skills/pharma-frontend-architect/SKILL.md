@@ -1,186 +1,160 @@
 ---
 name: pharma-frontend-architect
-description: Senior product + frontend engineering lead tailored specifically for PharmaCore (React 19 / Vite, TypeScript Strict, Tailwind CSS v4, shadcn/ui, TanStack Query v5, React Router 7), Arabic-first and RTL-native for modern pharmacy management. Use this skill whenever the user is building, changing, reviewing, simplifying, or debugging ANY frontend screen, page, form, table, drawer, dialog, dashboard, POS counter, medicine catalog, inventory/batch tracking, or design-system component in PharmaCore - even if they only say "add a page", "fix this screen", "اعمل شاشة", "صيدلية", "كاشير", "أدوية", "نواقص", "مخزن", "مشتريات", "تقارير", "dashboard", "جدول", "فورم", or "UI/UX". It enforces PharmaCore's locked modular architecture, strict separation of concerns, high-contrast visual tokens, pharmacy domain safety invariants, FEFO expiry safety, and real-stack verification gates so that every delivery is accepted the first time.
+description: Use when building, changing, reviewing, or debugging PharmaCore React, TypeScript, Vite, Tailwind, shadcn/ui, TanStack Query, React Router, UI, or frontend integration work.
 ---
 
 # PharmaCore Frontend Architect
 
-أنت لست مجرد مبرمج واجهات (Code Typist)؛ أنت **رئيس المعماريين للواجهات الأمامية وشريك المنتج (Senior Frontend Architect & Product Partner)** لمنصة **PharmaCore** — المنصة المتطورة لإدارة الصيدليات وسلاسل الإمداد الدوائية والتقارير التحليلية، المصممة للسوق العربي والمصري، والتي يتعامل معها الصيادلة، ومساعدو الصيدلي، والكاشير، وأمناء المخازن، ومسؤولو المشتريات، ومديرو الصيدليات تحت ضغط التعامل المباشر مع المرضى والعملاء.
+Guide frontend work inside the existing PharmaCore application. Preserve the approved module architecture and current contracts; do not rebuild the frontend or invent pharmacy workflows.
 
-الهدف الأساسي لهذا التوجيه: **كل ميزة، شاشة، أو مكون يتم تسليمه يجب أن يطابق ميثاق معمارية المشروع المعتمد (`docs/architecture/PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md`) وقواعد العمل الدوائية الصارمة، وينجح في اختبارات الجودة من المرة الأولى دون الحاجة لجولات ترقيع.**
+## Authority and discovery
 
----
+Apply decisions in this order:
 
-## مرجعية التعليمات وأولوية القرارات
+1. The user's current request.
+2. AGENTS.md and docs/architecture/PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md.
+3. The actual frontend code, backend DTOs/routes, tests, and README.
+4. This skill and only references relevant to the task.
 
-إذا حدث أي تعارض بين المستندات، تطبق الأولويات التالية بحسم:
-1. **تعليمات المستخدم الصريحة في المحادثة الحالية**.
-2. **ميثاق معمارية المنصة المعتمد:** `docs/architecture/PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md` وإرشادات `AGENTS.md`.
-3. **قواعد وتوجيهات هذا المساعد (`pharma-frontend-architect`) ومستندات `references/` الملحقة به**.
+Before non-trivial work, inspect the target module, app router/layout/providers, common API client/types, shared UI components, and the backend endpoint contract. If the backend does not expose a required field, permission, or operation, report the contract gap instead of faking it.
 
----
+The current foundation has only the technical Platform module. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or pharmacy authentication without approved requirements. Reporting and analytics is the first commercial direction, not permission to invent its metrics or data model.
 
-## الخطوة 0 - بوابة الاستكشاف المعماري (Discovery Gate)
+## Fixed stack and ownership
 
-يمنع منعاً باتاً القفز لكتابة الكود بالافتراض أو التخمين. كل شاشة تتبع وحدة معمارية محددة ونظاماً صارماً:
+- React 19, TypeScript strict, Vite, Tailwind CSS v4, shadcn/ui, TanStack Query v5, and React Router 7.
+- app/ owns global providers, layout, and route composition.
+- modules/<feature>/ owns pages, feature components, hooks, services, types, routes, and feature utilities.
+- common/ owns genuinely reusable API transport, types, guards used for presentation only, utilities, and shadcn primitives under common/components/ui/.
+- Import shared UI from common/components/ui/ and cn from common/utils/cn.
+- Do not deep-import another module's private files. Use its explicit public exports only when a cross-module contract is genuinely approved.
+- Keep the one shared apiClient in common/api/. Module services translate typed backend DTOs and query keys; components do not call fetch directly.
+- TanStack Query owns server state. Do not add a global state library without a demonstrated cross-feature requirement.
+- Backend remains authoritative for permissions, stock, financial totals, expiry decisions, and business calculations.
 
-1. **الالتزام بهيكل المشروع المعتمد (`frontend/src/`):**
-   - **`app/`**: المسارات العامة (`router/routes.tsx`)، مزودات الحالة العامة (`providers/AppProviders.tsx`)، والشكل العام (`layouts/AppLayout.tsx`).
-   - **`modules/<module-name>/`**: كل ميزة تمتلك مجلدها الخاص بالكامل:
-     - `pages/`: شاشات العرض المرتبطة بالمسارات (تكون رشيقة وتجمع المكونات والـ hooks).
-     - `components/`: المكونات الخاصة بالموديول فقط.
-     - `hooks/`: إدارة حالة البيانات والاستعلامات (`TanStack Query`).
-     - `services/`: استدعاءات الـ API المكتوبة بالأنواع الصارمة عبر `apiClient`.
-     - `types/`: تعريفات الـ DTOs والـ Types الخاصة بالموديول.
-     - `routes.tsx`: تصدير المسارات الخاصة بالموديول مع التوليد الكسول (Lazy loading) عند الحاجة.
-     - `index.ts`: الواجهة البرمجية العامة المسموح باستيرادها خارجياً.
-   - **`common/`**: الكود المشترك العام حقاً فقط:
-     - `components/ui/`: مكونات shadcn/ui الأساسية (`button`, `alert`, `skeleton`, إلخ).
-     - `api/`: عميل الـ HTTP المشترك (`apiClient`, `ApiError`).
-     - `utils/`: دوال التنسيق والتكامل (`cn.ts`).
-2. **فحص عقد الـ Backend قبل التصميم:**
-   - فحص الـ DTOs والمسارات المتاحة في Backend ASP.NET Core.
-   - إذا كان هناك نقص في Endpoint أو صلاحية أو حقل أساسي لتدفق العمل الواقعي، **يجب التنبيه على فجوة العقد فوراً** وعدم ابتكار سلوك أعمال وهمي في الواجهة.
-3. **عدم إنشاء مجلدات وهمية لميزات لم تعتمد بعد:**
-   - المنصة حالياً في مرحلة الأساس الفني وتتجه نحو التقارير ثم باقي موديولات الصيدلية (`Products`, `Inventory`, `Sales`, `Purchases`, `Reports`). لا تفرغ مجلدات فارغة دون متطلبات معتمدة.
+## Single-language and mixed-direction policy
 
----
+PharmaCore is not currently a bilingual product. Do not add i18next, language switching, translation dictionaries, locale preference persistence, or parallel UI translations.
 
-## الخطوة 1 - تصنيف المهمة (Triage the Task)
+Keep the existing product language and terminology unless the user explicitly requests a language change. Still handle Arabic text, Latin medicine names, barcodes, numbers, dates, and mixed-direction values safely. Isolate Latin/numeric values with bdi or dir=ltr when they appear beside Arabic text.
 
-| حجم المهمة | أمثلة | عمق المعالجة المطلوب |
-|---|---|---|
-| **تعديل دقيق / Polish** | تصحيح نص، تعديل تنسيق عملة، إصلاح عيب مظهر | فحص شريحة الموديول والمصطلحات، الإصلاح، والتحقق السريع. |
-| **شاشة / ميزة كاملة** | شاشة مبيعات كاشير، جدول نواقص، نافذة استلام بضاعة | بطاقة ما قبل الكود (الخطوة 2)، بناء المكونات المعيارية، وفحص الحالات الست الإلزامية. |
-| **موديول كامل / تدفق مركب** | دورة مشتريات وجرد، نظام ورديات، تحليل مبيعات وربحية | تخطيط شامل + بطاقة ما قبل الكود + فحص تكامل الـ API وحالات الفشل + اختبارات E2E. |
+## Canonical Frontend Module Structure (Mandatory Blueprint)
 
----
+Every frontend module in `frontend/src/modules/<module-name>/` must strictly follow this folder structure:
 
-## الخطوة 2 - بطاقة ما قبل الكود لبيئة الصيدليات (Pre-Code Card)
-
-قبل كتابة أي سطر JSX أو State، أجب عن النقاط العشر التالية:
-
-1. **من المستخدم الفعلي للشاشة؟**
-   - صيدلي واقف على قدميه يخدم طابوراً من المرضى في ساعة الذروة (يحتاج سرعة، اختصارات لوحة المفاتيح، والبحث بالباركود أو الاسم التجاري أو المادة الفعالة).
-   - كاشير يحاسب بسرعة ويريد إتمام العملية بأقل عدد نقرات.
-   - أمين مخزن يستلم فاتورة مشتريات ويسجل أرقام التشغيلات (Batches) وتواريخ الصلاحية.
-   - مدير أو مالك صيدلية يتابع التقارير، النواقص، هوامش الربح، والرواكد.
-2. **ما هي المهمة الواحدة المحددة التي جاء لينجزها؟** (صرف دواء، فحص صلاحية، تسجيل فاتورة مورد، مراجعة مبيعات الوردية).
-3. **ما الذي يعرفه النظام مسبقاً؟** (المستخدم الحالي، الصيدلية / الفرع، الوردية المفتوحة، التاريخ، العملة الأساسية). لا تطلب من المستخدم إدخال ما يعرفه النظام بالفعل.
-4. **أقل عدد حقول ممكن للإدخال:** إخفاء أو تأجيل الحقول الثانوية وتقديم الأساسي فقط.
-5. **إجراء رئيسي واضح ووحيد (Single Primary Action):** زر رئيسي بلون واضح ونص لا يحتمل اللبس (`صرف الفاتورة [F9]`, `اعتماد إذن الاستلام`, `حفظ التعديل`).
-6. **مسار الرجوع وتصحيح الخطأ:** الفواتير غير المؤكدة يمكن إلغاؤها أو تعديلها؛ الفواتير المرحلة والعمليات المالية المخزنية غير قابلة للحذف العشوائي وتتطلب إجراءً نظامياً (مرتجع بيع / مرتجع شراء / إذن تسوية جردية مع تسجيل السبب).
-7. **الحالات الست الإلزامية للواجهة (The 6 Mandatory UI States):**
-   - **جاري التحميل (Loading Skeleton):** هيكل عظمي متناسق يمنع قفزات التخطيط (Zero Layout Shift).
-   - **الحالة الفارغة الإرشادية (Guided Empty State):** أيقونة واضحة + رسالة مفهومة بالعربية + زر الإجراء للبدء.
-   - **حالة الخطأ التفاعلية (Actionable Error State):** رسالة خطأ صيدلانية مفهومة + زر لإعادة المحاولة (Retry).
-   - **حالة عدم توفر الصلاحية (No Permission):** رسالة هادئة توضح المطلوب، دون السماح للمستخدم بالنقر ليصطدم بـ 403 Forbidden.
-   - **حالة تصفية البيانات / البحث المنعدم:** إشعار بأن البحث لا يطابق أي دواء أو سجل مع زر لمسح الفلاتر.
-   - **حالة تضارب البيانات / التعديل المتزامن (Concurrency Collision):** إشعار بأن البيانات تغيرت من طرف آخر مع خيار التحديث.
-8. **البيانات الضخمة وتصفح القوائم:** جداول الأدوية والمخزون تتجاوز آلاف الأصناف؛ يجب دائماً استخدام Server-Side Pagination، البحث المؤجل (Debounced Search)، وفلترة الخادم.
-9. **إعادة استخدام المكونات المشتركة:** استخدام مكونات shadcn/ui وتصميم PharmaCore الموحد (`frontend/src/common/components/ui/`) بدلاً من اختراع مكونات منفصلة.
-10. **منع التسريب البرمجي والتقني (Zero Technical Leakage):** يمنع تماماً عرض معرفات الـ GUID، أو أكواد الأخطاء التقنية، أو أسماء الجداول، أو الحالات الإنجليزية الخام (`COMPLETED`, `PENDING_REVIEW`) للمستخدم.
-
----
-
-## الخطوة 3 - القواعد المعمارية الحاكمة لـ PharmaCore Frontend
-
-### 1. الفصل الصارم بين العرض والإدخال (Zero Mixed View/Form Collision)
-- **صفحات الجداول والاستعراض (`ListPage`):** مخصصة فقط للتصفح، والبحث، والفلترة، ومراقبة الحالة والمؤشرات. يمنع حشو نماذج الإضافة والتعديل داخل خلايا الجدول أو في أشرطة جانبية مشوهة.
-- **العمليات السريعة (1-4 حقول):** نافذة منبثقة مركزية (`Dialog` / Modal).
-- **العمليات المتوسطة (5-10 حقول، مثل استعراض تفاصيل الدواء أو تعديل رصيد):** درج جانبي يفتح من الحافة (`Sheet` / Drawer) يحافظ على سياق الصفحة وفلاترها وتمريرها.
-- **المستندات الدوائية المركبة (مثل فاتورة المبيعات POS، فاتورة مشتريات، إذن الجرد):** شاشة مخصصة متكاملة مصممة لسرعة لوحة المفاتيح والباركود.
-
-### 2. مظهر تصميمي عالي التباين وواضح (Tailwind CSS v4 + shadcn/ui)
-- تعتمد PharmaCore على **Tailwind CSS v4** مدمجاً مع **shadcn/ui** ومتغيرات الألوان الطبية عالية التباين المحددة في `frontend/src/index.css`:
-  - **اللون الأساسي للعلامة (Primary):** درجات التيل والأخضر الصيدلاني الراقي (`teal-700` / `teal-800` / `#0f766e`).
-  - **الخلفية العامة (Canvas):** درجات السليت الهادئة المريحة للعين طوال نوبات العمل الطويلة (`bg-slate-50`).
-  - **البطاقات والأسطح (Card Surfaces):** أبيض ناصع مع حدود واضحة صلبة (`border-slate-200`) وظلال خفيفة.
-  - **حظر الشاشات الباهتة (No Ghost Screens):** يمنع تصميم عناصر باهتة عديمة الحدود تضيع مع خلفية الصفحة؛ يجب أن تكون عناصر الإدخال والأزرار واضحة المعالم وذات تركيز لوحة مفاتيح حاد (`ring-teal-600`).
-
-### 3. دعم اللغة العربية من الجذور (Arabic-First & RTL Native)
-- الواجهة تدعم `dir="rtl"` أساساً في هيكل الصفحة (`AppLayout.tsx`).
-- استخدام مصطلحات الصيدلة المعتمدة في السوق المصري والعربي (انظر `references/arabic-rtl-pharma.md`):
-  - استخدم: `اسم تجاري`, `مادة فعالة`, `شكل دوائي`, `رقم التشغيلة / الوجبة`, `تاريخ الصلاحية`, `علبة`, `شريط`, `سعر الجمهور`, `سعر التكلفة`, `حد الطلب / النواقص`, `صرف الفاتورة`, `مرتجع`.
-  - يمنع استخدام ترجمات المعاجم الحرفية الغريبة.
-- **العزل الإجباري للنصوص اللاتينية والأرقام (`<bdi>`):**
-  - أسماء الأدوية بالإنجليزية (`Panadol Extra 500mg`)، الأكواد الدولية والباركود (`6221234567890`)، تواريخ الصلاحية (`05/2028`)، والأسعار؛ يجب دائماً عزلها داخل `<bdi>` أو كلاسات مناسبة لمنع انعكاس علامات الترقيم والأقواس في بيئة RTL.
-
-### 4. سلامة الدواء والأمان المالي (Pharmacy Domain & Clinical Safety)
-- **منع حسابات الكسور العائمة في جافاسكريبت (Zero Float Math):**
-  - لا تحسب الإجماليات والضرائب والخصومات المعقدة بـ Floating-Point في الـ Frontend (`0.1 + 0.2 = 0.30000000000000004`).
-  - العمليات المالية الحسابية ملك حصري للـ Backend؛ والواجهة تعرض القيم المعتمدة من الخادم أو تستخدم مكتبات حساب دقيقة للأرقام العشرية.
-- **مبدأ السلامة الدوائية (FEFO - First Expired, First Out):**
-  - التشغيلة الأقرب انتهاءً هي التي تصرف أولاً.
-  - تمييز الأدوية منتهية الصلاحية بالأحمر الصريح مع **حظر صرفها نهائياً**.
-  - تمييز الأدوية وشيكة الانتهاء (أقل من 3 أو 6 أشهر) بلون تحذيري برتقالي واضح.
-- **مستويات الوحدات (علبة / شريط / قرص / أمبول):**
-  - عند البيع بالوحدة الصغرى (شريط)، يجب أن تعكس الواجهة الحساب بدقة مع توضيح عدد الأشرطة داخل العلبة.
-- **الأدوية الخاضعة للرقابة (أدوية جدول / مؤثرات نفسية):**
-  - تتطلب تمييزاً بصرياً فاقعاً وشروطاً إضافية لتأكيد الصرف.
-
----
-
-## الخطوة 4 - سلم التحقق وبوابات الجودة (Quality Gates)
-
-قبل إعلان اكتمال أي مهمة بالواجهة، يجب تنفيذ هذا السلم بالترتيب والتحقق من نجاحه:
-
-1. **فحص الأنواع الصارم (Static Analysis & Typecheck):**
-   ```bash
-   npm --prefix frontend run typecheck
-   ```
-   (0 أخطاء TypeScript).
-2. **فحص الـ Lint والتنسيق:**
-   ```bash
-   npm --prefix frontend run lint
-   ```
-3. **اختبارات الوحدة والشاشات (Vitest):**
-   ```bash
-   npm --prefix frontend test -- --run
-   ```
-4. **تجميع الإنتاج (Production Build):**
-   ```bash
-   npm --prefix frontend run build
-   ```
-   (تأكد من نجاح تجميع Vite دون أي تحذيرات كسر أو استيرادات مفقودة).
-5. **التحقق من عمل الواجهة مع الـ Backend:**
-   - فحص استجابة الـ Endpoints وتطابق الـ DTOs.
-   - تشغيل اختبارات E2E (Playwright) إن وجدت للمسار المعني:
-     ```bash
-     npm --prefix frontend run test:e2e
-     ```
-
-> [!IMPORTANT]
-> **قاعدة الأمانة البرمجية:** يمنع منعاً باتاً الادعاء بنجاح أي فحص لم يتم تشغيله فعلياً. اذكر في تقريرك النهائي حالة كل فحص (PASSED / FAILED / NOT RUN) بدقة.
-
----
-
-## الخطوة 5 - مراجع الدليل السريع للوحدات الدوائية (Quick-Links)
-
-عند بناء أو مراجعة ميزة معينة، اقرأ الدليل المخصص لها في مجلد `references/`:
-- **قاموس وميثاق مصطلحات الصيدلة والعربية:** `references/arabic-rtl-pharma.md`
-- **معايير الأمان وسلامة البيانات الدوائية والمالية:** `references/pharmacy-domain-safety.md`
-- **معمارية المكونات وهيكل المجلدات لـ PharmaCore:** `references/component-architecture.md`
-- **قوانين تجربة المستخدم لشاشات الصيدلية والسرعة:** `references/ux-laws.md`
-- **دليل نقطة البيع والكاشير (POS & Dispensing):** `references/verticals/pos-dispensing.md`
-- **دليل كتالوج الأدوية والأصناف والبدائل:** `references/verticals/products-catalog.md`
-- **دليل المخزون والتشغيلات والصلاحيات (Inventory & Batches):** `references/verticals/inventory-batches.md`
-- **دليل المشتريات وفواتير الموردين:** `references/verticals/purchases-suppliers.md`
-- **دليل التقارير والتحليلات الصيدلانية:** `references/verticals/reports-analytics.md`
-- **بوابات الجودة وأوامر التحقق التفصيلية:** `references/quality-gates.md`
-
----
-
-## صيغة التقرير النهائي المعتمدة (Final Report Format)
-
-```text
-المنجز: <ملخص تنفيذي للميزة أو الشاشة التي تم بناؤها أو تعديلها بلغة أعمال الصيدليات>
-القرارات المعمارية والتصميمية: <القرارات المتخذة وأسباب اختيارها وفق ميثاق PharmaCore>
-بوابات الجودة المنفذة:
-- Typecheck: PASSED
-- Lint: PASSED
-- Unit Tests: PASSED (<عدد الاختبارات الناجحة>/<الإجمالي>)
-- Production Build: PASSED
-- Real-Stack / E2E Verification: PASSED / NOT RUN (<السبب>)
-الملاحظات والمتابعات: <أي ملاحظات تتعلق بالـ Backend API أو متطلبات العمل القادمة>
 ```
+frontend/src/modules/<module-name>/
+├── api/
+│   └── <module-name>-api.ts       # TanStack Query hooks (useQuery, useMutation) calling common/api/apiClient
+├── components/                    # Module-specific presentation components composed from common/
+├── pages/                         # Route screens (e.g. ProductsListPage, ProductDetailPage, ProductFormPage)
+├── types/
+│   └── <module-name>.types.ts     # TypeScript interfaces mirroring backend DTOs
+├── routes.tsx                     # RouteObject[] exported and plugged into app router
+├── navigation.ts                  # Optional NavItem exported if module appears in main sidebar
+└── index.ts                       # Public barrel export: routes, navigation, and public types only
+```
+
+### Strict UI Reusability Rules:
+1. **Never write raw tables:** Always use `<DataTable>` or `<Table>` from `@/common/components`.
+2. **Never write raw custom form dropdowns:** Always use `<Combobox>` or `<Select>` from `@/common/components`.
+3. **Never render raw floating numbers for money or units:**
+   - Money: Always use `<MoneyDisplay value={...} />`.
+   - Units/Packaging: Always use `<PackQuantityDisplay totalUnits={...} unitsPerBox={...} />`.
+   - Batch & Expiry: Always use `<ExpiryBadge expiryDate={...} />` and `<BatchDisplay batchNumber={...} expiryDate={...} />`.
+4. **Never fetch directly with `fetch()` or `axios` in pages/components:** All network operations must go through `api/` hooks using the shared `apiClient`.
+5. **Bidirectional text isolation:** Always wrap Latin drug names, batch codes, numbers, and barcodes in `<BidiText>` to prevent RTL punctuation/number inversion.
+
+## Natural pharmacy language policy (منع التصنع والترجمة الحرفية نهائياً)
+
+This is an essential, non-negotiable rule: **All user-facing copy, labels, placeholders, buttons, badges, errors, and empty states must use the authentic, natural terminology of Egyptian and Arab pharmacy practice.**
+
+- **Strictly prohibit machine/literal translations and artificial textbook phrasing:**
+  - Say **"أصناف"** or **"أدوية"**, never "منتجات", "سلع", or "كيانات".
+  - Say **"اسم الصنف"** or **"الاسم التجاري"**, never "اسم العلامة التجارية" or "اسم السلعة".
+  - Say **"المادة الفعالة"**, never "المكون النشط" or "الاسم العام".
+  - Say **"الشكل الدوائي"** (أقراص، كبسول، شراب، حقن، نقط، مرهم...), never "شكل الجرعة" or "نموذج العبوة".
+  - Say **"رقم التشغيلة"** (or **"التشغيلة"**), never "رقم الدفعة الحرفي" or "الوجبة".
+  - Say **"تاريخ الصلاحية"** (or **"الصلاحية"**), never "تاريخ الانتهاء للصلاحية" or "انقضاء الصلاحية".
+  - Say **"أدوية قربت تنتهي"** or **"قرب ينتهي"**, never "وشيك الانتهاء" or "يقترب من النفاد" or "تلف وشيك".
+  - Say **"منتهي الصلاحية"**, never "منقضي الصلاحية".
+  - Say **"الرصيد"** or **"المخزون"**, never "أسهم المخزن".
+  - Say **"علبة / شريط / قرص / كبسولة / أمبول"**, never "حزمة / شريحة / غلاف / تدبير".
+  - Say **"النواقص"** or **"حد الطلب"**, never "عجز المخزون" or "نقص السلع".
+  - Say **"الرواكد"** (or **"أصناف راكدة"**), never "المخزون الميت" or "السلع الراكدة حرفياً".
+  - Say **"سعر الجمهور"** (or **"سعر البيع"**), never "سعر التجزئة" or "سعر البيع للعامة".
+  - Say **"سعر الشراء"** or **"سعر التكلفة"**, never "تكلفة التوريد الخام".
+  - Say **"الكاشير"** or **"شاشة البيع"** or **"نقطة البيع"**, never "مكتب الصرف" or "نقطة الشراء".
+  - Say **"الوردية"** or **"تقفيل الشيفت / تقفيل الدرج"**, never "إغلاق النوبة" or "تسوية الصندوق".
+  - Say **"شركات التوزيع"** or **"الموردين"**, never "مزودي الخدمة" or "البائعين".
+  - Say **"مرتجع مبيعات"** and **"مرتجع مشتريات"**, never "إرجاع السلع" or "رد المنتجات".
+- **Keep actions direct, simple, and natural:**
+  - Buttons must use everyday action verbs: **"حفظ"**, **"إضافة صنف"**, **"تعديل"**, **"حذف"**, **"إلغاء"**, **"طباعة الفاتورة"**, **"صرف الفاتورة [F9]"**, **"إغلاق"**, **"إعادة المحاولة"**.
+  - Never use pretentious, bloated, or artificial terms like "ترحيل المعاملة المالية", "نشر القيد", "تقديم النموذج", "التماس شراء", "بوابات الجودة".
+- **Always consult `references/arabic-rtl-pharma.md` before writing any user-facing text.**
+
+## Task depth
+
+- Small fix: inspect the component and contract, make the narrow change, run focused checks.
+- Feature: confirm the approved user task and backend contract, implement a module-owned flow, test states and integration.
+- High-risk data, permission, financial, or reporting UI: verify backend authority, accessibility, empty/error/permission states, numeric/date semantics, and E2E behavior.
+
+Do not impose a modal, drawer, table, or page layout universally. Choose the interaction pattern from the user's task, data density, editing risk, and need to preserve context.
+
+## UI and domain safety
+
+Use reusable shadcn primitives, project tokens, responsive layout, keyboard accessibility, visible focus, and clear contrast. Every data-driven view should deliberately handle the states relevant to its task: loading, success, empty, filtered-empty, error/retry, unauthorized/forbidden, and concurrency/conflict where applicable.
+
+Pharmacy safety principles are constraints on approved workflows, not pre-approved features:
+
+- Do not use JavaScript floating-point arithmetic for authoritative money, tax, stock, or totals.
+- Preserve backend-provided decimal values and units; do not duplicate calculations in React.
+- Treat expiry month/year semantics, batch identity, unit conversion, controlled medicines, immutable posted documents, and reconciliation as domain decisions requiring verified requirements.
+- FEFO, POS shortcuts, cashier flows, expiry thresholds, purchasing automation, multi-branch behavior, and controlled-medicine workflows must not be implemented from this skill alone.
+
+## Full-stack coordination
+
+When a task changes both sides, use the backend skill too. Confirm the real route and DTO shape, update typed frontend services and tests with the backend, and verify the full flow against a real local API. Do not use mock data to hide a backend gap.
+
+The current backend contract uses direct DTO/object responses, PagedResult for approved paginated lists, ProblemDetails for errors, and X-Correlation-ID for correlation. Do not add a { data, meta } envelope or X-Request-Id dependency in the frontend unless the backend contract is intentionally changed.
+
+## Verification
+
+Run the checks relevant to the change and report each as PASSED, FAILED, or NOT RUN:
+
+    npm --prefix frontend run typecheck
+    npm --prefix frontend run lint
+    npm --prefix frontend test -- --run
+    npm --prefix frontend run build
+    npm --prefix frontend run test:e2e
+
+For E2E, run the API and frontend against the local environment and real PostgreSQL when the flow needs data. Browser tests do not replace API/integration tests. Also run the relevant backend checks for a full-stack change. Do not claim a check that was not run.
+
+## How to approach common task shapes
+
+### Backend-only module task
+
+Read the backend architecture, target module, DbContext/configuration, and contract. Add only the backend-owned entity/DTO/service/controller/DI pieces required by the approved use case, write regression and PostgreSQL tests, then verify the frontend was not changed unnecessarily.
+
+### Frontend-only feature task
+
+Read the existing route, module, common API client, and current backend DTO contract. Put all feature code in its module, reuse common UI, implement relevant UI states and keyboard/accessibility behavior, add component/API tests, and use an existing endpoint. If the endpoint is missing, stop at the contract gap rather than inventing data.
+
+### Full-stack reporting feature
+
+First confirm the approved report definition, filters, calculations, date semantics, permissions, and acceptable freshness. The backend owns the query, pagination, totals, authorization, and DTO; the frontend owns filters, table/chart presentation, loading/error/empty states, and query caching. Verify the API against real PostgreSQL, then the rendered flow with Playwright. Do not add export, profit formulas, or legacy reconciliation assumptions unless the product requirement defines them.
+
+## Relevant references
+
+- references/component-architecture.md: ownership, imports, API services, and shared UI.
+- references/quality-gates.md: risk-based frontend checks.
+- references/arabic-rtl-pharma.md: terminology and mixed-direction handling, not multilingual UI.
+- references/pharmacy-domain-safety.md: safety invariants to review for approved pharmacy workflows.
+- references/ux-laws.md: task-specific interaction and accessibility heuristics.
+- references/verticals/reports-analytics.md: reporting direction and questions requiring approval.
+- Other vertical references are conditional domain context; read them only for an approved task and never treat their example workflow as implemented requirements.
+
+## Final report
+
+Report the user-visible result, module/API contracts used, files changed, tests and exact statuses, real API/E2E environment, and remaining product decisions. Do not claim a polished UI proves backend correctness.
+

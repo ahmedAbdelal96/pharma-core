@@ -1,43 +1,85 @@
-import { Activity, Languages, ShieldCheck } from 'lucide-react'
-import { NavLink, Outlet } from 'react-router-dom'
-import { Button } from '@/common/components/ui/button'
+import { useState, useEffect } from 'react'
+import { Outlet } from 'react-router-dom'
+import { TopBar } from './TopBar'
+import { Sidebar } from './Sidebar'
+import { X } from 'lucide-react'
 
 export function AppLayout() {
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pharma_sidebar_collapsed') === 'true'
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('pharma_sidebar_collapsed', String(sidebarCollapsed))
+    } catch {
+      // Storage unavailable or disabled
+    }
+  }, [sidebarCollapsed])
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-950" dir="rtl">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-5 py-4 sm:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
-              <Activity aria-hidden="true" className="size-5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold tracking-wide text-teal-800">PharmaCore</p>
-              <p className="text-xs text-slate-500">Pharmacy platform foundation</p>
+    <div className="min-h-screen bg-slate-50 text-slate-950 flex flex-col" dir="rtl">
+      {/* Sticky TopBar with Desktop Collapse Toggle & Mobile Trigger */}
+      <TopBar
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+        onToggleMobileSidebar={() => setMobileSidebarOpen(true)}
+      />
+
+      {/* Main Container: Sidebar + Content */}
+      <div className="flex flex-1 overflow-hidden">
+        {/* Desktop Sidebar (RTL: on the right side) with collapse support */}
+        <div className="hidden lg:block shrink-0">
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+            className="sticky top-14 h-[calc(100vh-3.5rem)]"
+          />
+        </div>
+
+        {/* Mobile Sidebar Overlay Drawer */}
+        {mobileSidebarOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
+            {/* Backdrop */}
+            <div
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity animate-in fade-in"
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+
+            {/* Sidebar drawer content */}
+            <div className="relative flex w-72 max-w-[85vw] flex-1 flex-col bg-white shadow-2xl animate-in slide-in-from-right duration-200">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <span className="text-sm font-bold text-slate-900">القائمة الرئيسية</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  aria-label="إغلاق القائمة"
+                >
+                  <X className="size-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto">
+                <Sidebar
+                  collapsed={false}
+                  onItemClick={() => setMobileSidebarOpen(false)}
+                  className="w-full border-none shadow-none"
+                />
+              </div>
             </div>
           </div>
-          <nav aria-label="Primary navigation" className="flex items-center gap-2">
-            <NavLink
-              to="/platform"
-              className={({ isActive }) => `rounded-md px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-teal-50 text-teal-800' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'}`}
-            >
-              Platform status
-            </NavLink>
-            <Button variant="ghost" size="icon" aria-label="Arabic interface readiness">
-              <Languages aria-hidden="true" />
-            </Button>
-          </nav>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
-        <Outlet />
-      </main>
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-2 px-5 py-4 text-xs text-slate-500 sm:px-8">
-          <ShieldCheck aria-hidden="true" className="size-4 text-teal-700" />
-          Technical foundation mode · No pharmacy business data loaded
-        </div>
-      </footer>
+        )}
+
+        {/* Content Area */}
+        <main className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+          <Outlet />
+        </main>
+      </div>
     </div>
   )
 }

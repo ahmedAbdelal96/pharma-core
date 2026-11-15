@@ -1,25 +1,15 @@
-# دليل المخزون والتشغيلات والصلاحيات (Inventory, Batches & Expiry)
+# Inventory, batches, and expiry reference
 
-## 1. نموذج المخزون القائم على التشغيلات (Batch-Tracked Inventory)
-في الصيدليات، لا يوجد رصيد مطلق للصنف دون تفصيل التشغيلات؛ كل كمية موجودة في الصيدلية تتبع تشغيلة (Batch) محددة ولها تاريخ صلاحية وسعر شراء وسعر بيع.
+This is safety context only. Do not create inventory tables, expiry thresholds, reorder automation, or adjustment workflows without approved requirements.
 
-```text
-الصنف: Augmentin 1g (أقراص)
-├── تشغيلة: 24A01 | انتهاء: 08/2026 | سعر: 99.00 ج.م | الرصيد: 12 علبة و 1 شريط
-└── تشغيلة: 25C14 | انتهاء: 03/2027 | سعر: 110.00 ج.م | الرصيد: 25 علبة
-```
+When inventory is approved, confirm:
 
----
+- whether stock is batch-tracked;
+- month/year versus date-only expiry semantics;
+- box/strip/unit conversion and rounding rules;
+- expired, near-expiry, shortage, and slow-moving definitions;
+- count, adjustment, approval, concurrency, and audit behavior;
+- permissions and the authoritative source of quantities.
 
-## 2. مستويات التنبيه وإدارة الصلاحيات
-1. **لوحة معلومات الصلاحيات (Expiry Dashboard):**
-   - **منتهي الصلاحية (Expired):** يتطلب سحب فوري من الرف وعمل إذن تسوية أو إرجاع للمورد.
-   - **وشيك الانتهاء (1-3 أشهر):** يظهر في صدارة شاشة المبيعات والأولويات مع علامة تحذيرية.
-   - **متوسط الصلاحية (3-6 أشهر):** يوضع في خطط التوزيع والتخفيض أو التنسيق مع الأطباء.
-2. **حد الطلب ونواقص الصيدلية (Shortages & Reorder Point):**
-   - كل صنف له حد أدنى للرصيد (Safety Stock / Reorder Point).
-   - جدول النواقص يجمع تلقائياً كل صنف وصل رصيده إلى الحد الأدنى أو الصفر، مع زر بنقرة واحدة لتحويله إلى مسودة طلبية شراء للمورد.
-3. **الجرد الفعلي وتصحيح الأرصدة (Stock Count & Adjustments):**
-   - إمكانية عمل جرد دوري (كلي أو جزئي لأقسام معينة كالرفوف أو أدوية الثلاجة).
-   - تسجيل الرصيد الفعلي ومقارنته بالرصيد الدفتري وحساب الفروقات والعجز والزيادة.
-   - التعديل الجردي يتطلب تسجيل سبب إلزامي واعتماد الصيدلي المسؤول.
+The UI should show batch and expiry context returned by the backend and never calculate authoritative stock or silently infer a threshold.
+

@@ -1,56 +1,20 @@
-# بوابات الجودة وسلم التحقق في PharmaCore Frontend
+# PharmaCore frontend quality gates
 
-> **قاعدة حتمية:**  
-> يمنع منعاً باتاً الإبلاغ عن اكتمال أي مهمة بالواجهة قبل تشغيل سلم التحقق الفعلي بالكامل.  
-> لا تدّعِ أبداً أن فحصاً قد نجح إذا لم تقم بتنفيذه فعلياً في الطرفية.
+Use a risk-based set of checks. Always run the checks relevant to the files changed; run the complete ladder for a feature or full-stack flow.
 
----
+    npm --prefix frontend run typecheck
+    npm --prefix frontend run lint
+    npm --prefix frontend test -- --run
+    npm --prefix frontend run build
+    npm --prefix frontend run test:e2e
 
-## 1. سلم التحقق الإلزامي (The Verification Ladder)
+## Interpretation
 
-قبل تقديم أي كود للمستخدم، قم بتشغيل الأوامر التالية بالترتيب:
+- Typecheck proves the TypeScript graph is valid; it does not prove API behavior.
+- Lint catches project style and import issues; it does not prove architecture boundaries alone.
+- Vitest covers component and API-client behavior. Add a regression test for changed behavior.
+- The production build proves Vite can resolve and bundle the current app.
+- Playwright verifies a user-visible route against a running local API/frontend. It does not replace real PostgreSQL integration tests.
 
-### البوابة 1: فحص الأنواع الصارم (TypeScript Strict Typecheck)
-```bash
-npm --prefix frontend run typecheck
-```
-- **معيار النجاح:** صفر أخطاء (`0 errors`).
-- يمنع استخدام `any` غير المبررة أو تجاهل أخطاء التايب سكريبت بـ `@ts-ignore`.
+For a full-stack change, also run the backend format/build/unit/integration/architecture checks. If PostgreSQL or the API is unavailable, mark the relevant check NOT RUN and explain why. Never convert a skipped test into PASS.
 
-### البوابة 2: فحص الـ Lint والتنسيق المعماري
-```bash
-npm --prefix frontend run lint
-```
-- **معيار النجاح:** اجتياز الفحص دون أي تحذيرات كسر أو استيرادات غير مستخدمة.
-
-### البوابة 3: اختبارات الوحدة والمكونات (Vitest)
-```bash
-npm --prefix frontend test -- --run
-```
-- **معيار النجاح:** نجاح 100% من اختبارات المكونات والـ API clients والـ Hooks دون أي فشل.
-
-### البوابة 4: تجميع حزمة الإنتاج (Vite Production Build)
-```bash
-npm --prefix frontend run build
-```
-- **معيار النجاح:** خروج أمر البناء برمز `0` وتوليد ملفات `dist/` بنجاح دون أخطاء في الـ CSS أو الاستيرادات الناقصة.
-
-### البوابة 5: اختبارات تدفق المستخدم الحقيقية (Playwright E2E)
-```bash
-npm --prefix frontend run test:e2e
-```
-- عند توفر سيناريوهات E2E للمسار المنفذ واكتمال تشغيل خادم الـ API المحلي وقاعدة بيانات PostgreSQL.
-
----
-
-## 2. جدول الإبلاغ عن بوابات الجودة (Quality Gates Table)
-
-في ردك النهائي على المستخدم، يجب إدراج هذا الجدول بدقة:
-
-| البوابة | الأمر المنفذ | الحالة | التفاصيل |
-|:---|:---|:---|:---|
-| **TypeScript Typecheck** | `npm --prefix frontend run typecheck` | PASSED / FAILED | 0 errors |
-| **Lint & Formatting** | `npm --prefix frontend run lint` | PASSED / FAILED | نظيف تماماً |
-| **Unit & Component Tests** | `npm --prefix frontend test -- --run` | PASSED / FAILED | X passed / X total |
-| **Vite Production Build** | `npm --prefix frontend run build` | PASSED / FAILED | Build exit code 0 |
-| **Playwright E2E** | `npm --prefix frontend run test:e2e` | PASSED / NOT RUN | توضيح السبب إن لم يعمل |

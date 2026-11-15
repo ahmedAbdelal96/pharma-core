@@ -1,38 +1,8 @@
-# دليل كتالوج الأدوية والأصناف والبدائل (Products & Medicines Catalog)
+# Products and medicines catalog reference
 
-## 1. بطاقة تعريف الدواء والبيانات الأساسية
-في نظام PharmaCore، لا يعامل الدواء كسلعة عادية، بل يمتلك خواص صيدلانية متخصصة:
+This is domain vocabulary and data context, not an approved schema.
 
-1. **الاسم التجاري (Trade Name):** الاسم الشائع في السوق (عربي وإنجليزي).
-2. **المادة الفعالة (Active Ingredient / Generic):** المكون الكيميائي العلاجي (مع إمكانية وجود أكثر من مادة فعالة في الدواء المركب).
-3. **التركيز (Strength):** مثل `500 mg`، `1 g`، `200 mg / 5 ml`.
-4. **الشكل الدوائي (Dosage Form):**
-   - أقراص (Tablets)
-   - كبسولات (Capsules)
-   - شراب / معلق (Syrup / Suspension)
-   - أمبولات / فيال للحقن (Ampoules / Vials)
-   - مرهم / كريم / جل (Ointment / Cream / Gel)
-   - نقط عين / أذن / أنف (Drops)
-   - أكياس فوار (Sachets)
-   - بخاخ / استنشاق (Inhaler / Spray)
-   - لبوس / تحاميل (Suppositories)
-5. **معامل التعبئة والتجزئة (Packaging Units):**
-   - العلبة تحتوي على كم شريط؟ (مثال: علبة بها 3 أشرطة، أو علبة بها 5 أمبولات).
-   - هل يقبل التجزئة والبيع بالشريط / القرص؟ (نعم / لا).
-6. **الباركود الدولي والأكواد المحلية:**
-   - باركود العلبة (Pack Barcode).
-   - باركود الشريط الداخلي (إن وجد).
-7. **الشركة المصنعة والموزع:** اسم الشركة المنتجة (Pharma Company).
-8. **التصنيف القانوني والرقابي:**
-   - عادي (OTC)
-   - يستلزم وصفة طبية (Prescription Only - Rx)
-   - جدول ومؤثرات عقلية (Controlled / Scheduled Drug)
-9. **مكان التخزين (Location / Shelf):**
-   - رقم الرف أو الدرج (مثل: `رف أ-3` أو `ثلاجة الأدوية`).
+An approved catalog may need explicit definitions for trade name, active ingredients, strength, dosage form, packaging units, barcode, manufacturer, legal classification, and storage location. Confirm which fields are required, nullable, searchable, and authoritative before designing DTOs or UI.
 
----
+Equivalents usually share active ingredient, strength, and dosage form; therapeutic alternatives are a separate business concept. Do not implement equivalence, substitution, pricing, or controlled-drug behavior without verified pharmacy requirements and backend contracts.
 
-## 2. البدائل والمثائل (Equivalents & Alternatives)
-- **المثيل (Equivalent):** دواء يحتوي على **نفس المادة الفعالة ونفس التركيز ونفس الشكل الدوائي** ولكن من شركة مصنعة أخرى (بديل مباشر).
-- **البديل العلاجي (Alternative):** دواء يؤدي نفس الغرض الطبي بمادة فعالة مختلفة من نفس العائلة العلاجية.
-- تعرض شاشة تفاصيل الدواء شبكة فورية بالمثائل المتوفرة حالياً في رصيد الصيدلية وأسعارها.

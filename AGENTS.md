@@ -14,8 +14,67 @@ The contract governs module ownership, dependency direction, the single ASP.NET 
 - Keep `Common` genuinely cross-cutting. Do not add generic base services, generic repositories, mediator/CQRS, queues, Redis, or microservices without an approved and measured need.
 - Add one `DependencyInjection.cs` registration entry point per implemented module and keep `Program.cs` a short composition root.
 - Keep frontend route/page/component/hook/service/type ownership inside modules; share only genuinely reusable code in `common/`.
+- All frontend user-facing copy, labels, and microcopy must use authentic, natural Egyptian/Arab pharmacy terminology (e.g., أصناف, نواقص, رواكد, سعر الجمهور, سعر الشراء, علبة/شريط, تاريخ الصلاحية, رقم التشغيلة, تقفيل الوردية, شركات التوزيع) and strictly avoid artificial, ERP, or machine-translated phrasing.
 - PostgreSQL is the application source of truth. Do not use EF Core InMemory as a substitute for integration tests.
 - Never connect development code to the live legacy pharmacy database. Never commit `.bak` files, real pharmacy data, passwords, tokens, or production connection strings.
 - Run the relevant backend and frontend checks before claiming a change is complete, and report anything not executed.
 
 The current foundation intentionally contains only the approved technical `Platform` module. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and pharmacy-specific authentication workflows require separate approved requirements.
+
+## Canonical Module Blueprint (Strict Uniform Architecture)
+
+Every future module in PharmaCore MUST adhere strictly to the following unified structure. No agent is permitted to improvise an alternate layout, write ad-hoc UI primitives, or place business logic in controllers.
+
+### 1. Frontend Canonical Module Structure (`frontend/src/modules/<module-name>/`)
+```
+frontend/src/modules/<module-name>/
+├── api/
+│   └── <module-name>-api.ts       # TanStack Query hooks & typed API calls (using common/api/api-client)
+├── components/                    # Module-specific presentation components composed from common/
+├── pages/                         # Route-level screens (ListPage, FormPage, DetailDrawer)
+├── types/
+│   └── <module-name>.types.ts     # TypeScript interfaces mirroring backend DTOs & domain models
+├── routes.tsx                     # RouteObject[] definition registered in app router
+├── navigation.ts                  # Module navigation registration item (if top-level in sidebar)
+└── index.ts                       # Public barrel export (routes, navigation, public contracts only)
+```
+- **Strict UI Reuse Policy:** All module screens and components MUST be composed from the shared design system in `@/common/components`:
+  - Tables & Lists: `<DataTable>`, `<FilterBar>`, `<SearchField>`, `<Pagination>`, `<EmptyState>`, `<ErrorState>`.
+  - Forms: `<FormField>`, `<FormSection>`, `<FormActions>`, `<Input>`, `<Combobox>`.
+  - Pharmacy Domain: `<MoneyDisplay>`, `<PackQuantityDisplay>`, `<ExpiryBadge>`, `<BatchDisplay>`, `<BarcodeScanInput>`.
+  - Overlays: `<ConfirmDialog>`, `<DetailDrawer>`.
+  - Text & Numbers: `<BidiText>` for codes, Latin drug names, dates, numbers.
+- **Forbidden:** No raw HTML `<table` or ad-hoc select dropdowns or unformatted currency strings. No direct `fetch()` calls (all API access goes through `common/api/api-client.ts`). No cross-module private file imports.
+
+### 2. Backend Canonical Module Structure (`backend/src/PharmaCore.Api/Modules/<ModuleName>/`)
+```
+backend/src/PharmaCore.Api/Modules/<ModuleName>/
+├── Controllers/
+│   └── <ModuleName>Controller.cs  # Thin [ApiController], [Route("api/v1/[controller]")], returns Result/ProblemDetails
+├── Services/
+│   ├── I<ModuleName>Service.cs    # Interface for business operations
+│   └── <ModuleName>Service.cs     # Real business logic, transactions, validations
+├── Dtos/
+│   ├── Create<Entity>Request.cs   # Validation-ready request DTOs
+│   ├── Update<Entity>Request.cs
+│   ├── Query<Entity>Request.cs    # Paging, filtering, sorting parameters
+│   └── <Entity>Response.cs        # Immutable response DTOs
+├── Entities/
+│   └── <Entity>.cs                # EF Core domain entity
+├── Errors/                        # Module-specific business error codes & messages
+│   └── <ModuleName>Errors.cs
+├── DependencyInjection.cs         # Single entry point: Add<ModuleName>Module(this IServiceCollection services)
+└── README.md                      # Module ownership and contract specification
+```
+- **Thin Controllers:** Controllers only receive requests, call the owning service, and return HTTP responses. Direct `DbContext` usage in controllers is strictly prohibited.
+- **EF Core Database Setup:** Entity configurations live in `Infrastructure/Database/Configurations/<ModuleName>/`. Migrations live in `Infrastructure/Database/Migrations/`.
+- **Single Registration:** Every module registers its services via its own `DependencyInjection.cs` method `services.Add<ModuleName>Module()`.
+
+## Project skill routing
+
+- Read the approved architecture contract before changing code.
+- Use `.agents/skills/backend-architect/` for ASP.NET Core, C#, API, authorization, EF Core, PostgreSQL, migration, or backend testing work.
+- Use `.agents/skills/pharma-frontend-architect/` for React, TypeScript, Vite, Tailwind, shadcn/ui, TanStack Query, routing, UI, or frontend testing work.
+- Use both skills for a full-stack change and verify the real backend-to-frontend flow.
+- Read only the references relevant to the current task. Project code and approved docs override generic defaults in a skill.
+- Do not use skills to initialize or overwrite this repository, add unapproved pharmacy workflows, create GitHub automation, or connect to the legacy production database.

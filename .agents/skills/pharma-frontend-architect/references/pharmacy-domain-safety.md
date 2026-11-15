@@ -1,62 +1,19 @@
-# معايير الأمان وسلامة البيانات الدوائية والمالية في PharmaCore
+# Pharmacy domain safety reference
 
-> في أنظمة الصيدليات، أي خطأ في الجرعة، أو الصلاحية، أو الوحدة (علبة مقابل شريط)، أو السعر قد يتسبب في كارثة صحية للمريض أو خسائر مالية فادحة ومخالفات قانونية للصيدلية.
+These are safety principles to apply when an approved pharmacy workflow is being designed. They are not permission to implement POS, inventory, purchasing, controlled-medicine, or multi-branch workflows.
 
----
+## Safety invariants
 
-## 1. أمان وسلامة الصلاحيات (Expiry Date & FEFO Safety)
+- The backend owns authoritative stock, money, tax, discount, expiry, and permission decisions.
+- Never use JavaScript floating-point arithmetic for authoritative financial or stock totals.
+- Preserve batch identity whenever a workflow handles expiry, pricing, recall, return, or reconciliation.
+- Expiry may be month/year or date-only data. Confirm the approved interpretation; do not silently treat a month/year as the first day of the month.
+- Unit conversions such as box, strip, tablet, and ampoule require an explicit product definition and invariant. Do not invent conversion factors or permit arbitrary fractional units.
+- Expired stock must be clearly identified and must not be dispensed when the approved business rule says so.
+- Posted financial or stock documents should be corrected through an approved return, reversal, or adjustment path rather than destructive edits.
+- Controlled-medicine handling, FEFO selection, near-expiry thresholds, branch behavior, and audit requirements require verified product and legal requirements.
 
-1. **قاعدة FEFO الصارمة (First Expired, First Out):**
-   - عند بيع أي دواء يمتلك أكثر من تشغيلة (Batch) في المخزن، يجب أن يقترح النظام تلقائياً التشغيلة ذات تاريخ الصلاحية الأقرب.
-   - لا يُسمح بتجاوز هذا الترتيب إلا بمبرر أو اختيار يدوي صريح من الصيدلي مع تأكيد.
-2. **حظر صرف الدواء منتهي الصلاحية حظراً مطلقاً:**
-   - إذا انتهت صلاحية تشغيلة معينة (Expired)، يُمنع منعاً باتاً إضافتها إلى فاتورة البيع.
-   - يظهر تنبيه أحمر صارم: `هذا الصنف منتهي الصلاحية ولا يمكن صرفه`.
-3. **تدرج ألوان تنبيهات الصلاحية في كل الجداول والبطاقات:**
-   - **أحمر فاقع (قاطع):** منتهي الصلاحية بالفعل (تاريخ الصلاحية <= اليوم).
-   - **برتقالي تحذيري:** وشيك الانتهاء (أقل من 3 أشهر أو حسب إعداد الصيدلية).
-   - **أصفر تنبيهي:** يقترب من الانتهاء (بين 3 إلى 6 أشهر).
-   - **أخضر / محايد:** صالح لفترة كافية (> 6 أشهر).
-4. **دلالة تاريخ الصلاحية في الصيدليات:**
-   - تاريخ الصلاحية في الصيدليات غالباً ما يُسجل كـ **شهر / سنة** (مثل `06/2027` مما يعني نهاية شهر يونيو 2027 وليس أول لحظة في الشهر). يجب احترام هذه الدلالة في العرض والتحقق.
+## Frontend implications
 
----
+Display batch, unit, expiry, and price context when the backend provides it. Show safe loading, empty, error, permission, and conflict states. Use backend-provided decimal values and statuses. Never hide an unsafe condition just to keep a form moving.
 
-## 2. أمان الوحدات والتجزئة (Packs, Strips, and Units)
-
-1. **معامل التحويل الثابت:**
-   - في الصيدليات المصرية والعربية، تباع أغلب الأدوية إما بالعلبة الكاملة (Box) أو بالشريط (Strip).
-   - كل صنف له معامل تحويل ثابت: العلبة تحتوي على `N` شريط (مثلاً 3 أشرطة).
-   - يجب أن توضح الواجهة بشكل فوري وواضح:
-     - السعر بالعلبة والسعر بالشريط.
-     - الرصيد المتبقي بدقة: `5 علب و 2 شريط`.
-2. **منع الأخطاء الحسابية في التجزئة:**
-   - بيع شريط من علبة يقلل رصيد الأشرطة المتاح؛ وعند نفاد الأشرطة المفتوحة يتم فك علبة جديدة تلقائياً.
-   - لا يُسمح بإدخال كسور عشوائية (مثلاً لا يُباع 0.33 علبة بل يُباع `1 شريط`).
-
----
-
-## 3. الأمان المالي والتسعير الجبري (Financial Invariants)
-
-1. **التسعيرة الجبرية (Official Public Price):**
-   - الأدوية في مصر تخضع للتسعيرة الجبرية؛ سعر الجمهور هو السعر الرسمي المدون على العبوة.
-   - إذا تغير سعر الدواء من الشركة، قد يوجد في الصيدلية نفس الدواء بسعرين مختلفين حسب التشغيلة وتاريخ الاستلام.
-   - يجب أن تتيح الواجهة للصيدلي رؤية التشغيلة وسعرها بدقة، وتمنع الخلط العشوائي بين السعرين.
-2. **منع الحسابات بـ Floating Point في جافاسكريبت (Zero Float Math):**
-   - العمليات الحسابية المالية والضرائب والإجماليات هي مسؤولية الـ Backend بالكامل (باستخدام `decimal`).
-   - في الواجهة الأمامية: تُعرض القيم المالية كما يرسلها الـ Backend، أو تُستخدم دوال تنسيق دقيقة تمنع ظهور كسور غريبة مثل `15.999999999999998`.
-3. **تنسيق العملة والأرقام:**
-   - العملة الافتراضية: الجنيه المصري (`ج.م` أو `EGP`) مع دعم العملات الأخرى حسب إعداد الفرع.
-   - دائماً تظهر المبالغ مع خانتين عشريتين محددتين (`125.50 ج.م`).
-   - الأصفار الفارغة أو القيم غير المحددة لا تظهر كـ `0.00` مضللة، بل تظهر كشرطة (`—`).
-
----
-
-## 4. إغلاق الورديات وعدم قابلية تعديل الفواتير المرحلة (Immutability)
-
-1. **عدم قابلية الحذف للفواتير المؤكدة:**
-   - بمجرد تأكيد وصرف فاتورة المبيعات وخروجها من الكاشير، تصبح **سجلاً غير قابل للحذف (Immutable)**.
-   - لتصحيح أي خطأ، يجب استخدام مسار **مرتجع مبيعات (Sales Return)** مع تحديد الصنف والكمية وسبب الارتجاع.
-2. **تسوية درج الكاشير وإغلاق الوردية:**
-   - الوردية تسجل مبيعات النقدية (Cash)، والمدفوعات الإلكترونية (Visa / بطاقة)، والآجل (إن وجد).
-   - عند الإغلاق: يُدخل الكاشير المبلغ الفعلي الموجود في الدرج، ويحسب النظام العجز أو الزيادة تلقائياً.

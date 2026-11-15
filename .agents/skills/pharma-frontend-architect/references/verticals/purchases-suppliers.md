@@ -1,17 +1,6 @@
-# دليل المشتريات وفواتير الموردين (Purchases & Supplier Invoices)
+# Purchases and suppliers reference
 
-## 1. دورة المشتريات الصيدلانية
-1. **طلبية الشراء (Purchase Order / Requisition):**
-   - تُنشأ استناداً إلى جدول النواقص واحتياجات الصيدلية ومبيعات الفترات السابقة.
-2. **استلام البضاعة وفاتورة المورد (Goods Receipt / Purchase Invoice):**
-   - عند وصول مندوب شركة التوزيع (المتحدة، ابن سينا، فارما أوفرسيز، إلخ)، يدخل الصيدلي الفاتورة لمطابقتها مع الأصناف الفيزيائية الواردة.
-   - لكل صنف مستلم:
-     - تسجيل الكمية المستلمة (علب ومجاني/بونص Bonus).
-     - تسجيل رقم التشغيلة (Batch No).
-     - تسجيل تاريخ الصلاحية (شهر/سنة).
-     - تسجيل سعر الجمهور، سعر الشراء، ونسبة الخصم (Discount %).
-3. **اعتماد وترحيل الفاتورة:**
-   - تحديث أرصدة المخزن فوراً وإضافة التشغيلات الجديدة لقائمة الصرف.
-   - تحديث حساب المورد (ذمم دائنة / حسابات الموردين).
-4. **مرتجعات الموردين (Purchase Returns):**
-   - في حالات الأدوية وشيكة الانتهاء (حسب سياسة إرجاع الشركات) أو التالف أو الأصناف الزائدة، يُنشأ إذن مرتجع شراء يخصم من رصيد الصيدلية ومن حساب المورد.
+This is a future workflow reference only. Do not implement purchase orders, receipt, supplier balances, returns, or purchase automation without approved requirements.
+
+An approved flow may need product/batch/unit quantities, bonus quantities, public and purchase prices, discounts, expiry, supplier identity, posting, returns, reconciliation, permissions, and audit. Confirm each contract and calculation with the backend. The frontend presents and validates input; it does not own inventory or financial calculations.
+

@@ -1,66 +1,12 @@
-# قوانين تجربة المستخدم لشاشات الصيدليات والكاشير السريع (UX Laws for PharmaCore)
+# PharmaCore UX heuristics
 
-> الصيدلي يقف لساعات طويلة في نوبات عمل مجهدة، ويتعامل مع طوابير من المرضى. كل ثانية إضافية تضيع في البحث بالماوس أو التعامل مع واجهة بطيئة أو مربكة تزيد من التوتر واحتمال وقوع الأخطاء الطبية.
+Use these as task-specific heuristics, not universal layouts or fixed business workflows.
 
----
+- Design for the user's primary task and context. A dense table, dialog, drawer, or dedicated page is chosen from the number of fields, editing risk, and need to preserve context.
+- Prefer keyboard accessibility and barcode-friendly inputs when the approved workflow actually uses a scanner or rapid entry. Do not impose fixed function-key mappings on unrelated screens.
+- Keep focus visible, labels explicit, contrast clear, and controls usable without a mouse.
+- For data-driven views, handle the states relevant to the task: loading, success, empty, filtered-empty, error with retry, forbidden/unauthorized, and concurrency conflict when applicable.
+- Use server-side search, filters, sorting, and pagination for large approved datasets. Debounce search when it reduces request churn.
+- Use clear Egyptian pharmacy terminology only when the feature's requirements define the relevant workflow.
+- Do not hide data-integrity or permission problems behind a decorative success state.
 
-## 1. القانون الأول: أولوية لوحة المفاتيح والباركود (Keyboard & Barcode First)
-
-1. **التركيز التلقائي الدائم (Auto-Focus on Barcode Input):**
-   - في شاشة نقطة البيع (POS / الكاشير)، يجب أن يكون مؤشر الكتابة مركزاً دائماً وبشكل تلقائي على حقل قراءة الباركود / البحث السريع.
-   - بعد إضافة أي صنف، أو إتمام عملية بيع، يعود المؤشر تلقائياً لنفس الحقل دون حاجة للمس الماوس.
-2. **اختصارات المفاتيح القياسية (Standard Function Keys):**
-   - `F1`: مساعدة واختصارات الشاشة.
-   - `F2`: التركيز على حقل البحث / الباركود.
-   - `F3`: البحث عن بدائل ومثائل للدواء المحدد.
-   - `F4`: تعديل الكمية أو التبديل بين علبة / شريط.
-   - `F6`: تعليق الفاتورة الحالية (Hold).
-   - `F7`: استرجاع الفواتير المعلقة.
-   - `F9`: فتح نافذة الدفع / إنهاء الفاتورة.
-   - `Enter`: تأكيد الصرف وطباعة الإيصال عند الوقوف على زر الدفع.
-   - `Esc`: إغلاق النوافذ المنبثقة والرجوع للجدول الأساسي.
-3. **عرض الاختصارات على الأزرار نفسها:**
-   - كل زر سريع يجب أن يحمل رمز الاختصار بوضوح داخل شارة صغيرة، مثل: `صرف الفاتورة [F9]`.
-
----
-
-## 2. القانون الثاني: البحث فائق السرعة والمطابقة المزدوجة
-
-1. **البحث المزدوج (اسم تجاري + مادة فعالة):**
-   - الصيدلي قد يبحث باسم الدواء التجاري مثل `كونجستال` أو `Congestal`، أو باسم المادة الفعالة `Paracetamol`.
-   - يجب أن يقبل حقل البحث الحروف العربية والإنجليزية دون اشتراط لغة محددة، ويعرض النتائج فوراً مع توضيح:
-     - الاسم التجاري والشكل والتركيز.
-     - الرصيد المتاح (علب وأشرطة).
-     - مكان التخزين (الرف / الدرج: مثل `A-12`).
-     - تاريخ الصلاحية وسعر الجمهور.
-2. **عرض البدائل والمثائل بنقرة واحدة:**
-   - إذا كان الدواء المطلوب ناقصاً أو نفد رصيده، تتيح الواجهة فوراً استعراض "المثائل المتوفرة" (نفس المادة الفعالة والتركيز المتوفرة حالياً في المخزن) لتوفير بديل فوري للمريض دون تعطيله.
-
----
-
-## 3. القانون الثالث: الحالات الست الإلزامية لكل شاشة (The 6 UI States)
-
-لا يجوز تسليم أي صفحة أو جدول أو بطاقة دون معالجة الحالات الست التالية:
-
-1. **حالة التحميل (Loading State):**
-   - استخدام `Skeleton` بأبعاد مطابقة للعناصر الحقيقية لمنع قفز التخطيط (Zero Layout Shift). يمنع استخدام دوائر التحميل الدائرية البسيطة (Spinners) كبديل للشاشات بأكملها.
-2. **الحالة الفارغة الإرشادية (Guided Empty State):**
-   - عند عدم وجود بيانات (مثلاً: لا توجد فواتير معلقة، لا توجد نواقص): إظهار أيقونة لطيفة + نص عربي واضح يشرح الحالة + زر لإجراء أولي مفيد.
-3. **حالة الخطأ التفاعلية (Actionable Error State):**
-   - نص واضح ومحترم بالعربية يوضح سبب المشكلة + زر إعادة المحاولة (`إعادة المحاولة`).
-4. **حالة عدم توفر الصلاحية (No Permission):**
-   - إخفاء الأزرار غير المصرح بها أو تعطيلها مع رسالة توضيحية هادئة. لا تترك المستخدم ينقر ثم يظهر له خطأ 403.
-5. **حالة تصفية البحث المنعدم (Filtered Empty State):**
-   - عند البحث عن دواء غير موجود: `لا توجد نتائج تطابق بحثك عن "..."` مع زر `مسح التصفية`.
-6. **حالة تعارض التعديل المتزامن (Concurrency Conflict):**
-   - إذا تم صرف الصنف أو تغيير رصيده من نقطة بيع أخرى في نفس اللحظة: إشعار فوري بأن الرصيد تغير مع تحديث القائمة.
-
----
-
-## 4. القانون الرابع: منع الشاشات الباهتة (No Ghost Screens)
-
-1. **التباين البصري الصارم:**
-   - الحقول والأزرار يجب أن تحتوي على حدود واضحة (`border border-slate-300`).
-   - بطاقات العرض بيضاء نقية (`bg-white`) فوق خلفية رمادية هادئة (`bg-slate-50`).
-2. **مؤشر التركيز (Focus Ring):**
-   - عند التنقل بالـ `Tab`، يجب أن يظهر إطار تركيز عالي التباين وواضح المعالم (`focus-visible:ring-2 focus-visible:ring-teal-600`) حتى يعرف المستخدم مكانه فوراً على الشاشة.
