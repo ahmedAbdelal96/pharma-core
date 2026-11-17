@@ -73,6 +73,8 @@ sequenceDiagram
 | Stock correction | `Product_amount_Change`, `Product_amount_update`, `Product_amount_reg_update` | Inventory records reasoned adjustment and actor; derived balance reconciles | Which update tables are history versus synchronization/technical state |
 | Shortcoming | `Shortcoming` 6,437 rows; many product/vendor candidate orphans | Inventory owns shortage intent; Products/Suppliers are read dependencies | `vendor_id` semantics and 3,983 unmatched product keys must be reconciled |
 
+The Inventory study adds an explicit source-of-truth guard: `Product_Amount` is a current-position/snapshot candidate, not a proven movement ledger. A future import must choose one approved opening-baseline path per stock identity and must not both load that snapshot and replay equivalent change/update or purchase/sale history.
+
 ## 6. Customers, suppliers, employees, and accounts
 
 - Customer identity is owned by Customers; Sales and CashFinancial consume public read/credit contracts. Sentinel/default customer values must not become a real person.

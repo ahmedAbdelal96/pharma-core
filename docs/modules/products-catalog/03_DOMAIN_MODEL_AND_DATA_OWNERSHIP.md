@@ -68,7 +68,7 @@ The future contract should be narrow and typed, not internal HTTP or a generic r
 - `ValidateProductReference` → deterministic validation for a staged historical line without changing stock or a transaction;
 - `GetCatalogSnapshotForTransaction` → immutable input for Purchases/Sales to store on their own line, never a live pointer for historical totals.
 
-All contracts return explicit ambiguity and unresolved states. They do not expose EF entities, allow callers to write Products, or calculate stock/money/expiry.
+All contracts return explicit ambiguity and unresolved states. They do not expose EF entities, allow callers to write Products, or calculate stock/money/expiry. Inventory remains the only owner of stock balances and movement effects; its separate study documents the legacy snapshot/movement uncertainty and required conversion-validation boundary.
 
 ## Lifecycle and audit
 

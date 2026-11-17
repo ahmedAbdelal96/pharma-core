@@ -1,0 +1,72 @@
+# Inventory Risks, Decisions, and Acceptance
+
+| Field | Value |
+|---|---|
+| Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
+| Review lenses | Pharmacy operations, product, inventory, SQL Server migration, PostgreSQL/backend, frontend/UX, security, QA/reconciliation |
+| Evidence limitation | Required detailed aggregate profile is NOT RUN because the isolated LocalDB restore is not available in this workspace |
+
+## Independent senior review findings
+
+### Pharmacy product/operations
+
+The proposed workflows support الرصيد, النواقص, الجرد, التحويل, المرتجعات, and الصلاحية without claiming that the legacy system behaved the same way. The design intentionally avoids automatic FEFO, expiry blocking, negative stock, or unit conversion until owner decisions exist.
+
+### Inventory architecture
+
+Inventory is the single future writer of stock quantities. A balance projection plus immutable movements is coherent for new operations, while legacy `Product_Amount` is treated as snapshot evidence until proven otherwise. No universal transaction engine or second product stock table is introduced.
+
+### Migration/database
+
+The highest data risk is double-counting a snapshot and incomplete old/new history. The safe migration default is an auditable opening snapshot/baseline plus preserved historical evidence. Exact quantity distributions, duplicate stock keys, operation codes, and parent links still require the isolated aggregate run.
+
+### Backend/security
+
+Future posting contracts are typed in-process and backend-authoritative. Idempotency, concurrency, authorization, audit, and safe ProblemDetails are required. Frontend visibility cannot authorize adjustments or transfers.
+
+### Frontend/UX
+
+The UX distinguishes current stock, historical quantity, and legacy snapshot; shows unit/expiry context; handles insufficient stock, conflicts, unresolved units, permission, error, and filtered-empty states; and uses natural Egyptian pharmacy terms with RTL mixed-direction isolation.
+
+### QA/reconciliation
+
+The acceptance model requires exact source-row accounting, per-stock-identity reconciliation, no unexplained defaults, deterministic reruns, and explicit unresolved namespaces. Application tests are not a substitute for legacy quantity reconciliation.
+
+## Open owner decisions
+
+| ID | Decision | Current safe position | Owner |
+|---|---|---|---|
+| INV-D01 | Is `Product_Amount` a current balance/snapshot? | Strong candidate shape; not verified as authoritative or batch-level | Pharmacy operations + Inventory |
+| INV-D02 | Is there a complete movement ledger? | Not proven; do not replay change/update tables | Inventory + Migration |
+| INV-D03 | Future quantity source of truth | Inventory movements plus derived balance; one approved legacy baseline at cutover | Architecture + Inventory |
+| INV-D04 | Quantity precision and negative stock | Explicit decimal policy required; no inference from legacy flags | Pharmacy owner + Inventory |
+| INV-D05 | `counter_id` meaning | Opaque namespace; never a batch without evidence | Inventory + Pharmacy operations |
+| INV-D06 | Base/purchase/sale units and conversions | Products-owned approved definition; no unresolved posting | Products + Inventory + Purchases + Sales |
+| INV-D07 | Batch and expiry model | Expiry evidence exists; batch ID not evidenced; alternatives remain open | Pharmacy owner + Inventory |
+| INV-D08 | Expiry thresholds/FEFO/blocking | Not approved by discovery; owner/legal decision required | Pharmacy owner |
+| INV-D09 | Store/branch/transfer scope | Two Stores rows; active/branch meaning and transfer behavior open | Product + Architecture |
+| INV-D10 | Shortcoming namespaces | Preserve unmatched keys; no guessed Product/Vendor links | Inventory + Migration |
+| INV-D11 | Return-to-stock eligibility | Must reference original line/batch/unit where reliable; exception path otherwise | Sales/Purchases + Inventory |
+| INV-D12 | Cutover and late legacy transactions | Freeze/timestamp and late-delta policy required | Product + Migration + Operations |
+
+Central register entries D-016 through D-018 mirror the product-wide decisions that affect other domains.
+
+## Acceptance checklist
+
+- [x] Exact inventory table names and row counts are tied to authoritative evidence.
+- [x] Product/store candidate joins and Shortcoming anomalies are preserved without invented matches.
+- [x] Snapshot versus movement uncertainty is explicit; no purchase-minus-sale reconstruction is assumed.
+- [x] `counter_id` is not promoted to batch identity.
+- [x] Unit vocabulary, product packaging, stock base unit, purchase/sale units, and transaction quantity are separated.
+- [x] Proposed Inventory source of truth prevents duplicated balances across modules.
+- [x] Workflows cover stock, receiving, sales issue, returns, expiry, adjustments, counts, opening, transfer, shortages, and history.
+- [x] UX architecture covers RTL, scanner/keyboard, permissions, conflict, insufficient stock, and historical/snapshot distinction.
+- [x] Migration defines source keys, snapshot baseline, preserves history, rejects, idempotency, and quantitative gates.
+- [ ] Required isolated aggregate profiling is executed and reviewed.
+- [ ] Owners approve quantity/unit/negative-stock policy.
+- [ ] Owners approve batch/expiry/return/FEFO policy.
+- [ ] Owners approve cutover and late-transaction policy.
+
+## Readiness statement
+
+`READY FOR OWNER REVIEW` means the design is traceable, internally consistent, and explicit about the evidence limitation and decisions. It does not mean Inventory is implemented, migration-safe for production, or authorized for application code.

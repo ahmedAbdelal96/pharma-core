@@ -19,7 +19,7 @@
 | Product | ProductsCatalog | `Products`, `Product_*`, `Companys`, `Sites` | ProductsCatalog | Inventory, Purchases, Sales, Reports | Preserve `product_id`, code/barcode history and duplicate decisions |
 | Unit/conversion | ProductsCatalog with Inventory validation | `Products.product_unit*`, `Product_units`, transaction unit fields | ProductsCatalog | Inventory, Purchases, Sales | No guessed box/strip/tablet conversion |
 | Batch/expiry | Inventory | `Product_Amount`, purchase/sales detail `exp_date` | Inventory posting services | Sales, Purchases, Reports | Preserve date precision and null/invalid values |
-| Stock quantity/movement | Inventory | `Product_Amount`, update/change/start/transfer tables | Inventory only | Purchases, Sales, Reports | Reconcile movements and balances; no duplicate cached truth |
+| Stock quantity/movement | Inventory | `Product_Amount`, update/change/start/transfer tables | Inventory only | Purchases, Sales, Reports | Treat `Product_Amount` as snapshot candidate until proven; one approved baseline plus movements; no duplicate cached truth |
 | Purchase document | Purchases | `Purchase_*`, `Back_purchase_*`, `Order_*` | Purchases | Inventory, CashFinancial, Reports | Header/detail/total/return reconciliation |
 | Sale document | Sales | `Sales_*`, `Back_sales_*`, delivery tables | Sales | Inventory, CashFinancial, Reports | Preserve historical IDs, dates, actors, customer references, returns |
 | Customer | Customers | `Customer`, class/contracts, `Gedo_customers` | Customers | Sales, CashFinancial, Reports | Sentinel and orphan policy |
@@ -34,14 +34,15 @@
 3. **Units:** Box, strip, tablet, ampoule, and other units require explicit definitions and conversion invariants; no arbitrary fractions.
 4. **Expiry:** Preserve source null/date precision. Do not convert month/year to the first day of a month without approval.
 5. **Stock:** Inventory owns movements and derived balances. Purchases, Sales, returns, transfers, and adjustments write through Inventory contracts; reports do not maintain a second balance.
-6. **Money:** Backend uses decimal with explicit precision/scale and a documented rounding/currency policy. Frontend never computes authoritative totals.
-7. **Posting:** Draft and posted states are distinct. Posted documents are corrected through returns/reversals/adjustments, not destructive edits.
-8. **Payments/cash:** A sale or purchase's payment/cash effect is recorded by CashFinancial only after payment semantics are approved; a money column alone does not prove a payment workflow.
-9. **Concurrency/idempotency:** Cross-module posting has one owning transaction boundary plus an idempotency/concurrency strategy where retries can repeat effects.
-10. **Audit attribution:** Actor/source identity and reason are preserved; unresolved legacy actors remain explicit rejects or unknown references.
-11. **History:** Historical documents, returns, balances, and technical records are preserved or explicitly deferred with a reason and reconciliation outcome.
-12. **Security:** Authorization is backend-authoritative; UI visibility never grants access. Production bootstrap cannot use an empty-table check.
-13. **Reports:** Reports consume authoritative contracts and reconcile to domain totals; no report formula becomes a hidden source of truth.
+6. **Legacy stock snapshots:** A legacy quantity snapshot is not replayed as a movement. Migration chooses one opening baseline path per stock identity and preserves incomplete historical source evidence separately.
+7. **Money:** Backend uses decimal with explicit precision/scale and a documented rounding/currency policy. Frontend never computes authoritative totals.
+8. **Posting:** Draft and posted states are distinct. Posted documents are corrected through returns/reversals/adjustments, not destructive edits.
+9. **Payments/cash:** A sale or purchase's payment/cash effect is recorded by CashFinancial only after payment semantics are approved; a money column alone does not prove a payment workflow.
+10. **Concurrency/idempotency:** Cross-module posting has one owning transaction boundary plus an idempotency/concurrency strategy where retries can repeat effects.
+11. **Audit attribution:** Actor/source identity and reason are preserved; unresolved legacy actors remain explicit rejects or unknown references.
+12. **History:** Historical documents, returns, balances, and technical records are preserved or explicitly deferred with a reason and reconciliation outcome.
+13. **Security:** Authorization is backend-authoritative; UI visibility never grants access. Production bootstrap cannot use an empty-table check.
+14. **Reports:** Reports consume authoritative contracts and reconcile to domain totals; no report formula becomes a hidden source of truth.
 
 ## Must be decided before dependent implementation
 

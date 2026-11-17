@@ -82,3 +82,9 @@ The existing dated restore evidence is sufficient to establish the source bounda
 6. duplicate product candidates by names/codes without auto-merging any records.
 
 Until those aggregates and owner decisions exist, the target must preserve raw values and keep conversion, uniqueness, and lifecycle decisions open.
+
+## Inventory cross-study delta
+
+The Inventory investigation adds verified cross-table facts without upgrading their meaning: `Product_Amount.amount` is `decimal(18,3)`; change/update and transaction quantities commonly use `float`; `Sales_details` exposes `sale_unit` and `sale_unit_change`; sales returns expose `back_unit` and `back_unit_change`; opening/transfer structures expose `unit_id`/`unit_change` but contain zero rows; and the documented `Purchase_details` schema has no explicit unit column. `counter_id` appears across these structures but remains an opaque legacy dimension, not a Products packaging or batch definition.
+
+The safe Products conclusion is unchanged and more specific: ProductsCatalog owns the unit vocabulary and approved product-specific packaging definition, while Inventory owns stock quantity and conversion validation at posting. Products must not maintain a second stock or conversion authority. A future target cannot enable a conversion until the Inventory aggregate profile and pharmacy owner decision establish source/target units, exact factor, precision, rounding, and effective validity.

@@ -29,7 +29,7 @@ System Settings discovery is already documented, but its browser-safe scope and 
 | 1 | Secure Identity foundation and Employees identity only | Account/permission model approved; password policy defined; no legacy hash reuse | AuthZ tests, employee/account mapping, audit decision, real PostgreSQL verification |
 | 2 | Bounded System Settings | Protected production write path or approved deployment bootstrap; mapped fields only | API/UI/DB tests, concurrency, capability-aware print/scanner evidence |
 | 3 | Products and Catalog | Product identifiers, units, barcode policy, lifecycle semantics approved | Legacy mapping/reconciliation and catalog contract verified |
-| 4 | Inventory | Product/unit/batch/expiry/quantity rules approved | Movement/balance invariants and PostgreSQL integration pass |
+| 4 | Inventory | Product/unit/batch/expiry/quantity rules approved; legacy snapshot-versus-movement and cutover baseline policy approved | Movement/balance invariants, per-store/product reconciliation, and PostgreSQL integration pass |
 | 5 | Purchases and Suppliers | Inventory posting and money precision rules approved | Header/detail/returns/supplier reconciliation pass |
 | 6 | Sales/POS and Customers | Product/inventory/purchase contracts, payment and return rules approved | End-to-end posted sale/return/cash/stock tests pass |
 | 7 | Cash/Financial and Reports | Accounting definitions and report ownership approved | Reconciliation evidence and permission tests pass |

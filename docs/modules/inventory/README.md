@@ -1,34 +1,31 @@
-# Inventory Module Brief
+# Inventory and Stock Management Module
 
-**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
-**Owner:** Inventory
-**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+| Field | Value |
+|---|---|
+| Purpose | Evidence-led design for pharmacy stock, quantities, expiry, movements, shortages, and reconciliation |
+| Status | READY FOR OWNER REVIEW — IMPLEMENTATION NOT READY |
+| Owner | Inventory |
+| Evidence date | 2026-11-17 |
+| Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md) |
+| Related boundaries | [Products](../products-catalog/README.md), [Purchases](../suppliers-purchases/README.md), [Sales/POS](../sales-pos/README.md), [LegacyImport](../legacy-import/README.md) |
 
-## Purpose and scope
+## Boundary
 
-Own stock by branch/store, product, batch, expiry, quantity, adjustments, transfers, shortages, and stock history. It is the authoritative source for available inventory after approved posting.
+Inventory owns store/location stock identity, approved product/unit stock positions, stock movements, derived balances, adjustments, counts, transfers, shortages, expiry visibility, and inventory reconciliation. It is the only future module allowed to write stock quantities.
 
-## Legacy evidence
+Products owns product identity and approved packaging definitions. Purchases and Sales own their documents and immutable line snapshots; they request inventory effects through typed in-process contracts. Reports reads inventory facts and never maintains a second balance.
 
-- `Product_Amount` (9,692) is the principal quantity/store source; candidate joins to `Products` and `Stores` are complete at the observed row count.
-- `Stores` (2), `Shortcoming` (6,437), `Product_Unit` (11), and stock/expiry-related tables require semantic review.
-- Shortcoming product matching is partial (2,450 matched; 3,983 unmatched in the documented candidate join) and must not be silently discarded.
+## Deep-study package
 
-## Actors and workflows
+- [`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md) — exact source tables, available safe aggregates, schema facts, candidate joins, and profiling limitations.
+- [`02_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md`](02_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) — pharmacy stock tasks, actors, effects, failure/retry behavior, and open decisions.
+- [`03_DOMAIN_MODEL_SOURCE_OF_TRUTH_AND_INVARIANTS.md`](03_DOMAIN_MODEL_SOURCE_OF_TRUTH_AND_INVARIANTS.md) — proposed stock model, one source of truth, ownership, and safety invariants.
+- [`04_UNITS_BATCHES_AND_EXPIRY.md`](04_UNITS_BATCHES_AND_EXPIRY.md) — packaging, quantity, batch, expiry, and unresolved conversion alternatives.
+- [`05_UX_ARCHITECTURE.md`](05_UX_ARCHITECTURE.md) — desktop-first RTL information architecture and safe stock interactions without screens.
+- [`06_BACKEND_DATABASE_AND_CROSS_MODULE_CONTRACTS.md`](06_BACKEND_DATABASE_AND_CROSS_MODULE_CONTRACTS.md) — future PostgreSQL/backend design and Products/Purchases/Sales contracts without code.
+- [`07_MIGRATION_AND_RECONCILIATION.md`](07_MIGRATION_AND_RECONCILIATION.md) — snapshot versus history migration, deterministic reruns, discrepancies, and cutover gates.
+- [`08_RISKS_DECISIONS_AND_ACCEPTANCE.md`](08_RISKS_DECISIONS_AND_ACCEPTANCE.md) — independent review, owner decisions, readiness, and implementation blockers.
 
-Staff receive stock through posted purchases, issue stock through posted sales, record returns and adjustments, perform counts, manage expiry/near-expiry, and reconcile shortages. Every change has a reason, actor, source document, and auditable before/after quantity.
+## Readiness statement
 
-## Ownership and consumers
-
-Inventory owns balances, batches, movements, reservations if approved, and reconciliation results. Products supplies item identity; Purchases/Sales create movement intents; Reports reads posted movements; System Settings supplies store configuration only.
-
-## Migration and reconciliation
-
-Preserve store and product identifiers, raw quantity values, batch/expiry evidence, and unresolved shortage rows. Establish opening-balance policy and movement lineage before loading balances. Reconcile per store/product/batch and report unmatched/negative/overflow cases explicitly.
-
-## Risks and open decisions
-
-Resolve batch/expiry availability, unit conversion, negative-stock policy, valuation method, store/branch scope, transfer semantics, and whether legacy quantities are balance snapshots or derived movements.
-
-**Readiness:** NOT READY — stock semantics and opening-balance evidence are incomplete.
+The design is internally coherent enough for owner review. It is not implementation-ready until the isolated restore is available for the required aggregate profile and the owners approve quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
