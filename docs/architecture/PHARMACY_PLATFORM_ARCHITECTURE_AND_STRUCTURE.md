@@ -49,6 +49,10 @@ We are building a new pharmacy management platform that **starts with the databa
 9. **Safety around legacy data:** SQL Server backup is a source for inspection/import, **not** our application's PostgreSQL schema or live runtime database.
 10. **Enforce standards in tests/CI**, not just comments or documentation.
 
+### Long-lived product execution standard
+
+PharmaCore is expected to become a large, continuously evolving product. Every prompt and implementation step must therefore be executed at senior product, architecture, and engineering quality: understand the user/business goal and legacy evidence first, use the applicable project skills, define ownership and contracts, design the workflow and data lifecycle, implement coherently, and verify the real affected boundaries. Shortcuts that merely make a local change compile are not acceptable when they create future rework, architectural drift, migration risk, security weakness, inconsistent UX, or untestable behavior. This standard applies equally to backend, frontend, database, product design, documentation, tests, reviews, and refactors.
+
 ---
 
 ## 3. Repository Layout

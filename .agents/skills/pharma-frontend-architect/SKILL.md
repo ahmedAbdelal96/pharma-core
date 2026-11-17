@@ -18,6 +18,17 @@ Apply decisions in this order:
 
 Before non-trivial work, inspect the target module, app router/layout/providers, common API client/types, shared UI components, and the backend endpoint contract. If the backend does not expose a required field, permission, or operation, report the contract gap instead of faking it.
 
+## Senior product-design and execution standard (mandatory for every prompt)
+
+PharmaCore is a large, evolving product, not a collection of isolated screens. Apply this skill to every frontend-related prompt and sub-step, including a one-line UI change, component review, copy change, test, refactor, or documentation task.
+
+- Read this complete `SKILL.md`, the authoritative architecture contract, and the relevant references before acting. Use the backend skill for any API, authorization, data, migration, or business-rule dependency. Apply available product-design/UX guidance for interaction and visual decisions instead of improvising a screen from a guessed workflow.
+- Start from the real user goal and pharmacy workflow: define ownership, route/API contract, permissions, domain terminology, acceptance criteria, responsive/RTL/accessibility requirements, and all relevant loading, empty, filtered-empty, error, retry, unauthorized, forbidden, validation, conflict, and success states.
+- Treat components, routes, types, services, labels, and interaction patterns as durable product contracts. Reuse the design system and module boundaries; do not create ad-hoc primitives, duplicate business logic, fake backend data, invent statuses, or conceal a backend/legacy mapping gap in the UI.
+- Favor a coherent, maintainable, extensible experience over a visually quick patch. Preserve keyboard behavior, focus management, responsive layouts, Arabic text direction, mixed-direction values, performance, and testability in every change.
+- Verify the actual affected boundary: typecheck/lint/unit tests for frontend contracts, rendered/E2E checks for interaction or responsive changes, and real backend/PostgreSQL verification for full-stack behavior. Inspect the final diff and report exact checks, skipped checks, and unresolved product decisions.
+- If the requested UI conflicts with an approved workflow, backend contract, legacy evidence, accessibility, or design-system rule, stop at the boundary and surface the decision rather than inventing a product rule.
+
 The current foundation has only the technical Platform module. The approved product order is database foundation, System Settings, Users & Permissions, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or pharmacy authentication without approved requirements.
 
 ## Fixed stack and ownership

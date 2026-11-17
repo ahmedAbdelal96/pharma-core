@@ -18,6 +18,17 @@ Apply decisions in this order:
 
 Before non-trivial work, inspect the relevant module, `Program.cs`, `Common/`, `Infrastructure/Database/`, tests, and the verification record. Do not create `.backend/profile.md`; this repository uses its existing docs and code as the source of truth. Do not ask about choices the repository already answers.
 
+## Senior execution standard (mandatory for every prompt)
+
+PharmaCore is a large system with a long product lifetime. Apply this skill to every backend-related prompt and sub-step, including small fixes, reviews, documentation, migrations, tests, and refactors. Do not treat the skill as optional because the code change is short.
+
+- Read this complete `SKILL.md`, the authoritative architecture contract, and the relevant references before acting. For a full-stack task, coordinate with the frontend skill; for product/UX decisions, apply the available product-design guidance instead of inventing a backend contract in isolation.
+- Establish the business goal, legacy/source evidence, module ownership, API/data contract, security implications, operational risks, acceptance criteria, and verification plan before implementation. Use a short written plan or decision note when the change is non-trivial or materially affects architecture, data, security, performance, or compatibility.
+- Design for the durable system: explicit boundaries, stable contracts, safe migrations, source identifiers, deterministic reconciliation, observability, testability, performance, and future extension. Never hide uncertainty behind defaults, nullable shortcuts, copied legacy hashes, or an unowned shared abstraction.
+- Keep controllers thin and module behavior cohesive. Prefer the smallest complete implementation that fits existing conventions; do not introduce CQRS, MediatR, generic repositories, queues, caches, microservices, or extra projects without measured need and an approved decision.
+- Verify the real boundary affected by the change: PostgreSQL integration for database behavior, authorization/security tests for access behavior, API contract tests for endpoints, and build/format/architecture/audit checks for structural changes. Inspect the final diff before claiming completion and report exact results and unresolved decisions.
+- If requirements, legacy semantics, or architecture conflict, stop and surface the decision. Do not make a silent product or data-model choice merely to keep implementation moving.
+
 ## Fixed PharmaCore architecture
 
 - ASP.NET Core 10 / C# in one runtime project: `backend/src/PharmaCore.Api/`.

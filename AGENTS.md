@@ -30,6 +30,20 @@ PharmaCore is a replacement and modernization of the existing pharmacy system, n
 - Never connect runtime/development application code to a live legacy database, reuse unverified legacy password hashes, or commit backups, real records, secrets, tokens, or production connection strings. Migration tests use isolated/sanitized data and record reconciliation evidence.
 - Review and correct proven compatibility defects in foundation tables before building on them. Do not start a new business module merely to bypass an unresolved legacy mapping decision.
 
+## Senior product, architecture, and execution mandate
+
+PharmaCore is a large, long-lived product that will grow substantially. Every implementation decision must be made as if it will be maintained, extended, migrated, secured, tested, and operated for years. A locally working shortcut is not acceptable if it creates future rework, data risk, architectural drift, or an inconsistent user experience.
+
+- Every user prompt, task, review, refactor, documentation change, database change, test change, and implementation sub-step MUST use every relevant project skill under `.agents/skills/`. Skills are mandatory execution instructions, not optional reading for large features only.
+- Before acting, read the authoritative architecture contract, the applicable `SKILL.md` files completely, and only the references relevant to the task. For full-stack work, use both backend and frontend skills. For product/design decisions, apply the available UX/product-design guidance and record any missing project-specific skill as a gap rather than silently improvising.
+- Start every non-trivial task by establishing the problem, user/business goal, constraints, ownership, legacy/source-of-truth evidence, acceptance criteria, risks, and verification plan. For small tasks, use a lightweight version of the same loop; do not skip the engineering reasoning because a change appears easy.
+- Design before implementation: choose module ownership, contracts, dependency direction, data lifecycle, security boundaries, migration/reconciliation behavior, UX states, accessibility, RTL behavior, observability, performance expectations, and test seams before writing the change.
+- Implement the smallest coherent solution that is production-quality, extensible, testable, and consistent with the existing architecture. Do not add speculative abstractions, one-off UI primitives, hidden defaults, duplicated sources of truth, or framework/infrastructure complexity without a measured requirement and documented decision.
+- Treat every API, database schema, migration, UI flow, and shared component as a durable contract. Preserve backward compatibility where required, make breaking changes explicit, and update the affected documentation, tests, fixtures, and operational guidance in the same change.
+- Product design is part of correctness: use real pharmacy workflows and language, design loading/empty/error/permission/conflict states, support keyboard/accessibility and responsive RTL behavior, and do not invent business rules or screens from assumptions.
+- Before claiming completion, run proportionate verification for the changed boundaries, inspect the final diff, and report exact commands, results, unresolved decisions, and anything not executed. A build alone is never evidence of complete work.
+- If the request conflicts with the architecture, legacy-data policy, security, or an unresolved product decision, stop at the boundary, explain the conflict, and request an explicit decision instead of silently taking a shortcut.
+
 The current foundation intentionally contains only the approved technical `Platform` module. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and pharmacy-specific authentication workflows require separate approved requirements.
 
 ## Canonical Module Blueprint (Strict Uniform Architecture)
