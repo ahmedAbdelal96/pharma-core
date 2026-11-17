@@ -58,3 +58,16 @@ flowchart LR
 ```
 
 The arrows are candidate read/coordination dependencies, not permission to build all modules together. A cycle in posted writes is a design defect and must be resolved by an owning service/transaction boundary.
+
+## Corrected legacy-source ownership boundaries
+
+LegacyImport owns staging, mapping, rejects, and reconciliation for every source table; it does not own the business meaning or the target write model. The following four rows were previously generic and now have evidence-backed candidate ownership without treating names as proof of all relationships:
+
+| Legacy source | Candidate target owner | LegacyImport responsibility | Evidence and boundary | Confidence |
+|---|---|---|---|---|
+| `Back_Sales_details` (1,388) | Sales | Stage source rows and verify header/original-line linkage before any return posting | Non-null `back_sales_id`, `sales_id`, `product_id`, `details_id`, `back_amount`, `back_unit`, `back_price`, and discount fields match a sales-return detail shape; no quantified parent joins are currently recorded | VERIFIED schema / UNKNOWN posting semantics |
+| `Gedo_employee` (0) | CashFinancial candidate | Preserve zero-row structure and defer mapping | `emp_id`, type, and money columns suggest an employee-related financial record, but there are no rows and no verified join | VERIFIED schema / UNKNOWN meaning |
+| `Gedo_installment` (0) | CashFinancial candidate | Preserve zero-row structure and defer mapping | `f_id`, `cu_id`, type, and money columns suggest an installment record, but parent and posting semantics are unverified | VERIFIED schema / UNKNOWN meaning |
+| `Sale_classes` (2) | Sales candidate | Preserve both rows and defer transformation until usage is evidenced | `sale_class_id`, code, name, actor, and date fields support a Sales reference candidate; no consumer join was established | VERIFIED schema / UNKNOWN usage |
+
+These classifications do not create foreign keys, merge similarly named tables, or authorize implementation. ProductsCatalog reads the product references in sales returns and sale classification only through approved public contracts; it does not own the return or financial record.

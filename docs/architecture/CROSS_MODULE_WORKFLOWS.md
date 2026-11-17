@@ -23,6 +23,8 @@ The legacy database declares zero foreign keys. The relationships below use the 
 | Recovery | Preserve historical identifiers; use controlled correction/retirement, not destructive deletion |
 | Open | Barcode uniqueness scope, unit conversion, legal classification, price history, duplicate merge policy |
 
+The Products study verified the source table name `Product_units`; no exact `Product_Unit` table is present in the inventory. It also found `Products.company_id` and `Companys.company_id` as a candidate reference, with no separate `Product_Company` table and no declared foreign key. `Product_Vendor` is a separate product/supplier association with complete candidate joins to `Products` and `Vendor`; it must not be treated as proof that `Companys` and `Vendor` are the same business role.
+
 ## 2. Purchase receipt and stock increase
 
 ```mermaid

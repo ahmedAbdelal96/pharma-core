@@ -1,34 +1,37 @@
-# Products and Catalog Module Brief
+# Products and Catalog Module
 
-**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
-**Owner:** Products/Catalog
-**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+| Field | Value |
+|---|---|
+| Purpose | Evidence-led discovery and future ownership boundary for pharmacy الأصناف and catalog identity |
+| Status | READY FOR OWNER REVIEW — NOT IMPLEMENTED |
+| Owner | ProductsCatalog |
+| Evidence date | 2026-11-17 |
+| Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
+| Related boundaries | [Inventory](../inventory/README.md), [Purchases](../suppliers-purchases/README.md), [Sales/POS](../sales-pos/README.md), [LegacyImport](../legacy-import/README.md) |
 
-## Purpose and scope
+## Boundary
 
-Own the pharmacy item catalog: product identity, names, barcodes, packaging, units, pricing inputs, classifications, and supplier associations. It does not own stock balances or sale posting.
+ProductsCatalog owns canonical product identity and catalog attributes: names, source identifiers, searchable codes, barcode candidates, product-specific unit definitions, classification references, company/manufacturer references when verified, supplier associations, and catalog-level commercial inputs.
 
-## Legacy evidence
+It does not own stock balances, batches, expiry decisions, purchase/sale posting, payment, supplier balances, or historical transaction totals. Inventory owns stock and movement truth; Purchases and Sales own immutable transaction-line snapshots.
 
-- `Products` (33,551), `Product_Amount` (9,692), `Product_Vendor` (6,092), `Product_Unit` (11), `Product_Company` (1), and product classification tables are relevant sources.
-- Candidate joins match `Product_Amount`→`Products` and `Product_Vendor`→`Products` at the observed child-row counts; supplier matching must still be validated.
-- Product, unit, barcode, and price columns require semantic profiling before target constraints are chosen.
+## Evidence study
 
-## Actors and workflows
+[`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md) records the exact source tables, columns, row counts, null/duplicate indicators, candidate joins, and the separation between observed schema and operational meaning.
 
-Authorized staff search by name/barcode, inspect packaging and prices, maintain catalog corrections, and select products in Purchases, Sales/POS, Inventory, and Reports. Barcode scans must resolve deterministically or stop with an actionable ambiguity.
+## Product design and contracts
 
-## Ownership and consumers
+- [`02_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md`](02_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) defines the future catalog workflows and acceptance behavior.
+- [`03_DOMAIN_MODEL_AND_DATA_OWNERSHIP.md`](03_DOMAIN_MODEL_AND_DATA_OWNERSHIP.md) defines the proposed canonical identity, packaging boundary, ownership, and cross-module read contracts.
+- [`05_BACKEND_DATABASE_CONTRACTS.md`](05_BACKEND_DATABASE_CONTRACTS.md) defines a justified target design without creating tables, migrations, APIs, or code in this assignment.
 
-Products owns canonical product identity and catalog attributes. Inventory owns stock and batches; Purchases owns purchase-line snapshots; Sales owns sale-line snapshots; Reports consumes both canonical and historical snapshots.
+## UX and migration
 
-## Migration and reconciliation
+- [`04_UX_ARCHITECTURE.md`](04_UX_ARCHITECTURE.md) defines desktop-first RTL pharmacy UX, search/barcode behavior, states, terminology, and keyboard accessibility without building screens.
+- [`06_MIGRATION_AND_RECONCILIATION.md`](06_MIGRATION_AND_RECONCILIATION.md) defines deterministic mapping, collision/reject handling, historical line coverage, idempotency, and reconciliation evidence.
 
-Preserve legacy product IDs and every relevant barcode/unit/pack relationship. Profile duplicate barcodes, missing names, numeric sentinels, and unit conversions. Reconcile product counts, barcode uniqueness, supplier links, and line references; reject ambiguous matches instead of inventing products.
+## Risks, decisions, and readiness
 
-## Risks and open decisions
+[`07_RISKS_DECISIONS_AND_ACCEPTANCE.md`](07_RISKS_DECISIONS_AND_ACCEPTANCE.md) records blockers and review gates. Central decisions are in [`../../decisions/DECISION_REGISTER.md`](../../decisions/DECISION_REGISTER.md), including the product identity and unit-conversion decisions added by this study.
 
-Decide canonical product identity, barcode scope, pack-vs-unit model, controlled-drug/classification needs, historical price ownership, and treatment of discontinued/duplicate records.
-
-**Readiness:** NOT READY — unit, barcode, and duplicate policies are unresolved.
+The module is ready for owner review of the design and open decisions. It is not ready for implementation until barcode scope, duplicate handling, unit/conversion semantics, product/company/supplier roles, lifecycle meaning, and dependent posting contracts are approved.
