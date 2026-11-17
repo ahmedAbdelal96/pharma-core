@@ -109,9 +109,9 @@ Print CSS:
 }
 ```
 
-The `s_print_type` field (pending decode) will select between these `@page` sizes.
+The target application must select a named `@page` size from an approved product setting. The legacy `s_print_type` value is preserved as raw migration evidence until its meaning is verified; it must not silently select a paper size.
 
-**Multiple copies:** The browser's print dialog has a "copies" field. For automatic multi-copy without dialog interaction, the backend can render N copies of the receipt concatenated in the HTML template, separated by `page-break-after: always`. This is reliable across all printers.
+**Multiple copies:** The product must define whether the operator uses the browser dialog's copies control or a generated multi-page document. Do not claim that duplicating HTML pages is reliable across all browsers/printers, and do not silently multiply a business transaction. The print contract must be tested on the actual target hardware.
 
 ---
 
@@ -155,14 +155,14 @@ The backend generates ZPL (or EPL/TSPL) command strings from the label configura
 The frontend sends this command string to the local companion agent.
 The agent sends the raw command to the label printer port.
 
-**Verdict: Required for professional pharmacy label printing with dedicated label printers. Implement in Phase 2 when the actual printer model is known.**
+**Verdict: Conditional. It is required only if a documented hardware test proves that browser printing cannot meet the approved workflow. Do not infer this from the printer brand or from legacy field names.
 
 ### 3.3 Recommended Barcode Label Architecture
 
 **Phase 1:**
 - Render barcode labels as print-ready HTML using a JS barcode library (JsBarcode or bwip-js) on the frontend.
 - Use `window.print()` with label-sized `@page` CSS.
-- Provide label size selection from a small set of well-known dimensions (e.g., 50×30mm, 70×40mm, 100×50mm, A4-sheet of labels).
+- Provide label size selection only from dimensions approved for the actual target printer; do not guess from legacy `bar_size`.
 - Display a live label preview in the barcode settings tab.
 - Document that this may not work correctly with raw-command-only label printers.
 
@@ -171,16 +171,11 @@ The agent sends the raw command to the label printer port.
 - Backend generates ZPL/TSPL commands for the configured label format.
 - Frontend sends via agent.
 
-The `bar_type` and `bar_size` fields from `co_inf` must be decoded before label format options can be properly named. See `01_LEGACY_DISCOVERY.md` for classification.
+The `bar_type` and `bar_size` fields from `co_inf` must be preserved as raw values and decoded before label format options can be named. See `01_LEGACY_DISCOVERY.md` for the observed values and UNKNOWN semantics.
 
 ### 3.4 Barcode Symbology
 
-The legacy `bar_type` field's values are UNKNOWN. PharmaCore's default will be:
-- **Code 128** — widely readable, supports alphanumeric, common in Egyptian pharmacy software for internal product codes.
-- **EAN-13 / EAN-8** — if the product already has a registered barcode.
-- **Code 39** — simpler, older scanners.
-
-The pharmacy owner must confirm which symbologies their scanners and printers support before `bar_type` values are mapped.
+The legacy `bar_type` field's semantics are UNKNOWN; the isolated row contains the raw value `'1'`. PharmaCore must not select Code 128, EAN, Code 39, or any other symbology as a legacy translation without product evidence. Future barcode rendering must accept the domain-approved symbology and preserve alphanumeric/special barcode payloads where the owning product contract permits them.
 
 ---
 
@@ -227,38 +222,32 @@ When the print dialog shows but print fails (printer offline):
 
 ## 5. Barcode Scanner Integration
 
-### 5.1 Scanner Types
+### 5.1 Scanner Types and the current browser contract
 
 | Type | Description | Web Support |
 |---|---|---|
-| **Keyboard Wedge (USB HID)** | Most common pharmacy scanner. Plugs in via USB, presents as a keyboard. Sends barcode characters followed by Enter or Tab. | ✓ **Fully supported** — input arrives as keyboard events |
+| **Keyboard Wedge (USB HID)** | Presents as keyboard input. The current shared input accepts characters in a focused field and submits on Enter. | ✓ **Supported for the tested Enter-suffix flow** |
 | **Serial/COM port scanners** | Older scanners using RS-232. Require a COM port adapter. | ✗ **Not directly supported** — requires Web Serial API (Chromium only, behind flag) or companion agent |
 | **Bluetooth HID scanners** | Present as wireless keyboard wedge. | ✓ **Supported** — same as USB HID |
 | **Network scanners** | Send data via TCP/IP. | ✗ **Not supported** directly — requires backend socket listener or companion agent |
 
-**Conclusion:** Keyboard wedge USB HID scanners are the dominant pharmacy scanner type and are fully supported by web browsers with no additional infrastructure.
+**Conclusion:** The current browser contract supports manual typing and keyboard-wedge input only when the scanner sends characters to the focused field and terminates with Enter. This does not identify the device, validate a barcode, or support every scanner suffix.
 
-### 5.2 Input Detection Pattern
+### 5.2 Current input behavior and future test boundary
 
-A keyboard wedge scanner fires `keydown` events rapidly, completing an entire barcode (10–20 characters) in under 50ms, then fires an Enter key.
+The existing `<BarcodeScanInput>` is a controlled text input with autofocus, an F2 focus shortcut, and an `Enter` handler that submits a non-blank trimmed value and clears the field. It has no timing-based scanner detection, no Tab-suffix handling, and no scanner/manual classification. The input intentionally accepts arbitrary text; numeric-only EAN/Code128 heuristics are not valid here.
 
-**Detection algorithm:**
-1. Set a `lastKeyTime` timestamp on each `keydown`.
-2. If the elapsed time since the last keystroke is < 50ms, accumulate the character.
-3. When Enter/Tab is received after a rapid sequence, emit the accumulated value as a "scan complete" event.
-4. If keystrokes arrive slowly (> 100ms apart), treat as manual keyboard input.
-
-This algorithm is already embedded in `<BarcodeScanInput>` in `@/common/components/pharmacy/barcode-scan-input.tsx`.
+Future changes may add an explicitly configured completion strategy, but must not rely on a universal 50ms/100ms threshold. Any scanner enhancement requires tests that compare slow manual typing, supported keyboard-wedge input, missing terminator, focus loss, and alphanumeric/special payloads on the actual supported hardware.
 
 ### 5.3 Known Failure Modes and Mitigations
 
 | Failure | Cause | Mitigation |
 |---|---|---|
 | Arabic keyboard layout active | Scanner sends characters that map to Arabic when keyboard layout is Arabic | Display a warning: "تأكد من تفعيل اللغة الإنجليزية على لوحة المفاتيح" |
-| Truncated scan | Scanner not configured to send terminator (Enter/Tab) | Scanner test screen shows character count; warn if unexpectedly short |
-| Duplicate scan | Scanner fires twice for one barcode | Debounce: ignore a second scan of the same value within 500ms |
+| Truncated scan | Scanner or operator submits an incomplete value | Show the raw submitted value and character count; do not claim completeness without a product-specific rule |
+| Duplicate scan | Scanner fires twice for one barcode | Duplicate suppression belongs to the owning transaction workflow and requires an approved idempotency rule |
 | Focus lost | Active input field loses focus before scan completes | The scanner input field maintains its own `autoFocus` and shows a visual focus ring |
-| Malformed barcode | Damaged label or wrong symbology | Display the raw value with a warning; never silently discard |
+| Unexpected characters | Keyboard layout or device configuration changes the payload | Display the raw value; never silently discard or rewrite it |
 
 ### 5.4 Scanner Configuration (No Backend Required)
 
@@ -273,11 +262,11 @@ The exception: if a future Inventory module needs to scan serial numbers or batc
 | Decision | Recommendation | Confidence | Blocking question |
 |---|---|---|---|
 | Receipt printing method | `window.print()` + server-rendered HTML templates | High | None |
-| Receipt paper size support | CSS `@page` with size selection; `s_print_type` decode needed for narrow thermal | Medium | `s_print_type` values |
-| Barcode label printing Phase 1 | `window.print()` + JS barcode rendering in HTML | Medium | Test on actual printer required |
-| Barcode label printing Phase 2 | Local companion agent for ZPL/TSPL if needed | Conditional | Hardware confirmation required |
-| Barcode symbology | Code128 as default; owner confirms `bar_type` mapping | Medium | `bar_type` values |
-| Scanner integration | Keyboard wedge USB HID — no extra infrastructure | High | None |
+| Receipt paper size support | Approved product format + CSS `@page`; legacy `s_print_type` remains raw until mapped | Medium | Legacy mapping and hardware test |
+| Barcode label printing Phase 1 | Preview/`window.print()` only when the target driver is verified | Conditional | Actual printer model and test |
+| Barcode label printing Phase 2 | Local companion agent for raw commands only if the hardware test requires it | Conditional | Approved operational need and security design |
+| Barcode symbology | No legacy default; use an approved target value | High | Product/barcode evidence |
+| Scanner integration | Focused text input + Enter submission as currently implemented | High | Supported hardware test |
 | Print companion agent | Not in Phase 1; justified only if silent printing confirmed | Low | Operational requirement needed |
-| Printer selection (receipt) | Browser print dialog (workstation-local); no PostgreSQL storage | High | None |
+| Printer selection (receipt) | Browser print dialog; no actionable printer assignment in browser-only mode | High | None |
 | Print failure safety | Transaction commits before print; reprint from records | High | None |

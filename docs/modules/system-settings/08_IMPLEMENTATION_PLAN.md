@@ -1,7 +1,7 @@
 # System Settings — Implementation Plan
 
-**Status:** Approved for phased implementation — pending owner decisions on blocked items.
-**Verdict from `07_RISKS_DECISIONS_AND_ACCEPTANCE.md`:** `PARTIALLY READY — CRITICAL DECISIONS REQUIRED`
+**Status:** Bounded implementation plan — no System Settings code is authorized by this document alone.
+**Verdict from `07_RISKS_DECISIONS_AND_ACCEPTANCE.md`:** `DESIGN READY FOR BOUNDED IMPLEMENTATION`
 **Preceding documents:** All previous `01` through `07` documents.
 
 ---
@@ -12,19 +12,19 @@ Before writing a single line of implementation code, the following gates must pa
 
 | Gate | Condition | Owner |
 |---|---|---|
-| **GATE-1** | Owner reviews and approves all VERIFIED legacy field mappings in `05_DATABASE_AND_MIGRATION_DESIGN.md` | Pharmacy owner |
-| **GATE-2** | Owner selects bootstrap authentication strategy (D-04: Option A, B, or C) | Owner + Security Architect |
-| **GATE-3** | Logo storage strategy selected (D-05) | Architecture team |
-| **GATE-4** | Architecture checks pass on current baseline | Engineering |
+| **GATE-1** | Every implemented field has a source classification, target decision, and reconciliation rule; raw unknowns are preserved | Engineering + migration review |
+| **GATE-2** | Production writes have Identity/protected access or an approved out-of-band bootstrap command; no anonymous empty-table bypass | Security + deployment |
+| **GATE-3** | Optional logo, named format, operational-flag, and hardware capabilities have their own evidence/acceptance decision | Product + architecture |
+| **GATE-4** | Architecture, backend, frontend, and relevant PostgreSQL verification checks pass | Engineering |
 
 > [!IMPORTANT]
-> GATE-1 and GATE-2 are hard blockers for Production. Implementation can begin on the unblocked scope (see Phase 1A below) in parallel with owner review.
+> GATE-1 and GATE-2 are hard blockers for Production. Only the bounded, browser-safe scope may proceed before the optional capability gates are satisfied.
 
 ---
 
 ## 2. Phased Implementation Plan
 
-### Phase 1A — Unblocked Foundation (Can Start Immediately)
+### Phase 1A — Bounded Browser-Safe Foundation
 
 **Estimated scope:** Backend scaffold + database migration + unblocked settings forms.
 
@@ -32,21 +32,17 @@ Before writing a single line of implementation code, the following gates must pa
 
 **Owner:** Backend / Infrastructure
 
-1. Add columns to `pharmacy_profiles` (additive, non-breaking):
-   - `owner_name varchar(100) nullable`
-   - `manager_name varchar(100) nullable`
-   - `xmin` concurrency token via Npgsql `UseXminAsConcurrencyToken()`
-2. Create `receipt_print_configs` table (without `format` enum until D-03 resolved — use `varchar`).
-3. Create `installation_operational_configs` table.
-4. Create `barcode_label_configs` table (without `label_format` / `label_size` enums until D-01/D-02 resolved — use `varchar`).
-5. Generate and review EF Core migration.
-6. Apply to local development PostgreSQL.
-7. Verify: `dotnet ef migrations list` shows new migration; `dotnet ef database update` completes without errors.
+1. Add only approved, evidence-preserving profile/configuration columns through additive migrations.
+2. For mutable entities, use a `uint` concurrency property with supported EF Core metadata such as `.IsRowVersion()`; verify Npgsql 10.0.2 maps it to system `xmin` and the migration does not create an `xmin` column.
+3. Create only configuration tables whose fields have approved target semantics. Keep unknown legacy values in a reconciliation/staging record rather than using guessed booleans/enums.
+4. Generate and review EF Core migration.
+5. Apply to local development PostgreSQL.
+6. Verify: `dotnet ef migrations list` shows new migration; `dotnet ef database update` completes without errors.
 
 **Files to create:**
 ```
 backend/src/PharmaCore.Api/Modules/SystemSettings/Entities/
-├── PharmacyProfile.cs          (extend existing — add owner_name, manager_name, xmin)
+├── PharmacyProfile.cs          (extend existing only for approved fields and provider-backed concurrency)
 ├── ReceiptPrintConfig.cs
 ├── BarcodeLabelConfig.cs
 └── InstallationOperationalConfig.cs
@@ -69,7 +65,7 @@ backend/src/PharmaCore.Infrastructure/Database/Migrations/
 
 1. Extend `PharmacyProfile.cs` entity with new properties.
 2. Create `ReceiptPrintConfig.cs`, `BarcodeLabelConfig.cs`, `InstallationOperationalConfig.cs` entities.
-3. Create EF Core configurations for all new entities.
+3. Create EF Core configurations only for approved entities and fields.
 4. Create all DTOs in `Modules/SystemSettings/DTOs/`:
    - `PharmacyProfileResponse.cs`
    - `UpdatePharmacyProfileRequest.cs`
@@ -82,7 +78,7 @@ backend/src/PharmaCore.Infrastructure/Database/Migrations/
 5. Create `SystemSettingsErrors.cs` with module-specific error codes.
 6. Create `ISystemSettingsService.cs` interface.
 7. Implement `SystemSettingsService.cs` with:
-   - GET / UPSERT pharmacy profile (with `xmin` concurrency check).
+    - GET / UPDATE pharmacy profile (with provider-backed concurrency check; reads do not silently create rows).
    - GET / UPSERT receipt print config.
    - GET / UPSERT barcode label config.
    - GET / UPSERT operational config.
@@ -160,18 +156,18 @@ frontend/src/modules/system-settings/
 
 **Owner:** Frontend
 
-1. Implement `SystemSettingsPage.tsx` with 5 tabs:
+1. Implement `SystemSettingsPage.tsx` with one route-aware Settings shell and nested tabs:
    - **الصيدلية** (Pharmacy Profile)
    - **إعدادات الطباعة** (Receipt Printing)
    - **طباعة الباركود** (Barcode Labels)
-   - **الأجهزة والوحدات** (Devices — printer selection via localStorage)
-   - **اختبار الماسح الضوئي** (Scanner Test — frontend only)
+   - **الأجهزة والطباعة** (Devices — browser print guidance; no fake printer list/status)
+   - **اختبار قارئ الباركود** (Scanner Test — frontend only, Enter-submission contract)
 2. Implement `PharmacyProfileForm.tsx` (name_ar, name_en, phone, address, owner_name, manager_name).
 3. Implement `ReceiptConfigForm.tsx` (intro text, company name, phone, footer, number of copies, show customer, show employee — without format selector until D-03 resolved).
-4. Implement `BarcodeConfigForm.tsx` (bar_name, bar_tel, label_format placeholder, label_size placeholder — format and size as free text until D-01/D-02 resolved).
+4. Implement `BarcodeConfigForm.tsx` only for approved target fields; do not expose raw legacy codes as misleading free-text settings.
 5. Implement `BarcodePreview.tsx` using JsBarcode (renders a sample barcode label matching current config).
-6. Implement `OperationalConfigForm.tsx` (show_decimals, show_expiry, min_cash_denomination).
-7. Implement `ScannerTestPanel.tsx` (uses `<BarcodeScanInput>` from common components, displays detected barcode value).
+6. Implement operational settings only after `no_decimal`, `no_exp`, and `mini_money` have verified target semantics.
+7. Implement `ScannerTestPanel.tsx` (uses `<BarcodeScanInput>` from common components, displays submitted raw value and character count).
 8. Register route `/settings` in `routes.tsx`.
 9. Register navigation item in `navigation.ts` and in app-level navigation groups.
 
@@ -231,35 +227,34 @@ All checks must pass before marking Phase 1A complete.
 | Submit pharmacy profile form with valid data | Backend returns 200; profile displayed |
 | Submit pharmacy profile form with stale token | 409 conflict dialog shown |
 | Submit form with invalid data | Validation errors shown per field |
-| Test scanner panel with physical USB HID scanner | Barcode value detected and displayed |
-| Print receipt preview using `window.print()` | Printed page renders correctly |
-| Print barcode label using `window.print()` | Label renders with readable barcode |
+| Test scanner panel with manual input and supported Enter-suffix keyboard wedge | Raw submitted value and character count displayed; no scanner-identification claim |
+| Request receipt preview/print using `window.print()` | Browser print flow is requested; physical output is a separate hardware gate |
+| Request barcode label preview/print | Label renders in browser; readable physical output requires actual device acceptance |
 | Verify 1024×768 layout (pharmacy workstation) | No horizontal scroll; all fields visible |
 
 ---
 
-### Phase 1B — Blocked Items (After Owner Decisions)
+### Phase 1B — Evidence-Gated Optional Capabilities
 
-These features are deferred until owner decisions D-01 through D-11 are received and recorded.
+These features are deferred until their specific source evidence, target decision, and acceptance gate are recorded. Do not create placeholders that behave as if the decision already exists.
 
 | Feature | Blocking Decision |
 |---|---|
-| Barcode label format dropdown | D-01 (`bar_type` decode), D-02 (`bar_size` decode) |
+| Barcode label format dropdown | D-01 (`bar_type` mapping), D-02 (`bar_size` mapping), hardware test |
 | Receipt format selector | D-03 (`s_print_type` decode) |
 | Logo upload and display | D-05 (logo storage strategy) |
 | `fax` field in profile form | D-06 |
 | `license_number_local` / `license_number_en` fields | D-07 |
-| Bootstrap write in Production | D-04 |
+| Production bootstrap command/write path | D-04; protected deployment procedure or Identity |
 | Exact `show_decimals` behavior | D-08 |
 | Exact `show_expiry` behavior | D-09 |
 
 **Procedure for Phase 1B:**
-1. Owner meeting to review and answer D-01 through D-11.
-2. Record all answers in a formal decision log (append to `07_RISKS_DECISIONS_AND_ACCEPTANCE.md`).
-3. Update `05_DATABASE_AND_MIGRATION_DESIGN.md` with confirmed enum values.
-4. Add additive migration for any new enum constraints.
-5. Implement deferred frontend fields.
-6. Re-run all checks.
+1. Capture the relevant evidence and decision in the decision log.
+2. Update `05_DATABASE_AND_MIGRATION_DESIGN.md` with source-to-target mappings and reconciliation rules.
+3. Add additive migration/constraints only after the target meaning is approved.
+4. Implement the corresponding frontend/backend capability and tests.
+5. Re-run all checks, including real PostgreSQL and hardware tests where applicable.
 
 ---
 
@@ -282,7 +277,7 @@ These features are deferred until owner decisions D-01 through D-11 are received
 
 ### Backend
 
-- [ ] All 4 database tables created and migrated.
+- [ ] Only the approved bounded target tables/columns are created and migrated.
 - [ ] All 8 DTOs implement `DataAnnotations` validation.
 - [ ] All endpoints return correct HTTP status codes.
 - [ ] All endpoints return `ProblemDetails` on error.
@@ -308,9 +303,9 @@ These features are deferred until owner decisions D-01 through D-11 are received
 
 ### Manual
 
-- [ ] Receipt prints on actual pharmacy printer.
-- [ ] Barcode label prints (or confirmed pending Phase 2).
-- [ ] USB HID scanner detected in scanner test panel.
+- [ ] Browser receipt flow requests the print dialog; actual output accepted only on verified hardware.
+- [ ] Barcode label physical output accepted only on verified hardware/driver or approved agent.
+- [ ] Supported keyboard-wedge Enter submission displays the raw value; no automatic device detection claim.
 - [ ] 1024×768 layout confirmed.
 - [ ] Conflict dialog confirmed in manual test.
 
@@ -319,7 +314,7 @@ These features are deferred until owner decisions D-01 through D-11 are received
 ## 4. Dependency Map
 
 ```
-Phase 1A (unblocked)
+Phase 1A (bounded)
 ├── Step 1: DB Migration          → no dependencies
 ├── Step 2: Backend               → Step 1
 ├── Step 3: Backend Tests         → Step 2
@@ -328,8 +323,8 @@ Phase 1A (unblocked)
 ├── Step 6: Frontend Tests        → Step 5
 └── Step 7: Architecture Checks   → Steps 2–6
 
-Phase 1B (blocked on owner)
-└── All items                     → Phase 1A complete + owner decisions
+Phase 1B (evidence-gated)
+└── Optional capabilities        → bounded scope + capability-specific evidence
 
 Phase 2 (conditional)
 └── Companion agent               → Phase 1A complete + printer test result
@@ -344,7 +339,7 @@ Phase 2 (conditional)
 | 1A — Backend | Migration + entities + service + controller + tests | 3–4 days |
 | 1A — Frontend | Scaffold + 5 forms + hooks + tests | 3–4 days |
 | 1A — Manual QA | Printer tests + verification report | 1 day |
-| 1B — Blocked features | After owner decisions; scope TBD | 1–2 days |
+| 1B — Evidence-gated features | After capability evidence; scope TBD | 1–2 days |
 | 2 — Companion agent | Only if required | 5–10 days |
 
 > [!NOTE]
@@ -365,7 +360,6 @@ Phase 2 (conditional)
 | `07_RISKS_DECISIONS_AND_ACCEPTANCE.md` | ✅ COMPLETE |
 | `08_IMPLEMENTATION_PLAN.md` | ✅ COMPLETE |
 
-**Overall Verdict:** `PARTIALLY READY — CRITICAL DECISIONS REQUIRED`
+**Overall Verdict:** `DESIGN READY FOR BOUNDED IMPLEMENTATION`
 
-Phase 1A implementation can begin immediately on the unblocked scope.
-Phase 1B and Phase 2 are gated on owner decisions listed in `07_RISKS_DECISIONS_AND_ACCEPTANCE.md`.
+The bounded browser-safe scope can be implemented after its normal approval and verification gates. Named legacy mappings, production bootstrap, physical printer/scanner support, and any companion agent remain explicitly gated by evidence; none may be filled with guessed defaults.

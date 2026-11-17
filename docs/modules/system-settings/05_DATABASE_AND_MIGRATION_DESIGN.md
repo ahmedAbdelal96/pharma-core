@@ -22,13 +22,12 @@ pharmacy_profiles
 └── updated_at_utc           timestamptz
 ```
 
-**Assessment:** This schema is a valid subset of the verified legacy `co_inf` identity fields but is missing:
+**Assessment:** This schema is a valid technical subset of the legacy `co_inf` identity fields, but migration compatibility is not yet proven. The isolated backup has a populated Arabic name, missing English/owner/manager values, and non-null blank phone/address values. The target must preserve those source states and must not rely on UI defaults to fill them. The schema is also missing:
 - `owner_name` (from `co_inf.owner`) — VERIFIED
 - `manager_name` (from `co_inf.manegar`) — VERIFIED
 - `fax` — INFERRED, owner decision required
 - `license_number_local` / `license_number_en` — INFERRED, owner decision required
 - Concurrency token for optimistic locking (required before writes are enabled)
-- Row version / `xmin` column for conflict detection
 
 The existing schema must be **extended** (additive migration), not replaced.
 
@@ -48,9 +47,9 @@ Add columns to the existing table. No breaking changes to existing code.
 | `license_number_local` | `varchar(50)` | nullable | null | `co_inf.idl` | INFERRED — add only after `idl` semantics confirmed |
 | `license_number_en` | `varchar(50)` | nullable | null | `co_inf.ide` | INFERRED — add only after `ide` semantics confirmed |
 | `logo_storage_key` | `varchar(500)` | nullable | null | `co_inf.logo` (binary → key) | INFERRED — requires approved file storage strategy; do not store binary in PG |
-| `xmin` / concurrency token | `uint` (Npgsql xmin) | — | — | none | Required for optimistic concurrency |
+| Provider-backed concurrency token | `uint` property mapped to PostgreSQL system column `xmin` | — | — | none | Required for optimistic concurrency; no user-created `xmin` column |
 
-**EF Core concurrency:** Use `IsRowVersion()` mapped to PostgreSQL's native `xmin` column via Npgsql's `UseXminAsConcurrencyToken()`. This avoids a separate `row_version` column.
+**EF Core/Npgsql 10.0.2 compatibility:** The installed provider convention maps a `uint` property that is configured as generated-on-add/update and a concurrency token to PostgreSQL's native `xmin` system column. Configure the property with the supported EF Core fluent metadata (for example `.IsRowVersion()` on a `uint` property) and verify the generated migration contains no `AddColumn` for `xmin`; PostgreSQL owns that system column. Do not use the obsolete/absent `UseXminAsConcurrencyToken()` API and do not create a user column named `xmin`.
 
 ---
 
@@ -68,17 +67,17 @@ CREATE TABLE receipt_print_configs (
     receipt_footer           varchar(200),
     receipt_license_ar       varchar(50),
     receipt_license_en       varchar(50),
-    copies_per_transaction   smallint NOT NULL DEFAULT 1 CHECK (copies_per_transaction BETWEEN 1 AND 5),
-    print_customer_name      boolean NOT NULL DEFAULT true,
-    print_cashier_name       boolean NOT NULL DEFAULT true,
-    receipt_format           varchar(20) NOT NULL DEFAULT 'thermal_80mm',
+    copies_per_transaction   smallint NOT NULL CHECK (copies_per_transaction BETWEEN 1 AND 5),
+    print_customer_name      boolean,
+    print_cashier_name       boolean,
+    receipt_format           varchar(20),
     created_at_utc           timestamptz NOT NULL,
     updated_at_utc           timestamptz NOT NULL,
     CONSTRAINT uq_receipt_print_config_installation UNIQUE (platform_installation_id)
 );
 ```
 
-**receipt_format** is an application-controlled enum string ('thermal_80mm', 'thermal_58mm', 'a4') pending `s_print_type` value decode. String enum preferred over integer to avoid the `bar_type`/`bar_size` ambiguity.
+**receipt_format** is an application-controlled enum string, but no named legacy translation is authorized until `s_print_type` is mapped. Keep the raw legacy value in migration evidence rather than defaulting it to `thermal_80mm`/`thermal_58mm`/`a4`.
 
 **Legacy source:** `co_inf` columns: `s_print_type`, `s_intro`, `s_co_name`, `s_co_tel`, `s_finish`, `s_idl`, `s_ide`, `s_cust`, `s_emp`, `num_of_copy`.
 
@@ -94,20 +93,20 @@ CREATE TABLE barcode_label_configs (
     platform_installation_id uuid NOT NULL REFERENCES platform_installations(id) ON DELETE RESTRICT,
     label_pharmacy_name      varchar(50),
     label_pharmacy_phone     varchar(50),
-    show_pharmacy_name       boolean NOT NULL DEFAULT true,
-    show_pharmacy_phone      boolean NOT NULL DEFAULT true,
-    show_product_name        boolean NOT NULL DEFAULT true,
-    show_expiry              boolean NOT NULL DEFAULT true,
-    show_price               boolean NOT NULL DEFAULT true,
-    label_size               varchar(20) NOT NULL DEFAULT 'unknown',
-    barcode_symbology        varchar(20) NOT NULL DEFAULT 'code128',
+    show_pharmacy_name       boolean,
+    show_pharmacy_phone      boolean,
+    show_product_name        boolean,
+    show_expiry              boolean,
+    show_price               boolean,
+    label_size               varchar(20),
+    barcode_symbology        varchar(20),
     created_at_utc           timestamptz NOT NULL,
     updated_at_utc           timestamptz NOT NULL,
     CONSTRAINT uq_barcode_label_config_installation UNIQUE (platform_installation_id)
 );
 ```
 
-**label_size** and **barcode_symbology** are string enums. `'unknown'` is a valid initial state pending `bar_type`/`bar_size` decode. When the owner confirms the values, the enum set is updated.
+**label_size** and **barcode_symbology** are target concepts, not decoded legacy values. Do not create a user-facing `'unknown'` choice that pretends to be a configured format; keep the raw legacy fields in a staging/reconciliation record until a target value is approved.
 
 **Legacy source:** `co_inf` columns: `bar_name`, `bar_tel`, `p_bar_name`, `p_bar_tel`, `bar_type`, `bar_size`.
 
@@ -121,8 +120,8 @@ Owns operational display settings that affect all transaction modules.
 CREATE TABLE installation_operational_configs (
     id                       uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     platform_installation_id uuid NOT NULL REFERENCES platform_installations(id) ON DELETE RESTRICT,
-    show_price_decimals      boolean NOT NULL DEFAULT true,
-    show_expiry_dates        boolean NOT NULL DEFAULT true,
+    show_price_decimals      boolean,
+    show_expiry_dates        boolean,
     minimum_transaction_amount numeric(10,2),
     created_at_utc           timestamptz NOT NULL,
     updated_at_utc           timestamptz NOT NULL,
@@ -131,18 +130,13 @@ CREATE TABLE installation_operational_configs (
 ```
 
 **Legacy source:** `co_inf.no_decimal`, `co_inf.no_exp`, `co_inf.mini_money`.  
-**Decision required:** `no_decimal` and `no_exp` semantics must be confirmed before the boolean defaults are finalized.
+**Decision required:** `no_decimal`, `no_exp`, and `mini_money` semantics must be verified before these target columns are created or populated. Do not encode the observed `'1'` values as booleans or `9.0000` as a minimum amount.
 
 ---
 
 ### 2.5 NOT Creating: Workstation Printer Preferences
 
-Printer selection is **workstation-local** (see `04_PRINTING_AND_DEVICE_ARCHITECTURE.md`). It is NOT stored in PostgreSQL. It will be persisted in the browser's `localStorage` with a well-defined key:
-
-```
-pharmacore.printer.receipt  = "HP LaserJet Pro M404n"
-pharmacore.printer.label    = "Zebra ZD420"
-```
+Printer selection is **workstation-local** (see `04_PRINTING_AND_DEVICE_ARCHITECTURE.md`). Browser-only mode cannot enumerate or silently select printers, so a `localStorage` printer name is not an actionable assignment and must not be presented as one. If a verified companion agent is approved later, its own capability contract may define local persistence.
 
 If a print companion agent is introduced in Phase 2, it will own its own configuration file on the workstation.
 
@@ -162,7 +156,7 @@ If a print companion agent is introduced in Phase 2, it will own its own configu
 | Receipt printing config | `SystemSettings` → `receipt_print_configs` | PostgreSQL | Installation-wide |
 | Barcode label config | `SystemSettings` → `barcode_label_configs` | PostgreSQL | Installation-wide |
 | Operational display | `SystemSettings` → `installation_operational_configs` | PostgreSQL | Installation-wide |
-| Printer selection | Frontend browser | localStorage | Workstation-local |
+| Printer selection | Browser print dialog or approved companion capability | No PostgreSQL persistence by default | Workstation-local |
 | Scanner configuration | Hardware | Physical device | Workstation-local |
 | Print companion config (future) | Companion agent | Local config file | Workstation-local |
 
@@ -186,25 +180,25 @@ Complete field-level mapping for all `co_inf` columns.
 | `address` | varchar(100) | VERIFIED | `pharmacy_profiles.address` | Direct copy; truncate to 250 not needed (source ≤ 100) | PENDING OWNER APPROVAL |
 | `up_date` | datetime | INFERRED | `pharmacy_profiles.updated_at_utc` | Convert to UTC; use as import timestamp | PENDING |
 | `uid` | varchar(9) | INFERRED | (not stored) | Audit context only | NOT MIGRATING |
-| `s_print_type` | char(1) | INFERRED | `receipt_print_configs.receipt_format` | BLOCKED: enum values unknown | BLOCKED — `bar_type` decode |
+| `s_print_type` | char(1) | UNKNOWN semantics (`'0'` observed) | Raw legacy mapping evidence only | Preserve raw value; no receipt-format translation | DEFERRED — evidence required |
 | `s_intro` | varchar(100) | INFERRED | `receipt_print_configs.receipt_header` | Direct copy | PENDING OWNER APPROVAL |
 | `s_co_name` | varchar(50) | INFERRED | `receipt_print_configs.receipt_pharmacy_name` | Direct copy | PENDING OWNER APPROVAL |
 | `s_co_tel` | varchar(50) | INFERRED | `receipt_print_configs.receipt_pharmacy_phone` | Direct copy | PENDING OWNER APPROVAL |
 | `s_finish` | varchar(100) | INFERRED | `receipt_print_configs.receipt_footer` | Direct copy | PENDING OWNER APPROVAL |
 | `s_idl` | varchar(50) | INFERRED | `receipt_print_configs.receipt_license_ar` | Copy if semantics confirmed | BLOCKED — owner approval |
 | `s_ide` | varchar(50) | INFERRED | `receipt_print_configs.receipt_license_en` | Copy if semantics confirmed | BLOCKED — owner approval |
-| `s_cust` | char(1) `'1'` | INFERRED | `receipt_print_configs.print_customer_name` | `'1'` → true, `'0'` → false; UNKNOWN other values | PENDING OWNER APPROVAL |
-| `s_emp` | char(1) `'1'` | INFERRED | `receipt_print_configs.print_cashier_name` | Same as `s_cust` | PENDING OWNER APPROVAL |
-| `num_of_copy` | int default 1 | VERIFIED | `receipt_print_configs.copies_per_transaction` | Integer copy; clamp to 1–5 range | PENDING OWNER APPROVAL |
+| `s_cust` | char(1) `'1'` | UNKNOWN semantics | Raw legacy mapping evidence only | Preserve raw value; do not translate to boolean | DEFERRED — semantic evidence |
+| `s_emp` | char(1) `'1'` | UNKNOWN semantics | Raw legacy mapping evidence only | Preserve raw value; do not translate to boolean | DEFERRED — semantic evidence |
+| `num_of_copy` | int default 1 | VERIFIED source field | `receipt_print_configs.copies_per_transaction` | Accept only an approved target value in range; reject/defer out-of-range values and record the source value. Never clamp silently. | PENDING MAPPING APPROVAL |
 | `bar_name` | varchar(50) | INFERRED | `barcode_label_configs.label_pharmacy_name` | Direct copy | PENDING OWNER APPROVAL |
 | `bar_tel` | varchar(50) | INFERRED | `barcode_label_configs.label_pharmacy_phone` | Direct copy | PENDING OWNER APPROVAL |
-| `p_bar_name` | char(1) `'1'` | INFERRED | `barcode_label_configs.show_pharmacy_name` | `'1'` → true, `'0'` → false | PENDING OWNER APPROVAL |
-| `p_bar_tel` | char(1) `'1'` | INFERRED | `barcode_label_configs.show_pharmacy_phone` | Same | PENDING OWNER APPROVAL |
-| `bar_type` | char(1) `'0'` | UNKNOWN | `barcode_label_configs.barcode_symbology` | BLOCKED: enum values unknown | BLOCKED — owner must decode |
-| `bar_size` | char(1) `'0'` | UNKNOWN | `barcode_label_configs.label_size` | BLOCKED: enum values unknown | BLOCKED — owner must decode |
-| `mini_money` | money `0` | INFERRED | `installation_operational_configs.minimum_transaction_amount` | Convert to `numeric(10,2)`; `0` = null/disabled | PENDING OWNER APPROVAL |
-| `no_decimal` | char(1) `0` | INFERRED | `installation_operational_configs.show_price_decimals` | `'0'` → true (show), `'1'` → false (hide); INFERRED only | PENDING OWNER APPROVAL |
-| `no_exp` | char(1) `0` | INFERRED | `installation_operational_configs.show_expiry_dates` | `'0'` → true, `'1'` → false; INFERRED only | PENDING OWNER APPROVAL |
+| `p_bar_name` | char(1) `'1'` | UNKNOWN semantics | Raw legacy mapping evidence only | Preserve raw value; do not translate to boolean | DEFERRED — semantic evidence |
+| `p_bar_tel` | char(1) `'1'` | UNKNOWN semantics | Raw legacy mapping evidence only | Preserve raw value; do not translate to boolean | DEFERRED — semantic evidence |
+| `bar_type` | char(1) `'1'` observed | UNKNOWN | Raw legacy mapping evidence only | Preserve raw value; no symbology assumption | BLOCKED — evidence required |
+| `bar_size` | char(1) `'0'` observed | UNKNOWN | Raw legacy mapping evidence only | Preserve raw value; no physical dimension assumption | BLOCKED — evidence required |
+| `mini_money` | money `9.0000` observed | UNKNOWN semantics | Raw legacy mapping evidence only | Do not convert to a target amount until enforcement semantics are verified | DEFERRED — semantic evidence |
+| `no_decimal` | char(1) `'1'` observed | UNKNOWN semantics | Raw legacy mapping evidence only | Do not map to `show_price_decimals` | DEFERRED — semantic evidence |
+| `no_exp` | char(1) `'1'` observed | UNKNOWN semantics | Raw legacy mapping evidence only | Do not map to `show_expiry_dates` | DEFERRED — semantic evidence |
 | `auto_unsaved` | char(1) NULL | UNKNOWN | — | Purpose unknown; NULL in one row | NOT MIGRATING until confirmed |
 | `syndicate_id` | decimal `1` | UNKNOWN | — | No reference table found | NOT MIGRATING |
 | `logo` | image | INFERRED | `pharmacy_profiles.logo_storage_key` | BLOCKED: requires approved file storage | BLOCKED — storage strategy |
@@ -238,9 +232,10 @@ Before executing any import:
 1. Read co_inf WHERE id = 1 (the only row).
 2. Validate each VERIFIED/INFERRED field:
    - Reject if blank for required fields (name_ar).
-   - Clamp copies_per_transaction to 1–5.
-   - Convert char flags to boolean using the approved mapping.
-   - Skip BLOCKED fields.
+   - Validate required fields without collapsing NULL and blank states.
+   - Accept `num_of_copy` only when it is in the approved target range; reject/defer otherwise.
+   - Preserve opaque char flags and unknown numeric values as raw mapping evidence; do not apply inferred boolean/default conversions.
+   - Skip blocked target fields while recording the source value and reason.
 3. Write to pharmacy_profiles (upsert by platform_installation_id).
 4. Write to receipt_print_configs (upsert by platform_installation_id).
 5. Write to barcode_label_configs (upsert by platform_installation_id).
@@ -289,6 +284,6 @@ No real pharmacy data appears in this documentation. The example values are illu
 | `receipt_print_configs` | Create new table | Phase 1 implementation | New |
 | `barcode_label_configs` | Create new table | Phase 1 implementation | New |
 | `installation_operational_configs` | Create new table | Phase 1 implementation | New |
-| All tables | Add `xmin` concurrency token | Phase 1 implementation | Via Npgsql `UseXminAsConcurrencyToken()` |
+| All mutable tables | Map a `uint` concurrency property to PostgreSQL system `xmin` | Phase 1 implementation | Supported Npgsql convention + `.IsRowVersion()`; generated migrations must not create `xmin` |
 
 No migrations are written in this discovery phase. Migrations will be created and reviewed as the first step of implementation.

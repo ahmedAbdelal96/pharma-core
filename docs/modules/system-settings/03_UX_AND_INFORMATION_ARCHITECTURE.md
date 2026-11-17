@@ -28,7 +28,7 @@ The `/settings` root redirects to `/settings/profile`.
 
 ## 2. Page Structure and Navigation Pattern
 
-**Decision:** Tabbed navigation within a single settings page, NOT separate full pages per section.
+**Decision:** One persistent Settings shell with nested child routes. The URL changes with the active tab, but these are not separate top-level products or disconnected pages.
 
 **Rationale:**
 - Settings sections are closely related; a pharmacist should be able to move between profile, printing, and barcode config without navigating away.
@@ -43,7 +43,7 @@ The `/settings` root redirects to `/settings/profile`.
 | بيانات الصيدلية | `/settings/profile` | Pharmacy identity, names, contact, license numbers |
 | إعدادات الطباعة | `/settings/printing` | Receipt header/footer, copy count, display toggles, test print |
 | إعدادات الليبلات | `/settings/barcode` | Barcode label configuration, field toggles, preview |
-| الطابعات والأجهزة | `/settings/devices` | Workstation printer selection, test printing |
+| الطابعات والأجهزة | `/settings/devices` | Browser print guidance and capability-aware device status |
 | اختبار القارئ | `/settings/scanner` | Barcode scanner test interface |
 
 ---
@@ -103,17 +103,17 @@ The `/settings` root redirects to `/settings/profile`.
 | ذيل الفاتورة (نص الختام) | receipt_footer | textarea | max 200 chars | e.g. "شكراً لزيارتكم — نتمنى لكم الشفاء" |
 | رقم الترخيص على الفاتورة (عربي) | receipt_license_ar | text input | max 50 chars | Optional |
 | رقم الترخيص على الفاتورة (إنجليزي) | receipt_license_en | text input | max 50 chars | Optional |
-| عدد نسخ الفاتورة | copies_per_transaction | number select (1–5) | integer 1–5 | Default 1 |
-| طباعة اسم العميل | print_customer_name | toggle | boolean | Default on |
-| طباعة اسم الكاشير | print_cashier_name | toggle | boolean | Default on |
+| عدد نسخ الفاتورة | copies_per_transaction | number select (1–5) | integer 1–5 | Target default must be explicitly approved; never silently derive it from legacy |
+| طباعة اسم العميل | print_customer_name | toggle | boolean | Target default requires an explicit product decision |
+| طباعة اسم الكاشير | print_cashier_name | toggle | boolean | Target default requires an explicit product decision |
 
 **Actions:**
 - **حفظ إعدادات الطباعة** — primary button.
 - **معاينة الفاتورة** — secondary button; opens `<Dialog>` showing a rendered receipt preview with current field values and dummy transaction data.
-- **طباعة تجريبية** — tertiary button; triggers a test receipt print to the configured printer.
+- **طلب طباعة تجريبية** — tertiary button; opens the browser print flow. Browser-only mode cannot confirm device delivery.
 
 **Receipt preview dialog:**
-- Shows a narrow-width (80mm or A4 based on printer type config) preview.
+- Shows a print preview using an explicitly selected target format; do not derive a named format from legacy `s_print_type` until its mapping is verified.
 - Uses current saved values + placeholder transaction data.
 - "طباعة" button in the dialog triggers print.
 - Uses `window.print()` with a print-specific CSS class; see `04_PRINTING_AND_DEVICE_ARCHITECTURE.md`.
@@ -133,13 +133,13 @@ The `/settings` root redirects to `/settings/profile`.
 |---|---|---|---|---|
 | اسم الصيدلية على الليبل | label_pharmacy_name | text input | max 50 chars | Shorter than receipt name |
 | تليفون الصيدلية على الليبل | label_pharmacy_phone | text input | max 50 chars | — |
-| عرض اسم الصيدلية على الليبل | show_pharmacy_name_on_label | toggle | boolean | Default on |
-| عرض التليفون على الليبل | show_phone_on_label | toggle | boolean | Default on |
-| عرض اسم المنتج على الليبل | show_product_name_on_label | toggle | boolean | Default on |
-| عرض تاريخ الصلاحية على الليبل | show_expiry_on_label | toggle | boolean | Default on |
-| عرض السعر على الليبل | show_price_on_label | toggle | boolean | Default on |
-| حجم الليبل | label_size | select/combobox | enum (pending owner confirmation) | Options: UNKNOWN until `bar_size` decoded |
-| نوع الباركود | barcode_symbology | select | enum (pending owner confirmation) | Options: UNKNOWN until `bar_type` decoded |
+| عرض اسم الصيدلية على الليبل | show_pharmacy_name_on_label | toggle | boolean | Target default requires an explicit product decision |
+| عرض التليفون على الليبل | show_phone_on_label | toggle | boolean | Target default requires an explicit product decision |
+| عرض اسم المنتج على الليبل | show_product_name_on_label | toggle | boolean | Target default requires an explicit product decision |
+| عرض تاريخ الصلاحية على الليبل | show_expiry_on_label | toggle | boolean | Target default requires an explicit product decision |
+| عرض السعر على الليبل | show_price_on_label | toggle | boolean | Target default requires an explicit product decision |
+| حجم الليبل | label_size | select/combobox | enum only after evidence | Do not show a fake `UNKNOWN` choice; keep the legacy raw value out of the user-facing selector |
+| نوع الباركود | barcode_symbology | select | enum only after evidence | Do not show a fake `UNKNOWN` choice; keep the legacy raw value out of the user-facing selector |
 
 **Live preview:**
 - Right side of screen shows a rendered label preview that updates in real time as fields change.
@@ -148,17 +148,17 @@ The `/settings` root redirects to `/settings/profile`.
 
 **Actions:**
 - **حفظ إعدادات الليبل** — primary button.
-- **طباعة ليبل تجريبي** — triggers label print to configured barcode printer.
+- **معاينة/طلب طباعة ليبل** — renders the label and opens the browser print flow when requested. Physical label delivery remains a hardware acceptance gate.
 
 ---
 
 ### 3.4 الطابعات والأجهزة (Printers & Devices)
 
 **URL:** `/settings/devices`  
-**Goal:** Configure which printer this workstation uses for receipts and labels.
+**Goal:** Explain workstation print behavior and expose only capabilities the browser or an approved local agent can actually observe.
 
 > [!IMPORTANT]
-> Printer selection is **workstation-local**. It is stored in the browser's localStorage (or a future companion agent), not in PostgreSQL. Different workstations can and must have different printer assignments.
+> Browser-only mode cannot enumerate installed Windows printers, select one silently, or report physical readiness. Do not persist a printer name in `localStorage` and present it as an actionable assignment. Workstation preferences become meaningful only when a verified companion capability owns them.
 
 **Layout:** Two cards side-by-side: "طابعة الفواتير" and "طابعة الليبلات".
 
@@ -166,10 +166,10 @@ The `/settings` root redirects to `/settings/profile`.
 
 | Element | Description |
 |---|---|
-| Printer select | Lists available printers from Windows (via browser print dialog detection or companion agent) |
-| Status indicator | "متصلة ✓" / "غير متاحة ✗" |
-| "طباعة تجريبية" button | Sends a test page to this printer |
-| "معلومات الطابعة" | Shows model, driver (from companion agent if available) |
+| Print capability | Explains that the browser dialog lets the operator choose an installed printer |
+| Status indicator | Browser-only: "تم فتح مربع الطباعة"; physical status only with a verified agent |
+| "طلب طباعة تجريبية" button | Requests the browser print dialog; does not claim successful device output |
+| "معلومات الطابعة" | Shown only when a verified companion agent returns it |
 
 **Browser limitation notice:**
 Display an informational banner:
@@ -178,15 +178,15 @@ Display an informational banner:
 See `04_PRINTING_AND_DEVICE_ARCHITECTURE.md` for the full printing architecture decision.
 
 **States:**
-- **No printers found:** `<EmptyState>` with guidance to check Windows printer setup.
-- **Printer selected but test failed:** amber warning "لم يستجب الطابع. تحقق من الاتصال."
+- **Browser-only guidance:** `<EmptyState>`/info state explains how to choose a printer in the OS dialog.
+- **Agent unavailable:** amber warning "لا تتوفر إمكانية متابعة حالة الطابعة من داخل المتصفح."
 
 ---
 
 ### 3.5 اختبار قارئ الباركود (Barcode Scanner Test)
 
 **URL:** `/settings/scanner`  
-**Goal:** Verify that the barcode scanner sends complete, correctly formatted input.
+**Goal:** Verify the raw input contract for a focused text field. This screen does not identify a scanner or certify barcode validity.
 
 **Layout:** Single focused card, centered.
 
@@ -194,11 +194,7 @@ See `04_PRINTING_AND_DEVICE_ARCHITECTURE.md` for the full printing architecture 
 1. User clicks "ابدأ اختبار القارئ" button — a large text input field gets focus with a distinctive border.
 2. User scans a known product barcode.
 3. The scanned value appears in the field.
-4. The UI displays:
-   - The raw scanned text (in LTR `<BidiText>` wrapper)
-   - Character count
-   - Whether the value looks like a valid barcode (numeric-only EAN/Code128 heuristic)
-   - Whether an Enter/Tab suffix was detected
+4. The UI displays the submitted raw text (in LTR `<BidiText>` wrapper), its character count, and whether submission occurred through the currently supported Enter action.
 5. User can clear and scan again.
 
 **Component composition:**
@@ -207,9 +203,9 @@ See `04_PRINTING_AND_DEVICE_ARCHITECTURE.md` for the full printing architecture 
 - Results area uses `<Badge>` components with appropriate semantic colors.
 
 **Warning cases displayed:**
-- "الرمز أقصر من المتوقع — قد يكون القارئ لا يرسل الرمز كاملاً"
-- "تم اكتشاف حروف غير رقمية — تحقق من إعداد لوحة المفاتيح للقارئ"
-- "لم يتم استلام أي إدخال — تأكد من توصيل القارئ وانتقاله للحروف باللغة الإنجليزية"
+- "لم يتم استلام أي إدخال — تأكد من توصيل القارئ وتركيز المؤشر داخل الحقل"
+- "تم استلام النص كما أرسله الجهاز؛ لا يتم الحكم على نوع الباركود من هذه الشاشة"
+- Do not warn that non-numeric text is malformed; product barcode rules belong to the owning future module.
 
 **No backend call:** This screen is entirely frontend-only. No API is involved.
 
@@ -228,7 +224,7 @@ See `04_PRINTING_AND_DEVICE_ARCHITECTURE.md` for the full printing architecture 
 | `<Dialog>` | Receipt preview dialog |
 | `<ConfirmDialog>` | Before discarding unsaved changes |
 | `<Sheet>` | Mobile settings panel (future consideration) |
-| `<EmptyState>` | When no printers found |
+| `<EmptyState>` | When a required print capability is unavailable or guidance is needed |
 | `<ErrorState>` | On API error |
 | `<BarcodeScanInput>` | Scanner test screen |
 | `<MoneyDisplay>` | Label preview price display |

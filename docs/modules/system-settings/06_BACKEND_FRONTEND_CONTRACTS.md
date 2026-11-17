@@ -111,9 +111,9 @@ public sealed record ReceiptPrintConfigResponse(
     string? ReceiptLicenseAr,
     string? ReceiptLicenseEn,
     int CopiesPerTransaction,
-    bool PrintCustomerName,
-    bool PrintCashierName,
-    string ReceiptFormat,          // "thermal_80mm" | "thermal_58mm" | "a4"
+    bool? PrintCustomerName,
+    bool? PrintCashierName,
+    string? ReceiptFormat,         // non-null only after an approved target format is configured
     DateTimeOffset UpdatedAtUtc,
     string? ConcurrencyToken
 );
@@ -135,13 +135,13 @@ public sealed record BarcodeLabelConfigResponse(
     Guid Id,
     string? LabelPharmacyName,
     string? LabelPharmacyPhone,
-    bool ShowPharmacyName,
-    bool ShowPharmacyPhone,
-    bool ShowProductName,
-    bool ShowExpiry,
-    bool ShowPrice,
-    string LabelSize,              // "50x30mm" | "70x40mm" | "100x50mm" | "unknown"
-    string BarcodeSymbology,       // "code128" | "ean13" | "code39" | "unknown"
+    bool? ShowPharmacyName,
+    bool? ShowPharmacyPhone,
+    bool? ShowProductName,
+    bool? ShowExpiry,
+    bool? ShowPrice,
+    string? LabelSize,              // non-null only after an approved target dimension is configured
+    string? BarcodeSymbology,       // non-null only after an approved target symbology is configured
     DateTimeOffset UpdatedAtUtc,
     string? ConcurrencyToken
 );
@@ -173,13 +173,13 @@ public sealed record OperationalConfigResponse(
 
 ### 2.5 System Settings Summary (Read-Only)
 
-For future modules to consume critical settings without coupling to multiple endpoints:
+For frontend/external clients that need a read-only view, expose a small summary endpoint. Backend modules in this modular monolith must not call their own HTTP endpoint.
 
 | Method | Route | Description | Response |
 |---|---|---|---|
 | `GET` | `/api/system-settings/summary` | Key settings consumed by other modules | `200 SystemSettingsSummaryResponse` |
 
-#### `SystemSettingsSummaryResponse` (Cross-Module Public Contract)
+#### `SystemSettingsSummaryResponse` (External/UI Read Contract)
 
 ```csharp
 public sealed record SystemSettingsSummaryResponse(
@@ -189,16 +189,16 @@ public sealed record SystemSettingsSummaryResponse(
     string? ReceiptHeader,
     string? ReceiptFooter,
     int CopiesPerTransaction,
-    bool PrintCustomerName,
-    bool PrintCashierName,
-    bool ShowPriceDecimals,
-    bool ShowExpiryDates,
-    string ReceiptFormat
+    bool? PrintCustomerName,
+    bool? PrintCashierName,
+    bool? ShowPriceDecimals,
+    bool? ShowExpiryDates,
+    string? ReceiptFormat
     // Label config NOT included — consumed only by label print flow
 );
 ```
 
-This endpoint is the **stable public contract** for other modules. It is the only endpoint future modules may call. Modules must NOT query `pharmacy_profiles` or related tables directly.
+This endpoint is a public HTTP read contract for the frontend or an approved external client. Future backend modules consume narrow in-process public interfaces owned by SystemSettings (for example `IPharmacyIdentityReader`, `IReceiptTemplateReader`, or `IOperationalDisplayReader`) through DI. They do not make internal HTTP calls and do not import SystemSettings private entities, repositories, or services.
 
 ---
 
@@ -206,7 +206,7 @@ This endpoint is the **stable public contract** for other modules. It is the onl
 
 `SystemSettingsService` owns:
 - Loading the installation's configuration rows (all tables are one-to-one with `platform_installations`).
-- Creating initial rows on first access (upsert pattern).
+- Creating initial rows only through an approved authenticated workflow or out-of-band bootstrap; a read must not silently create configuration.
 - Validating business rules (copy count range, enum validity).
 - Applying concurrency token checking before writes.
 - Never exposing EF entity graphs to controllers — always maps to DTOs.
@@ -228,15 +228,13 @@ Task<SystemSettingsSummaryResponse> GetSummaryAsync(CancellationToken ct);
 
 ## 4. Authorization
 
-All `SystemSettings` endpoints require the `ProtectedApi` policy except during first-run bootstrap.
+All `SystemSettings` HTTP endpoints require the existing `ProtectedApi` policy in Production. There is no anonymous first-run exception.
 
-**First-run exception (bootstrap):**
+**First-run behavior:**
 - `GET /api/system-settings/profile` returns `404` if no profile exists.
-- `PUT /api/system-settings/profile` ONLY allows anonymous in Development.
-- In Production, the first-run write requires a specific bootstrap policy (e.g., `FirstRunSetup` policy that checks `pharmacy_profiles` count = 0).
-- After profile creation, all endpoints require standard authentication.
-
-This is a **critical unresolved security design decision** that must be approved before implementation.
+- `PUT`/other writes are authorized only for an authenticated caller under the future Identity/permission contract.
+- Initial Production configuration is an out-of-band local deployment/bootstrap prerequisite using operator identity outside the public HTTP surface, or is deferred until Identity exists.
+- Checking `pharmacy_profiles` count is never an authorization mechanism.
 
 **Permission codes (proposed, requires Identity module):**
 
@@ -260,17 +258,17 @@ Until Identity is implemented, all writes are gated by the `ProtectedApi` policy
 All settings update endpoints use optimistic concurrency:
 
 1. Client sends `ConcurrencyToken` from the last-read response.
-2. Service maps this to the entity's `xmin` value.
-3. EF Core's `UseXminAsConcurrencyToken()` causes a `DbUpdateConcurrencyException` if the row was modified since the client read it.
+2. Service maps this to the provider-backed `uint` concurrency property.
+3. Npgsql 10.0.2 maps a generated-on-add/update `uint` concurrency property to PostgreSQL's system `xmin`; configure it with supported EF Core metadata such as `.IsRowVersion()`. Do not call the unavailable `UseXminAsConcurrencyToken()` API and do not create an `xmin` migration column.
 4. Controller catches `DbUpdateConcurrencyException` → returns `409 Conflict` with:
    ```json
-   {
+    {
      "type": "https://pharmacore.local/errors/stale-update",
      "title": "البيانات تغيرت من جهاز آخر",
      "status": 409,
      "detail": "أعد تحميل الإعدادات قبل الحفظ.",
      "traceId": "..."
-   }
+    }
    ```
 
 ---
@@ -304,7 +302,7 @@ frontend/src/modules/system-settings/
 │   ├── ReceiptPrintConfigForm.tsx   # Receipt settings form
 │   ├── BarcodeLabelConfigForm.tsx   # Barcode settings form + preview
 │   ├── BarcodeLabelPreview.tsx      # Live label preview SVG/canvas
-│   ├── DevicesPanel.tsx             # Printer selection cards
+│   ├── DevicesPanel.tsx             # Capability-aware browser/agent print guidance
 │   ├── ScannerTestPanel.tsx         # Scanner test interface
 │   └── ReceiptPreviewDialog.tsx     # Receipt preview in Dialog
 ├── hooks/
@@ -339,23 +337,25 @@ export const systemSettingsKeys = {
 }
 ```
 
-Invalidation: After any `PUT`, invalidate the specific query key AND `systemSettingsKeys.summary()` to keep the cross-module summary fresh.
+Invalidation: After any `PUT`, invalidate the specific query key and the summary query used by the UI. Backend module readers are not TanStack Query clients and use their own request/transaction boundaries.
 
 ---
 
 ## 9. Cross-Module Integration Contracts
 
-Future modules that consume settings must:
+Future backend modules that consume settings must:
 
-1. Call only `GET /api/system-settings/summary` — the stable public endpoint.
-2. Never import `SystemSettings` module files directly.
-3. Never query `pharmacy_profiles`, `receipt_print_configs`, or related tables in their own queries.
-4. Never cache the summary longer than the user's session without a known invalidation path.
+1. Depend only on a narrow public in-process reader interface exported by SystemSettings.
+2. Never call `/api/system-settings/summary` from inside the backend.
+3. Never import SystemSettings private entities, repositories, controllers, or implementation services.
+4. Never query `pharmacy_profiles`, `receipt_print_configs`, or related tables in their own queries.
+
+Frontend and external clients may use the authorized summary endpoint, with explicit loading, forbidden, and stale-data behavior.
 
 The following contracts are **stable today:**
 - `PharmacyNameAr` and `PharmacyNameEn` — available after profile is created.
-- `CopiesPerTransaction` — integer 1–5.
-- `ReceiptFormat` — string enum with known values.
+- `CopiesPerTransaction` — integer 1–5 only after the target policy is approved.
+- `ReceiptFormat` — included only when a named target format has been explicitly configured; it is not decoded from an opaque legacy value by default.
 
 The following are **proposals until their modules are specified:**
 - Label print flow API between Inventory/Products and SystemSettings.
@@ -368,7 +368,7 @@ The following are **proposals until their modules are specified:**
 
 When a sales transaction is finalized:
 
-1. Sales module calls `GET /api/system-settings/summary` to get the current template state.
+1. Sales module calls the approved in-process receipt-template reader to obtain the current template state.
 2. Sales module stores a `ReceiptTemplateSummary` snapshot alongside the transaction:
    ```json
    {
@@ -381,6 +381,7 @@ When a sales transaction is finalized:
      "receiptFormat": "thermal_80mm"
    }
    ```
+   The snapshot example above represents a future transaction after an approved target receipt format has been explicitly configured; it is not a default and is not a decoding of legacy `s_print_type`.
 3. Reprint uses the stored snapshot, NOT the current live settings.
 
 This ensures historical receipts are reprinted with the template that was active at sale time. System Settings owns the live template; Sales owns the snapshot. No shared code or circular dependency.

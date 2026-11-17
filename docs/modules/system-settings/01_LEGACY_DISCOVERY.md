@@ -1,7 +1,7 @@
 # System Settings — Legacy Discovery
 
 **Investigation date:** 2026-11-17  
-**Source:** Isolated, read-only SQL Server restore `PharmaCoreLegacyAnalysis_20261115b` from `docs/old_database/stock_backup_2026_11_14_160000.bak`.  
+**Source:** Isolated, read-only SQL Server restore `PharmaCoreLegacyReview_20261117` from `docs/old_database/stock_backup_2026_11_14_160000.bak`; prior schema inventory evidence is cross-referenced below.
 **Safety:** No real pharmacy records, passwords, or images are reproduced in this document.  
 Cross-reference: `docs/database/legacy-schema-inventory.md`, `docs/database/legacy-data-quality.md`, `docs/database/sqlserver-to-postgresql-mapping.md`.
 
@@ -32,14 +32,14 @@ Cross-reference: `docs/database/legacy-schema-inventory.md`, `docs/database/lega
 |---|---|---|---|---|---|
 | `id` | decimal(10,0) IDENTITY | NOT NULL | auto | VERIFIED — PK | Synthetic identity; no migration value |
 | `com_name_ar` | varchar(50) | NULL | none | **VERIFIED** — Arabic pharmacy name | Maps to `pharmacy_profiles.name_ar`; backup has a value |
-| `com_name_en` | varchar(50) | NULL | none | **VERIFIED** — English pharmacy name | Maps to `pharmacy_profiles.name_en`; nullable in both source and target |
+| `com_name_en` | varchar(50) | NULL | none | **VERIFIED** — English pharmacy name field | Maps only when non-blank; the isolated backup row is missing a value |
 | `idl` | varchar(50) | NULL | none | **INFERRED** — Arabic license/registration number | "idl" likely stands for "id local/license". Owner confirmation required. Maps to new `pharmacy_profiles.license_number_local` |
 | `ide` | varchar(50) | NULL | none | **INFERRED** — English/international license/registration | "ide" = "id English". Owner confirmation required. Maps to new `pharmacy_profiles.license_number_en` |
-| `owner` | varchar(50) | NULL | none | **VERIFIED** — Pharmacy owner name | Distinct from `manager`. Should migrate to `pharmacy_profiles.owner_name`. |
-| `manegar` | varchar(50) | NULL | none | **VERIFIED** — Pharmacy manager/pharmacist-in-charge name | Spelling error in legacy ("manegar" = manager). Maps to `pharmacy_profiles.manager_name`. |
-| `tel` | varchar(20) | NULL | none | **VERIFIED** — Primary telephone number | Maps to `pharmacy_profiles.phone`. Backup value present but not shown. |
+| `owner` | varchar(50) | NULL | none | **VERIFIED** — Pharmacy owner name field | Distinct from `manager`; the isolated backup row is missing a value. Preserve that state rather than inventing one. |
+| `manegar` | varchar(50) | NULL | none | **VERIFIED** — Pharmacy manager/pharmacist-in-charge name field | Spelling error in legacy ("manegar" = manager); the isolated backup row is missing a value. |
+| `tel` | varchar(20) | NULL | none | **VERIFIED** — Primary telephone field | Maps to `pharmacy_profiles.phone` only after preserving the source state; the isolated backup row is non-null but blank. |
 | `fax` | varchar(20) | NULL | none | **INFERRED** — Fax number | Rarely used in modern systems. Owner decision: migrate or discard. |
-| `address` | varchar(100) | NULL | none | **VERIFIED** — Pharmacy address | Maps to `pharmacy_profiles.address`. Backup has a value. |
+| `address` | varchar(100) | NULL | none | **VERIFIED** — Pharmacy address field | Maps to `pharmacy_profiles.address` only after preserving the source state; the isolated backup row is non-null but blank. |
 | `logo` | image | NULL | none | **INFERRED** — Pharmacy logo binary | SQL Server `image` type (deprecated). Owner must approve format and storage location; do NOT copy binary into Git or PostgreSQL without an approved file-storage contract. |
 | `main_eg1` | image | NULL | none | **UNKNOWN** — Possibly an additional logo or stamp image | Column name suggests "main Egypt image 1". Purpose unclear without executable. |
 | `main_eg2` | image | NULL | none | **UNKNOWN** — Possibly an additional logo or stamp image | Same as above. Owner confirmation required. |
@@ -48,15 +48,15 @@ Cross-reference: `docs/database/legacy-schema-inventory.md`, `docs/database/lega
 
 | Column | SQL Type | Nullable | Default | Classification | Evidence & Notes |
 |---|---|---|---|---|---|
-| `s_print_type` | char(1) | NULL | `'0'` | **INFERRED** — Receipt printer type or format selector | `'0'` default. Possible values: `'0'` = small/thermal, `'1'` = A4 or similar. UNKNOWN exact mapping. |
+| `s_print_type` | char(1) | NULL | `'0'` | **UNKNOWN semantics; observed value `'0'`** | A value exists in the isolated row, but its operational meaning is not recoverable from schema evidence. Do not decode it as a paper format. |
 | `s_intro` | varchar(100) | NULL | none | **INFERRED** — Receipt introductory header text | "s_" prefix = "sale/slip". Text shown at top of receipt. |
 | `s_co_name` | varchar(50) | NULL | none | **INFERRED** — Pharmacy name as it appears on the receipt | May differ from `com_name_ar` for display formatting purposes. |
 | `s_co_tel` | varchar(50) | NULL | none | **INFERRED** — Phone number on receipt | May differ from `tel`; may include formatted/extended contact info. |
 | `s_finish` | varchar(100) | NULL | none | **INFERRED** — Receipt footer/closing text | Thank-you message or promotional text at the bottom. |
 | `s_idl` | varchar(50) | NULL | none | **INFERRED** — License number on receipt (Arabic) | Printed on receipt for official identification. |
 | `s_ide` | varchar(50) | NULL | none | **INFERRED** — License number on receipt (English) | Printed on receipt for official identification. |
-| `s_cust` | char(1) | NULL | `'1'` | **INFERRED** — Whether to print customer name on receipt | Default `'1'` suggests "yes print". UNKNOWN exact semantics. |
-| `s_emp` | char(1) | NULL | `'1'` | **INFERRED** — Whether to print employee/cashier name on receipt | Default `'1'` suggests "yes print". UNKNOWN exact semantics. |
+| `s_cust` | char(1) | NULL | `'1'` | **UNKNOWN semantics; observed value `'1'`** | Preserve the raw source value; do not transform to a boolean until behavior is verified. |
+| `s_emp` | char(1) | NULL | `'1'` | **UNKNOWN semantics; observed value `'1'`** | Preserve the raw source value; do not transform to a boolean until behavior is verified. |
 | `num_of_copy` | int | NULL | `1` | **VERIFIED** — Number of receipt copies to print | Default 1; can be 2 or more for carbon-copy workflows. |
 
 ### 2.3 Barcode Label Settings
@@ -65,18 +65,18 @@ Cross-reference: `docs/database/legacy-schema-inventory.md`, `docs/database/lega
 |---|---|---|---|---|---|
 | `bar_name` | varchar(50) | NULL | none | **INFERRED** — Pharmacy name printed on barcode label | May be a shorter/alternative version of `com_name_ar` for labels. |
 | `bar_tel` | varchar(50) | NULL | none | **INFERRED** — Phone number printed on barcode label | May differ from `tel`. |
-| `p_bar_name` | char(1) | NULL | `'1'` | **INFERRED** — Whether to print pharmacy name on barcode label | Default `'1'` = yes. Exact semantics UNKNOWN without executable. |
-| `p_bar_tel` | char(1) | NULL | `'1'` | **INFERRED** — Whether to print phone number on barcode label | Default `'1'` = yes. |
-| `bar_type` | char(1) | NULL | `'0'` | **UNKNOWN** — Barcode symbology or paper type selector | `'0'` default. Cannot safely decode values without executable or business confirmation. Do not map to Code128/EAN13 without evidence. |
-| `bar_size` | char(1) | NULL | `'0'` | **UNKNOWN** — Barcode label size selector | `'0'` default. Cannot safely decode label dimensions from column name alone. |
+| `p_bar_name` | char(1) | NULL | `'1'` | **UNKNOWN semantics; observed value `'1'`** | Preserve the raw source value; do not assume it means “show name”. |
+| `p_bar_tel` | char(1) | NULL | `'1'` | **UNKNOWN semantics; observed value `'1'`** | Preserve the raw source value; do not assume it means “show phone”. |
+| `bar_type` | char(1) | NULL | `'0'` | **UNKNOWN semantics; observed value `'1'`** | The isolated row contains `'1'`; the schema does not prove whether this is a symbology, paper type, or another mode. |
+| `bar_size` | char(1) | NULL | `'0'` | **UNKNOWN semantics; observed value `'0'`** | Preserve the raw value; no physical label dimension is proven. |
 
 ### 2.4 Operational and Business Configuration
 
 | Column | SQL Type | Nullable | Default | Classification | Evidence & Notes |
 |---|---|---|---|---|---|
-| `mini_money` | money | NULL | `0` | **INFERRED** — Minimum transaction amount / change threshold | "mini_money" may represent the smallest monetary unit or a minimum sale floor. UNKNOWN exact enforcement. |
-| `no_decimal` | char(1) | NULL | `0` | **INFERRED** — Whether to suppress decimal places in prices | Default `0` likely = "show decimals". If `'1'` = integer prices only. |
-| `no_exp` | char(1) | NULL | `0` | **INFERRED** — Whether to suppress/ignore expiry date display or entry | Default `0` likely = "show expiry". If `'1'` = hide expiry. |
+| `mini_money` | money | NULL | `0` | **UNKNOWN semantics; observed value `9.0000`** | Preserve as a raw legacy value in migration evidence; do not interpret it as a minimum transaction amount or convert zero to null. |
+| `no_decimal` | char(1) | NULL | `0` | **UNKNOWN semantics; observed value `'1'`** | No boolean/default mapping is authorized. |
+| `no_exp` | char(1) | NULL | `0` | **UNKNOWN semantics; observed value `'1'`** | No boolean/default mapping is authorized. |
 | `auto_unsaved` | char(1) | NULL | *(NULL in one row)* | **UNKNOWN** — Possibly auto-save or auto-recover toggle | The one row has NULL for this field (data quality: `co_inf` profile shows `auto_unsaved=1` nullable). Purpose entirely UNKNOWN without executable. |
 | `syndicate_id` | decimal(18,0) | NULL | `1` | **UNKNOWN** — Possibly pharmacy syndicate/guild identifier | Could be a FK to a lookup of pharmacy syndicates or a license type. No matching table found in backup. |
 
@@ -135,7 +135,7 @@ The `Branches` table has **0 rows** in this backup (single-pharmacy installation
 
 | Column | Type | Default | Classification | Notes |
 |---|---|---|---|---|
-| `product_print_barcode` | int | NOT NULL (no default) | **INFERRED** — Barcode print quantity for this product | An integer suggesting the number of barcode labels to print when receiving/stocking this product. 33,549 of 33,551 rows have duplicate values (data quality finding); many may be `0` or `1`. Owner decision required: does this belong in Products module as a stocking preference? |
+| `product_print_barcode` | int | NOT NULL (no default) | **INFERRED** — Barcode print quantity or flag for this product | The isolated aggregate has 33,551 non-missing values, only 2 distinct values, 3,482 zero values, and 30,069 positive values. The field's operational meaning remains unverified and belongs to the future Products module. |
 | `no_print_name` | char(1) | `0` | **INFERRED** — Whether to suppress product name on barcode label | `0` = print name, `'1'` = hide name. Product-level override of global setting. |
 
 ---
@@ -148,21 +148,13 @@ The `Branches` table has **0 rows** in this backup (single-pharmacy installation
 
 ## 7. Summary of Settings Categories by Evidence Strength
 
-### A. Confirmed Migration Candidates (VERIFIED evidence, owner approval still needed for values)
+### A. Structurally verified fields (value-level migration still requires reconciliation)
 
-1. Pharmacy Arabic name (`com_name_ar`)
-2. Pharmacy English name (`com_name_en`)
-3. Owner name (`owner`)
-4. Manager name (`manegar`)
-5. Primary telephone (`tel`)
-6. Address (`address`)
-7. Number of receipt copies (`num_of_copy`)
-8. Pharmacy name on barcode label (`bar_name`)
-9. Phone on barcode label (`bar_tel`)
-10. Print pharmacy name on label flag (`p_bar_name`)
-11. Print phone on label flag (`p_bar_tel`)
+1. Pharmacy Arabic name field (`com_name_ar`); the isolated row contains a value.
+2. Number of receipt copies (`num_of_copy`); the isolated row contains `1`.
+3. The remaining identity and label fields are structurally present, but their source state must be preserved: `com_name_en`, `owner`, and `manegar` are missing; `tel` and `address` are non-null blank; and the actual contents of `bar_name`/`bar_tel` require field-level reconciliation.
 
-### B. INFERRED — Require Owner Confirmation Before Mapping
+### B. INFERRED — Require explicit field-level approval before mapping
 
 1. License numbers (`idl`, `ide`, `s_idl`, `s_ide`)
 2. Receipt type/format selector (`s_print_type`)
@@ -177,7 +169,7 @@ The `Branches` table has **0 rows** in this backup (single-pharmacy installation
 11. Branch/installation IDs (`branch_id`, `master_branch_id`)
 12. Logo and image fields (storage strategy required)
 
-### C. UNKNOWN — Cannot Be Safely Mapped Without Executable or Owner Confirmation
+### C. UNKNOWN — Preserve raw source values; do not decode from names/defaults
 
 1. `bar_type` — barcode symbology enum values unknown
 2. `bar_size` — label size enum values unknown
@@ -200,6 +192,8 @@ The `Branches` table has **0 rows** in this backup (single-pharmacy installation
 
 - **One row confirmed.** The table was designed as a singleton configuration store.
 - `auto_unsaved` is the only NULL column in the one existing row.
-- Phone (`tel`) and address (`address`) have values in the backup but their format and completeness require owner validation before migration.
+- Phone (`tel`) and address (`address`) are non-null but blank in the isolated backup row; this is different from SQL NULL and must remain visible in reconciliation evidence.
+- `com_name_en`, `owner`, and `manegar` are missing in the isolated backup row. No replacement values may be invented.
+- The isolated aggregate profile observed `s_print_type='0'`, `s_cust='1'`, `s_emp='1'`, `p_bar_name='1'`, `p_bar_tel='1'`, `bar_type='1'`, `bar_size='0'`, `no_decimal='1'`, `no_exp='1'`, `mini_money=9.0000`, and `auto_unsaved=NULL`. These are source values, not decoded meanings.
 - `logo`, `main_eg1`, `main_eg2` are SQL Server `image` type (deprecated BLOB). Whether the pharmacy has an actual logo stored depends on application version; the schema supports it but the backup's presence/absence cannot be reported without reading binary data, which is prohibited.
 - No foreign key constraints anywhere in the database, so `syndicate_id` has no provable referent.

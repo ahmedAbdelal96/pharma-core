@@ -12,9 +12,9 @@ System Settings is the administrative foundation that must be fully configured b
 1. **Establish pharmacy identity** — The name, contact, and license information that appears on every printed receipt and label.
 2. **Configure receipt printing** — Header, footer, copy count, and display toggles so every printed receipt is legally identifiable and operationally correct.
 3. **Configure barcode labels** — What appears on a label (name, phone, barcode, expiry, price) and what label format/dimensions to use.
-4. **Associate printers with this workstation** — Selecting a receipt printer and a label printer so each workstation uses the correct device.
+4. **Support workstation printing** — Provide a browser-safe print-preview/dialog workflow. Native printer enumeration, silent selection, and physical readiness are not available to the browser and are conditional on a separately approved companion agent.
 5. **Validate scanner input** — Confirming that the barcode scanner connected to this workstation sends clean input before daily operations begin.
-6. **Control operational display rules** — Whether decimal places are shown, whether expiry dates are required, copy count per transaction.
+6. **Control approved operational display rules** — Only settings whose legacy meaning is verified may be migrated as authoritative behavior; opaque legacy flags remain preserved evidence until decoded.
 
 System Settings does NOT:
 - Own sales logic, pricing, or stock calculations.
@@ -39,12 +39,11 @@ Steps:
 3. Upload pharmacy logo (optional, for receipts/labels).
 4. Configure receipt: header text, footer text, whether to show customer/employee names, copy count.
 5. Configure barcode label: pharmacy name and phone to display on labels, what fields to include.
-6. Select receipt printer from available Windows printers list.
-7. Select barcode label printer from available Windows printers list.
-8. Print a test receipt.
-9. Print a test barcode label.
-10. Test barcode scanner input.
-11. Confirm setup complete and system is ready.
+6. Review the browser print-preview instructions; no browser printer list or silent device status is promised.
+7. Request a test receipt print through the browser dialog and record only that the dialog was requested.
+8. Preview a test barcode label. A physical label test is a hardware acceptance gate, not a browser-only success.
+9. Test barcode input with the supported keyboard-wedge contract.
+10. Confirm the configuration is saved and note any deferred hardware gates.
 
 ### 2.2 Change Receipt Header or Footer
 
@@ -111,11 +110,11 @@ Steps: Navigate to اختبار قارئ الباركود → scan a test item �
 | FR-02-03 | Store pharmacy display name on receipt (may differ from profile name, max 100 chars) | Should |
 | FR-02-04 | Store phone number on receipt (may differ from profile phone, max 50 chars) | Should |
 | FR-02-05 | Store license number on receipt — Arabic and English (optional) | Could |
-| FR-02-06 | Configure number of copies per transaction (integer, 1–5, default 1) | Must |
-| FR-02-07 | Toggle whether customer name prints on receipt (boolean, default on) | Should |
-| FR-02-08 | Toggle whether cashier/employee name prints on receipt (boolean, default on) | Should |
-| FR-02-09 | Configure receipt printer type/paper format (pending `s_print_type` decode — owner required) | Should |
-| FR-02-10 | Trigger a test receipt print for verification | Must |
+| FR-02-06 | Configure number of copies per transaction (integer, 1–5, with an explicit target default) | Must |
+| FR-02-07 | Toggle whether customer name prints on receipt (boolean; target default requires an explicit product decision) | Should |
+| FR-02-08 | Toggle whether cashier/employee name prints on receipt (boolean; target default requires an explicit product decision) | Should |
+| FR-02-09 | Preserve legacy `s_print_type` raw value and expose a named paper format only after mapping evidence exists | Should |
+| FR-02-10 | Request a browser print preview/dialog for a test receipt; do not claim printer delivery in browser-only mode | Must |
 
 ### FR-03: Barcode Label Configuration
 
@@ -123,39 +122,39 @@ Steps: Navigate to اختبار قارئ الباركود → scan a test item �
 |---|---|---|
 | FR-03-01 | Store pharmacy name to print on labels (optional, may differ from profile name) | Should |
 | FR-03-02 | Store phone to print on labels (optional) | Should |
-| FR-03-03 | Toggle whether pharmacy name appears on label (boolean, default on) | Should |
-| FR-03-04 | Toggle whether phone appears on label (boolean, default on) | Should |
-| FR-03-05 | Select barcode label type/size (enum — pending owner confirmation of `bar_type`/`bar_size` values) | Must |
+| FR-03-03 | Toggle whether pharmacy name appears on label (boolean; target default requires an explicit product decision) | Should |
+| FR-03-04 | Toggle whether phone appears on label (boolean; target default requires an explicit product decision) | Should |
+| FR-03-05 | Select barcode label type/size only from an approved target enum; until then keep the legacy raw values out of the user-facing selector | Must |
 | FR-03-06 | Configure which product fields appear on label: name, expiry, price (per-field toggles) | Should |
 | FR-03-07 | Preview a sample barcode label before saving | Must |
-| FR-03-08 | Trigger a test label print | Must |
+| FR-03-08 | Request a browser label preview/print dialog; direct label-device printing is conditional on hardware and agent verification | Must |
 
 ### FR-04: Printer Configuration (Workstation-Level)
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-04-01 | Select receipt printer from Windows-installed printers list (workstation-specific) | Must |
-| FR-04-02 | Select barcode label printer from Windows-installed printers list (workstation-specific) | Must |
-| FR-04-03 | Test print to confirm selected printer is reachable | Must |
-| FR-04-04 | Display printer status (ready/unavailable) | Should |
-| FR-04-05 | Provide guidance when no compatible printer is found | Should |
+| FR-04-01 | Explain browser print-dialog selection for the current workstation | Must |
+| FR-04-02 | Do not expose a Windows-installed-printer list without a verified companion-agent capability | Must |
+| FR-04-03 | Report only that a print preview/dialog was requested in browser-only mode | Must |
+| FR-04-04 | Display physical printer status only when an approved agent can observe it | Should |
+| FR-04-05 | Provide guidance when the browser dialog or actual device test cannot complete | Should |
 
 ### FR-05: Barcode Scanner Setup
 
 | ID | Requirement | Priority |
 |---|---|---|
 | FR-05-01 | Provide a test input field for scanner verification | Must |
-| FR-05-02 | Confirm scanner is sending complete barcode values | Must |
-| FR-05-03 | Warn if scanner appears to send malformed or truncated input | Should |
-| FR-05-04 | Display decoded barcode value with character count | Should |
+| FR-05-02 | Show the complete submitted value when a supported scanner sends characters followed by Enter | Must |
+| FR-05-03 | Warn only about empty input, focus loss, or an explicitly configured terminator; do not infer validity from numeric-only heuristics | Should |
+| FR-05-04 | Display the raw submitted value and character count without claiming scanner identification or barcode validity | Should |
 
 ### FR-06: Operational Display Settings
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-06-01 | Toggle whether decimal places are shown in prices (default: show) | Should |
-| FR-06-02 | Toggle whether expiry dates are required/displayed (default: show) — pending `no_exp` semantics confirmation | Could |
-| FR-06-03 | Minimum transaction amount (pending `mini_money` semantics confirmation) | Could |
+| FR-06-01 | Add a decimal-display setting only after the legacy `no_decimal` meaning is verified | Should |
+| FR-06-02 | Add an expiry-display/requirement setting only after the legacy `no_exp` meaning is verified | Could |
+| FR-06-03 | Do not create a minimum-transaction setting from `mini_money` until its operational meaning is verified | Could |
 
 ---
 
@@ -167,9 +166,9 @@ Steps: Navigate to اختبار قارئ الباركود → scan a test item �
 | NFR-02 | The `pharmacy_profiles` table must have optimistic concurrency protection |
 | NFR-03 | Settings changes must be audited (who changed what and when) |
 | NFR-04 | Receipt and label templates must be versioned so a reprint always uses the template active at transaction time |
-| NFR-05 | Printer selection is workstation-local — not persisted in PostgreSQL by default |
+| NFR-05 | Browser-only printing has no actionable persisted printer selection; workstation preferences may be persisted only by a verified local capability |
 | NFR-06 | Settings API must require authorization (not anonymous in Production) |
-| NFR-07 | The module must be operable without Users & Permissions being implemented yet (bootstrap access strategy required — see Section 7) |
+| NFR-07 | Production writes must not rely on an anonymous empty-database check; use an out-of-band deployment/bootstrap prerequisite or wait for Identity |
 | NFR-08 | Logo upload must not store binary images in PostgreSQL; a file-storage decision is required |
 | NFR-09 | Arabic text fields must be validated for proper character input and length in both backend and frontend |
 | NFR-10 | All monetary values must use `numeric` with explicit precision and scale; never `float` |
@@ -205,7 +204,7 @@ The following are explicitly OUT OF SCOPE for this module:
 | Pharmacy profile saves correctly and displays on receipt template | Integration test: POST profile, verify GET returns same values |
 | Receipt test print shows correct header, footer, name, phone | Manual print test on real printer |
 | Barcode label preview shows configured fields | UI screenshot + manual label print test |
-| Printer selection is workstation-local and survives page refresh | Browser localStorage/sessionStorage verification |
+| Browser print guidance is workstation-local | Verify the print-dialog flow; do not claim a persisted printer assignment in browser-only mode |
 | Scanner test field correctly displays scanned input | Manual scan test with known barcode |
 | Settings require authorization in Production environment | Integration test: anonymous request returns 401 |
 | Concurrent edit from two tabs results in a 409 conflict, not data loss | Integration test: second save with stale token fails gracefully |
@@ -213,33 +212,27 @@ The following are explicitly OUT OF SCOPE for this module:
 
 ---
 
-## 7. Bootstrap Access Strategy (Critical Unresolved Dependency)
+## 7. Bootstrap Access Strategy (Security Decision)
 
 System Settings must be configurable before Users & Permissions is implemented.
 
 **Problem:** In Production, the `ProtectedApi` policy requires JWT authentication. But with no users or roles configured, no JWT can be issued.
 
-**Proposed safe bootstrap strategy (requires owner approval):**
-- During initial installation (detected by `pharmacy_profiles` being empty), allow a one-time unauthenticated Settings write to establish the pharmacy profile.
-- After profile creation, all Settings writes require authentication.
-- This "first-run" state must be clearly communicated in the UI with a warning banner.
-- The bootstrap window must NOT expose or modify user accounts, permissions, or sensitive configuration.
+**Mandatory rule:** never authorize an HTTP write because `pharmacy_profiles` is empty. An empty table is state, not proof of operator identity.
 
-**Alternative:** Provide a CLI or migration-script mechanism for the initial profile record, completely bypassing the API for the initial seed. This is safer but requires a supported admin toolchain.
-
-**Decision required from:** Product owner and security architect before implementation begins.
+For a fresh Production installation, initial configuration must be performed by a future documented local deployment/bootstrap command using local OS/deployment administrator access and explicit secret/configuration handling, or remain unavailable until Identity is delivered. No anonymous Production endpoint is part of this design. Development may use the repository's existing Development-only access for local verification.
 
 ---
 
-## 8. Settings Not Ready for Implementation (Owner Approval Required)
+## 8. Settings Requiring Evidence Before Implementation
 
 | Setting | Blocking question |
 |---|---|
-| `bar_type` values | What do `'0'`, `'1'`, etc. mean in the legacy app? What barcode symbologies are used? |
-| `bar_size` values | What do `'0'`, `'1'`, etc. represent in physical label dimensions? |
-| `s_print_type` values | Is `'0'` thermal/narrow and `'1'` A4? Or another distinction? |
-| `mini_money` behavior | Is this enforced by the system or just a display setting? |
-| `auto_unsaved` | What does this control? |
-| `syndicate_id` | What pharmacy syndicate catalog does this reference? |
+| `bar_type` values | Preserve the observed raw value and require source-to-target/hardware evidence before naming a symbology. Do not ask for a guess from an unavailable executable. |
+| `bar_size` values | Preserve the observed raw value and require actual label-dimension evidence before naming a size. |
+| `s_print_type` values | Preserve the observed raw value; require evidence before naming a receipt format. |
+| `mini_money` behavior | Do not create a setting until its enforcement meaning is verified. |
+| `auto_unsaved` | Remains unmapped because its purpose is UNKNOWN and the source value is NULL. |
+| `syndicate_id` | Remains unmapped because no reference catalog was found; legal/product evidence would be required. |
 | Logo storage | File system, object storage, or PostgreSQL bytea? |
-| `no_exp` behavior | Does this affect product entry, receipt printing, or stock calculations? |
+| `no_exp` behavior | Preserve the raw value; a target behavior requires verified source evidence and an owning-module decision. |

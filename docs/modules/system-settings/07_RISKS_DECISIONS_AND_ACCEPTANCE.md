@@ -2,7 +2,7 @@
 
 **Status:** Final design review — not yet implemented.
 **Preceding documents:** All previous `01` through `06` documents.
-**Verdict:** `PARTIALLY READY — CRITICAL DECISIONS REQUIRED`
+**Verdict:** `DESIGN READY FOR BOUNDED IMPLEMENTATION`
 
 ---
 
@@ -19,26 +19,26 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 | **Severity** | HIGH |
 | **Probability** | Certain (values exist in production, mapping unknown) |
 | **Impact** | Cannot implement barcode label format selection UI; label format dropdown will be empty or guessed |
-| **Status** | BLOCKED — owner must supply values |
+| **Status** | DEFERRED — raw values are preserved; no UI enum is authorized |
 | **Legacy source** | `co_inf.bar_type`, `co_inf.bar_size` — single row with values not decodable from schema alone |
 
 **Mitigation:**
-- Owner must open the legacy desktop application and inspect the barcode settings screen.
-- Each value must be mapped to a physical label dimension (e.g., 38×25mm, 58×30mm) and format name.
-- Until confirmed, the `barcode_label_configs` table stores these as unconstrained `varchar` and the UI renders a free-text field instead of a dropdown.
+- The isolated restore proves `bar_type='1'` and `bar_size='0'` for the one row, but not their meanings.
+- Preserve both raw values in migration evidence. Do not make the user enter a misleading free-text replacement or map them to a guessed symbology/dimension.
+- A named target enum is added only after a real source-to-target mapping decision and hardware acceptance evidence.
 
-**Acceptance gate:** A documented table of `bar_type` → format name and `bar_size` → dimension (mm) with ≥ 2 confirmed physical entries, signed off by pharmacy owner.
+**Acceptance gate for the optional named-format feature:** a documented source-to-target mapping and an actual printer/scanner test. It is not a blocker for the bounded browser-safe settings design.
 
 ---
 
-### RISK-02 — Bootstrap Authentication Gap
+### RISK-02 — Production Bootstrap Must Not Be Anonymous
 
 | Field | Value |
 |---|---|
 | **Severity** | HIGH |
 | **Probability** | Certain — will occur on every fresh installation |
 | **Impact** | First-run settings write blocked in Production because Identity module is not yet built; pharmacy cannot be initialized without a workaround |
-| **Status** | UNRESOLVED — owner + security architect must decide |
+| **Status** | RESOLVED — no anonymous Production HTTP write |
 
 **Context:**
 - In Development (`ASPNETCORE_ENVIRONMENT=Development`), authorization is bypassed at the middleware level.
@@ -46,15 +46,9 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 - The Identity module (users, roles, JWT issuance) is not yet built.
 - This creates a chicken-and-egg problem: settings cannot be written without auth; auth requires the system to be initialized.
 
-**Proposed options (owner must choose one):**
+**Decision:** Empty-table state is never an authorization signal. Production writes remain protected by `ProtectedApi`; initial setup is a future documented out-of-band local deployment/bootstrap command using operator/deployment identity, or is deferred until Identity exists. Development-only access remains limited to local verification.
 
-| Option | Description | Risk |
-|---|---|---|
-| **A — Unauthenticated first-run write** | Allow anonymous `PUT /api/system-settings/profile` only when `pharmacy_profiles` is empty | Attack surface on fresh installations; must be guarded by empty-table check |
-| **B — CLI seed script** | Provide a `dotnet run --seed` command that writes initial settings from a JSON config file at deploy time | No runtime risk; requires documented deploy procedure |
-| **C — Deferred until Identity** | Do not expose write endpoints in Production until Identity is delivered | Settings module is read-only in Production for the interim; acceptable only if Identity is imminent |
-
-**Acceptance gate:** Written owner decision selecting Option A, B, or C before implementation begins.
+**Acceptance gate:** The deployment/bootstrap command and its secret-handling procedure must exist before Production rollout. This is a deployment prerequisite, not a reason to add an anonymous Settings endpoint.
 
 ---
 
@@ -88,10 +82,10 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 | **Severity** | MEDIUM |
 | **Probability** | Certain |
 | **Impact** | Cannot implement receipt format selector; "receipt format" dropdown will be missing or guessed |
-| **Status** | BLOCKED — owner must supply values |
+| **Status** | DEFERRED — raw value preserved; named format requires evidence |
 | **Legacy source** | `co_inf.s_print_type` — char(1), value unknown from schema alone |
 
-**Mitigation:** Owner must identify what values this field takes in the legacy app (e.g., `'1'` = A4, `'2'` = thermal 80mm, `'3'` = thermal 57mm). Until confirmed, store as unconstrained `char(1)` and show a free-text field in the UI.
+**Mitigation:** The isolated row observes `'0'`, but semantics are UNKNOWN. Preserve the raw value and keep the target receipt format unset until a mapping is verified. Never guess A4/thermal meanings from the field name.
 
 **Acceptance gate:** Documented mapping of `s_print_type` values to named receipt formats.
 
@@ -112,9 +106,9 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 - Thermal label printers requiring raw ZPL/EPL commands: browser cannot send raw commands; a local companion agent is required.
 
 **Mitigation:**
-- Phase 1: Implement `window.print()` with HTML/CSS barcode labels using JsBarcode.
-- If the actual printer requires raw commands, defer to a Phase 2 companion agent.
-- Owner must identify the printer model before acceptance.
+- Bounded Phase 1 provides HTML/CSS preview and browser print-dialog request only when the actual driver is compatible.
+- If the actual printer requires raw commands or reliable silent selection, defer to a separately approved Phase 2 companion agent.
+- The printer model and physical output test are required before claiming hardware support.
 
 **Acceptance gate:** Pharmacy owner provides printer make and model; manual print test on real hardware before delivery.
 
@@ -149,7 +143,7 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 
 **Mitigation:**
 - The Sales module must snapshot the active receipt template at the time of each transaction.
-- System Settings module exposes a `GET /api/system-settings/receipt` endpoint that the Sales module reads and stores.
+- Sales consumes the approved in-process receipt-template reader; the HTTP endpoint is for frontend/external reads, not internal module calls.
 - This is a cross-module contract documented in `06_BACKEND_FRONTEND_CONTRACTS.md` Section 7.
 
 **Acceptance gate:** Sales module design documents the snapshot mechanism before implementation.
@@ -167,15 +161,13 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 
 **Legacy source:** `co_inf.no_decimal` (char(1)), `co_inf.no_exp` (char(1)).
 
-**Inferred meaning:**
-- `no_decimal = '1'` → suppress decimal part in displayed prices (show integers only).
-- `no_exp = '1'` → suppress expiry date column in sales/stock views (or disable expiry validation).
+**Observed evidence:** The isolated row contains `no_decimal='1'` and `no_exp='1'`.
 
-**Risk:** These are inferences. If the actual semantics differ (e.g., `'0'` means suppress, `'1'` means show), every display component that uses `OperationalDisplayConfig` will render incorrectly.
+**Risk:** Semantics are UNKNOWN. Treating either value as a boolean could change price display, expiry handling, or stock behavior incorrectly.
 
-**Mitigation:** Owner must confirm the meaning of `'0'` vs `'1'` for each field before implementation.
+**Mitigation:** Preserve raw values and defer target operational settings until behavior is verified by source evidence or a documented product decision. Do not ask the owner to reconstruct behavior that cannot be recovered from the unavailable executable.
 
-**Acceptance gate:** Written confirmation from owner: "In the legacy system, `no_decimal = '1'` means [X] and `no_exp = '1'` means [Y]."
+**Acceptance gate for the optional target settings:** a written mapping decision plus module-specific tests; until then the fields remain migration evidence only.
 
 ---
 
@@ -205,22 +197,22 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 
 ---
 
-## 2. Unresolved Decisions Requiring Owner Approval
+## 2. Deferred Decisions Requiring Evidence Before Optional Capabilities
 
-The following decisions **block implementation** and cannot be resolved by the engineering team alone:
+The following decisions gate only the corresponding optional fields, named enums, hardware claims, or deployment capability. They do not justify guessed mappings in the bounded browser-safe scope:
 
 | # | Decision | Blocking | Documents |
 |---|---|---|---|
 | D-01 | `bar_type` values → label format names | RISK-01 | 05, 06 |
 | D-02 | `bar_size` values → physical dimensions (mm) | RISK-01 | 05, 06 |
 | D-03 | `s_print_type` values → receipt format names | RISK-04 | 05, 06 |
-| D-04 | Bootstrap authentication strategy (Option A / B / C) | RISK-02 | 06 |
+| D-04 | Production bootstrap command and secret-handling procedure | RISK-02 | 06 |
 | D-05 | Logo storage strategy (file system / bytea / object store) | RISK-03 | 05 |
 | D-06 | `fax` field — include or exclude from pharmacy profile | 05 | 05 |
 | D-07 | `idl` / `ide` semantics — local license number vs syndicate number | 01, 05 | 05 |
 | D-08 | `no_decimal` semantics — `'0'` = show decimals or `'1'` = show decimals? | RISK-08 | 05 |
 | D-09 | `no_exp` semantics — `'0'` = show expiry or `'1'` = show expiry? | RISK-08 | 05 |
-| D-10 | Actual label printer model in use at the pharmacy | RISK-05 | 04 |
+| D-10 | Actual label printer/scanner hardware model for physical acceptance | RISK-05 | 04 |
 | D-11 | `mini_money` semantics — small denomination rounding or minimum cash transaction? | 01, 05 | 05 |
 
 ---
@@ -233,11 +225,11 @@ The following decisions **block implementation** and cannot be resolved by the e
 | `Branches` table (0 rows) | NOT IN PHASE 1 — multi-branch deferred |
 | `Products.product_print_barcode` | Owned by Products module, not Settings |
 | `Products.no_print_name` | Owned by Products module, not Settings |
-| Barcode scanner infrastructure | Keyboard wedge HID scanners supported natively via browser keyboard events; no backend service required |
+| Barcode scanner infrastructure | Current shared input supports focused text entry plus Enter submission; no scanner identification or universal timing heuristic is promised |
 | Receipt printing Phase 1 | `window.print()` + server-rendered HTML/CSS templates |
 | Printer raw-command companion agent | DEFERRED to Phase 2; only if actual printer requires ZPL/EPL |
-| Printer selection persistence | localStorage per workstation; NOT stored in PostgreSQL |
-| Concurrency control | PostgreSQL `xmin` via Npgsql `UseXminAsConcurrencyToken()` |
+| Printer selection persistence | Browser-only mode has no actionable printer assignment; a companion capability may define local persistence later |
+| Concurrency control | A generated `uint` concurrency property mapped by Npgsql 10.0.2 to PostgreSQL system `xmin`; use supported EF metadata such as `.IsRowVersion()`, never `UseXminAsConcurrencyToken()` |
 | Sync watermark columns | NOT MIGRATING — legacy sync infrastructure; irrelevant in PharmaCore |
 
 ---
@@ -253,7 +245,7 @@ The following decisions **block implementation** and cannot be resolved by the e
 | `PUT /api/system-settings/profile` with valid body | `200` with updated response |
 | `PUT /api/system-settings/profile` with stale concurrency token | `409 Conflict` with ProblemDetails |
 | `PUT /api/system-settings/profile` with invalid body | `400 Bad Request` with validation ProblemDetails |
-| `GET/PUT` without authentication in Production | `401 Unauthorized` |
+| `GET/PUT` without authentication in Production | `401 Unauthorized`; no empty-table bypass |
 | `GET /api/system-settings/receipt` | `200` or `404` depending on initialization state |
 | `PUT /api/system-settings/receipt` with valid body | `200` |
 | `GET /api/system-settings/barcode` | `200` or `404` |
@@ -281,43 +273,52 @@ The following decisions **block implementation** and cannot be resolved by the e
 | Test | Expected Result |
 |---|---|
 | Dry-run reconciliation from `co_inf` | All VERIFIED fields map to correct PostgreSQL columns |
-| Fresh migration on empty PostgreSQL | All 4 tables created without errors |
+| Fresh migration on empty PostgreSQL | Only the approved bounded target tables/columns are created without errors |
 | Upgrade migration on existing schema | Additive columns added to `pharmacy_profiles`; no existing data lost |
-| Concurrency token in EF Core | `xmin` column mapped and updated on each row write |
+| Concurrency token in EF Core | Provider-backed `uint` maps to system `xmin`; generated migration contains no user-created `xmin` column |
 
 ### 4.4 Manual Verification
 
 | Test | Evidence Required |
 |---|---|
-| Receipt prints on actual pharmacy printer | Screenshot or photo of printed receipt |
-| Barcode label prints on actual label printer | Photo of printed label with readable barcode |
-| Scanner test panel detects USB HID scanner input | Video or recorded session showing barcode auto-detected |
+| Browser receipt flow | Evidence that preview/dialog was requested; actual output is a separate hardware gate |
+| Barcode label output | Photo of printed label with readable barcode only after actual hardware/driver acceptance |
+| Scanner test panel | Recorded manual and supported keyboard-wedge Enter-submission tests; no claim of automatic scanner identification |
 | Settings page renders correctly in RTL layout | Browser screenshot in Arabic locale |
 | Settings page works on 1024×768 (pharmacy workstation resolution) | Browser screenshot at 1024×768 |
 
 ---
 
-## 5. Implementation Readiness Verdict
+## 5. Design Review Summary and Implementation Readiness
 
-> **PARTIALLY READY — CRITICAL DECISIONS REQUIRED**
+> **DESIGN READY FOR BOUNDED IMPLEMENTATION**
 
-**Ready to implement (unblocked):**
-- Extending `pharmacy_profiles` with `owner_name`, `manager_name`, `xmin` concurrency.
-- Creating `receipt_print_configs` table (pending `s_print_type` decision for the enum, but table structure is unblocked).
-- Creating `installation_operational_configs` table (pending `no_decimal`/`no_exp` semantics, but columns can be added as `boolean` with INFERRED defaults).
-- Backend module scaffold: controller, service, interface, DTOs, errors, DependencyInjection.
-- Frontend module scaffold: pages, hooks, services, types.
-- Scanner test panel (fully frontend, no blockers).
-- Receipt preview using `window.print()`.
+The following contradictions were corrected in this review:
 
-**Blocked until owner decisions received:**
-- `barcode_label_configs` format/size enum fields (D-01, D-02).
-- Receipt format selector dropdown (D-03).
-- Logo upload endpoint and storage (D-05).
-- Bootstrap write permission in Production (D-04).
-- `fax`, `license_number_local`, `license_number_en` columns (D-06, D-07).
+- Printer discovery, selection, status, silent printing, and browser `localStorage` persistence were removed from the browser-only promise. The design now distinguishes preview/dialog requested, agent-accepted job, and observed physical output.
+- Scanner claims now match the actual `BarcodeScanInput`: focused text input, F2 focus, and Enter submission. Timing thresholds, Tab handling, numeric-only validation, and automatic scanner identification are not claimed.
+- Legacy evidence now distinguishes SQL NULL from non-null blank values and records the observed `co_inf` categories without decoding their meaning. No owner is asked to invent semantics that cannot be reconstructed from the unavailable executable.
+- The anonymous empty-database bootstrap was rejected. Production writes require protected access; initial setup is an out-of-band deployment/bootstrap prerequisite or waits for Identity.
+- The obsolete `UseXminAsConcurrencyToken()` recommendation was removed. The verified Npgsql 10.0.2 contract is a generated `uint` concurrency property mapped to PostgreSQL system `xmin`, with no migration-created `xmin` column.
+- Cross-module integration now uses narrow in-process reader contracts for backend consumers. The summary HTTP endpoint remains for frontend/external reads and is not used as internal module-to-module HTTP.
+- Silent flag conversions, unexplained defaults, and copy-count clamping were removed. Unknown values are preserved or deferred with reconciliation outcomes.
 
-**Recommended approach:**
-1. Deliver the unblocked foundation: profile, receipt config (without format selector), operational config, scanner, and all scaffolding.
-2. Present owner with the D-01 through D-11 decision list.
-3. Resume blocked features after owner decisions are recorded in writing.
+Resolved for the bounded scope: browser-safe receipt preview/print-dialog flow, capability-aware device UX, current scanner input contract, additive target schema direction, protected HTTP writes, provider-backed concurrency, and Sales-owned historical template snapshots.
+
+Deferred gates: actual printer/scanner models and physical acceptance, any companion agent, legacy semantic mapping for `s_print_type`, `bar_type`, `bar_size`, `no_decimal`, `no_exp`, `mini_money`, and `auto_unsaved`, approved logo storage, and the production bootstrap command. These are explicit prerequisites for the corresponding optional capabilities, not hidden assumptions.
+
+**Ready to implement within the bounded scope:**
+- Only additive, evidence-preserving profile/configuration work whose fields and defaults have an approved target meaning.
+- Protected HTTP contracts and a provider-correct concurrency design.
+- Capability-aware Settings shell, browser print preview/dialog request, and scanner test panel matching the existing shared component.
+- Migration dry-run/reconciliation tooling that records raw values, source state, transformation, and skipped/rejected reasons.
+
+**Gated before the corresponding capability is implemented:**
+- Named barcode label format/symbology and receipt format selectors (D-01, D-02, D-03).
+- Logo upload/storage (D-05).
+- Production bootstrap command and secret handling (D-04).
+- `fax`, `license_number_local`, `license_number_en` target fields (D-06, D-07).
+- Operational display settings and minimum amount (D-08, D-09, D-11).
+- Physical printer/scanner support and any companion agent (D-10).
+
+**Implementation boundary:** do not build a “complete” Settings module by filling these gates with guessed defaults. Implement only the bounded contracts above, then add each optional capability after its evidence and acceptance gate are recorded.
