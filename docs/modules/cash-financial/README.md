@@ -1,0 +1,34 @@
+# Cash and Financial Module Brief
+
+**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
+**Evidence date:** 2026-11-17
+**Owner:** Cash/Financial
+**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+
+## Purpose and scope
+
+Own cash movements, payment/tender records, shifts, accounts, receivables/payables, and financial reconciliation only after accounting semantics are verified. It is not a place to infer totals from unrelated legacy tables.
+
+## Legacy evidence
+
+- `Gedo_Financial` (25,877), `Account_Tree` (114), `Account_types` (6), `Shift` (16), `Shift_details` (18), `Safe` (2), `Safes_transactions` (1,108), and payment tables are candidates.
+- Financial source names and relationships do not by themselves establish journal meaning or double-entry semantics.
+- Purchase/sale headers contain commercial totals but their accounting effect requires explicit mapping and reconciliation.
+
+## Actors and workflows
+
+Cashiers open/close الوردية, record tender and refunds, and reconcile the drawer. Authorized finance users review balances and adjustments. Posting must be source-document driven and reversible with a reason.
+
+## Ownership and consumers
+
+Cash/Financial owns cash events and approved financial records. Sales/Purchases emit business-document effects; Customers/Suppliers may expose balances; Reports consumes reconciled facts. No module may silently overwrite a posted financial event.
+
+## Migration and reconciliation
+
+Preserve source identifiers, dates, amounts, currencies, references, account codes, and raw status/type values. Load only after classifying whether each row is a cash event, balance, journal, or report snapshot. Reconcile by document, shift, account, and period; surface unexplained residuals.
+
+## Risks and open decisions
+
+Resolve accounting scope, chart-of-accounts authority, payment/tender taxonomy, shift closure, currency/rounding, returns/refunds, and whether legacy financial rows are authoritative or derived.
+
+**Readiness:** NOT READY — accounting semantics are explicitly unverified.

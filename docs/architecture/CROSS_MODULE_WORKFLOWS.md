@@ -1,0 +1,83 @@
+# PharmaCore Cross-Module Workflows
+
+| Field | Value |
+|---|---|
+| Purpose | Shared workflow boundaries and effects before detailed module implementation |
+| Status | REVIEWED — target invariants are proposed until domain approval |
+| Owning domain | Principal Architecture |
+| Evidence | [`../product/PHARMACY_USER_WORKFLOWS.md`](../product/PHARMACY_USER_WORKFLOWS.md), [`../database/legacy-relationships.md`](../database/legacy-relationships.md), [`../database/migration-and-reconciliation-strategy.md`](../database/migration-and-reconciliation-strategy.md) |
+| Last reviewed | 2026-11-17 |
+
+The legacy database declares zero foreign keys. The relationships below use the observed candidate joins and explicitly separate verified source evidence from proposed PharmaCore behavior.
+
+## 1. Product creation and maintenance
+
+| Aspect | Boundary |
+|---|---|
+| Trigger/actor | Authorized catalog user creates or changes an item |
+| Owner | ProductsCatalog |
+| Entities | Product identity, code history, barcode candidates, unit definitions, group/description/company references |
+| Evidence | `Products.product_id`, product code/name fields; `Product_units`, `Product_groups`, `Product_description`, `Product_Dose`, `Companys`; key relationships require targeted verification |
+| State | Draft/active/retired semantics are proposed; legacy `active`/`deleted` meaning is UNKNOWN |
+| Effects | No stock or financial change until an approved inventory/purchase/sales workflow posts it |
+| Recovery | Preserve historical identifiers; use controlled correction/retirement, not destructive deletion |
+| Open | Barcode uniqueness scope, unit conversion, legal classification, price history, duplicate merge policy |
+
+## 2. Purchase receipt and stock increase
+
+```mermaid
+sequenceDiagram
+  actor P as Purchaser
+  participant PU as Purchases
+  participant PC as ProductsCatalog
+  participant IN as Inventory
+  participant CF as CashFinancial
+  P->>PU: prepare supplier document
+  PU->>PC: resolve product/unit identity
+  PU->>IN: post approved stock movement
+  PU->>CF: record approved payable/cash effect
+  PU-->>P: committed document or actionable reject
+```
+
+| Aspect | Boundary |
+|---|---|
+| Evidence | `Purchase_header`→`Purchase_details` exact joins; header→`Vendor`/`Stores`; `Product_Vendor` joins products/vendors; money is SQL Server `money`, quantities include `float` |
+| Proposed invariant | A posted purchase, its accepted lines, stock movement, and financial effect are committed under an owning service boundary or a recoverable posting state |
+| Failure/recovery | Unresolved product/unit/vendor or invalid amount rejects before posting; downstream failure leaves an explicit pending/retry state, never a silent partial total |
+| Open | `back`, `sell_back`, `order_id`, bonus (`bouns`), tax, cost valuation, posting dates, and return linkage |
+
+## 3. Sale/dispensing and stock decrease
+
+| Aspect | Boundary |
+|---|---|
+| Trigger/actor | Cashier/pharmacist scans or selects an item and confirms payment |
+| Owner | Sales; Inventory owns stock mutation; CashFinancial owns payment/cash record |
+| Evidence | `Sales_header`→`Sales_details`, header→`Stores`/`Employee`; product joins are exact for non-null detail keys; customer join has 24,616 orphan/sentinel rows |
+| Proposed state | Draft cart → posted sale → approved return/reversal; no destructive edit after posting |
+| Effects | Backend-authoritative price/discount/quantity/expiry decisions; stock movement and payment/cash effect are attributable to the sale |
+| Failure/recovery | Conflict or unavailable stock leaves no posted sale; print failure never duplicates the sale; return/reprint uses source transaction |
+| Open | Negative stock, batch selection, unit conversion, payment methods, discounts, customer credit, `class`/`sale_class`, delivery semantics, ticket fields |
+
+## 4. Returns
+
+`Back_purchase_header/details` and `Back_sales_header/details` are separate source structures with small but non-zero history. They must be treated as historical return evidence, not discarded backup tables. Target return documents should link to the original posted document where the source relationship can be verified; otherwise retain an explicit unlinked legacy reference and reconciliation status.
+
+## 5. Stock correction, opening stock, and transfer
+
+| Workflow | Evidence | Owner/effect | Open decisions |
+|---|---|---|---|
+| Opening stock | `Start_stock_header/details` (zero rows in backup) | Inventory creates auditable opening movements, not arbitrary balance overwrite | Whether zero-row structure is a future workflow or schema residue |
+| Store transfer | `Store_convert_header/details` (zero rows) | Inventory transfers between stores with paired out/in movements | Unit, valuation, approval, and branch/store scope |
+| Stock correction | `Product_amount_Change`, `Product_amount_update`, `Product_amount_reg_update` | Inventory records reasoned adjustment and actor; derived balance reconciles | Which update tables are history versus synchronization/technical state |
+| Shortcoming | `Shortcoming` 6,437 rows; many product/vendor candidate orphans | Inventory owns shortage intent; Products/Suppliers are read dependencies | `vendor_id` semantics and 3,983 unmatched product keys must be reconciled |
+
+## 6. Customers, suppliers, employees, and accounts
+
+- Customer identity is owned by Customers; Sales and CashFinancial consume public read/credit contracts. Sentinel/default customer values must not become a real person.
+- Supplier identity is owned by Purchases; supplier balances belong to CashFinancial only after accounting semantics are approved.
+- Employee identity is owned by Employees; account/permission decisions remain in Identity. Legacy password material is never imported.
+- Transaction actor attribution preserves the source employee ID or an explicit unresolved actor record; it never silently maps to a default employee.
+
+## 7. Reporting
+
+Reports query authoritative posted domain records. A report definition must specify grain, date basis, filters, permission, freshness, totals, and reconciliation source before implementation. The report module may cache a read model only with a measured need and explicit invalidation/refresh evidence; it cannot recalculate stock, money, profit, or expiry semantics independently.

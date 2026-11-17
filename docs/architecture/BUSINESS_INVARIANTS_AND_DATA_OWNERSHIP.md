@@ -1,0 +1,58 @@
+# PharmaCore Business Invariants and Data Ownership
+
+| Field | Value |
+|---|---|
+| Purpose | Product-wide source-of-truth, ownership, and safety rules |
+| Status | REVIEWED — proposed invariants require domain approval before implementation |
+| Owning domain | Principal Architecture |
+| Evidence | [`DOMAIN_MAP_AND_MODULE_BOUNDARIES.md`](DOMAIN_MAP_AND_MODULE_BOUNDARIES.md), [`CROSS_MODULE_WORKFLOWS.md`](CROSS_MODULE_WORKFLOWS.md), frontend pharmacy safety references, legacy relationship evidence |
+| Last reviewed | 2026-11-17 |
+
+## Ownership map
+
+| Entity/concept | Authoritative module | Legacy source | Permitted writers | Consumers | Migration requirement |
+|---|---|---|---|---|---|
+| Installation | Platform | Existing PostgreSQL foundation; `Sites` is separate legacy evidence | Platform setup | All modules | Preserve installation identity |
+| Pharmacy identity/configuration | SystemSettings | `co_inf` | Authorized settings workflow/bootstrap prerequisite | Printing, reports, future modules via reader | Preserve raw values and blank/null states |
+| Account/role/permission | Identity | `Employee`, `EMP_CONTROL`, `user_login` | Identity only | All protected modules via auth/public contract | Never import password hashes or opaque permissions blindly |
+| Employee | Employees | `Employee`, `Jobs` | Employees | Actor attribution, Identity link | Preserve `emp_id`, unresolved fields/rejects |
+| Product | ProductsCatalog | `Products`, `Product_*`, `Companys`, `Sites` | ProductsCatalog | Inventory, Purchases, Sales, Reports | Preserve `product_id`, code/barcode history and duplicate decisions |
+| Unit/conversion | ProductsCatalog with Inventory validation | `Products.product_unit*`, `Product_units`, transaction unit fields | ProductsCatalog | Inventory, Purchases, Sales | No guessed box/strip/tablet conversion |
+| Batch/expiry | Inventory | `Product_Amount`, purchase/sales detail `exp_date` | Inventory posting services | Sales, Purchases, Reports | Preserve date precision and null/invalid values |
+| Stock quantity/movement | Inventory | `Product_Amount`, update/change/start/transfer tables | Inventory only | Purchases, Sales, Reports | Reconcile movements and balances; no duplicate cached truth |
+| Purchase document | Purchases | `Purchase_*`, `Back_purchase_*`, `Order_*` | Purchases | Inventory, CashFinancial, Reports | Header/detail/total/return reconciliation |
+| Sale document | Sales | `Sales_*`, `Back_sales_*`, delivery tables | Sales | Inventory, CashFinancial, Reports | Preserve historical IDs, dates, actors, customer references, returns |
+| Customer | Customers | `Customer`, class/contracts, `Gedo_customers` | Customers | Sales, CashFinancial, Reports | Sentinel and orphan policy |
+| Supplier | Purchases | `Vendor`, `Gedo_Vendors`, `Companys` candidate overlap | Purchases | Purchase, CashFinancial, Reports | Duplicate/identity precedence and source keys |
+| Cash/financial posting | CashFinancial | `Gedo_Financial`, `Account_Tree`, cash/check/installment tables | CashFinancial | Reports, Sales, Purchases | Do not invent accounting formula or opening balance |
+| Report | Reports read contract only | None as independent source | Reports cannot post domain truth | Users | Reconcile against owning module records |
+
+## Cross-domain invariants
+
+1. **Identity:** Every migrated target record retains a source system/table/key or an explicit reason that no source key exists.
+2. **Barcodes:** A barcode is not assumed unique, numeric, or globally authoritative until product evidence defines scope and duplicate handling.
+3. **Units:** Box, strip, tablet, ampoule, and other units require explicit definitions and conversion invariants; no arbitrary fractions.
+4. **Expiry:** Preserve source null/date precision. Do not convert month/year to the first day of a month without approval.
+5. **Stock:** Inventory owns movements and derived balances. Purchases, Sales, returns, transfers, and adjustments write through Inventory contracts; reports do not maintain a second balance.
+6. **Money:** Backend uses decimal with explicit precision/scale and a documented rounding/currency policy. Frontend never computes authoritative totals.
+7. **Posting:** Draft and posted states are distinct. Posted documents are corrected through returns/reversals/adjustments, not destructive edits.
+8. **Payments/cash:** A sale or purchase's payment/cash effect is recorded by CashFinancial only after payment semantics are approved; a money column alone does not prove a payment workflow.
+9. **Concurrency/idempotency:** Cross-module posting has one owning transaction boundary plus an idempotency/concurrency strategy where retries can repeat effects.
+10. **Audit attribution:** Actor/source identity and reason are preserved; unresolved legacy actors remain explicit rejects or unknown references.
+11. **History:** Historical documents, returns, balances, and technical records are preserved or explicitly deferred with a reason and reconciliation outcome.
+12. **Security:** Authorization is backend-authoritative; UI visibility never grants access. Production bootstrap cannot use an empty-table check.
+13. **Reports:** Reports consume authoritative contracts and reconcile to domain totals; no report formula becomes a hidden source of truth.
+
+## Must be decided before dependent implementation
+
+| Decision | Affected domains | Why it matters |
+|---|---|---|
+| Product duplicate/barcode policy | Products, Inventory, Sales | Determines deterministic migration and sale lookup |
+| Unit and quantity semantics | Products, Inventory, Purchases, Sales | Prevents stock drift and unsafe fractional quantities |
+| Batch/expiry model and date precision | Inventory, Purchases, Sales | Controls dispensing safety and historical reconciliation |
+| Stock posting/negative-stock/adjustment policy | Inventory, Purchases, Sales | Defines source of truth and failure behavior |
+| Money precision/rounding/cost valuation | Purchases, Sales, CashFinancial, Reports | Prevents total and profitability divergence |
+| Posted document and return lifecycle | Purchases, Sales, CashFinancial | Protects historical and financial integrity |
+| Account/employee/permission mapping | Identity, Employees, all modules | Prevents insecure access and wrong actor attribution |
+| Customer/supplier duplicate and balance rules | Customers, Purchases, Sales, CashFinancial | Prevents divergent balances |
+| Report definitions/date basis/reconciliation | Reports and all source domains | Prevents misleading dashboards |
