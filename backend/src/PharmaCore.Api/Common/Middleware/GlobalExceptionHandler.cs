@@ -20,12 +20,20 @@ public sealed class GlobalExceptionHandler(
         var statusCode = exception switch
         {
             ApplicationValidationException => StatusCodes.Status400BadRequest,
+            ApplicationUnauthorizedException => StatusCodes.Status401Unauthorized,
+            ApplicationForbiddenException => StatusCodes.Status403Forbidden,
+            ApplicationNotFoundException => StatusCodes.Status404NotFound,
+            ApplicationConflictException => StatusCodes.Status409Conflict,
             ApplicationDataIntegrityException => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status500InternalServerError
         };
         var title = exception switch
         {
             ApplicationValidationException => "Validation failed",
+            ApplicationUnauthorizedException => "Authentication failed",
+            ApplicationForbiddenException => "Access denied",
+            ApplicationNotFoundException => "Resource not found",
+            ApplicationConflictException => "Conflict",
             ApplicationDataIntegrityException => "Service temporarily unavailable",
             _ => "An unexpected error occurred"
         };
@@ -46,6 +54,10 @@ public sealed class GlobalExceptionHandler(
             Detail = statusCode switch
             {
                 StatusCodes.Status400BadRequest => exception.Message,
+                StatusCodes.Status401Unauthorized => exception.Message,
+                StatusCodes.Status403Forbidden => exception.Message,
+                StatusCodes.Status404NotFound => exception.Message,
+                StatusCodes.Status409Conflict => exception.Message,
                 StatusCodes.Status503ServiceUnavailable => "The platform status is temporarily unavailable.",
                 _ => "The request could not be completed."
             },

@@ -2,8 +2,10 @@
 using PharmaCore.Api.Common.Middleware;
 using PharmaCore.Api.Extensions;
 using PharmaCore.Api.Infrastructure.Database;
+using PharmaCore.Api.Infrastructure.Bootstrap;
 using PharmaCore.Api.Modules.Employees;
 using PharmaCore.Api.Modules.Identity;
+using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Platform;
 using PharmaCore.Api.Modules.SystemSettings;
 
@@ -30,10 +32,21 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+if (BootstrapCommand.IsRequested(args))
+{
+    await using var bootstrapScope = app.Services.CreateAsyncScope();
+    var bootstrap = bootstrapScope.ServiceProvider.GetRequiredService<IBootstrapService>();
+    var result = await bootstrap.BootstrapAsync(BootstrapCommand.ReadRequest(args));
+    Console.WriteLine($"Bootstrap completed for {result.Username}. The initial credential must be changed at first login.");
+    return;
+}
+
 app.UseCommonMiddleware();
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseAuthentication();
+app.UseMiddleware<PasswordChangeRequiredMiddleware>();
+app.UseMiddleware<DeniedAuditMiddleware>();
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())

@@ -10,11 +10,26 @@ public sealed class UserAccount
 
     public required string DisplayName { get; set; }
 
-    public bool IsActive { get; set; } = true;
+    public AccountStatus Status { get; set; } = AccountStatus.Active;
+
+    public int FailedLoginCount { get; set; }
+
+    public DateTimeOffset? LockedUntilUtc { get; set; }
 
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
     public DateTimeOffset? LastAuthenticatedAtUtc { get; set; }
+
+    public UserCredential? Credential { get; set; }
+
+    public ICollection<UserSession> Sessions { get; set; } = [];
+}
+
+public enum AccountStatus
+{
+    Active,
+    Suspended,
+    Deactivated
 }

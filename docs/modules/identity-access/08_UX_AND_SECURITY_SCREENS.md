@@ -1,5 +1,7 @@
 # 08 — Identity & Access: Security UX Architecture & Screen Specifications
 
+**Implementation status:** The first approved security UX slice is implemented in `frontend/src/modules/identity/` using the shared RTL design system. Login, forced password change, account, sessions, users, roles/permissions, audit, forbidden, loading, empty, error, and retry states are live against the typed Identity APIs. The remaining POS-specific supervisor override workflow is intentionally not implemented.
+
 **Document status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Owner:** Senior React/TypeScript Architect & Principal Product Designer
 **Date:** 2026-11-18

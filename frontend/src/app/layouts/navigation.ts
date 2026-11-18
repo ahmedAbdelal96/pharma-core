@@ -3,6 +3,7 @@ import {
   Activity,
   LayoutDashboard,
 } from 'lucide-react'
+import { IDENTITY_NAVIGATION } from '@/modules/identity/navigation'
 
 export interface NavBadge {
   readonly text: string
@@ -16,6 +17,7 @@ export interface NavItem {
   readonly icon: LucideIcon
   readonly badge?: NavBadge
   readonly hotkey?: string
+  readonly permission?: string
 }
 
 export interface NavGroup {
@@ -48,5 +50,10 @@ export const PHARMACY_NAVIGATION_GROUPS: readonly NavGroup[] = [
         icon: LayoutDashboard,
       },
     ],
+  },
+  {
+    id: 'identity-access',
+    label: 'الهوية والوصول',
+    items: IDENTITY_NAVIGATION,
   },
 ]

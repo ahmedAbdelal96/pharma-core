@@ -11,7 +11,7 @@
 
 ## 1. Purpose & Scope
 
-This document records all identified security threats against the PharmaCore Identity & Access Management system, their mitigations, verification requirements, and residual risks. It is a living document — each threat must be revisited at implementation review and updated when the residual risk changes.
+This document records all identified security threats against the PharmaCore Identity & Access Management system, their mitigations, verification requirements, and residual risks. The foundation implementation and real PostgreSQL verification are now complete; residual operating-policy decisions and production hardening remain explicitly tracked below.
 
 **In scope:**
 - Credential storage and verification

@@ -6,5 +6,7 @@ public sealed class RolePermission
 
     public Guid PermissionId { get; set; }
 
-    public DateTimeOffset AssignedAtUtc { get; set; }
+    public DateTimeOffset GrantedAtUtc { get; set; }
+
+    public Guid? GrantedByUserId { get; set; }
 }

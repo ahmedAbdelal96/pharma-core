@@ -38,7 +38,7 @@ PharmaCore is a large system with a long product lifetime. Apply this skill to e
 - `Infrastructure/Database/` owns the single `PharmaCoreDbContext`, Npgsql registration, EF configurations, migrations, and design-time factory.
 - PostgreSQL is the runtime application source of truth for new records, but the legacy SQL Server system is a mandatory product-requirements and compatibility source before designing any corresponding module or entity. Use only a dated, isolated, read-only restore for investigation; never connect application runtime code to it.
 - Before relying on a target table, document the legacy field, identifier, relationship, history, data-quality, and operational-semantic mapping as VERIFIED, INFERRED, or UNKNOWN. Cleaner PostgreSQL structure is allowed, but silent drops, unexplained defaults, invented relationships, unverified password reuse, and disconnected replacement models are forbidden.
-- Current implemented slice: technical `Platform` only. Do not create Products, Inventory, Sales, Purchases, Reports, LegacyImport, or pharmacy authentication workflows without approved requirements.
+- Current implemented slice: technical `Platform` plus the approved Identity & Access security foundation. Do not create Products, Inventory, Sales, Purchases, Reports, LegacyImport, or other pharmacy workflows without approved requirements and legacy mapping evidence.
 
 ### Layer responsibilities
 
@@ -83,7 +83,10 @@ Modules/<ModuleName>/
 - Errors use ASP.NET Core `ProblemDetails`/`ValidationProblemDetails`. The shared handler returns a generic 500, safe 503 responses for known unavailable application state, and a `traceId` extension. Validation may include the existing `errors` extension.
 - `CorrelationIdMiddleware` owns `X-Correlation-ID`; preserve it in responses and frontend error handling. Do not rename it to `X-Request-Id` without an approved contract migration.
 - `GET /health` is intentionally operational and low-information. Detailed platform/database status is protected outside Development by `AuthPolicies.ProtectedApi`.
-- Development may allow the technical Platform status policy anonymously. Non-Development requires JWT configuration and an authenticated caller. Do not invent login, roles, or permissions.
+- Development may allow the technical Platform status policy anonymously. Identity APIs use the server-side session cookie in every environment; do not restore JWT authentication or add client-side token storage.
+- Protected module operations use `RequirePermission` and the effective-permission resolver. A missing permission denies; direct DENY overrides direct GRANT and role grants. Keep the `legacy.cutover.authorize` run-bound approval artifact outside normal role/permission assignment.
+- Passwords use the official ASP.NET Core `PasswordHasher<UserAccount>`. Temporary credentials force a change; never import or verify an untrusted legacy password hash.
+- `IAuditService` records security and mutation events transactionally where the owning workflow writes data, redacts sensitive fields, and never stores credentials, hashes, session tokens, or secrets.
 
 ## Database and data rules
 
@@ -108,15 +111,14 @@ For every change, use test-first regression coverage when behavior changes. Pres
 Run only the checks relevant to the change, and report each as `PASSED`, `FAILED`, or `NOT RUN` with the environment:
 
 ```powershell
-dotnet restore backend/PharmaCore.slnx
-dotnet format backend/PharmaCore.slnx --verify-no-changes --no-restore
-dotnet build backend/PharmaCore.slnx --no-restore
-dotnet test backend/PharmaCore.slnx --no-build
+    dotnet build backend/src/PharmaCore.Api/PharmaCore.Api.csproj --no-restore
+    dotnet test backend/tests/PharmaCore.UnitTests/PharmaCore.UnitTests.csproj --no-restore
+    dotnet test backend/tests/PharmaCore.IntegrationTests/PharmaCore.IntegrationTests.csproj --no-restore
 & .\scripts\check-architecture.ps1
 & .\scripts\test-architecture.ps1
 ```
 
-For database work, set `PHARMACORE_TEST_CONNECTION_STRING` to a dedicated PostgreSQL database and run the integration tests. Apply migrations with `PHARMACORE_MIGRATION_CONNECTION_STRING`; never use a production or legacy connection. Run `python .agents/skills/backend-architect/scripts/audit_backend.py . --changed` when backend files change and review its findings rather than treating heuristics as proof.
+For database work, set `PHARMACORE_TEST_CONNECTION_STRING` to a dedicated UTF-8 PostgreSQL database and run the integration tests. Apply migrations with `PHARMACORE_MIGRATION_CONNECTION_STRING`; never use a production or legacy connection. Identity changes must include bootstrap, forced-password-change, permission precedence, revocation/replay, and audit assertions against real PostgreSQL. Run `python .agents/skills/backend-architect/scripts/audit_backend.py . --changed` when backend files change and review its findings rather than treating heuristics as proof.
 
 ## Relevant references
 

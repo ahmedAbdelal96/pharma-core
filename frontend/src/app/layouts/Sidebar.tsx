@@ -4,6 +4,7 @@ import {
   type NavBadge,
 } from './navigation'
 import { cn } from '@/common/utils/cn'
+import { useCurrentUser } from '@/modules/identity/hooks/use-auth'
 
 export interface SidebarProps {
   readonly collapsed?: boolean
@@ -18,6 +19,8 @@ export function Sidebar({
   onItemClick,
 }: SidebarProps) {
   const location = useLocation()
+  const { data: user } = useCurrentUser()
+  const permissions = user?.permissions ?? []
 
   return (
     <aside
@@ -41,7 +44,7 @@ export function Sidebar({
             ) : null}
 
             <div className="space-y-0.5 pt-0.5">
-              {group.items.map((item) => {
+              {group.items.filter((item) => !item.permission || permissions.includes(item.permission)).map((item) => {
                 const Icon = item.icon
                 const isExactActive = item.path.includes('?')
                   ? `${location.pathname}${location.search}` === item.path

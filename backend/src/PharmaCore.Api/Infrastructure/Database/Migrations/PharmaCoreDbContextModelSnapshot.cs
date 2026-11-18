@@ -103,6 +103,65 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.LegacyIdentityStaging", b =>
+                {
+                    b.Property<long>("LegacyEmployeeId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_employee_id");
+
+                    b.Property<DateTimeOffset?>("FirstSessionAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_session_at_utc");
+
+                    b.Property<DateTimeOffset?>("LastSessionAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_session_at_utc");
+
+                    b.Property<string>("LegacyFlagsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("legacy_flags")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<bool>("LegacyUsernamePresent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("legacy_username_present");
+
+                    b.Property<string>("MigrationNotes")
+                        .HasColumnType("text")
+                        .HasColumnName("migration_notes");
+
+                    b.Property<string>("MigrationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("migration_status");
+
+                    b.Property<long>("SessionCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("session_count");
+
+                    b.Property<Guid?>("TargetEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_employee_id");
+
+                    b.HasKey("LegacyEmployeeId");
+
+                    b.HasIndex("TargetEmployeeId");
+
+                    b.ToTable("legacy_identity_staging", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_legacy_identity_staging_status_valid", "migration_status IN ('PENDING', 'MAPPED', 'REJECTED', 'DEFERRED')");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.Permission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -133,17 +192,41 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
-                    b.Property<string>("Name")
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("module");
+
+                    b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
-                        .HasColumnName("name");
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_en");
+
+                    b.Property<string>("Sensitivity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sensitivity");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -154,7 +237,13 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_permissions_code_non_empty", "btrim(code) <> ''");
 
-                            t.HasCheckConstraint("ck_permissions_name_non_empty", "btrim(name) <> ''");
+                            t.HasCheckConstraint("ck_permissions_module_non_empty", "btrim(module) <> ''");
+
+                            t.HasCheckConstraint("ck_permissions_name_ar_non_empty", "btrim(name_ar) <> ''");
+
+                            t.HasCheckConstraint("ck_permissions_name_non_empty", "btrim(name_en) <> ''");
+
+                            t.HasCheckConstraint("ck_permissions_sensitivity_valid", "sensitivity IN ('Low', 'Medium', 'High', 'Critical')");
                         });
                 });
 
@@ -194,17 +283,29 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_system_role");
 
-                    b.Property<string>("Name")
+                    b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
-                        .HasColumnName("name");
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_en");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -215,7 +316,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_roles_code_non_empty", "btrim(code) <> ''");
 
-                            t.HasCheckConstraint("ck_roles_name_non_empty", "btrim(name) <> ''");
+                            t.HasCheckConstraint("ck_roles_name_ar_non_empty", "btrim(name_ar) <> ''");
+
+                            t.HasCheckConstraint("ck_roles_name_non_empty", "btrim(name_en) <> ''");
                         });
                 });
 
@@ -229,17 +332,148 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("permission_id");
 
-                    b.Property<DateTimeOffset>("AssignedAtUtc")
+                    b.Property<DateTimeOffset>("GrantedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("assigned_at_utc")
+                        .HasColumnName("granted_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<Guid?>("GrantedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("granted_by_user_id");
+
                     b.HasKey("RoleId", "PermissionId");
+
+                    b.HasIndex("GrantedByUserId");
 
                     b.HasIndex("PermissionId");
 
                     b.ToTable("role_permissions", (string)null);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.SecurityAuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("AfterJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("after_json");
+
+                    b.Property<string>("BeforeJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("before_json");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("event_type");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("ip_address");
+
+                    b.Property<long?>("LegacyEmployeeId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_employee_id");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("module");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ResourceId")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("resource_id");
+
+                    b.Property<string>("ResourceType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("resource_type");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("result");
+
+                    b.Property<string>("SchemaVersion")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("1")
+                        .HasColumnName("schema_version");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("SourceReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_reference");
+
+                    b.Property<long?>("StoreScopeId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("store_scope_id");
+
+                    b.Property<Guid?>("TargetUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_user_id");
+
+                    b.Property<string>("WorkstationName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("workstation_name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("OccurredAtUtc");
+
+                    b.HasIndex("TargetUserId");
+
+                    b.HasIndex("EventType", "OccurredAtUtc");
+
+                    b.ToTable("security_audit_log", (string)null);
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserAccount", b =>
@@ -261,21 +495,33 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("display_name");
 
-                    b.Property<bool>("IsActive")
+                    b.Property<int>("FailedLoginCount")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("is_active");
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("failed_login_count");
 
                     b.Property<DateTimeOffset?>("LastAuthenticatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_authenticated_at_utc");
+
+                    b.Property<DateTimeOffset?>("LockedUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_until_utc");
 
                     b.Property<string>("NormalizedUsername")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("normalized_username");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Active")
+                        .HasColumnName("status");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .ValueGeneratedOnAdd()
@@ -289,18 +535,135 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("username");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedUsername")
                         .IsUnique();
 
+                    b.HasIndex("Status");
+
                     b.ToTable("user_accounts", null, t =>
                         {
                             t.HasCheckConstraint("ck_user_accounts_display_name_non_empty", "btrim(display_name) <> ''");
 
+                            t.HasCheckConstraint("ck_user_accounts_failed_login_count_non_negative", "failed_login_count >= 0");
+
                             t.HasCheckConstraint("ck_user_accounts_normalized_username_non_empty", "btrim(normalized_username) <> ''");
 
+                            t.HasCheckConstraint("ck_user_accounts_status_valid", "status IN ('Active', 'Suspended', 'Deactivated')");
+
                             t.HasCheckConstraint("ck_user_accounts_username_non_empty", "btrim(username) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserCredential", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Algorithm")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("algorithm");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTimeOffset>("LastChangedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_changed_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<bool>("MustChangeOnNextLogin")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("must_change_on_next_login");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("password_hash");
+
+                    b.Property<Guid>("UserAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_account_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserAccountId")
+                        .IsUnique();
+
+                    b.ToTable("user_credentials", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_credentials_algorithm_non_empty", "btrim(algorithm) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserPermissionOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("GrantedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("granted_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("GrantedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("granted_by_user_id");
+
+                    b.Property<bool>("IsGranted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_granted");
+
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("permission_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<long?>("ScopeStoreId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("scope_store_id");
+
+                    b.Property<Guid>("UserAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_account_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GrantedByUserId");
+
+                    b.HasIndex("PermissionId");
+
+                    b.HasIndex("UserAccountId", "PermissionId")
+                        .IsUnique();
+
+                    b.ToTable("user_permission_overrides", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_permission_overrides_reason_non_empty", "reason IS NULL OR btrim(reason) <> ''");
                         });
                 });
 
@@ -320,11 +683,79 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnName("assigned_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<Guid?>("AssignedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by_user_id");
+
                     b.HasKey("UserAccountId", "RoleId");
+
+                    b.HasIndex("AssignedByUserId");
 
                     b.HasIndex("RoleId");
 
                     b.ToTable("user_roles", (string)null);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("ip_address");
+
+                    b.Property<DateTimeOffset>("LastSeenAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("revocation_reason");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at_utc");
+
+                    b.Property<string>("SessionTokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("session_token_hash");
+
+                    b.Property<Guid>("UserAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_account_id");
+
+                    b.Property<string>("WorkstationName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("workstation_name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionTokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserAccountId", "ExpiresAtUtc");
+
+                    b.ToTable("user_sessions", (string)null);
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", b =>
@@ -423,8 +854,21 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.LegacyIdentityStaging", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Employees.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("TargetEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.RolePermission", b =>
                 {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("GrantedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PharmaCore.Api.Modules.Identity.Entities.Permission", null)
                         .WithMany()
                         .HasForeignKey("PermissionId")
@@ -438,8 +882,58 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.SecurityAuditLog", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("TargetUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserCredential", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", "UserAccount")
+                        .WithOne("Credential")
+                        .HasForeignKey("PharmaCore.Api.Modules.Identity.Entities.UserCredential", "UserAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("UserAccount");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserPermissionOverride", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("GrantedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.Permission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserRole", b =>
                 {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PharmaCore.Api.Modules.Identity.Entities.Role", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
@@ -453,6 +947,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserSession", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", "UserAccount")
+                        .WithMany("Sessions")
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("UserAccount");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.PharmacyProfile", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", null)
@@ -460,6 +965,13 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasForeignKey("PharmaCore.Api.Modules.SystemSettings.Entities.PharmacyProfile", "PlatformInstallationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserAccount", b =>
+                {
+                    b.Navigation("Credential");
+
+                    b.Navigation("Sessions");
                 });
 #pragma warning restore 612, 618
         }

@@ -50,4 +50,4 @@ Full accounting/ledger, supplier/customer historical balance promotion, insuranc
 
 ## Recommended first implementation slice
 
-Start with **Slice 0: Secure foundation**, bounded to bootstrap, login/session, account status/lockout, role/permission resolution, store scope, audit, and safe recovery. Do not start Products, System Settings UI, or LegacyImport execution until the owner accepts D-100/D-111 and the Identity compatibility migration plan. Slice 0 is not yet approved for coding; this review makes it the exact next slice, not a claim that it is implemented.
+Slice 0 — **Secure foundation** — is implemented and independently reviewable. It is bounded to bootstrap, login/session, account status/lockout, role/permission resolution, employee-account linking, audit, and safe recovery. Do not start Products, System Settings UI, or LegacyImport execution until their own owner decisions and legacy mapping evidence are accepted. D-100 remains a run-bound cutover authorization decision and is not a normal durable permission.

@@ -1,10 +1,16 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AppLayout } from '@/app/layouts/AppLayout'
 import { platformRoutes } from '@/modules/platform/routes'
+import { identityPublicRoutes, identityRoutes } from '@/modules/identity/routes'
+import { RequireAuth } from '@/common/guards/auth-guards'
 
 export const router = createBrowserRouter([
+  ...identityPublicRoutes,
   {
-    element: <AppLayout />,
-    children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes],
+    element: <RequireAuth />,
+    children: [{
+      element: <AppLayout />,
+      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes],
+    }],
   },
 ])

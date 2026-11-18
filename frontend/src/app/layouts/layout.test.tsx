@@ -86,9 +86,11 @@ describe('Pharmacy Layout Components', () => {
 
     await act(async () => {
       createRoot(host).render(
-        <MemoryRouter initialEntries={['/platform']}>
-          <Sidebar collapsed={false} onItemClick={handleClick} />
-        </MemoryRouter>
+        renderWithProviders(
+          <MemoryRouter initialEntries={['/platform']}>
+            <Sidebar collapsed={false} onItemClick={handleClick} />
+          </MemoryRouter>
+        )
       )
     })
 
@@ -106,9 +108,11 @@ describe('Pharmacy Layout Components', () => {
 
     await act(async () => {
       createRoot(host).render(
-        <MemoryRouter initialEntries={['/template']}>
-          <Sidebar collapsed={true} />
-        </MemoryRouter>
+        renderWithProviders(
+          <MemoryRouter initialEntries={['/template']}>
+            <Sidebar collapsed={true} />
+          </MemoryRouter>
+        )
       )
     })
 

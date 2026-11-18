@@ -60,3 +60,10 @@ The first full-suite run exposed a pre-existing test race: Platform status tests
 - Query-plan measurements for future products, stock, purchases, sales, and reports are deferred because those tables and access paths are not implemented.
 - The temporary LocalDB and PostgreSQL clusters are analysis/test infrastructure only; they are not application runtime databases.
 - No legacy import was executed, so no row-level migration coverage or reconciliation claim is made. The identity/employee compatibility mapping and forward migration were reviewed and exercised at schema level only.
+
+## Identity foundation verification addendum — 2026-11-18
+
+- The identity compatibility migration is `20261118190418_IdentitySecureAccessAudit`; it forward-converts the old `user_accounts.is_active` authority into `status`, backfills role/permission metadata before enforcing non-null constraints, preserves the existing legacy employee migration, and keeps `legacy_identity_staging.legacy_employee_id` caller-supplied (`ValueGeneratedNever`) so source identifiers cannot be silently replaced by PostgreSQL identity values.
+- Foundation tables now include credential/session separation, direct permission overrides, immutable security audit evidence, explicit account status/lockout fields, and employee-account linking. No legacy password values are used.
+- A dedicated UTF-8 PostgreSQL 17 cluster was used for the verification run. `IdentitySecureAccessTests` passed 1/1 and the complete integration assembly passed 9/9. Unit tests passed 2/2. The tests used synthetic records only and did not connect to the legacy SQL Server database.
+- The previous database record's `backend/PharmaCore.slnx` command is historical and no longer matches the repository checkout; current verification commands target the concrete `.csproj` files documented in the backend skill.

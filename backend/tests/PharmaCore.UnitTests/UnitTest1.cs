@@ -19,16 +19,15 @@ public sealed class PaginationTests
     }
 
     [Fact]
-    public void Production_configuration_without_a_signing_key_fails_startup()
+    public void Production_common_configuration_does_not_register_a_legacy_jwt_scheme()
     {
         var services = new ServiceCollection();
         var configuration = new ConfigurationBuilder().Build();
         var environment = new TestHostEnvironment { EnvironmentName = Environments.Production };
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            services.AddCommonServices(configuration, environment));
+        services.AddCommonServices(configuration, environment);
 
-        Assert.Contains("SigningKey", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(services, item => item.ServiceType == typeof(Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider) && item.ImplementationType == typeof(PharmaCore.Api.Common.Authorization.PermissionPolicyProvider));
     }
 
     private sealed class TestHostEnvironment : IHostEnvironment

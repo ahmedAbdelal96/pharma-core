@@ -32,10 +32,14 @@ describe('App', () => {
   it('identifies the PharmaCore application', async () => {
     const host = document.createElement('div')
     document.body.append(host)
+    const root = createRoot(host)
     await act(async () => {
-      createRoot(host).render(<App />)
+      root.render(<App />)
     })
 
     expect(host.textContent).toContain('PharmaCore')
+    await act(async () => {
+      root.unmount()
+    })
   })
 })

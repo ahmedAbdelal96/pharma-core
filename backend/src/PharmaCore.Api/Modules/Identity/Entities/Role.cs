@@ -6,7 +6,9 @@ public sealed class Role
 
     public required string Code { get; set; }
 
-    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+
+    public required string NameAr { get; set; }
 
     public string? Description { get; set; }
 

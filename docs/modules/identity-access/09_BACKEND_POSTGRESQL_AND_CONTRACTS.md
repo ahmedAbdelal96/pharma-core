@@ -1,5 +1,7 @@
 # Identity Module — Backend, PostgreSQL Schema & Public Contracts
 
+**Implementation status:** The contracts in this document are implemented for the Identity foundation as of 2026-11-18. The historical gap inventory below is retained as the design baseline; where it says `MISSING`, the current implementation is documented in [13_IMPLEMENTATION_VERIFICATION.md](./13_IMPLEMENTATION_VERIFICATION.md) and the source tree.
+
 **Document:** 09
 **Module:** Identity & Access Management
 **Status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
@@ -12,7 +14,7 @@
 
 ### 1.1 Summary
 
-The Identity module currently exists only as a skeleton. Five entity classes are present, covering the data shape for `UserAccount`, `Permission`, `Role`, `RolePermission`, and `UserRole`. No EF Core configurations, no migrations, no services, no controllers, no middleware, and no DTOs have been created. The `DependencyInjection.cs` file is an empty stub that returns immediately. `Program.cs` calls `UseAuthentication()` and `UseAuthorization()` but no authentication scheme is registered, so both are no-ops at runtime.
+The opening gap inventory describes the pre-implementation baseline. The current module has EF configurations/migrations, credential and session entities, cookie authentication, permission policy enforcement, bootstrap, user/role/audit services and controllers, and a React administration module. The implementation remains bounded by the legacy mapping and security decisions in this document.
 
 ### 1.2 Gap Table
 
@@ -85,7 +87,7 @@ CONSTRAINT uq_user_accounts_normalized_username UNIQUE (normalized_username),
 
 **Gap fields added in a future approved migration:** `failed_login_count`, `locked_until_utc`, and the canonical `status` (plus any explicitly approved system-account marker).
 
-**Lifecycle correction:** the existing foundation has `is_active` only, while the target design requires one canonical account `status` (`Active`, `Suspended`, `Deactivated`) plus separate authentication-lockout fields. Do not keep both as independently writable sources of truth. A future forward-only migration must classify any existing target rows before backfilling status; ambiguous rows are blocked for review. No migration is created in this discovery assignment.
+**Lifecycle correction:** the existing foundation had `is_active` only, while the target design requires one canonical account `status` (`Active`, `Suspended`, `Deactivated`) plus separate authentication-lockout fields. Migration `20261118190418_IdentitySecureAccessAudit` backfills `Active`/`Suspended` from the prior boolean, then drops the competing column. This is a forward conversion; legacy ambiguity must still be rejected during a future source-data import rather than defaulted silently.
 
 ### 2.2 `user_credentials` (new table)
 

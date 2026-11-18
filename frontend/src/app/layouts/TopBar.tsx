@@ -1,8 +1,10 @@
 import { Activity, PanelLeftClose, PanelLeftOpen, ShieldCheck, Store, User } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { usePlatformStatus } from '@/modules/platform/hooks/usePlatformStatus'
 import { ApiError } from '@/common/api/api-error'
 import { cn } from '@/common/utils/cn'
+import { useCurrentUser, useLogout } from '@/modules/identity/hooks/use-auth'
+import { Button } from '@/common/components/ui/button'
 
 export interface TopBarProps {
   readonly sidebarCollapsed: boolean
@@ -27,6 +29,9 @@ export function TopBar({
   userName,
   userRole,
 }: TopBarProps) {
+  const navigate = useNavigate()
+  const { data: currentUser } = useCurrentUser({ enabled: !userName })
+  const logout = useLogout()
   const { data: status, isSuccess, isError, isLoading, error } = usePlatformStatus()
 
   const isAuthRequired = isError && error instanceof ApiError && (error.status === 401 || error.status === 403)
@@ -131,17 +136,18 @@ export function TopBar({
           )}
         </Link>
 
-        {userName && (
+        {(userName ?? currentUser?.displayName) && (
           <div className="hidden sm:flex items-center gap-2 rounded-lg border border-border bg-card px-2 py-1 text-xs text-muted-foreground">
             <div className="flex size-5 items-center justify-center rounded bg-primary-muted text-primary">
               <User className="size-3" />
             </div>
             <div className="text-start leading-none">
-              <span className="font-semibold text-foreground">{userName}</span>
+              <span className="font-semibold text-foreground">{userName ?? currentUser?.displayName}</span>
               {userRole && <span className="ms-1 text-[10px] text-muted-foreground">({userRole})</span>}
             </div>
           </div>
         )}
+        <Button type="button" variant="outline" size="sm" disabled={logout.isPending} onClick={() => logout.mutate(undefined, { onSuccess: () => navigate('/login', { replace: true }) })}>خروج</Button>
       </div>
     </header>
   )

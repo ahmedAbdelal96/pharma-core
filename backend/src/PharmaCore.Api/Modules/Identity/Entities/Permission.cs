@@ -6,7 +6,13 @@ public sealed class Permission
 
     public required string Code { get; set; }
 
-    public required string Name { get; set; }
+    public required string NameEn { get; set; }
+
+    public required string NameAr { get; set; }
+
+    public required string Module { get; set; }
+
+    public PermissionSensitivity Sensitivity { get; set; }
 
     public string? Description { get; set; }
 
@@ -15,4 +21,12 @@ public sealed class Permission
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+public enum PermissionSensitivity
+{
+    Low,
+    Medium,
+    High,
+    Critical
 }

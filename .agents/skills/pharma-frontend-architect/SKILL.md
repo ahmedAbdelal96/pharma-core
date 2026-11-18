@@ -29,7 +29,7 @@ PharmaCore is a large, evolving product, not a collection of isolated screens. A
 - Verify the actual affected boundary: typecheck/lint/unit tests for frontend contracts, rendered/E2E checks for interaction or responsive changes, and real backend/PostgreSQL verification for full-stack behavior. Inspect the final diff and report exact checks, skipped checks, and unresolved product decisions.
 - If the requested UI conflicts with an approved workflow, backend contract, legacy evidence, accessibility, or design-system rule, stop at the boundary and surface the decision rather than inventing a product rule.
 
-The current foundation has only the technical Platform module. The approved product order is database foundation, System Settings, Users & Permissions, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or pharmacy authentication without approved requirements.
+The current foundation has the technical Platform module and the implemented Identity & Access module. The approved product order is database foundation, Identity/Users & Permissions, System Settings, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or legacy import without approved requirements and mapping evidence.
 
 ## Fixed stack and ownership
 
@@ -42,6 +42,8 @@ The current foundation has only the technical Platform module. The approved prod
 - Keep the one shared apiClient in common/api/. Module services translate typed backend DTOs and query keys; components do not call fetch directly.
 - TanStack Query owns server state. Do not add a global state library without a demonstrated cross-feature requirement.
 - Backend remains authoritative for permissions, stock, financial totals, expiry decisions, and business calculations.
+- Identity uses an HttpOnly server-side session cookie. Never put tokens, temporary passwords, or credential material in localStorage, sessionStorage, React state persisted to disk, URLs, or query strings. `useCurrentUser` reads `/api/auth/me`; route guards handle authentication/forced-password-change/forbidden states, but the backend remains the final authorization boundary.
+- Identity screens use the real typed contracts under `modules/identity/services`, never mock users, roles, permissions, sessions, or audit events. Permission visibility may improve UX; it must never be treated as security enforcement.
 - Frontend module contracts must follow the backend's documented legacy mapping and operational semantics. Do not invent labels, statuses, identifiers, or relationships when the legacy evidence is unresolved; surface the mapping gap for product approval and preserve source identifiers where the approved workflow needs them.
 
 ## Single-language and mixed-direction policy

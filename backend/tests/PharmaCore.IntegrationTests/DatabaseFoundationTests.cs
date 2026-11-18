@@ -47,13 +47,16 @@ public sealed class DatabaseFoundationTests
             {
                 Id = roleId,
                 Code = $"integration-role-{roleId:N}",
-                Name = "Integration Role"
+                NameEn = "Integration Role",
+                NameAr = "دور اختبار"
             });
             dbContext.Permissions.Add(new Permission
             {
                 Id = permissionId,
                 Code = $"integration.permission.{permissionId:N}",
-                Name = "Integration Permission"
+                NameEn = "Integration Permission",
+                NameAr = "صلاحية اختبار",
+                Module = "integration"
             });
             dbContext.Employees.Add(new Employee
             {

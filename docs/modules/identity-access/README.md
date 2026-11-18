@@ -1,6 +1,6 @@
 # Identity & Access Management (IAM) Module
 
-**Status:** `READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED`
+**Status:** `IMPLEMENTED FOUNDATION — OWNER REVIEW FOR OPERATING POLICY REMAINS`
 **Evidence Date:** 2026-11-18
 **Owner:** Principal Identity & Security Architect
 **Authority:** [Legacy Schema Inventory](../../database/legacy-schema-inventory.md), [Legacy Relationships](../../database/legacy-relationships.md), [Coverage Matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md), [Canonical Module Blueprint](../../architecture/CANONICAL_MODULE_BLUEPRINT.md)
@@ -11,7 +11,9 @@
 
 The **Identity & Access Management** module is the central security and authorization foundation for PharmaCore. It governs authentication, user accounts, password credentials, active workstation sessions, role-based capabilities, fine-grained permission enforcement, security event auditing, and historical transaction attribution across all commercial pharmacy modules (System Settings, Employees, Products, Inventory, Purchases, Sales/POS, Customers, Cash/Financial, Reports, and Legacy Import).
 
-**DISCOVERY & DESIGN ONLY:** This documentation package establishes the authoritative architectural contract, security model, and migration strategy. In accordance with platform governance, **no application code, authentication middleware, database entities, migrations, or frontend pages are implemented in this task.**
+The discovery and design package remains the authority for the security model and migration strategy. The approved foundation is implemented under `backend/src/PharmaCore.Api/Modules/Identity/`, `backend/src/PharmaCore.Api/Common/`, and `frontend/src/modules/identity/`. The implementation does not authorize future pharmacy modules or a live legacy connection.
+
+Implemented boundaries include server-side PostgreSQL sessions, first-install bootstrap, PasswordHasher credentials, 80 seeded permission codes, eight seeded roles, direct GRANT/DENY overrides, employee-account linking, immutable security audit records, permission-aware APIs, and Arabic RTL administration screens. Verification evidence is recorded in [13_IMPLEMENTATION_VERIFICATION.md](./13_IMPLEMENTATION_VERIFICATION.md) and the database mapping decision log.
 
 ---
 
@@ -66,17 +68,19 @@ This directory contains the reviewed 12-document discovery and technical design 
 
 ---
 
-## 4. Unresolved Owner Decisions (Decision Register)
+## 4. Operating Defaults and Unresolved Owner Decisions (Decision Register)
+
+The implementation uses explicit, reviewable defaults for the secure foundation: 720-minute idle session timeout with 60-minute renewal-write throttling; five failed attempts followed by a 15-minute lockout; minimum eight-character passwords containing a letter and a digit; multiple concurrent sessions; and zero automatic permission grants from legacy job/control fields. These are configuration and security boundaries, not silent legacy mappings. Owner decisions still remain open for cashier workflow details, supervisor POS overrides, the selected legacy employees to enroll, and final cutover policy.
 
 The following decisions require explicit sign-off from the pharmacy owner and lead stakeholders before implementation can commence:
 
 | Decision ID | Description | Impacted Scope | Recommended Decision |
 |---|---|---|---|
-| **D-ID-01** | **Session Timeout & Inactivity Threshold:** Confirm whether cashier workstations timeout after 2 hours of inactivity or stay alive for an entire 8-hour shift. | `02`, `08` | Recommended: 2-hour idle timeout with 2-minute countdown modal. Shift duration 8 hours max. |
+| **D-ID-01** | **Session Timeout & Inactivity Threshold:** Confirm whether cashier workstations timeout after 2 hours of inactivity or stay alive for an entire 8-hour shift. | `02`, `08` | Implemented foundation default: 720-minute idle timeout with a 60-minute renewal-write throttle. Final cashier/shift policy remains an owner decision. |
 | **D-ID-02** | **Failed Login Lockout Duration:** Confirm whether 5 failed login attempts lock the account for 15 minutes or require manual administrator unlock. | `02`, `05`, `07` | Recommended: 15-minute automatic unlock with optional immediate administrative unlock. |
-| **D-ID-03** | **Password Complexity Policy:** Confirm if complex passwords (uppercase, lowercase, digits, symbols, min 8 chars) are acceptable to pharmacy staff, or if a simplified PIN/alphanumeric code is required for cashiers. | `02`, `08` | Recommended: Minimum 8 characters with at least one letter and one number for all staff. |
+| **D-ID-03** | **Password Complexity Policy:** Confirm if complex passwords (uppercase, lowercase, digits, symbols, min 8 chars) are acceptable to pharmacy staff, or if a simplified PIN/alphanumeric code is required for cashiers. | `02`, `08` | Implemented foundation default: minimum 8 characters with at least one letter and one number; no legacy password-hash reuse. Cashier-specific policy remains an owner decision. |
 | **D-ID-04** | **Legacy EMP_CONTROL Mapping:** Review the 196 legacy flags. Confirm if any legacy flag should map to a PharmaCore permission or if all flags should be permanently archived with zero access granted. | `01`, `03`, `10` | Recommended: Zero mapping (Default Deny). Grant permissions afresh via standard roles. |
-| **D-ID-05** | **Multi-Terminal Concurrent Login:** Confirm whether a single user account may be logged in simultaneously on multiple POS terminals (e.g. pharmacist moving between stations) or if duplicate logins must revoke earlier sessions. | `02`, `05`, `07` | Recommended: Allow multiple sessions across different workstations; log workstation NetBIOS name. |
+| **D-ID-05** | **Multi-Terminal Concurrent Login:** Confirm whether a single user account may be logged in simultaneously on multiple POS terminals (e.g. pharmacist moving between stations) or if duplicate logins must revoke earlier sessions. | `02`, `05`, `07` | Implemented foundation default: allow multiple sessions and support explicit session revocation. Workstation identity and final POS policy remain owner decisions. |
 | **D-ID-06** | **Supervisor POS Override Mechanism:** Confirm whether supervisor overrides for high-impact actions (discounts > 15%, invoice cancellation) use on-screen supervisor password prompt or require physically logging into the terminal. | `07`, `08` | Recommended: On-screen modal prompt returning a single-use 60-second action token. |
 | **D-ID-07** | **Legacy Account Provisioning Scope:** Confirm which of the 5 legacy employees should receive active user accounts in the new system versus remaining HR-only historical records. | `01`, `06`, `10` | Recommended: Owner reviews the 5 employees during migration Phase 2 and selects active staff. |
 
@@ -84,8 +88,8 @@ The following decisions require explicit sign-off from the pharmacy owner and le
 
 ## 5. Implementation Readiness Verdict
 
-> **VERDICT: `READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED`**
+> **VERDICT: `FOUNDATION IMPLEMENTED — READY FOR INDEPENDENT CODE REVIEW`**
 
 * **Rationale:**
   - The architectural, security, database, UX, and migration designs are fully specified, cohesive, and compliant with all platform rules.
-  - However, implementation of entities, middleware, APIs, or screens is **strictly blocked** until the pharmacy owner reviews and signs off on the 7 key operational decisions above (D-ID-01 through D-ID-07), particularly regarding password complexity, shift session duration, and legacy flag archival.
+  - Remaining owner decisions must not be used to bypass the implemented security boundary. They gate later pharmacy workflows and operational policy refinement, not review of the delivered Identity foundation.

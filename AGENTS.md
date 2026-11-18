@@ -44,7 +44,19 @@ PharmaCore is a large, long-lived product that will grow substantially. Every im
 - Before claiming completion, run proportionate verification for the changed boundaries, inspect the final diff, and report exact commands, results, unresolved decisions, and anything not executed. A build alone is never evidence of complete work.
 - If the request conflicts with the architecture, legacy-data policy, security, or an unresolved product decision, stop at the boundary, explain the conflict, and request an explicit decision instead of silently taking a shortcut.
 
-The current foundation intentionally contains only the approved technical `Platform` module. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and pharmacy-specific authentication workflows require separate approved requirements.
+## Implemented shared identity and security foundation
+
+The approved Identity & Access foundation is now implemented and is a shared platform capability, not a permission to invent unrelated business workflows:
+
+- Authentication is server-side opaque session state in PostgreSQL (`user_sessions`) with an HttpOnly, SameSite cookie. Never add JWTs, localStorage tokens, or client-managed credentials.
+- `SessionAuthenticationHandler` resolves account status and effective permissions on every request; session renewal is sliding with the configured idle timeout and a database-write interval.
+- Backend authorization is authoritative. Use `RequirePermission("module.action")` for protected operations and keep direct permission checks in the owning service when a business operation needs them. Direct deny overrides direct grant and role grants; missing permission denies.
+- `IAuditService` is the only shared mutation-audit boundary. Audit records are immutable through the application API and must never contain passwords, password hashes, session tokens, or secrets. Denied requests are audited without creating recursive audit failures.
+- Bootstrap is an explicit first-install command/service operation. It creates the initial OWNER with a forced password change and cannot run again once identity or audit evidence exists.
+- Identity owns users, credentials, sessions, roles, permissions, overrides, and security audit. Employees owns the optional `Employee.UserAccountId` link; employee jobs never grant roles automatically.
+- The legacy identity mapping decision log and reconciliation evidence are mandatory inputs before changing Identity, Employees, or any future actor-attribution contract. Do not bypass an unresolved legacy field by dropping it or inventing a default.
+
+The current implemented product slice is Platform plus Identity & Access. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other pharmacy workflows still require their own approved requirements and legacy mapping evidence.
 
 ## Canonical Module Blueprint (Strict Uniform Architecture)
 

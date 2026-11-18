@@ -1,0 +1,180 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using PharmaCore.Api.Infrastructure.Database;
+using PharmaCore.Api.Modules.Identity.Entities;
+
+namespace PharmaCore.Api.Modules.Identity.Services;
+
+public sealed record CatalogPermission(string Code, string NameAr, PermissionSensitivity Sensitivity);
+
+public static class IdentityCatalog
+{
+    public static readonly IReadOnlyList<CatalogPermission> Permissions =
+    [
+        new("platform.status.view", "عرض حالة النظام", PermissionSensitivity.Low),
+        new("settings.profile.view", "عرض بيانات الصيدلية", PermissionSensitivity.Low),
+        new("settings.profile.edit", "تعديل بيانات الصيدلية", PermissionSensitivity.Medium),
+        new("settings.printing.edit", "ضبط إعدادات الطباعة", PermissionSensitivity.Medium),
+        new("settings.barcode.edit", "ضبط إعدادات الباركود", PermissionSensitivity.Medium),
+        new("settings.operational.edit", "ضبط الإعدادات التشغيلية", PermissionSensitivity.Medium),
+        new("settings.admin.manage", "إدارة الإعداد والتهيئة", PermissionSensitivity.Critical),
+        new("identity.users.view", "عرض قائمة المستخدمين", PermissionSensitivity.Medium),
+        new("identity.users.create", "إنشاء حساب مستخدم", PermissionSensitivity.High),
+        new("identity.users.disable", "تعطيل حساب مستخدم", PermissionSensitivity.High),
+        new("identity.users.unlock", "رفع الحظر عن حساب", PermissionSensitivity.High),
+        new("identity.roles.view", "عرض الأدوار", PermissionSensitivity.Medium),
+        new("identity.roles.assign", "تعيين دور لمستخدم", PermissionSensitivity.High),
+        new("identity.permissions.view", "عرض الصلاحيات", PermissionSensitivity.Medium),
+        new("identity.permissions.assign", "تعيين صلاحية مباشرة", PermissionSensitivity.Critical),
+        new("identity.sessions.view", "عرض الجلسات النشطة", PermissionSensitivity.Medium),
+        new("identity.sessions.revoke", "إنهاء جلسة مستخدم", PermissionSensitivity.High),
+        new("identity.audit.view", "عرض سجل الأمان", PermissionSensitivity.High),
+        new("identity.passwords.reset", "إعادة تعيين كلمة مرور", PermissionSensitivity.High),
+        new("employees.list.view", "عرض قائمة الموظفين", PermissionSensitivity.Low),
+        new("employees.detail.view", "عرض بيانات موظف", PermissionSensitivity.Medium),
+        new("employees.sensitive.view", "عرض البيانات الحساسة", PermissionSensitivity.High),
+        new("employees.create", "إضافة موظف جديد", PermissionSensitivity.Medium),
+        new("employees.edit", "تعديل بيانات موظف", PermissionSensitivity.Medium),
+        new("employees.retire", "إنهاء خدمة موظف", PermissionSensitivity.High),
+        new("products.catalog.view", "عرض الأصناف", PermissionSensitivity.Low),
+        new("products.create", "إضافة صنف", PermissionSensitivity.Medium),
+        new("products.edit", "تعديل بيانات صنف", PermissionSensitivity.Medium),
+        new("products.prices.edit", "تعديل الأسعار", PermissionSensitivity.High),
+        new("products.delete", "حذف صنف", PermissionSensitivity.High),
+        new("products.import", "استيراد الأصناف", PermissionSensitivity.High),
+        new("products.barcode.manage", "إدارة الباركود", PermissionSensitivity.Medium),
+        new("inventory.stock.view", "عرض المخزون", PermissionSensitivity.Low),
+        new("inventory.stock.adjust", "تعديل الكميات", PermissionSensitivity.High),
+        new("inventory.count.view", "عرض جرد المخزون", PermissionSensitivity.Medium),
+        new("inventory.count.perform", "تنفيذ جرد", PermissionSensitivity.High),
+        new("inventory.transfer.create", "تحويل بين المخازن", PermissionSensitivity.High),
+        new("inventory.history.view", "عرض تاريخ المخزون", PermissionSensitivity.Medium),
+        new("inventory.reconcile", "مراجعة وتسوية المخزون", PermissionSensitivity.High),
+        new("purchases.view", "عرض المشتريات", PermissionSensitivity.Low),
+        new("purchases.create", "إنشاء فاتورة شراء", PermissionSensitivity.Medium),
+        new("purchases.edit", "تعديل فاتورة شراء", PermissionSensitivity.Medium),
+        new("purchases.post", "ترحيل فاتورة شراء", PermissionSensitivity.High),
+        new("purchases.return", "مرتجع مشتريات", PermissionSensitivity.High),
+        new("purchases.financial.view", "عرض البيانات المالية للمورد", PermissionSensitivity.High),
+        new("sales.pos.access", "الوصول لنقطة البيع", PermissionSensitivity.Low),
+        new("sales.create", "إنشاء فاتورة بيع", PermissionSensitivity.Low),
+        new("sales.confirm", "تأكيد وإتمام البيع", PermissionSensitivity.Low),
+        new("sales.discount.standard", "خصم ضمن الحد المسموح", PermissionSensitivity.Low),
+        new("sales.discount.privileged", "خصم استثنائي", PermissionSensitivity.High),
+        new("sales.cancel", "إلغاء فاتورة", PermissionSensitivity.High),
+        new("sales.return", "مرتجع مبيعات", PermissionSensitivity.High),
+        new("sales.receipt.reprint", "إعادة طباعة فاتورة", PermissionSensitivity.Medium),
+        new("sales.price.override", "تغيير سعر البيع", PermissionSensitivity.High),
+        new("customers.view", "عرض العملاء", PermissionSensitivity.Low),
+        new("customers.create", "إضافة عميل", PermissionSensitivity.Medium),
+        new("customers.edit", "تعديل بيانات عميل", PermissionSensitivity.Medium),
+        new("customers.contact.view", "عرض بيانات التواصل الخاصة", PermissionSensitivity.High),
+        new("customers.financial.view", "عرض الرصيد والمعاملات المالية", PermissionSensitivity.High),
+        new("customers.duplicates.review", "مراجعة التكرارات", PermissionSensitivity.Medium),
+        new("cash.summary.view", "عرض ملخص مالي", PermissionSensitivity.High),
+        new("cash.payment.record", "تسجيل دفعة", PermissionSensitivity.High),
+        new("cash.payment.confirm", "تأكيد دفعة", PermissionSensitivity.High),
+        new("cash.refund", "استرداد مبلغ", PermissionSensitivity.High),
+        new("cash.movement.record", "تسجيل حركة نقدية", PermissionSensitivity.High),
+        new("cash.adjustment.approve", "اعتماد تسوية مالية", PermissionSensitivity.Critical),
+        new("cash.balances.view", "عرض أرصدة العملاء والموردين", PermissionSensitivity.High),
+        new("cash.reconcile", "مراجعة المطابقة المالية", PermissionSensitivity.High),
+        new("cash.shift.close", "تقفيل الوردية", PermissionSensitivity.High),
+        new("reports.operational.view", "تقارير تشغيلية", PermissionSensitivity.Medium),
+        new("reports.financial.view", "تقارير مالية", PermissionSensitivity.High),
+        new("reports.employee.view", "تقارير نشاط الموظفين", PermissionSensitivity.High),
+        new("reports.export.standard", "تصدير تقارير", PermissionSensitivity.Medium),
+        new("reports.export.sensitive", "تصدير بيانات حساسة", PermissionSensitivity.Critical),
+        new("reports.migration.view", "عرض تقارير الاستيراد", PermissionSensitivity.Medium),
+        new("legacy.staging.view", "عرض بيانات الاستيراد المرحلي", PermissionSensitivity.Medium),
+        new("legacy.import.initiate", "بدء استيراد معتمد", PermissionSensitivity.Critical),
+        new("legacy.rejects.review", "مراجعة السجلات المرفوضة", PermissionSensitivity.Medium),
+        new("legacy.mappings.approve", "اعتماد تعيينات الاستيراد", PermissionSensitivity.Critical),
+        new("legacy.cutover.authorize", "تخويل التحويل النهائي", PermissionSensitivity.Critical)
+    ];
+
+    public static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> Roles = BuildRoles();
+
+    public static Guid StableId(string value)
+    {
+        var bytes = MD5.HashData(Encoding.UTF8.GetBytes(value));
+        return new Guid(bytes);
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlySet<string>> BuildRoles()
+    {
+        var all = Permissions.Select(item => item.Code).ToHashSet(StringComparer.Ordinal);
+        var roles = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            ["OWNER"] = all.Where(item => item != "legacy.cutover.authorize").ToHashSet(StringComparer.Ordinal),
+            ["MANAGER"] = all.Except(["identity.permissions.assign", "settings.admin.manage", "legacy.import.initiate", "legacy.mappings.approve", "legacy.cutover.authorize", "reports.export.sensitive"]).ToHashSet(StringComparer.Ordinal),
+            ["PHARMACIST"] = Set("products.catalog.view", "inventory.stock.view", "inventory.history.view", "sales.pos.access", "sales.create", "sales.confirm", "sales.discount.standard", "sales.receipt.reprint", "customers.view", "reports.operational.view", "platform.status.view", "employees.list.view"),
+            ["CASHIER"] = Set("sales.pos.access", "sales.create", "sales.confirm", "sales.discount.standard", "sales.receipt.reprint", "customers.view", "platform.status.view"),
+            ["PURCHASING"] = Set("purchases.view", "purchases.create", "purchases.edit", "purchases.post", "purchases.return", "purchases.financial.view", "products.catalog.view", "inventory.stock.view", "reports.operational.view", "platform.status.view"),
+            ["INVENTORY_CTRL"] = Set("inventory.stock.view", "inventory.stock.adjust", "inventory.count.view", "inventory.count.perform", "inventory.transfer.create", "inventory.history.view", "inventory.reconcile", "products.catalog.view", "reports.operational.view", "platform.status.view"),
+            ["FINANCE"] = Set("cash.summary.view", "cash.payment.record", "cash.payment.confirm", "cash.refund", "cash.movement.record", "cash.adjustment.approve", "cash.balances.view", "cash.reconcile", "cash.shift.close", "reports.financial.view", "reports.export.standard", "customers.financial.view", "purchases.financial.view", "platform.status.view"),
+            ["AUDITOR"] = Set("platform.status.view", "settings.profile.view", "identity.users.view", "identity.roles.view", "identity.permissions.view", "identity.sessions.view", "identity.audit.view", "employees.list.view", "employees.detail.view", "employees.sensitive.view", "products.catalog.view", "inventory.stock.view", "inventory.count.view", "inventory.history.view", "purchases.view", "purchases.financial.view", "sales.receipt.reprint", "customers.view", "customers.contact.view", "customers.financial.view", "cash.summary.view", "cash.balances.view", "reports.operational.view", "reports.financial.view", "reports.employee.view", "reports.export.standard", "reports.migration.view", "legacy.staging.view", "legacy.rejects.review")
+        };
+        static IReadOnlySet<string> Set(params string[] values) => values.ToHashSet(StringComparer.Ordinal);
+        return roles;
+    }
+}
+
+public sealed class IdentityCatalogSeeder(PharmaCoreDbContext dbContext)
+{
+    public async Task SeedAsync(CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var existingPermissions = await dbContext.Permissions.ToDictionaryAsync(item => item.Code, StringComparer.Ordinal, cancellationToken);
+        foreach (var item in IdentityCatalog.Permissions)
+        {
+            if (!existingPermissions.TryGetValue(item.Code, out var permission))
+            {
+                permission = new Permission { Id = IdentityCatalog.StableId($"permission:{item.Code}"), Code = item.Code, NameEn = item.Code, NameAr = item.NameAr, Module = item.Code.Split('.')[0], Sensitivity = item.Sensitivity, CreatedAtUtc = now, UpdatedAtUtc = now };
+                dbContext.Permissions.Add(permission);
+            }
+            else
+            {
+                permission.NameAr = item.NameAr;
+                permission.Module = item.Code.Split('.')[0];
+                permission.Sensitivity = item.Sensitivity;
+                permission.IsActive = true;
+                permission.UpdatedAtUtc = now;
+            }
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+        var permissions = await dbContext.Permissions.ToDictionaryAsync(item => item.Code, StringComparer.Ordinal, cancellationToken);
+        var roleNames = new Dictionary<string, (string Ar, string En)>
+        {
+            ["OWNER"] = ("مالك الصيدلية", "Pharmacy Owner"), ["MANAGER"] = ("مدير الصيدلية", "Pharmacy Manager"), ["PHARMACIST"] = ("صيدلاني", "Pharmacist"), ["CASHIER"] = ("كاشير", "Cashier"), ["PURCHASING"] = ("مسؤول المشتريات", "Purchasing"), ["INVENTORY_CTRL"] = ("مراقب المخزون", "Inventory Controller"), ["FINANCE"] = ("محاسب", "Finance"), ["AUDITOR"] = ("مراجع حسابات", "Auditor")
+        };
+        var existingRoles = await dbContext.Roles.ToDictionaryAsync(item => item.Code, StringComparer.Ordinal, cancellationToken);
+        foreach (var item in IdentityCatalog.Roles)
+        {
+            var names = roleNames[item.Key];
+            if (!existingRoles.TryGetValue(item.Key, out var role))
+            {
+                role = new Role { Id = IdentityCatalog.StableId($"role:{item.Key}"), Code = item.Key, NameAr = names.Ar, NameEn = names.En, IsSystemRole = true, IsActive = true, CreatedAtUtc = now, UpdatedAtUtc = now };
+                dbContext.Roles.Add(role);
+            }
+            else
+            {
+                role.NameAr = names.Ar; role.NameEn = names.En; role.IsSystemRole = true; role.IsActive = true; role.UpdatedAtUtc = now;
+            }
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+        existingRoles = await dbContext.Roles.ToDictionaryAsync(item => item.Code, StringComparer.Ordinal, cancellationToken);
+        foreach (var roleDefinition in IdentityCatalog.Roles)
+        {
+            var role = existingRoles[roleDefinition.Key];
+            var current = await dbContext.RolePermissions.Where(item => item.RoleId == role.Id).Select(item => item.PermissionId).ToHashSetAsync(cancellationToken);
+            foreach (var code in roleDefinition.Value)
+            {
+                var permission = permissions[code];
+                if (!current.Contains(permission.Id)) dbContext.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = permission.Id, GrantedAtUtc = now });
+            }
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+}
