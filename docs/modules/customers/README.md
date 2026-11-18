@@ -1,7 +1,7 @@
 # Customers Module Brief
 
 **Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
+**Evidence date:** 2026-11-18
 **Owner:** Customers
 **Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
 
@@ -32,3 +32,7 @@ Preserve source identifiers, raw names/contact values, class/contract values, an
 Clarify deduplication authority, privacy/consent, walk-in representation, credit/contract semantics, archival rules, and whether `Gedo_customers` is a master, transaction, or reporting source.
 
 **Readiness:** NOT READY — identity and sentinel semantics are not verified.
+
+## Sales/POS evidence correction — 2026-11-18
+
+The exact sales profile found 24,616 headers with raw `customer_id=0` and only 40 headers matching a `Customer.customer_id`; all 24,656 headers carry a non-null source value. The `0` population is preserved as walk-in/sentinel evidence, not repaired by creating a customer. Customer migration must reconcile the 25 master rows, 78 `Gedo_customers` rows, and the sale references separately, with no invented credit/account relationship.

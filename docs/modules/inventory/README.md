@@ -5,7 +5,7 @@
 | Purpose | Evidence-led design for pharmacy stock, quantities, expiry, movements, shortages, and reconciliation |
 | Status | READY FOR OWNER REVIEW — IMPLEMENTATION NOT READY |
 | Owner | Inventory |
-| Evidence date | 2026-11-17 |
+| Evidence date | 2026-11-18 |
 | Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md) |
 | Related boundaries | [Products](../products-catalog/README.md), [Purchases](../suppliers-purchases/README.md), [Sales/POS](../sales-pos/README.md), [LegacyImport](../legacy-import/README.md) |
 
@@ -29,3 +29,7 @@ Products owns product identity and approved packaging definitions. Purchases and
 ## Readiness statement
 
 The design is internally coherent enough for owner review. The reusable isolated restore is now available, but the Inventory-specific quantity/change-history and Sales reconciliation profile remains a separate NOT RUN gate. Implementation still requires owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
+
+## Sales/POS evidence correction — 2026-11-18
+
+The Sales/POS profile found 39,747 exact sale detail rows, all matching `Product_Amount` through the candidate `(store_id, product_id, counter_id)` key. This is snapshot coverage only; it is not evidence that a sale deducted stock. The 89 fractional sale quantities, opaque `sale_unit` buckets, 18 `counter_id` values, and 2,479 null sale expiries keep unit conversion, batch identity, FEFO, and stock-posting decisions open.

@@ -59,3 +59,11 @@
 | Supplier/company role and financial reference policy | Purchases, Products, CashFinancial | Prevents merging manufacturers/distributors and guessing payables from `gf_id` |
 | Purchase quantity/unit/bonus and return linkage | Purchases, Products, Inventory | Prevents wrong stock effects and fabricated return reversals |
 | Report definitions/date basis/reconciliation | Reports and all source domains | Prevents misleading dashboards |
+
+## Sales/POS evidence guardrails
+
+- The exact restored-source sales population is 24,656 headers and 39,747 details. The older metadata counts 24,667/39,768 must not be used for migration totals; the 21-row difference is stale metadata and the exact scan found no orphan detail rows.
+- A non-null legacy `customer_id` is not proof of a Customer relationship: 24,616 sale headers use raw `0` and only 40 match `Customer`. The target must keep a first-class walk-in/sentinel outcome without fabricating a person.
+- `Product_Amount` coverage for every observed sale line is a candidate snapshot relationship only. Sales cannot treat it as proof that stock was deducted, and Inventory remains the sole stock writer.
+- Sale lines preserve raw quantity/unit/expiry and price snapshots. The observed 89 fractional quantities, opaque unit buckets, null expiry values, and arithmetic/payment anomalies block guessed conversion and formula rules.
+- Returns preserve the composite original `(sales_id, details_id)` evidence. `details_id` alone is not a link key, and duplicate original-line pairs require an explicit idempotency/reconciliation policy before reversal effects.

@@ -27,8 +27,8 @@ The original `.bak` was not modified. Profiling was executed through aggregate-o
 | `Back_purchase_details` | 61 | `(back_purchase_id, details_id)` | VERIFIED return-line shape; original-line linkage UNKNOWN | Preserve raw `details_id`; never fabricate original purchase-line links. |
 | `Order_header` | 0 | `order_id` | VERIFIED zero-row order structure | Preserve schema classification and defer migration; no operational history. |
 | `Order_details` | 0 | `(details_id, order_id)` | VERIFIED zero-row order structure | Preserve schema classification and defer migration. |
-| `Temp_Purchase_header` | 3 | `temp_purchase_id` | VERIFIED temporary/staging shape; lifecycle UNKNOWN | Preserve as quarantined historical staging evidence; never post automatically. |
-| `Temp_Purchase_details` | 79 | `(details_id, temp_purchase_id)` | VERIFIED temporary/staging shape; lifecycle UNKNOWN | Preserve as quarantined staging evidence; not an approved purchase. |
+| `Temp_Purchase_header` | 3 | `temp_purchase_id` | VERIFIED exact count and temporary/staging shape; lifecycle UNKNOWN | Preserve as quarantined historical staging evidence; never post automatically. |
+| `Temp_Purchase_details` | 79 | `(details_id, temp_purchase_id)` | VERIFIED exact count and temporary/staging shape; lifecycle UNKNOWN | Preserve as quarantined staging evidence; not an approved purchase. |
 | `Products` | 33,551 | `product_id` | VERIFIED catalog identity source | Products owns identity; Purchases keeps historical line snapshots. |
 | `Product_Amount` | 9,692 | `(store_id, product_id, counter_id)` | VERIFIED stock snapshot candidate | Inventory owns interpretation; Purchases does not write balances. |
 | `Stores` | 2 | `store_id` | VERIFIED location source | Preserve source store IDs and require mapped target location. |
@@ -107,3 +107,5 @@ The restored database declares zero foreign keys. All relationships below are ca
 ## 6. Evidence limits
 
 The profile verifies structure, relationships, value distributions, and reconciliation candidates. It does not prove what `class`, `back`, `sell_back`, `bouns`, `gain_price`, `tax_price`, `gf_*_type`, `counter_id`, or `gf_id` did operationally. It also does not prove whether a legacy purchase row changed stock, created a payable, or was later reversed. Those decisions remain explicit owner gates.
+
+The reproducible discrepancy bucket diagnostic explains the 69 simple-formula mismatches: all 15 headers with non-zero `bill_other_expenses` differ (maximum `1,027`); among zero-expense/class-2/non-return headers, 54 differ (maximum `30.30`); the one class-1 row and one class-2 return row reconcile within `0.01`. These buckets narrow investigation but do not establish a purchase formula. Numeric-text relationship checks remain candidate coverage diagnostics only: parsing does not upgrade a text field into a verified identifier or business relationship. `company_Owner` is an exact zero-row structure in this restore and remains deferred.

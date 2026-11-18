@@ -1,7 +1,7 @@
 # Cash and Financial Module Brief
 
 **Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
+**Evidence date:** 2026-11-18
 **Owner:** Cash/Financial
 **Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
 
@@ -15,6 +15,7 @@ Own cash movements, payment/tender records, shifts, accounts, receivables/payabl
 - Financial source names and relationships do not by themselves establish journal meaning or double-entry semantics.
 - Purchase/sale headers contain commercial totals but their accounting effect requires explicit mapping and reconciliation.
 - Suppliers/Purchases profiling found `Gedo_Vendors.gf_id` matches only 232/833 rows and `Purchase_header.gf_id` matches only 1/811 rows. `gf_gedo_type`, `gf_from_type`, and `gf_to_type` are low-cardinality raw values without a verified codebook; they remain UNKNOWN, not payable/payment semantics.
+- Sales/POS profiling found all 24,656 `Sales_header.gf_id` values present, with 24,616 matching `Gedo_Financial`; the source `gf_*_type` buckets remain undecoded. Network money is zero across the observed sales population, `money_change` has an extreme outlier, and several cash/total values are zero or negative. These are reconciliation findings, not payment/tender semantics.
 
 ## Actors and workflows
 
@@ -33,3 +34,7 @@ Preserve source identifiers, dates, amounts, currencies, references, account cod
 Resolve accounting scope, chart-of-accounts authority, payment/tender taxonomy, shift closure, currency/rounding, returns/refunds, and whether legacy financial rows are authoritative or derived.
 
 **Readiness:** NOT READY — accounting semantics are explicitly unverified.
+
+## Sales/POS boundary correction — 2026-11-18
+
+Sales owns the commercial document and immutable money snapshots; CashFinancial owns tender, drawer, refund, and ledger meaning. No sale total, `bill_cash`, `money_change`, `network_money`, or `gf_id` may be converted into a posted payment until the payment taxonomy, rounding, split/credit behavior, shift scope, and reconciliation formula are approved.

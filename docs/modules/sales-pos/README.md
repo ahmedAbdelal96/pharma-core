@@ -1,34 +1,44 @@
-# Sales and POS Module Brief
+# Sales and POS Module
 
-**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
-**Owner:** Sales/POS
-**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+| Field | Value |
+|---|---|
+| Purpose | Evidence-led design for شاشة البيع, sales documents, returns, cashier operations, customer attribution, payment intent, and reconciliation |
+| Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
+| Owning domain | Sales/POS |
+| Evidence date | 2026-11-18 |
+| Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
+| Analysis database | `PharmaCoreLegacyAnalysis_20261117` — isolated LocalDB, `READ_ONLY` |
+| Open decisions | D-026 through D-035 in the [decision register](../../decisions/DECISION_REGISTER.md) |
 
-## Purpose and scope
+## Scope and readiness
 
-Own cashier workflows, sale documents, sale lines, customer selection, payments, receipts, returns, and cancellation/reversal intent. Inventory and Cash/Financial own their posted effects.
+This study defines the future Sales/POS architecture without implementing application features, PostgreSQL tables, migrations, APIs, frontend pages, or POS business logic. It separates exact aggregate evidence from inferred legacy meaning and proposed modern cashier workflows.
 
-## Legacy evidence
+The analysis reused the existing isolated LocalDB database after verifying the approved backup identity and restoring `READ_ONLY=True`. The aggregate profile discovered that earlier metadata counts were approximate/stale: exact `COUNT(*)` is 24,656 `Sales_header` rows and 39,747 `Sales_details` rows. The apparent 21-row detail gap is therefore a metadata-count discrepancy, not 21 orphan rows.
 
-- `Sales_header` (24,667), `Sales_details` (39,768), `Back_sales_header` (1,183), and `Back_sales_details` (1,388) are primary transaction sources.
-- Candidate detail-to-header/product and header-to-store/employee joins are near-complete; customer matching is sparse (40 matched and 24,616 orphan/sentinel candidates).
-- Receipt/shift/cash-related tables and sales status flags need operational interpretation.
+The study is ready for owner review but implementation is blocked until product/unit, pricing, customer sentinel, payment, stock-posting, return, concurrency, and receipt decisions are approved.
 
-## Actors and workflows
+## Study package
 
-Cashiers scan/search, choose علبة/شريط where applicable, select a customer when required, take payment, and post a sale. Returns reference original documents or enter an approved exception path. A sale cannot reduce stock twice or be silently edited after posting.
+- [`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md) — exact counts, schema, joins, header quality, customer sentinels, and aggregate profiling.
+- [`02_SALES_REQUIREMENTS_AND_WORKFLOWS.md`](02_SALES_REQUIREMENTS_AND_WORKFLOWS.md) — cashier lifecycle, posting, recovery, permissions, and audit.
+- [`03_SALES_UNITS_PRICING_AND_DOCUMENT_SEMANTICS.md`](03_SALES_UNITS_PRICING_AND_DOCUMENT_SEMANTICS.md) — units, quantities, pricing, discounts, totals, and opaque flags.
+- [`04_CUSTOMERS_PAYMENTS_AND_CASHIER_INTEGRATION.md`](04_CUSTOMERS_PAYMENTS_AND_CASHIER_INTEGRATION.md) — walk-in sales, customer identity, payment intent, and CashFinancial boundary.
+- [`05_RETURNS_AND_POSTING_CONSISTENCY.md`](05_RETURNS_AND_POSTING_CONSISTENCY.md) — return linkage, refunds, stock re-entry, and duplicate-effect prevention.
+- [`06_UX_ARCHITECTURE.md`](06_UX_ARCHITECTURE.md) — desktop-first Arabic RTL cashier experience, scanner, keyboard, and states.
+- [`07_BACKEND_POSTGRESQL_AND_CONTRACTS.md`](07_BACKEND_POSTGRESQL_AND_CONTRACTS.md) — candidate target concepts, cross-module contracts, concurrency, and idempotency.
+- [`08_MIGRATION_AND_RECONCILIATION.md`](08_MIGRATION_AND_RECONCILIATION.md) — deterministic source mapping, exact counts, historical preservation, and cutover.
+- [`09_RISKS_DECISIONS_AND_ACCEPTANCE.md`](09_RISKS_DECISIONS_AND_ACCEPTANCE.md) — independent review, open decisions, acceptance, and readiness.
 
-## Ownership and consumers
+## Ownership boundary
 
-Sales owns cart/document lifecycle, sale-line historical snapshots, payment intent, and return authorization. Inventory applies stock movements; Customers supplies identity; Cash/Financial posts tender; Reports reads finalized documents.
+Sales owns cart/document lifecycle, immutable sale-line snapshots, customer selection reference, payment intent, return authorization, and receipt content/snapshot. Products owns product identity and approved sellable units. Inventory owns availability and stock movements. Customers owns identity and credit/contract policy. CashFinancial owns approved tender/refund/ledger effects. Identity/Employees own actor and permission decisions. SystemSettings owns receipt configuration and print capability. Reports consumes posted facts and reconciliation states.
 
-## Migration and reconciliation
+## Safety rules
 
-Preserve sale/return/header/line identifiers, timestamps, cashier/store/customer references, quantities, prices, discounts, and statuses. Reconcile document counts, line counts, totals, stock effects, customer orphans, and return linkage. Do not map sentinel customers to a real customer.
-
-## Risks and open decisions
-
-Resolve price snapshot rules, payment/tender model, shift closure, negative stock behavior, offline/duplicate posting, return eligibility, customer sentinel semantics, and receipt printing boundaries.
-
-**Readiness:** NOT READY — POS posting, payment, and customer semantics are unresolved.
+- A draft cart is not stock or cash truth.
+- An ambiguous product, unit, expiry/batch, price, customer-credit, or payment state cannot silently post.
+- A posted sale is immutable; correction uses return/reversal/approved adjustment.
+- Printing happens after business posting; print failure never creates a second sale or rolls back a committed sale.
+- Walk-in/sentinel customer values do not become fabricated customer records.
+- Historical records preserve missing invoice metadata and source uncertainty.

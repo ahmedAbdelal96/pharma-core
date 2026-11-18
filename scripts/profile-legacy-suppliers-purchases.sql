@@ -27,6 +27,15 @@ WHERE t.name IN (N'Vendor',N'Companys',N'Product_Vendor',N'Gedo_Vendors',
 GROUP BY t.name
 ORDER BY t.name;
 
+SELECT N'exact_table_count' AS metric, N'Temp_Purchase_header' AS table_name, COUNT_BIG(*) AS exact_row_count
+FROM dbo.Temp_Purchase_header
+UNION ALL
+SELECT N'exact_table_count', N'Temp_Purchase_details', COUNT_BIG(*)
+FROM dbo.Temp_Purchase_details
+UNION ALL
+SELECT N'exact_table_count', N'company_Owner', COUNT_BIG(*)
+FROM dbo.company_Owner;
+
 SELECT N'declared_foreign_keys' AS metric, COUNT_BIG(*) AS value_number
 FROM sys.foreign_keys;
 
@@ -359,6 +368,31 @@ SELECT N'header_total_vs_amount_times_buy_price' AS diagnostic,
        SUM(CASE WHEN absolute_difference > 0.01 THEN 1 ELSE 0 END) AS over_0_01,
        MAX(absolute_difference) AS max_absolute_difference
 FROM comparison;
+
+WITH line_totals AS (
+    SELECT purchase_id,
+           SUM(CAST(ISNULL(amount, 0) AS decimal(38,6)) * CAST(ISNULL(buy_price, 0) AS decimal(38,6))) AS line_buy_total
+    FROM dbo.Purchase_details
+    GROUP BY purchase_id
+), comparison AS (
+    SELECT h.purchase_id,
+           CASE WHEN ISNULL(h.bill_other_expenses, 0) = 0 THEN N'zero' ELSE N'non_zero' END AS other_expenses_bucket,
+           COALESCE(h.class, N'<NULL>') AS class_bucket,
+           COALESCE(h.back, N'<NULL>') AS back_bucket,
+           COALESCE(h.sell_back, N'<NULL>') AS sell_back_bucket,
+           ABS(CAST(ISNULL(h.total_bill, 0) AS decimal(38,6)) - CAST(ISNULL(l.line_buy_total, 0) AS decimal(38,6))) AS absolute_difference
+    FROM dbo.Purchase_header AS h
+    LEFT JOIN line_totals AS l ON l.purchase_id = h.purchase_id
+)
+SELECT N'purchase_total_discrepancy_by_raw_buckets' AS diagnostic,
+       other_expenses_bucket, class_bucket, back_bucket, sell_back_bucket,
+       COUNT_BIG(*) AS header_count,
+       SUM(CASE WHEN absolute_difference <= 0.01 THEN 1 ELSE 0 END) AS within_0_01,
+       SUM(CASE WHEN absolute_difference > 0.01 THEN 1 ELSE 0 END) AS over_0_01,
+       MAX(absolute_difference) AS max_absolute_difference
+FROM comparison
+GROUP BY other_expenses_bucket, class_bucket, back_bucket, sell_back_bucket
+ORDER BY other_expenses_bucket, class_bucket, back_bucket, sell_back_bucket;
 
 WITH line_totals AS (
     SELECT back_purchase_id,

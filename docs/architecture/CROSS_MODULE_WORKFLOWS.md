@@ -90,3 +90,9 @@ The Inventory study adds an explicit source-of-truth guard: `Product_Amount` is 
 ## 7. Reporting
 
 Reports query authoritative posted domain records. A report definition must specify grain, date basis, filters, permission, freshness, totals, and reconciliation source before implementation. The report module may cache a read model only with a measured need and explicit invalidation/refresh evidence; it cannot recalculate stock, money, profit, or expiry semantics independently.
+
+## Sales/POS evidence guardrails — 2026-11-18
+
+The Sales/POS profile adds a transaction-history guard: exact counts are 24,656 headers and 39,747 detail rows; the apparent 21-row gap from metadata is not an orphan population. All exact detail rows match their header and product, but the sales source lacks bill number/date on every exact header and uses raw customer `0` for 24,616 headers. The target therefore preserves source identifiers and insertion timestamps, models walk-in/sentinel evidence explicitly, and does not invent invoice dates or customers. The 39,747 `Product_Amount` candidate joins do not authorize stock mutation.
+
+For sales returns, all 1,388 return details match a return header, sale header, and product, and the composite `(sales_id, details_id)` matches a source sale line. However, 12 composite pairs repeat and `details_id` alone is ambiguous for every return row. Sales must stage and reconcile those rows before any Inventory or CashFinancial reversal. Print failure, payment uncertainty, and retry behavior must remain separate from the sale-posting effect so a receipt retry cannot create a duplicate sale.

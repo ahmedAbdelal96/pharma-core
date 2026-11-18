@@ -58,3 +58,24 @@ The following joins were executed against `PharmaCoreLegacyAnalysis_20261117` in
 - VERIFIED by data joins: employee control and login history point to `Employee.emp_id`; product amount, product/vendor, purchase detail, and sales detail rows point to their product/header/store/vendor keys where the key names and joins agree.
 - INFERRED: `co_inf` is a one-row pharmacy/company configuration source because it has one row and identity/contact/configuration columns; its opaque flags and image columns require product decisions before mapping.
 - INFERRED/UNKNOWN: customer, financial, branch, delivery, and historical tables contain sentinel values and legacy semantics that cannot be made authoritative from schema alone.
+
+## Sales/POS aggregate relationship extensions — 2026-11-18
+
+The following candidate relationships were profiled against the isolated, read-only analysis database. The source declares zero foreign keys, so matched counts establish migration evidence, not database-enforced semantics.
+
+| child_table | child_column | parent_table | parent_column | non_null_child_keys | matched_rows | orphan_rows |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sales_details | sales_id | Sales_header | sales_id | 39747 | 39747 | 0 |
+| Sales_details | product_id | Products | product_id | 39747 | 39747 | 0 |
+| Sales_header | store_id | Stores | store_id | 24656 | 24656 | 0 |
+| Sales_header | cashier_id | Employee | emp_id | 24656 | 24656 | 0 |
+| Sales_header | insert_uid | Employee | emp_id | 24656 | 24656 | 0 |
+| Sales_header | customer_id | Customer | customer_id | 24656 | 40 | 24616 |
+| Sales_header | gf_id | Gedo_Financial | gf_id | 24656 | 24616 | 40 |
+| Back_Sales_details | back_sales_id | Back_sales_header | back_sales_id | 1388 | 1388 | 0 |
+| Back_Sales_details | sales_id | Sales_header | sales_id | 1388 | 1388 | 0 |
+| Back_Sales_details | product_id | Products | product_id | 1388 | 1388 | 0 |
+| Back_Sales_details | (sales_id,details_id) | Sales_details | (sales_id,details_id) | 1388 | 1388 | 0 |
+| Back_sales_header | cashier_id | Employee | emp_id | 1183 | 1183 | 0 |
+
+The composite original-line pair is the only observed complete return-line candidate. It has 12 duplicate pair groups, while a `details_id`-only join is ambiguous for all 1,388 return rows. The `customer_id=0` bucket is a sentinel/walk-in migration decision, not an orphan person to repair by creating a Customer row.
