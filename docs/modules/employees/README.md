@@ -1,34 +1,22 @@
-# Employees Module Brief
+# Employees Module — Deep Discovery Package
 
-**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
-**Owner:** Employees
-**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [business ownership analysis](../../database/business-ownership-analysis.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+**Status:** `READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED`
+**Evidence date:** 2026-11-18
+**Owner:** Employees module
+**Boundary:** Employees owns employment identity, job context, profile data, and employment lifecycle. Identity owns accounts, credentials, sessions, roles, and permissions.
 
-## Purpose and scope
+This is a replacement-system discovery package. It is based on an aggregate-only, read-only LocalDB restore and does not authorize implementation, invented defaults, or automatic permission grants.
 
-Own employee master data, job/position context, operational status, and references used by transaction workflows. Employment data is not a substitute for authentication or authorization.
+| Document | Purpose |
+|---|---|
+| [01 Legacy evidence and profiling](./01_LEGACY_EVIDENCE_AND_PROFILING.md) | Verified source counts, field presence, joins, and evidence classifications |
+| [02 Identity, jobs, and lifecycle](./02_IDENTITY_JOBS_AND_LIFECYCLE.md) | Employee/account boundary and lifecycle decisions |
+| [03 Product requirements and workflows](./03_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) | Pharmacy staff workflows and acceptance boundaries |
+| [04 Identity and security integration](./04_IDENTITY_SECURITY_INTEGRATION.md) | Account, permission, session, and audit integration |
+| [05 Sensitive data and financial boundaries](./05_SENSITIVE_DATA_AND_FINANCIAL_BOUNDARIES.md) | Field sensitivity and ownership of financial effects |
+| [06 UX architecture](./06_UX_ARCHITECTURE.md) | RTL employee screens and complete UI states |
+| [07 Backend, PostgreSQL, and contracts](./07_BACKEND_POSTGRESQL_AND_CONTRACTS.md) | Target contracts only; no implementation in this assignment |
+| [08 Migration and reconciliation](./08_MIGRATION_AND_RECONCILIATION.md) | Deterministic migration, preservation, and reconciliation gates |
+| [09 Risks, decisions, and readiness](./09_RISKS_DECISIONS_AND_READINESS.md) | Owner decisions and implementation gate |
 
-## Legacy evidence
-
-- `Employee` (5), `Jobs` (8), `EMP_CONTROL` (5), and `user_login` (2,065) are the primary identity-adjacent sources.
-- Candidate joins show `Employee.job_id`→`Jobs` at 5/5 matched and `EMP_CONTROL`→`Employee` at 5/5 matched.
-- Transaction headers reference employee IDs for insertion/cashier context; those relationships must be preserved.
-
-## Actors and workflows
-
-Authorized administrators create, update, deactivate, and review staff records. Sales/POS and Purchases capture the responsible employee. Reports group activity by employee without rewriting historical ownership.
-
-## Ownership and consumers
-
-Employees owns employee profile and employment lifecycle. Identity consumes it for account linkage. Sales, Purchases, Inventory, Cash/Financial, and Reports consume immutable actor references.
-
-## Migration and reconciliation
-
-Preserve `Employee` identifiers, job identifiers, raw names, dates, and source status values. Reconcile employee/job counts, duplicate candidates, transaction actor coverage, and orphan references before assigning new identifiers. Never silently map an unknown employee to an arbitrary administrator.
-
-## Risks and open decisions
-
-Clarify status/deactivation semantics, historical employee retention, privacy fields, job-vs-role distinction, and the meaning of `EMP_CONTROL` rows.
-
-**Readiness:** NOT READY — lifecycle and privacy semantics require confirmation.
+**Readiness verdict:** `READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED`. No Employees APIs, entities, migrations, or UI are approved by this package.

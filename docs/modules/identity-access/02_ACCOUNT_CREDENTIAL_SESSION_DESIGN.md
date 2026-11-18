@@ -1,12 +1,14 @@
 # Account, Credential & Session Design — PharmaCore Identity Module
 
-**Status:** DESIGN DRAFT — Pending architect review before implementation
+**Status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Date:** 2026-11-18
 **Author:** legacy-analyst (swarm)
 **Depends on:** `01_LEGACY_IDENTITY_EVIDENCE.md`
 
 > [!IMPORTANT]
 > Nothing in this document may be implemented until the open decisions in `01_LEGACY_IDENTITY_EVIDENCE.md` (EMP_CONTROL flag mapping, aggregate queries) are resolved and this design is explicitly approved.
+
+**Reconciliation note — 2026-11-18:** Aggregate evidence is now verified through the ADO.NET profiler. The corrections in [05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md](05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md), [09_BACKEND_POSTGRESQL_AND_CONTRACTS.md](09_BACKEND_POSTGRESQL_AND_CONTRACTS.md), and [12_PERMISSION_REFERENCE_RECONCILIATION.md](12_PERMISSION_REFERENCE_RECONCILIATION.md) are mandatory; older snippets below are not implementation authority until aligned with those corrections.
 
 ---
 
@@ -25,13 +27,13 @@ graph TD
     UC -->|user_account_id FK| UA
     US -->|user_account_id FK| UA
     EM -->|user_account_id FK nullable| UA
-    LS -.->|migration traceability only| UA
+    LS -.->|legacy_employee_id mapping| EM
 ```
 
 | Entity | Owns | Module | Table |
 |---|---|---|---|
-| **UserAccount** | Login identity, username, active state, lockout | Identity | `user_accounts` |
-| **UserCredential** | BCrypt hash, algorithm, change policy | Identity | `user_credentials` |
+| **UserAccount** | Login identity, username, lifecycle status, lockout | Identity | `user_accounts` |
+| **UserCredential** | Official ASP.NET Core PasswordHasher hash, format, change policy | Identity | `user_credentials` |
 | **UserSession** | Active session token (hashed), workstation, expiry | Identity | `user_sessions` |
 | **Employee** | Employment identity — name, job, salary, HR data | Employees | `employees` |
 | **LegacyIdentityStaging** | Raw legacy evidence for migration reconciliation | LegacyImport | `legacy_identity_staging`, `legacy_login_sessions` |
@@ -54,13 +56,7 @@ public sealed class UserAccount
 
     public required string DisplayName { get; set; }                  // varchar(200), NOT NULL
 
-    public bool IsActive { get; set; } = true;
-
-    /// <summary>True for internal/bootstrap accounts that should not appear in employee lists.</summary>
-    public bool IsSystemAccount { get; set; } = false;
-
-    /// <summary>Traceability: the legacy Employee.emp_id this account was migrated from.</summary>
-    public decimal? LegacyEmployeeId { get; set; }                    // nullable decimal
+    public AccountStatus Status { get; set; } = AccountStatus.Active;
 
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
@@ -73,8 +69,8 @@ public sealed class UserAccount
     public UserCredential? Credential { get; set; }
     public ICollection<UserSession> Sessions { get; set; } = [];
 
-    // Concurrency (EF Core xmin)
-    public uint Version { get; set; }
+    // Target design uses an EF shadow uint row-version property mapped by Npgsql
+    // to PostgreSQL's internal xmin. No physical xmin column is declared.
 }
 ```
 
@@ -86,25 +82,23 @@ CREATE TABLE user_accounts (
     username                    VARCHAR(100) NOT NULL,
     normalized_username         VARCHAR(100) NOT NULL,
     display_name                VARCHAR(200) NOT NULL,
-    is_active                   BOOLEAN NOT NULL DEFAULT TRUE,
-    is_system_account           BOOLEAN NOT NULL DEFAULT FALSE,
-    legacy_employee_id          NUMERIC,
+    status                      VARCHAR(20) NOT NULL,
     created_at_utc              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at_utc              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_authenticated_at_utc   TIMESTAMPTZ,
     failed_login_count          INTEGER NOT NULL DEFAULT 0,
     locked_until_utc            TIMESTAMPTZ,
-    xmin                        xid,
-
     CONSTRAINT uq_user_accounts_normalized_username UNIQUE (normalized_username),
     CONSTRAINT uq_user_accounts_username UNIQUE (username),
     CONSTRAINT chk_user_accounts_failed_login_count CHECK (failed_login_count >= 0)
 );
 
-CREATE INDEX ix_user_accounts_is_active ON user_accounts (is_active);
-CREATE INDEX ix_user_accounts_legacy_employee_id ON user_accounts (legacy_employee_id)
-    WHERE legacy_employee_id IS NOT NULL;
+CREATE INDEX ix_user_accounts_status ON user_accounts (status);
 ```
+
+### Account lifecycle correction
+
+The current repository scaffold contains `UserAccount.IsActive` only. That boolean is not sufficient for the documented lock/suspend/deactivate behavior and must not coexist as a competing source of truth in the target design. The target uses one `status` value (`Active`, `Locked`, `Suspended`, `Deactivated`) plus the lockout/credential-policy timestamps described in document 05. A future forward-only migration must preserve and classify any existing rows before converting the foundation; it must not silently map ambiguous values or add a parallel boolean API.
 
 ---
 
@@ -119,13 +113,13 @@ public sealed class UserCredential
 {
     public Guid Id { get; set; }
 
-    public Guid UserAccountId { get; set; }                          // FK → user_accounts, CASCADE DELETE
+    public Guid UserAccountId { get; set; }                          // FK → user_accounts, RESTRICT
     public UserAccount UserAccount { get; set; } = null!;
 
-    /// <summary>BCrypt hash of the password. varchar(500) allows future algorithm migration beyond BCrypt's 60 chars.</summary>
+    /// <summary>Official ASP.NET Core PasswordHasher output. varchar(500) allows future format expansion.</summary>
     public required string PasswordHash { get; set; }                 // varchar(500), NOT NULL
 
-    /// <summary>Hash algorithm identifier — e.g. 'bcrypt_v4'. Allows future migration without breaking existing hashes.</summary>
+    /// <summary>Hash format identifier for the pinned official ASP.NET Core PasswordHasher implementation.</summary>
     public required string Algorithm { get; set; }                    // varchar(20), NOT NULL
 
     public DateTimeOffset CreatedAtUtc { get; set; }
@@ -134,8 +128,6 @@ public sealed class UserCredential
     /// <summary>Forces password change on next successful login (set to true for all migrated accounts).</summary>
     public bool MustChangeOnNextLogin { get; set; } = false;
 
-    /// <summary>For credential rotation: only one is_current=true per UserAccount.</summary>
-    public bool IsCurrent { get; set; } = true;
 }
 ```
 
@@ -144,27 +136,20 @@ public sealed class UserCredential
 ```sql
 CREATE TABLE user_credentials (
     id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_account_id           UUID NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
+    user_account_id           UUID NOT NULL REFERENCES user_accounts(id) ON DELETE RESTRICT,
     password_hash             VARCHAR(500) NOT NULL,
     algorithm                 VARCHAR(20) NOT NULL,
     created_at_utc            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_changed_at_utc       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     must_change_on_next_login BOOLEAN NOT NULL DEFAULT FALSE,
-    is_current                BOOLEAN NOT NULL DEFAULT TRUE,
 
-    CONSTRAINT uq_user_credentials_current UNIQUE (user_account_id, is_current)
-        DEFERRABLE INITIALLY DEFERRED
+    CONSTRAINT uq_user_credentials_user_account UNIQUE (user_account_id)
 );
 
 CREATE INDEX ix_user_credentials_user_account_id ON user_credentials (user_account_id);
 ```
 
-> [!NOTE]
-> The `UNIQUE (user_account_id, is_current)` constraint only partially enforces one-active-credential-per-user (SQL UNIQUE allows multiple NULLs but only one TRUE per account with PostgreSQL partial index). Consider a partial unique index for stronger enforcement:
-> ```sql
-> CREATE UNIQUE INDEX uix_user_credentials_one_current
->     ON user_credentials (user_account_id) WHERE is_current = TRUE;
-> ```
+Credential rotation updates the one current row in a transaction and writes an audit event. Previous password hashes are not retained in the operational database; audit records contain no hash or secret. This is the minimal model until a separately approved incident-forensics retention requirement exists.
 
 ---
 
@@ -203,7 +188,7 @@ public sealed class UserSession
 ```sql
 CREATE TABLE user_sessions (
     id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_account_id      UUID NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
+    user_account_id      UUID NOT NULL REFERENCES user_accounts(id) ON DELETE RESTRICT,
     session_token_hash   VARCHAR(500) NOT NULL,
     workstation_name     VARCHAR(100),
     ip_address           VARCHAR(50),
@@ -235,7 +220,7 @@ CREATE INDEX ix_user_sessions_token_hash ON user_sessions (session_token_hash)
 
 | Criterion | HttpOnly Cookie + DB Session | JWT (Bearer token) |
 |---|---|---|
-| XSS token theft | ✅ Immune (cookie is inaccessible to JS) | ❌ localStorage / memory at risk |
+| Direct token reads by ordinary JavaScript | ✅ Reduced (HttpOnly blocks script reads) | ❌ browser storage/memory exposure is broader |
 | Instant revocation | ✅ Delete/mark row — immediate effect | ❌ Token valid until expiry |
 | CSRF | ✅ Mitigated via ASP.NET Core antiforgery | ✅ Not applicable to Authorization header |
 | Deployment complexity | ✅ Simple — same-origin, single server | ❌ Refresh token + rotation complexity |
@@ -255,7 +240,7 @@ CREATE INDEX ix_user_sessions_token_hash ON user_sessions (session_token_hash)
 | Lifetime | 8 hours | Default pharmacy shift |
 | Idle timeout | 2 hours | Configurable |
 | Multiple sessions | Allowed | Same user, different workstations |
-| Cookie flags | HttpOnly, Secure (if HTTPS), SameSite=Strict | |
+| Cookie flags | HttpOnly, Secure always, SameSite=Strict | Authenticated deployment requires HTTPS, including pharmacy LAN use |
 | Clock | All UTC in DB | Display in local pharmacy timezone |
 
 **React SPA integration:**
@@ -271,18 +256,11 @@ fetch('/api/...', {
 
 ## 6. Password Security Design
 
-### BCrypt with work factor 12
+### Official ASP.NET Core password hashing
 
-```csharp
-// Recommended library: BCrypt.Net-Next (NuGet: BCrypt.Net-Next)
-// Alternative: Microsoft.AspNetCore.Identity.PasswordHasher (uses PBKDF2-SHA512)
-// Decision: BCrypt.Net-Next — simpler, well-understood, explicit work factor
+Use the official ASP.NET Core `Microsoft.AspNetCore.Identity.PasswordHasher<TUser>` implementation (`PasswordHasherCompatibilityMode.IdentityV3`) rather than BCrypt.Net-Next or a custom KDF. The implementation package/version and iteration configuration must be pinned and covered by verification at implementation time. `PasswordHasher` supports format-aware verification and rehash-on-success without importing a legacy hash. The credential row stores the resulting framework hash and a non-secret format identifier; no raw password or legacy `Employee.pass` value is accepted.
 
-string hash = BCrypt.Net.BCrypt.HashPassword(plaintext, workFactor: 12);
-bool valid = BCrypt.Net.BCrypt.Verify(plaintext, hash);
-```
-
-**Algorithm string:** `'bcrypt_v4'` stored in `UserCredential.Algorithm`. Future migrations to Argon2 would add `'argon2id_v1'` rows with `is_current = true` and retire old ones.
+Credential rotation updates the single row in a transaction, sets `must_change_on_next_login` when required, revokes sessions when policy requires it, and audits the operation. No previous credential hash is retained.
 
 ### Legacy password policy
 
@@ -292,12 +270,12 @@ bool valid = BCrypt.Net.BCrypt.Verify(plaintext, hash);
 > Even MD5 hashes can be cracked trivially. The only safe migration path is forcing a full password reset for every migrated account.
 
 **Migration process for existing employees:**
-1. Create `UserAccount` row (linked via `legacy_employee_id`)
-2. Create `UserCredential` with a **generated temporary password** (BCrypt-hashed)
+1. Create the reviewed `Employee` row with preserved `legacy_employee_id`, then create a `UserAccount` and set `employees.user_account_id`
+2. Create the single `UserCredential` row with a **generated temporary password** using the official ASP.NET Core `PasswordHasher`
 3. Set `must_change_on_next_login = true`
 4. Admin distributes temporary password in person or via secure channel
 5. Employee logs in, is immediately prompted to set a new password
-6. Old credential row is marked `is_current = false`
+6. The current credential row is updated on rotation; no old hash is retained
 
 **Complexity requirements:**
 - Minimum 8 characters
@@ -330,9 +308,9 @@ stateDiagram-v2
 
 **On login:**
 1. Validate `username` → find `UserAccount` by `normalized_username`
-2. Check `is_active` — if false, return 401
+2. Check canonical `status` — only `Active` may authenticate; other states return 401/lockout response
 3. Check `locked_until_utc` — if future, return 429 with retry-after
-4. Verify password via BCrypt against `UserCredential.password_hash`
+4. Verify password via the official ASP.NET Core `PasswordHasher` against `UserCredential.password_hash`
 5. On failure: increment `failed_login_count`; if ≥ 5, set `locked_until_utc`; return 401
 6. On success: reset `failed_login_count = 0`, update `last_authenticated_at_utc`
 7. Generate cryptographically random session token (32 bytes, `RandomNumberGenerator.GetBytes(32)`)
@@ -346,7 +324,7 @@ stateDiagram-v2
 3. Look up `UserSession` by hash where `revoked_at_utc IS NULL`
 4. Check `expires_at_utc > NOW()` — if expired, return 401
 5. Update `last_seen_at_utc = NOW()`
-6. Load `UserAccount` → check `is_active` — if false, revoke session, return 401
+6. Load `UserAccount` → check canonical `status`; if not `Active`, revoke session and return 401
 7. Attach user identity to `HttpContext`
 
 **On logout:**
@@ -356,51 +334,21 @@ stateDiagram-v2
 
 **On password change:**
 1. Validate old password
-2. Hash new password, upsert `UserCredential` (mark old as `is_current = false`)
+2. Hash new password and update the single `UserCredential` row in a transaction; previous hashes are not retained
 3. Revoke all OTHER sessions for the account (not the current one)
 4. Set `revocation_reason = 'password_changed'`
 
 **On account disable:**
-1. Set `UserAccount.is_active = false`
+1. Set the approved account lifecycle status to `Suspended` or `Deactivated`
 2. Revoke ALL sessions immediately with `revocation_reason = 'account_disabled'`
 
 ---
 
-## 8. Bootstrap Administrator — CLI Seed (Option B)
+## 8. Bootstrap and recovery boundary
 
-### Selected: `dotnet run --seed-admin` CLI command
+First-install bootstrap is a one-time, out-of-band operation guarded by an advisory lock, serializable transaction, and an in-transaction uninitialized-installation marker. A populated database—including a restored database—fails closed. It never accepts a force flag and never deletes accounts, credentials, sessions, role assignments, or history.
 
-**Rationale:** Most secure for a Windows local deployment. No HTTP endpoint exposed, no hardcoded credentials, no permanent backdoor.
-
-**Behaviour:**
-
-```
-$ dotnet run --seed-admin --username admin
-[PharmaCore] Checking user_accounts table...
-[PharmaCore] Table is empty. Creating bootstrap administrator.
-[PharmaCore] Username: admin
-[PharmaCore] Temporary password: Kx9#mP2@nQ7!
-
-IMPORTANT: Record this password now. It will not be shown again.
-Press ENTER to confirm you have recorded the password...
-
-[PharmaCore] Account created. must_change_on_next_login = true.
-[PharmaCore] Action logged to security_audit_log.
-```
-
-**Guards:**
-- Only executes when `user_accounts` table is empty **OR** `--force` flag is explicitly provided
-- `--force` requires explicit confirmation prompt
-- If the table has rows and no `--force`: exits with error message, no action taken
-
-**Security properties:**
-- Temporary password is generated by `RandomNumberGenerator` — never hardcoded
-- Password is printed ONCE to console and not logged to any file or database column
-- The bootstrap capability is a CLI argument, not a permanent HTTP endpoint
-- After bootstrap, admin management goes through the normal admin UI
-
-**Audit:**
-- Seed action logs to `security_audit_log`: `{action: 'bootstrap_admin_seed', username: '...', at_utc: '...', ip: 'localhost'}`
+Lost credentials use the non-destructive, owner-authorized recovery procedure in [05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md](05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md): reset only the named credential, revoke that account's sessions, set forced change, audit the operation, and disclose any temporary secret only after commit through the approved operator handoff. There is no anonymous reset endpoint or destructive recovery fallback.
 
 ---
 
@@ -410,9 +358,9 @@ These invariants must hold at all times and must be enforced at the service laye
 
 | Invariant | Enforcement |
 |---|---|
-| Disabled account cannot authenticate | `AuthenticationService` checks `is_active` before credential validation |
+| Non-active account cannot authenticate | `AuthenticationService` checks canonical `status` before credential validation |
 | Disabled account has all sessions revoked immediately | `AccountService.Disable()` calls `SessionService.RevokeAll(accountId)` |
-| Deleted `Employee` does not delete `UserAccount` | Employee FK to UserAccount is nullable; employee deletion sets FK to NULL |
+| Employee retirement does not delete `UserAccount` | Employee current-link FK is nullable with `ON DELETE SET NULL`; account and history remain retained |
 | Historical transactions retain actor reference | `insert_uid` / `update_uid` in transaction tables are immutable after insert |
 | Role/permission change takes effect on next request | No session cache; each request re-validates via DB lookup |
 | `Username` is immutable after creation | No `UpdateUsername` method exists; audit trail depends on stable username |
@@ -444,10 +392,9 @@ public sealed class UserAccount
 
 | Missing field | Type | Priority | Notes |
 |---|---|---|---|
-| `IsSystemAccount` | `bool` | High | Required for bootstrap admin |
-| `LegacyEmployeeId` | `decimal?` | High | Migration traceability |
 | `FailedLoginCount` | `int` | High | Required for lockout |
 | `LockedUntilUtc` | `DateTimeOffset?` | High | Required for lockout |
+| `Status` | enum/string | Blocking | Canonical Active/Locked/Suspended/Deactivated lifecycle |
 | `Version` (xmin) | `uint` | Medium | Concurrency token |
 
 **Entities that do not yet exist:**
@@ -480,4 +427,4 @@ public sealed class UserAccount
 | 4 | Session idle timeout value | 2 hours (recommended) | 🟡 Recommendation given — owner confirms |
 | 5 | Lockout threshold | 5 failures / 15 min | 🟡 Recommendation given — owner confirms |
 | 6 | HTTPS enforcement | Required for Secure cookie | 🟡 Depends on deployment environment |
-| 7 | Aggregate query results | Pending sqlcmd | ❌ Not executed |
+| 7 | Aggregate query results | Executed through safe ADO.NET profiler on the isolated read-only restore | ✅ Verified on 2026-11-18 |

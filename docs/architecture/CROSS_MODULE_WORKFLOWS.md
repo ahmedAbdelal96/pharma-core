@@ -125,6 +125,10 @@ The exact `customer_contracts=0` and blank insurance-code evidence means the pro
 
 The current exact profile found 25,866 `Gedo_Financial` rows, 24,616 matched Sales references, 1 matched Purchase reference, 1,183 matched Sales-return references, and 3 matched Purchase-return references. All 3 purchase-return financial IDs also occur in the Sales reference family. This is a source-aware reconciliation boundary, not permission to create postings from joins. See [`cash-financial/02_FINANCIAL_SOURCE_INTERPRETATION.md`](../modules/cash-financial/02_FINANCIAL_SOURCE_INTERPRETATION.md).
 
+## Employee/account lifecycle boundary — 2026-11-18
+
+Employee retirement or suspension is an Employees-owned mutation coordinated with Identity: Identity suspends the linked account and revokes sessions, while historical actor attribution remains immutable. A job change does not alter roles. Account creation, credential reset, role assignment, direct permission overrides, and recovery remain Identity-owned. The five Employee rows, eight Jobs rows, 2,065 historical login rows, and 100% profiled actor coverage are evidence; they do not authorize automatic account provisioning or permission mapping.
+
 ## 10. Reports/Analytics contract — 2026-11-18
 
 Reports consumes typed read contracts from Sales, Purchases, Inventory, Customers, Employees, and CashFinancial. It owns metric definitions, filter/query orchestration, freshness/provenance metadata, export policy, and reconciliation views; it does not write domain facts or reinterpret legacy columns.

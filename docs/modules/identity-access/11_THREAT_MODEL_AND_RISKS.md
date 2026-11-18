@@ -1,7 +1,7 @@
 # 11 — Threat Model & Risk Register
 
 **Module:** Identity & Access Management
-**Document status:** APPROVED DESIGN
+**Document status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Authors:** Security Threat Model Architect (swarm)
 **Last updated:** 2026-11-18
 **Methodology:** STRIDE-influenced, documentation-first threat model
@@ -52,10 +52,10 @@ This document records all identified security threats against the PharmaCore Ide
 | **Category** | Information Disclosure |
 | **Entry Point** | Direct database access (breach, compromised DBA account, SQL injection) |
 | **Impact** | All user account passwords compromised if storage is weak |
-| **Mitigation** | BCrypt with work factor 12 applied to every password before storage. Passwords stored in a separate `user_credentials` table (not on `user_accounts`). Plaintext passwords **never** stored, logged, or transmitted. BCrypt's adaptive cost factor survives hardware speed improvements by raising work factor at migration time. |
-| **Verification** | Code review: confirm `BCrypt.Net.BCrypt.HashPassword(password, workFactor: 12)` is the only password hashing path. Confirm no raw password column exists in any table. Run a migration assertion: SELECT any `credential_hash` → verify it begins with `$2a$12$`. |
-| **Residual Risk** | **LOW** — if BCrypt implementation is correct and work factor is not reduced |
-| **Implementation Gate** | CRED-01-GATE: Code review sign-off on BCrypt implementation before Identity module ships |
+| **Mitigation** | Use the official ASP.NET Core `Microsoft.AspNetCore.Identity.PasswordHasher<TUser>` with the approved IdentityV3 configuration. Store credentials separately from `user_accounts`; plaintext passwords are never stored, logged, or transmitted. |
+| **Verification** | Code review and integration tests confirm the only write path uses the official hasher, no raw password column exists, and verification/rehash behavior is covered. |
+| **Residual Risk** | **HIGH** until the implementation package, options, and tests are approved |
+| **Implementation Gate** | CRED-01-GATE: owner-approved PasswordHasher configuration and tests before Identity ships |
 
 ---
 
@@ -84,7 +84,7 @@ This document records all identified security threats against the PharmaCore Ide
 | **Category** | Elevation of Privilege / Spoofing |
 | **Entry Point** | `POST /api/auth/login` |
 | **Impact** | Account compromise through automated password guessing |
-| **Mitigation** | After 5 consecutive failed login attempts (tracked in `user_accounts.failed_login_count`), account transitions to LOCKED state for 15 minutes (`locked_until` timestamp set). Lockout is per-account, not per-IP, to avoid IP-spoofing bypass. BCrypt's inherent slowness (≈300ms at WF12) further limits attempt rate. |
+| **Mitigation** | After the owner-approved failed-login threshold, the account transitions to `Locked` for the approved duration. Lockout is per-account and must be combined with rate limiting and the official password verifier. |
 | **Verification** | Integration test: submit 6 failed login attempts for the same account → 6th attempt returns HTTP 429 or account-locked error. Verify `locked_until` is set. Verify 7th attempt during lock window also fails. Verify auto-unlock after timeout. |
 | **Residual Risk** | **LOW** |
 | **Implementation Gate** | AUTH-01-GATE: Lockout integration test in CI before Identity module ships |
@@ -215,7 +215,7 @@ This document records all identified security threats against the PharmaCore Ide
 | **Category** | Spoofing |
 | **Entry Point** | Replaying a session cookie after logout, account suspension, or admin revocation |
 | **Impact** | An attacker who captured a session cookie (e.g., from browser history, network sniff, or stolen device) replays it after the legitimate user logged out |
-| **Mitigation** | Every authenticated request validates the session token against the `user_sessions` table. Session rows contain `revoked_at` and `is_active` fields. Logout sets `revoked_at = now()`. Account suspension revokes all sessions. Admin revoke sets `revoked_at`. Any request presenting a revoked session token receives 401. |
+| **Mitigation** | Every authenticated request validates the session token against `user_sessions`. Logout, account suspension, and administrator revoke set `revoked_at`; any revoked or expired token receives 401. |
 | **Verification** | Test: (1) Log in, capture session cookie. (2) Log out. (3) Replay captured cookie in a new request → must return 401. (4) Same test for account-suspension revocation. |
 | **Residual Risk** | **LOW** |
 | **Implementation Gate** | SESSION-01-GATE: Revoked-session replay test before ship |
@@ -245,12 +245,12 @@ This document records all identified security threats against the PharmaCore Ide
 | **Threat ID** | BOOTSTRAP-01 |
 | **Name** | Unauthorized administrator account creation via bootstrap |
 | **Category** | Elevation of Privilege |
-| **Entry Point** | `--seed-admin` CLI flag on a non-empty database |
+| **Entry Point** | First-install provisioning or an attempted recovery on a populated database |
 | **Impact** | An attacker with access to the server console creates a new OWNER account |
-| **Mitigation** | (1) `--seed-admin` only executes when `user_accounts` table is completely empty — guard check inside a serializable PostgreSQL transaction with advisory lock. (2) Flag is processed at startup, not via any web endpoint. (3) Requires physical server console access (or authenticated RDP) — the same access level needed to start the application. (4) On non-empty DB: exits with error; no account created. |
-| **Verification** | Test: (1) With at least one row in `user_accounts`, run `--seed-admin`. (2) Verify process exits with non-zero code and error message. (3) Verify no new row was inserted. |
-| **Residual Risk** | **LOW** — requires physical server access; table-empty guard prevents silent re-trigger |
-| **Implementation Gate** | BOOTSTRAP-01-GATE: Non-empty-DB rejection test before ship |
+| **Mitigation** | First-install provisioning requires a verified empty installation marker, advisory lock, serializable transaction, and operator authorization. A populated/restored database fails closed. Recovery resets only a named account through an audited out-of-band procedure and never deletes security history. |
+| **Verification** | Test first-install idempotency, non-empty/restored-database rejection, concurrent attempts, and non-destructive named-account recovery. |
+| **Residual Risk** | **HIGH** until the operator authorization, marker, and recovery controls are implemented and tested |
+| **Implementation Gate** | BOOTSTRAP-01-GATE: safe bootstrap/recovery review before ship |
 
 ---
 
@@ -279,8 +279,8 @@ This document records all identified security threats against the PharmaCore Ide
 | **Category** | Information Disclosure |
 | **Entry Point** | API responses for cash reports, daily closing, credit sales — without adequate permission enforcement |
 | **Impact** | Cashiers, sales staff, or external parties access financial summaries, cash totals, or commission reports they are not authorized to view |
-| **Mitigation** | Permissions `cash.view`, `cash.close`, `reports.financial.view`, `reports.financial.export` are required server-side for all financial data endpoints. Frontend hides these sections — but server enforces independently (see PRIV-03). |
-| **Verification** | Test: authenticated user without `cash.view` permission calls `GET /api/reports/cash-summary` → must return 403. Same for each financial permission scope. |
+| **Mitigation** | Permissions `cash.summary.view`, `cash.shift.close`, and `reports.export.sensitive` are required server-side for the corresponding financial data and export endpoints. Frontend visibility is never the authorization boundary. |
+| **Verification** | Test an authenticated user without each required capability against the corresponding endpoint; every unauthorized request must return 403. |
 | **Residual Risk** | **LOW** — if backend enforces consistently |
 | **Implementation Gate** | DATA-01-GATE: Financial endpoint authorization tests before Reports module ships |
 
@@ -295,8 +295,8 @@ This document records all identified security threats against the PharmaCore Ide
 | **Category** | Information Disclosure |
 | **Entry Point** | `POST /api/auth/login` response body or HTTP status code differences |
 | **Impact** | Attacker confirms which usernames are valid, enabling targeted attacks |
-| **Mitigation** | All authentication failures return the **same** error message regardless of whether the username exists or the password is wrong: `"اسم المستخدم أو كلمة المرور غير صحيحة"`. Same HTTP status code (401 or 400) for both cases. Response timing normalized using BCrypt dummy hash comparison for non-existent usernames (to prevent timing-based enumeration). |
-| **Verification** | Test: (1) POST login with valid username + wrong password → record response body and status. (2) POST login with invalid username + any password → compare response body and status. Both must be identical. Timing: measure response time for both cases — must be within acceptable range (BCrypt ensures this). |
+| **Mitigation** | All authentication failures return the same Arabic error and status regardless of username existence. Response timing is normalized with the official PasswordHasher verification path for a fixed dummy hash when the account is absent. |
+| **Verification** | Compare valid-user/wrong-password and unknown-user responses for identical body/status and an owner-approved timing tolerance. |
 | **Residual Risk** | **LOW** |
 | **Implementation Gate** | DATA-02-GATE: Enumeration equivalence test before ship |
 
@@ -353,7 +353,7 @@ Before the Identity module is considered ready for production, every gate below 
 
 | Gate ID | Threat | Action |
 |---|---|---|
-| CRED-01-GATE | CRED-01 | Code review: BCrypt WF12 confirmed, no plaintext column |
+| CRED-01-GATE | CRED-01 | Owner-approved official PasswordHasher configuration and tests; no plaintext column |
 | CRED-02-GATE | CRED-02 | Migration code review: `Employee.pass` not imported |
 | AUTH-01-GATE | AUTH-01 | Integration test: 6 failures → locked response |
 | AUTH-02-GATE | AUTH-02 | Browser test: cookie attributes verified |

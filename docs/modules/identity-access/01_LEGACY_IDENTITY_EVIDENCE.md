@@ -1,12 +1,14 @@
 # Legacy Identity Evidence — PharmaCore Identity Module
 
-**Status:** EVIDENCE COMPLETE — PENDING AGGREGATE QUERIES (sqlcmd unavailable)
-**Evidence date:** 2026-11-17 (restore: `PharmaCoreLegacyAnalysis_20261117`)
+**Status:** VERIFIED AGGREGATE EVIDENCE — implementation blocked pending owner decisions
+**Evidence date:** 2026-11-18 (restore: `PharmaCoreLegacyAnalysis_20261117`)
 **Analyst:** legacy-analyst (swarm)
 **Authority:** `docs/database/legacy-schema-inventory.md`
 
 > [!IMPORTANT]
 > This document corrects a documentation error in the previous `README.md`: `user_login` is **NOT** a credential store. It is a **login session history table**. See §3 below.
+
+The safe profiler [`scripts/profile-legacy-identity.sql`](../../../scripts/profile-legacy-identity.sql) completed successfully against the exact LocalDB restore with 18 aggregate result sets. The database was `ONLINE` and `READ_ONLY`; no names, usernames, passwords, contacts, national IDs, workstation names, session identifiers, or individual transaction rows were selected.
 
 ---
 
@@ -40,7 +42,7 @@
 **Key observations:**
 - `emp_id` is a decimal identity — not an integer. Candidate FK in `user_login.u_id` and `EMP_CONTROL.emp_id` are both decimal.
 - `username` and `pass` on the Employee row are the **only credential fields in the entire legacy database**. They are nullable, meaning some employees may have no login capability.
-- `active = '1'` and `deleted = '0'` are the standard lifecycle flags (char, not boolean).
+- The exact profile observed raw `active='0'` for all 5 rows and raw `deleted='0'` for all 5 rows. Their business meaning is **UNKNOWN**; they must not be decoded as active employment or imported into a boolean default.
 - No declared foreign keys anywhere in the legacy database (0 FK constraints per schema inventory).
 
 ---
@@ -81,25 +83,23 @@
 | Attribute | Value |
 |---|---|
 | Row count (verified) | 5 |
-| Column count | 197 (1 PK + 196 flag columns) |
+| Column count | 197 (1 key + 196 non-key columns) |
 | Primary key | `emp_id` (decimal, NOT NULL) |
 | Created | 2024-02-01 |
 | Last modified | 2024-12-29 |
 
-**Flag column inventory (196 flags):**
+**EMP_CONTROL schema shape verified by the safe profiler:**
 
-| Group | Columns | Count | Notes |
-|---|---|---|---|
-| **A** | `A`, `A1`–`A10` | 11 | `A` default `('0')` string; `A1`–`A10` default `((0))` numeric |
-| **B** | `B0`, `B1`–`B35` | 36 | Mostly `((0))` default; `B32`–`B35` have **no default** (NULL allowed, unknown legacy state) |
-| **C** | `C1`–`C7` | 7 | All `((0))` default |
-| **D** | `D1`–`D11` | 11 | All `((0))` default |
-| **E** | `E1`–`E8` | 8 | `E8` has **no default** (NULL allowed) |
-| **F** | `F1`–`F28` | 28 | `F24`, `F25` have **no default**; `f26`, `f27` are **char(10)** (outliers — likely text/data, not flags); rest `((0))` |
-| **G** | `G1`–`G31` | 31 | `G24`, `G25` have **no default**; rest `((0))` |
-| **H** | `H1`–`H?` | ~? | Range not fully enumerated in profile; all `((0))` |
-| **I** | `I1`–`I21` | 21 | All `((0))` default |
-| **J** | `J1`–`J25` | 25 | `J19`–`J25` have **no default** (NULL, unknown legacy state); rest `((0))` |
+| Shape | Exact result |
+|---|---:|
+| Total columns | 197 |
+| Key columns | 1: `emp_id` (`decimal(18,0)`, not null) |
+| Non-key columns | 196 |
+| Non-key `char(1)` columns | 194 |
+| Non-key non-`char(1)` columns | 2: `f26`, `f27` (`char(10)`) |
+| Nullable columns | 196 |
+
+The profiler emits complete column metadata without selecting cell values. The previous approximate `H1–H?` grouping is removed because it was not evidence.
 
 **Outlier columns — special handling required:**
 
@@ -108,26 +108,11 @@
 | `f26` | char(10) | NOT a flag — likely stores a code, text value, or date fragment |
 | `f27` | char(10) | NOT a flag — likely stores a code, text value, or date fragment |
 
-**Default pattern analysis:**
-- `((0))` = disabled by default (most columns)
-- `('0')` = disabled by default string form (column `A` only — encoding inconsistency)
-- **No default** = NULL allowed without default → these were added later and legacy rows may hold any value including NULL; treat as **unknown legacy state**, never as "granted"
-
-**Columns with no default constraint (unknown legacy state):**
-
-| Column | Group |
-|---|---|
-| `G24`, `G25` | G |
-| `E8` | E |
-| `F24`, `F25` | F |
-| `J19`–`J25` | J (7 columns) |
-| `B32`–`B35` | B (4 columns) |
-
-Total: **14 columns** with no default constraint — 14 of 196 flags have unknown legacy state.
+Default constraints and cell-value distributions require a separate safe aggregate review. No column is promoted to a permission from its name, type, default, or observed value.
 
 **Key observations:**
 - Naming is entirely opaque — no column in EMP_CONTROL has a human-readable name describing what permission it represents.
-- The letter-group pattern likely maps to application UI tabs or feature areas in the legacy Windows application.
+- Letter groups are opaque source names; any UI/function grouping remains UNKNOWN.
 - EMP_CONTROL row count (5) matches Employee row count (5) — one row per employee, though no FK constraint enforces this.
 - `f26` and `f27` (char(10)) must NOT be treated as single-bit flags.
 
@@ -192,11 +177,7 @@ user_login (5 columns):
 
 **Correct classification:** Login session history / audit log.
 
-**What it tells us:**
-- 2,065 logins were recorded across the system's lifetime
-- Each login is associated with an employee (`u_id`) and a workstation
-- Sessions that ended abnormally have `end_time = NULL`
-- Some rows may have `u_id = NULL` (session not attributed to a known employee)
+**Verified aggregate result:** 2,065 history rows, 5 distinct actor references, 0 null actor references, 1,571 rows with an end time, 494 rows with `end_time IS NULL`, and 3 workstation candidates. The 494 incomplete/abrupt rows are historical evidence only; none is a current PharmaCore session.
 
 **What it does NOT tell us:**
 - Any password or hash
@@ -288,7 +269,7 @@ Create a staging table `legacy_identity_evidence` with:
 ```sql
 CREATE TABLE legacy_identity_staging (
     id                    SERIAL PRIMARY KEY,
-    legacy_employee_id    NUMERIC NOT NULL,          -- Employee.emp_id
+    legacy_employee_id    BIGINT NOT NULL,           -- Employee.emp_id; target preservation type
     legacy_username       VARCHAR(50),               -- Employee.username (preserved for traceability, never used as credential)
     -- NOTE: legacy pass is intentionally NOT staged — it must never be persisted in PharmaCore
     legacy_active         CHAR(1),                   -- Employee.active
@@ -322,7 +303,7 @@ Preserve 2,065 session history rows in a staging table for audit purposes:
 CREATE TABLE legacy_login_sessions (
     id                    SERIAL PRIMARY KEY,
     legacy_lu_id          NUMERIC NOT NULL UNIQUE,   -- user_login.lu_id
-    legacy_employee_id    NUMERIC,                   -- user_login.u_id (nullable)
+    legacy_employee_id    BIGINT,                    -- user_login.u_id (nullable)
     session_start         TIMESTAMPTZ,               -- user_login.start_time
     session_end           TIMESTAMPTZ,               -- user_login.end_time (NULL = incomplete)
     workstation_name      VARCHAR(50),               -- user_login.compu_name
@@ -343,7 +324,7 @@ The following distinctions MUST be maintained throughout all design, implementat
 | Legacy concept | ≠ | Modern concept |
 |---|---|---|
 | `Employee` record | ≠ | `UserAccount` (user identity) |
-| `Employee.username` / `.pass` | ≠ | `UserCredential` (BCrypt-hashed password) |
+| `Employee.username` / `.pass` | ≠ | `UserCredential` (official ASP.NET Core PasswordHasher output) |
 | `user_login` row | ≠ | Active session / credential store |
 | EMP_CONTROL flag | ≠ | PharmaCore permission |
 | `Jobs.job_id` / `Employee.job_id` | ≠ | Security role |
@@ -353,59 +334,13 @@ Violation of any of these separations in code, schema, or documentation is a cor
 
 ---
 
-## 8. Aggregate Statistics to Run (Pending sqlcmd Availability)
+## 8. Executed aggregate evidence — 2026-11-18
 
-The following queries must be executed against the isolated `PharmaCoreLegacyAnalysis_20261117` restore when `sqlcmd` is available. Results must be appended to this document as evidence.
+The profiler was executed through an ADO.NET `SqlClient` reader rather than `sqlcmd`, proving that the study is not dependent on `sqlcmd` availability. Results include: `Employee=5`, `Jobs=8`, `EMP_CONTROL=5`, `user_login=2,065`, `Employee_daily_time=10`, all listed salary/commission/absence/advance/work-time auxiliary tables `0` except `Employee_daily_time`, and `Gedo_employee=0`.
 
-```sql
--- 1. How many employees have a username?
-SELECT COUNT(*) AS employees_with_username
-FROM dbo.Employee WHERE username IS NOT NULL;
+The profile also verified: all 5 employee IDs and codes are non-null/distinct; usernames and password fields are populated on 5/5 rows but values were never selected; `Employee.job_id` matches Jobs for 5/5 rows across 3 distinct jobs; `Employee_daily_time` matches 10/10 rows across 5 employees; all 2,065 login actor references match Employee; EMP_CONTROL has 197 columns, 196 non-key columns, 194 `char(1)` columns, 2 `char(10)` outliers, and 5/5 employee-key matches; Sales, Purchase, and Gedo_Financial actor references are populated and match Employee for 24,656/24,656, 811/811, and 25,866/25,866 rows respectively.
 
--- 2. How many employees have a password?
-SELECT COUNT(*) AS employees_with_pass
-FROM dbo.Employee WHERE pass IS NOT NULL;
-
--- 3. Active vs. inactive employees
-SELECT active, COUNT(*) AS cnt
-FROM dbo.Employee GROUP BY active;
-
--- 4. Deleted employees
-SELECT deleted, COUNT(*) AS cnt
-FROM dbo.Employee GROUP BY deleted;
-
--- 5. user_login rows with no employee reference
-SELECT COUNT(*) AS unattributed_sessions
-FROM dbo.user_login WHERE u_id IS NULL;
-
--- 6. Incomplete sessions (no end time)
-SELECT COUNT(*) AS incomplete_sessions
-FROM dbo.user_login WHERE end_time IS NULL;
-
--- 7. Session date range
-SELECT MIN(start_time) AS earliest_session, MAX(start_time) AS latest_session
-FROM dbo.user_login;
-
--- 8. Session frequency per employee
-SELECT u_id, COUNT(*) AS session_count
-FROM dbo.user_login
-GROUP BY u_id ORDER BY session_count DESC;
-
--- 9. EMP_CONTROL / Employee match
-SELECT COUNT(*) AS emp_control_rows_with_matching_employee
-FROM dbo.EMP_CONTROL ec
-WHERE EXISTS (SELECT 1 FROM dbo.Employee e WHERE e.emp_id = ec.emp_id);
-
--- 10. Sample EMP_CONTROL flag distribution (non-zero/non-null A group)
-SELECT
-  SUM(CASE WHEN A  <> '0' AND A  IS NOT NULL THEN 1 ELSE 0 END) AS A_nonzero,
-  SUM(CASE WHEN A1 <> '0' AND A1 IS NOT NULL THEN 1 ELSE 0 END) AS A1_nonzero,
-  SUM(CASE WHEN A2 <> '0' AND A2 IS NOT NULL THEN 1 ELSE 0 END) AS A2_nonzero
-FROM dbo.EMP_CONTROL;
--- (Extend to all 196 columns)
-```
-
-**Status:** PENDING — `sqlcmd` not in PATH. Results must be recorded before implementation begins.
+The raw `active='0'` and `deleted='0'` distributions are preserved as source evidence, not decoded lifecycle decisions.
 
 ---
 

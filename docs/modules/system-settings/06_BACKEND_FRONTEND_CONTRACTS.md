@@ -240,14 +240,11 @@ All `SystemSettings` HTTP endpoints require the existing `ProtectedApi` policy i
 
 | Code | Description |
 |---|---|
-| `settings.profile.read` | View pharmacy profile |
-| `settings.profile.write` | Edit pharmacy profile |
-| `settings.printing.read` | View print configuration |
-| `settings.printing.write` | Edit print configuration |
-| `settings.barcode.read` | View barcode configuration |
-| `settings.barcode.write` | Edit barcode configuration |
-| `settings.operational.read` | View operational config |
-| `settings.operational.write` | Edit operational config |
+| `settings.profile.view` | View pharmacy profile |
+| `settings.profile.edit` | Edit pharmacy profile |
+| `settings.printing.edit` | Configure print settings |
+| `settings.barcode.edit` | Configure barcode settings |
+| `settings.operational.edit` | Edit operational configuration |
 
 Until Identity is implemented, all writes are gated by the `ProtectedApi` policy only.
 

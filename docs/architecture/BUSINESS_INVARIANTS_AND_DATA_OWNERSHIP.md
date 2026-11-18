@@ -93,3 +93,7 @@
 - Sales has no exact historical business date (`bill_date` is missing on all 24,656 headers); Purchases has multiple date candidates. Reports must show the selected date basis and must not blend source insertion time with posted business time.
 - Legacy `Product_Amount` is a snapshot candidate, not a historical as-of ledger. Reports cannot derive stock, turnover, COGS, or valuation by combining incomplete legacy sources.
 - Raw `Gedo_Financial` references and positive values are evidence only. CashFinancial must classify and reconcile direction and posting before financial metrics are exposed.
+
+## Identity and Employees boundary — 2026-11-18
+
+Employees owns employment identity, job context, profile data, and employment lifecycle. Identity owns accounts, credentials, sessions, roles, permissions, and security audit. The canonical current link is the existing optional unique `employees.user_account_id` foreign key to `user_accounts.id` with `ON DELETE SET NULL`; no reverse current FK or duplicate relationship is permitted. Legacy jobs and `EMP_CONTROL` fields do not grant permissions. Preserve raw lifecycle flags and source actor IDs, never reuse legacy passwords, and never map an unresolved historical actor to an administrator. Role-level DENY is unsupported; direct user DENY wins and missing permission is default-deny. Store scope must be explicit, not an implicit global grant.

@@ -17,21 +17,22 @@ The **Identity & Access Management** module is the central security and authoriz
 
 ## 2. Master Documentation Index
 
-This directory contains the authoritative 11-part deep discovery and technical design study for Identity and Access in PharmaCore:
+This directory contains the reviewed 12-document discovery and technical design study for Identity and Access in PharmaCore. It is not implementation authority until the owner decisions below are approved:
 
 | Document | Title | Scope & Purpose | Status |
 |---|---|---|---|
-| [01_LEGACY_IDENTITY_EVIDENCE.md](./01_LEGACY_IDENTITY_EVIDENCE.md) | **Legacy Identity Evidence & Profile** | Profiling of `Employee` (5 rows), `EMP_CONTROL` (197 cols), `user_login` (2,065 rows), and `Jobs` (8 rows). Proves `user_login` is session history, not credentials. Proves `Employee.pass` is unverifiable. | ✅ COMPLETE |
-| [02_ACCOUNT_CREDENTIAL_SESSION_DESIGN.md](./02_ACCOUNT_CREDENTIAL_SESSION_DESIGN.md) | **Account, Credential & Session Design** | Domain model separating UserAccount, UserCredential, and UserSession. HttpOnly Cookie vs JWT analysis (Cookie selected). BCrypt work factor 12. | ✅ COMPLETE |
-| [03_AUTHORIZATION_AND_PERMISSION_CATALOG.md](./03_AUTHORIZATION_AND_PERMISSION_CATALOG.md) | **Central Permission Catalog** | Authoritative catalog of 80 capability-based permissions across 11 modules (`module.resource.action`). Sensitivity ratings and rules. | ✅ COMPLETE |
-| [04_ROLES_AND_SCOPE.md](./04_ROLES_AND_SCOPE.md) | **Roles, Permission Groups & Scope** | 8 canonical system roles (`OWNER`, `MANAGER`, `PHARMACIST`, `CASHIER`, etc.). Strict Job ≠ Role distinction. Direct overrides & anti-escalation rules. | ✅ COMPLETE |
-| [05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md](./05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md) | **Bootstrap, Recovery & Account Lifecycle** | Out-of-band CLI seed command (`--seed-admin`) for initial installation. Table-empty guard. Disaster recovery and account lifecycle states. | ✅ COMPLETE |
-| [06_EMPLOYEE_AND_ACTOR_INTEGRATION.md](./06_EMPLOYEE_AND_ACTOR_INTEGRATION.md) | **Employee & Actor Integration Boundary** | Identity ↔ Employees boundary contracts. Immutable transaction attribution (`created_by_user_id`). Inactive staff audit preservation. | ✅ COMPLETE |
-| [07_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md](./07_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) | **Product Requirements & Workflows** | 12 detailed user stories, acceptance criteria, supervisor override sequence at POS, and non-negotiable security invariants. | ✅ COMPLETE |
-| [08_UX_AND_SECURITY_SCREENS.md](./08_UX_AND_SECURITY_SCREENS.md) | **Security UX & Screen Specifications** | Arabic RTL wireframes for Login, User List, User Drawer, Creation Form, Sessions Dashboard, Audit Log, and Supervisor Dialog. Masking rules. | ✅ COMPLETE |
-| [09_BACKEND_POSTGRESQL_AND_CONTRACTS.md](./09_BACKEND_POSTGRESQL_AND_CONTRACTS.md) | **Backend, PostgreSQL Schema & Contracts** | Target schema (8 tables), Npgsql `xmin` concurrency, `ICurrentUserContext` cross-module contract, ASP.NET Core session middleware. | ✅ COMPLETE |
-| [10_MIGRATION_AND_RECONCILIATION.md](./10_MIGRATION_AND_RECONCILIATION.md) | **Legacy Migration & Reconciliation** | 4-phase migration plan. Zero password reuse rule. Staging tables design. Historical actor join mapping view (`v_historical_actor_map`). | ✅ COMPLETE |
-| [11_THREAT_MODEL_AND_RISKS.md](./11_THREAT_MODEL_AND_RISKS.md) | **Threat Model, Risks & Security Acceptance** | Comprehensive threat review covering 17 material security threats, mitigations, verification methods, and residual risk ratings. | ✅ COMPLETE |
+| [01_LEGACY_IDENTITY_EVIDENCE.md](./01_LEGACY_IDENTITY_EVIDENCE.md) | **Legacy Identity Evidence & Profile** | Aggregate-only isolated profile of `Employee` (5 rows), `EMP_CONTROL` (197 columns), `user_login` (2,065 rows), and `Jobs` (8 rows). | REVIEWED — OWNER APPROVAL REQUIRED |
+| [02_ACCOUNT_CREDENTIAL_SESSION_DESIGN.md](./02_ACCOUNT_CREDENTIAL_SESSION_DESIGN.md) | **Account, Credential & Session Design** | Separate UserAccount, UserCredential, and UserSession model; server-side cookie session; official ASP.NET Core PasswordHasher boundary. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [03_AUTHORIZATION_AND_PERMISSION_CATALOG.md](./03_AUTHORIZATION_AND_PERMISSION_CATALOG.md) | **Central Permission Catalog** | Proposed catalog of exactly 58 capability-based permissions and default-deny resolution. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [04_ROLES_AND_SCOPE.md](./04_ROLES_AND_SCOPE.md) | **Roles, Permission Groups & Scope** | 8 proposed system roles, strict Job ≠ Role distinction, direct overrides, and explicit store scope. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md](./05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md) | **Bootstrap, Recovery & Account Lifecycle** | Safe first-install bootstrap, non-destructive recovery, and explicit account lifecycle states. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [06_EMPLOYEE_AND_ACTOR_INTEGRATION.md](./06_EMPLOYEE_AND_ACTOR_INTEGRATION.md) | **Employee & Actor Integration Boundary** | Identity ↔ Employees boundary contracts. Immutable transaction attribution and historical actor preservation. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [07_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md](./07_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) | **Product Requirements & Workflows** | User stories, acceptance criteria, supervisor override sequence, and security invariants. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [08_UX_AND_SECURITY_SCREENS.md](./08_UX_AND_SECURITY_SCREENS.md) | **Security UX & Screen Specifications** | Arabic RTL security screens, masking rules, and permission-aware states. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [09_BACKEND_POSTGRESQL_AND_CONTRACTS.md](./09_BACKEND_POSTGRESQL_AND_CONTRACTS.md) | **Backend, PostgreSQL Schema & Contracts** | Target contracts, Npgsql 10.0.2 concurrency mapping, `ICurrentUserContext`, and session boundary. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [10_MIGRATION_AND_RECONCILIATION.md](./10_MIGRATION_AND_RECONCILIATION.md) | **Legacy Migration & Reconciliation** | Evidence-preserving staging, zero password reuse, deterministic identity mapping, and historical actor reconciliation. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [11_THREAT_MODEL_AND_RISKS.md](./11_THREAT_MODEL_AND_RISKS.md) | **Threat Model, Risks & Security Acceptance** | Material security threats, mitigations, verification methods, and residual risk ratings. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [12_PERMISSION_REFERENCE_RECONCILIATION.md](./12_PERMISSION_REFERENCE_RECONCILIATION.md) | **Permission Reference Reconciliation** | Reconciles permission-like references across existing design documents against the 58-code catalog. | REVIEWED — OWNER APPROVAL REQUIRED |
 
 ---
 
@@ -41,16 +42,15 @@ This directory contains the authoritative 11-part deep discovery and technical d
    - PharmaCore is deployed as a single modular ASP.NET Core 10 monolith with a same-origin React 19 frontend on local pharmacy servers.
    - Server-side sessions stored in `user_sessions` and referenced by an `HttpOnly`, `SameSite=Strict`, `Secure` cookie eliminate XSS token theft risks and allow **instant remote session revocation**.
    - JWT tokens are NOT used for primary authentication because they cannot be immediately invalidated without complex distributed blacklists and expose tokens to client-side storage vulnerabilities.
-2. **Initial Administrator Bootstrap: Server Console CLI Seed (Option B):**
+2. **Initial Administrator Bootstrap: Safe First-Install Provisioning:**
    - No anonymous or public HTTP endpoints are permitted for initial administrative setup.
-   - First-run provisioning is executed via `dotnet PharmaCore.Api.dll --seed-admin --username <name>`.
-   - Guarded strictly by checking that `user_accounts` is completely empty. Generates a one-time random temporary password with `must_change_on_next_login = true`.
-3. **Capability-Based Authorization (80 Permissions across 11 Modules):**
+   - Provisioning is allowed only during a verified first-install transaction when the database is empty and a bootstrap marker is absent. No recovery path deletes identities or security history.
+3. **Capability-Based Authorization (58 Proposed Permissions across 11 Modules):**
    - Enforcement is strictly based on fine-grained capability codes (`sales.pos.access`, `inventory.stock.adjust`, `cash.adjustment.approve`).
    - Evaluated server-side via ASP.NET Core policy authorization and the public `ICurrentUserContext` service.
 4. **Roles as Templates, Not Enforcement Boundaries:**
    - 8 Canonical System Roles: `OWNER`, `MANAGER`, `PHARMACIST`, `CASHIER`, `PURCHASING`, `INVENTORY_CTRL`, `FINANCE`, `AUDITOR`.
-   - Built-in system roles cannot be deleted. Users may have multiple roles and direct permission overrides (`GRANT` or `DENY`).
+   - Built-in system roles cannot be deleted. Users may have multiple roles and direct permission overrides (`GRANT` or `DENY`); role-level DENY is not supported.
    - Anti-Escalation Rule: An administrator cannot grant any role or permission containing capabilities they do not personally hold.
 5. **Organizational Job ≠ Security Role:**
    - Legacy and HR `Jobs` (صيدلاني، كاشير، أمين مخزن) are descriptive organizational titles owned by the Employees module.

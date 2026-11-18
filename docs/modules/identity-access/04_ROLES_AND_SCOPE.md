@@ -1,6 +1,6 @@
 # PharmaCore — Roles & Scope
 
-> **Document status:** AUTHORITATIVE
+> **Document status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 > **Version:** 1.0.0
 > **Scope:** Platform-wide — Identity & Access module
 > **Maintainer:** Identity & Access module owner
@@ -34,7 +34,7 @@ For the full enumerated permission catalog (codes, labels, sensitivity), see [`0
 |----------|--------------|
 | **Template semantics** | A role is a named, reusable bundle of permissions. Assigning a role expands the user's effective permission set. |
 | **Multi-role** | A user may hold multiple roles simultaneously. Permissions are unioned across all assigned roles. |
-| **Direct override** | A user may have direct permission grants or denials that override what their role(s) would provide. See §6.1 of the Permission Catalog for the full precedence rule. |
+| **Direct override** | A user may have one direct grant or deny per permission. Direct deny wins; a direct grant can add a capability only when no direct deny exists and the assigning actor is authorized. |
 | **Role name** | A display label for humans. It is **not** an authorization code and is **never** used in `if role == "MANAGER"` checks. |
 | **Role code** | A stable uppercase identifier used in seed data and APIs (e.g., `OWNER`, `CASHIER`). Codes are never renamed. |
 | **System roles** | Pre-seeded at first migration. Cannot be deleted or renamed. Can be customized by granting/revoking individual permissions from users who hold them. |
@@ -45,7 +45,6 @@ For the full enumerated permission catalog (codes, labels, sensitivity), see [`0
 ```
 Direct DENY on user     →  DENIED  (wins everything)
 Direct GRANT on user    →  GRANTED (wins roles)
-Role DENY (any role)    →  DENIED
 Role GRANT (any role)   →  GRANTED
 No entry                →  DENIED  (default-deny)
 ```
@@ -65,7 +64,7 @@ Eight system roles are pre-seeded. Each is described below with:
 
 **Intent:** The pharmacy owner. Holds all operational and administrative permissions. The only role approaching "super-admin," but even this role does **not** include `legacy.cutover.authorize` by default — the owner must receive that permission as an explicit direct grant before the cutover event.
 
-**Permission set:** All 80 permissions from the catalog **except**:
+**Permission set:** The approved catalog currently contains 58 proposed permissions. OWNER is not automatically entitled to the irreversible `legacy.cutover.authorize` capability.
 
 | Excluded Permission | Reason |
 |---------------------|--------|
@@ -170,7 +169,7 @@ All permissions from the catalog **except**:
 | `platform.status.view` | عرض حالة النظام |
 
 > [!NOTE]
-> `suppliers.view` is listed here by design intent. The Suppliers resource is part of the Purchases module. When the Purchases module is fully implemented, `purchases.suppliers.view` will be added to the catalog and this role.
+> Supplier viewing uses the existing `purchases.view` capability until a separately approved supplier-specific capability is required. Do not invent or reference `purchases.suppliers.view`.
 
 ---
 
@@ -268,14 +267,14 @@ All permissions from the catalog **except**:
 
 | Role Code | Arabic Name | Perm Count | Key Exclusions |
 |-----------|-------------|-----------|----------------|
-| `OWNER` | مالك الصيدلية | 79 | `legacy.cutover.authorize` (must be direct grant) |
-| `MANAGER` | مدير الصيدلية | 73 | `identity.permissions.assign`, `settings.admin.manage`, legacy critical, `reports.export.sensitive` |
-| `PHARMACIST` | صيدلاني | 12 | All financial, inventory write, user management |
-| `CASHIER` | كاشيير | 7 | Everything except POS operations |
-| `PURCHASING` | مسؤول المشتريات | 10 | All financial write, inventory write, all identity |
-| `INVENTORY_CTRL` | مراقب المخزون | 10 | All financial, sales, purchasing, identity |
-| `FINANCE` | محاسب | 14 | All inventory write, sales write, identity |
-| `AUDITOR` | مراجع حسابات | 29 | All write/modify permissions, `reports.export.sensitive` |
+| `OWNER` | مالك الصيدلية | Proposed catalog grants, excluding `legacy.cutover.authorize` | `legacy.cutover.authorize` (must be direct grant) |
+| `MANAGER` | مدير الصيدلية | Proposed subset of the catalog | Critical identity/import/sensitive-export capabilities require explicit review |
+| `PHARMACIST` | صيدلاني | Proposed operational subset | All financial, inventory write, user management |
+| `CASHIER` | كاشيير | Proposed operational subset | Everything except POS operations |
+| `PURCHASING` | مسؤول المشتريات | Proposed operational subset | All financial write, inventory write, all identity |
+| `INVENTORY_CTRL` | مراقب المخزون | Proposed operational subset | All financial, sales, purchasing, identity |
+| `FINANCE` | محاسب | Proposed operational subset | All inventory write, sales write, identity |
+| `AUDITOR` | مراجع حسابات | Proposed read/reconciliation subset | No write authority by default; sensitive export requires separate approval |
 
 **Total system roles: 8**
 
@@ -360,19 +359,11 @@ The legacy `EMP_CONTROL` table contained per-employee capability flags that blen
 
 ## 7. Store Scope (Multi-Branch)
 
-### 7.1 Phase 1 — Global Scope Only
+### 7.1 Safe initial store-scope strategy
 
-PharmaCore Phase 1 targets a **single-branch pharmacy**. All permissions are global — there is no store filtering in the authorization layer.
+The legacy restore contains two `Stores` rows, so global authorization for stock, financial, sales, purchase, or report data is not safe to approve from the current evidence. The target contracts must carry an explicit authorized store scope from the beginning. If the owner confirms that only one store is operational initially, the user may receive exactly that store assignment; this is an operational decision, not a reason to remove scope from the model.
 
-### 7.2 Phase 2 — store_id Scope (Design Reserved)
-
-The `user_permissions` table includes a nullable column `scope_store_id BIGINT NULL`. When populated:
-
-- The permission grant applies only within the named store.
-- A global grant (`scope_store_id IS NULL`) continues to cover all stores.
-- Store-scoped denials can restrict a global role to exclude specific stores.
-
-This is **not implemented** in Phase 1. The column is reserved to avoid a schema migration when multi-branch is introduced.
+Object-level authorization must apply the intersection of actor permission and requested object/store scope. Missing scope is deny-by-default for store-bound records. Cross-store reports and exports require a separate approved capability and audit evidence.
 
 ### 7.3 Privileged Action Approval Workflow — DEFERRED
 
@@ -392,7 +383,8 @@ The following is the logical schema for roles and permissions. Detailed physical
 ```sql
 -- System permission catalog (seeded from 03_AUTHORIZATION_AND_PERMISSION_CATALOG.md)
 CREATE TABLE permissions (
-    code        VARCHAR(100)  PRIMARY KEY,   -- e.g. 'sales.pos.access'
+    id          UUID          PRIMARY KEY,
+    code        VARCHAR(100)  UNIQUE NOT NULL,   -- e.g. 'sales.pos.access'
     label_ar    VARCHAR(200)  NOT NULL,
     description TEXT          NOT NULL,
     module      VARCHAR(50)   NOT NULL,
@@ -403,7 +395,7 @@ CREATE TABLE permissions (
 
 -- Role registry
 CREATE TABLE roles (
-    id          BIGSERIAL     PRIMARY KEY,
+    id          UUID          PRIMARY KEY,
     code        VARCHAR(50)   UNIQUE NOT NULL,  -- 'OWNER', 'CASHIER', …
     name_ar     VARCHAR(100)  NOT NULL,
     is_system   BOOLEAN       NOT NULL DEFAULT FALSE,  -- system roles cannot be deleted
@@ -412,32 +404,33 @@ CREATE TABLE roles (
 
 -- Role → permission mapping
 CREATE TABLE role_permissions (
-    role_id         BIGINT        NOT NULL REFERENCES roles(id),
-    permission_code VARCHAR(100)  NOT NULL REFERENCES permissions(code),
-    PRIMARY KEY (role_id, permission_code)
+    role_id         UUID          NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
+    permission_id   UUID          NOT NULL REFERENCES permissions(id) ON DELETE RESTRICT,
+    PRIMARY KEY (role_id, permission_id)
 );
 
 -- User → role assignment (audited)
 CREATE TABLE user_roles (
-    user_id      BIGINT       NOT NULL REFERENCES users(id),
-    role_id      BIGINT       NOT NULL REFERENCES roles(id),
-    assigned_by  BIGINT       NOT NULL REFERENCES users(id),
+    user_id      UUID         NOT NULL REFERENCES user_accounts(id) ON DELETE RESTRICT,
+    role_id      UUID         NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
+    assigned_by  UUID         NULL REFERENCES user_accounts(id) ON DELETE SET NULL,
     assigned_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     removed_at   TIMESTAMPTZ  NULL,
     PRIMARY KEY (user_id, role_id)
 );
 
 -- Direct user → permission override (grant or deny)
-CREATE TABLE user_permissions (
-    id              BIGSERIAL    PRIMARY KEY,
-    user_id         BIGINT       NOT NULL REFERENCES users(id),
-    permission_code VARCHAR(100) NOT NULL REFERENCES permissions(code),
+CREATE TABLE user_permission_overrides (
+    id              UUID         PRIMARY KEY,
+    user_id         UUID         NOT NULL REFERENCES user_accounts(id) ON DELETE RESTRICT,
+    permission_id   UUID         NOT NULL REFERENCES permissions(id) ON DELETE RESTRICT,
     effect          VARCHAR(5)   NOT NULL CHECK (effect IN ('GRANT','DENY')),
-    scope_store_id  BIGINT       NULL,  -- Phase 2: store-scoped override
-    granted_by      BIGINT       NOT NULL REFERENCES users(id),
+    scope_store_id  BIGINT       NULL,  -- optional explicit store scope; NULL is not an implicit all-store grant
+    granted_by      UUID         NOT NULL REFERENCES user_accounts(id) ON DELETE RESTRICT,
     granted_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     revoked_at      TIMESTAMPTZ  NULL,
-    note            TEXT         NULL
+    note            TEXT         NULL,
+    CONSTRAINT uq_user_permission_override UNIQUE (user_id, permission_id)
 );
 ```
 

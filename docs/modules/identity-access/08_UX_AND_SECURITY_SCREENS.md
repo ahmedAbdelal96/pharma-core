@@ -1,6 +1,6 @@
 # 08 — Identity & Access: Security UX Architecture & Screen Specifications
 
-**Document status:** DRAFT — Authoritative Identity Deep Study
+**Document status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Owner:** Senior React/TypeScript Architect & Principal Product Designer
 **Date:** 2026-11-18
 **Applies to:** PharmaCore Frontend (`frontend/src/modules/identity/`), Layouts (`TopBar`, `Sidebar`), Shared UI Foundation (`@/common/components`)

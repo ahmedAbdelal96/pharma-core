@@ -100,3 +100,13 @@ The reusable aggregate profile [`scripts/profile-legacy-sales-pos.sql`](../../sc
 - VERIFIED: line discount money and network money are zero throughout the observed sales rows; `money_change` has an extreme maximum and several total/cash values are negative or zero. Simple header/line arithmetic agrees for some populations but fails for others, including 1,144 headers where `total_bill` exceeds summed line totals. No payment or total formula is approved.
 - VERIFIED: return rows match return headers, sales headers, products, employees, and financial-reference candidates. The original `(sales_id, details_id)` pair matches all 1,388 return lines, but 12 pair groups are duplicated; `details_id` alone is ambiguous for every return line. No automatic reversal may be inferred.
 - UNKNOWN: exact meaning of `class`, `sale_class`, `back`, `sale_unit`, `counter_id`, financial type buckets, shift/drawer/payment structures, receipt fields, and print lifecycle. Preserve raw values and require owner decisions.
+
+## Identity and Employees profile — 2026-11-18
+
+The isolated aggregate-only identity profiler completed through ADO.NET with 18 result sets against `PharmaCoreLegacyAnalysis_20261117` after verifying `ONLINE` and `READ_ONLY`. Exact counts are `Employee=5`, `Jobs=8`, `EMP_CONTROL=5`, `user_login=2,065`, `Employee_daily_time=10`, and zero rows in the profiled employee salary/commission/deduction/absence/work-time auxiliary tables and `Gedo_employee`. `Sales_header=24,656`, `Purchase_header=811`, and `Gedo_Financial=25,866` have 100% candidate actor coverage and matched employee joins.
+
+- VERIFIED: all five raw Employee `active` and `deleted` values are `0`; their target lifecycle meaning is UNKNOWN and must not be defaulted.
+- VERIFIED: all five employees have a job match, username presence, and password-field presence; no credential values were selected or stored. English name is present for 4/5; mobile, home telephone, and address are present for 0/5.
+- VERIFIED: `EMP_CONTROL` contains 197 columns: one key, 194 non-key `char(1)` fields, and `f26`/`f27` as `char(10)` outliers; five rows match Employee. These fields are evidence only and grant no target permission.
+- VERIFIED: `user_login` has 2,065 rows, five actors, 2,065 matched actor references, 1,571 end times, and 494 null end times. It is historical session evidence, not a credential store.
+- VERIFIED: the target relationship is `employees.user_account_id -> user_accounts.id`, optional unique one-to-one with `ON DELETE SET NULL`; a job never grants a role and an unknown actor is never mapped to an administrator.

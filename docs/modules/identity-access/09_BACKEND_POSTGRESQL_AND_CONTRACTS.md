@@ -2,7 +2,7 @@
 
 **Document:** 09
 **Module:** Identity & Access Management
-**Status:** DESIGN — awaiting implementation approval
+**Status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Authors:** Backend/PostgreSQL Design Agent
 **Last Updated:** 2026-11-18
 
@@ -18,7 +18,7 @@ The Identity module currently exists only as a skeleton. Five entity classes are
 
 | Entity / Component | Status | Gap |
 |---|---|---|
-| `UserAccount` entity | ⚠️ **PARTIAL** | Missing: `IsSystemAccount`, `LegacyEmployeeId` (migration traceability), `FailedLoginCount`, `LockedUntilUtc`. Concurrency token (`xmin`) not configured. |
+| `UserAccount` entity | ⚠️ **PARTIAL** | Current scaffold contains identity/display fields and an `IsActive` boolean. It does not yet contain the approved status/lockout contract, credential/session linkage, or concurrency configuration. Legacy employee traceability belongs on `Employee`, not on `UserAccount`. |
 | `Permission` entity | ⚠️ **PARTIAL** | Missing: `NameAr` (Arabic name), `Module` (grouping column), `Sensitivity` (LOW/MEDIUM/HIGH/CRITICAL). `Name` should become `NameEn`. `UpdatedAtUtc` exists but no corresponding behaviour guard. |
 | `Role` entity | ⚠️ **PARTIAL** | Missing: `NameAr` (Arabic name). `Name` should become `NameEn`. |
 | `RolePermission` join | ⚠️ **PARTIAL** | Missing: `GrantedByUserId` (audit FK to `UserAccount`). Column `AssignedAtUtc` should be renamed `GrantedAtUtc` for semantic consistency. |
@@ -67,11 +67,9 @@ id                        uuid          NOT NULL DEFAULT gen_random_uuid() PRIMA
 username                  varchar(100)  NOT NULL,
 normalized_username        varchar(100)  NOT NULL,
 display_name              varchar(200)  NOT NULL,
-is_active                 boolean       NOT NULL DEFAULT true,
-is_system_account         boolean       NOT NULL DEFAULT false,         -- NEW: protects seed/bootstrap accounts
-legacy_employee_id        decimal(18,0)           DEFAULT NULL,         -- NEW: migration traceability (nullable)
 failed_login_count        integer       NOT NULL DEFAULT 0,             -- NEW: lockout tracking
 locked_until_utc          timestamptz            DEFAULT NULL,          -- NEW: account lockout expiry
+status                    varchar(20)   NOT NULL,                       -- Active | Locked | Suspended | Deactivated
 created_at_utc            timestamptz   NOT NULL,
 updated_at_utc            timestamptz   NOT NULL,
 last_authenticated_at_utc timestamptz            DEFAULT NULL,
@@ -79,23 +77,24 @@ last_authenticated_at_utc timestamptz            DEFAULT NULL,
 
 CONSTRAINT uq_user_accounts_username            UNIQUE (username),
 CONSTRAINT uq_user_accounts_normalized_username UNIQUE (normalized_username),
-CONSTRAINT uq_user_accounts_legacy_employee_id  UNIQUE (legacy_employee_id)  -- one mapping per legacy employee
 
 -- INDEXES
 -- idx_user_accounts_normalized_username: covered by UNIQUE constraint
--- idx_user_accounts_is_active: CREATE INDEX IF NOT EXISTS ON user_accounts (is_active) WHERE is_active = true
+-- idx_user_accounts_status: CREATE INDEX IF NOT EXISTS ON user_accounts (status) WHERE status = 'Active'
 ```
 
-**Gap fields added in migration:** `is_system_account`, `legacy_employee_id`, `failed_login_count`, `locked_until_utc`.
+**Gap fields added in a future approved migration:** `failed_login_count`, `locked_until_utc`, and the canonical `status` (plus any explicitly approved system-account marker).
+
+**Lifecycle correction:** the existing foundation has `is_active` only, while the target design requires one canonical `status` (`Active`, `Locked`, `Suspended`, `Deactivated`) plus lockout fields. Do not keep both as independently writable sources of truth. A future forward-only migration must classify any existing target rows before backfilling status; ambiguous rows are blocked for review. No migration is created in this discovery assignment.
 
 ### 2.2 `user_credentials` (new table)
 
 ```sql
 CREATE TABLE user_credentials (
     id                       uuid          NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_account_id          uuid          NOT NULL REFERENCES user_accounts (id) ON DELETE CASCADE,
+    user_account_id          uuid          NOT NULL REFERENCES user_accounts (id) ON DELETE RESTRICT,
     password_hash            varchar(500)  NOT NULL,
-    algorithm                varchar(20)   NOT NULL DEFAULT 'bcrypt_v4',
+    algorithm                varchar(50)   NOT NULL DEFAULT 'aspnet_password_hasher_identity_v3',
     created_at_utc           timestamptz   NOT NULL,
     last_changed_at_utc      timestamptz   NOT NULL,
     must_change_on_next_login boolean       NOT NULL DEFAULT false,
@@ -109,14 +108,14 @@ CREATE TABLE user_credentials (
 ```
 
 > [!CAUTION]
-> `password_hash` stores only the output of a modern KDF (bcrypt with cost ≥ 12 or Argon2id). Plaintext passwords, MD5, SHA-1, and SHA-256 raw hashes MUST NEVER be stored here. The `algorithm` column documents the KDF used to allow future rotation.
+> `password_hash` stores only the output of the pinned official ASP.NET Core `PasswordHasher<TUser>` format. Plaintext passwords, legacy `Employee.pass`, MD5, SHA-1, and raw SHA-256 hashes MUST NEVER be stored here. The `algorithm` column documents the framework format used for controlled rehashing.
 
 ### 2.3 `user_sessions` (new table)
 
 ```sql
 CREATE TABLE user_sessions (
     id                   uuid          NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_account_id      uuid          NOT NULL REFERENCES user_accounts (id) ON DELETE CASCADE,
+    user_account_id      uuid          NOT NULL REFERENCES user_accounts (id) ON DELETE RESTRICT,
     session_token_hash   varchar(500)  NOT NULL,     -- SHA-256 of the opaque cookie value; never store raw token
     workstation_name     varchar(100)              DEFAULT NULL,
     ip_address           varchar(50)               DEFAULT NULL,
@@ -178,7 +177,7 @@ CONSTRAINT chk_permissions_sensitivity CHECK (sensitivity IN ('LOW', 'MEDIUM', '
 ```
 
 > [!NOTE]
-> `permissions.code` follows the pattern `<module>.<resource>.<action>` (e.g. `sales.pos.access`, `inventory.products.edit`, `reports.financial.view`). This format enables wildcard-style checks in `PermissionService` without regex.
+> `permissions.code` follows the pattern `<module>.<resource>.<action>` (e.g. `sales.pos.access`, `products.edit`, `reports.operational.view`). This format enables exact capability checks in the authorization service.
 
 ### 2.6 `role_permissions` (modify existing — add audit columns)
 
@@ -206,14 +205,14 @@ PRIMARY KEY (user_account_id, role_id)
 ```
 
 > [!NOTE]
-> `ON DELETE RESTRICT` on both sides of `user_roles` and `role_permissions` prevents accidental security-history loss through cascade deletes. Deactivation (`is_active = false`) is the lifecycle mechanism; hard delete requires explicit confirmed action.
+> `ON DELETE RESTRICT` on security joins prevents accidental security-history loss through cascade deletes. Account lifecycle uses the canonical status; hard delete is not an operational recovery mechanism.
 
 ### 2.8 `user_permission_overrides` (new table)
 
 ```sql
 CREATE TABLE user_permission_overrides (
     id                   uuid          NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_account_id      uuid          NOT NULL REFERENCES user_accounts (id) ON DELETE CASCADE,
+    user_account_id      uuid          NOT NULL REFERENCES user_accounts (id) ON DELETE RESTRICT,
     permission_id        uuid          NOT NULL REFERENCES permissions (id) ON DELETE RESTRICT,
     is_granted           boolean       NOT NULL,     -- true = explicit grant, false = explicit deny
     reason               varchar(500)              DEFAULT NULL,
@@ -225,7 +224,7 @@ CREATE TABLE user_permission_overrides (
 ```
 
 > [!WARNING]
-> Explicit deny (`is_granted = false`) overrides ALL role-based grants for the same permission code. The `PermissionService` must check overrides FIRST before evaluating role-based permissions.
+> Explicit deny (`is_granted = false`) overrides ALL role-based grants for the same permission code. A direct grant never overrides a direct deny. Role permissions are grants only; role-level deny is not a second authorization mechanism.
 
 ### 2.9 `security_audit_log` (new table)
 
@@ -260,13 +259,13 @@ CREATE INDEX idx_security_audit_event_type  ON security_audit_log (event_type);
 
 ```sql
 CREATE TABLE legacy_identity_staging (
-    legacy_employee_id       decimal(18,0)  NOT NULL PRIMARY KEY,  -- source: Employee.emp_id
+    legacy_employee_id       bigint         NOT NULL PRIMARY KEY,  -- source: Employee.emp_id
     legacy_username_present  boolean        NOT NULL DEFAULT false,  -- was Employee.username populated?
-    legacy_flags             jsonb          NOT NULL DEFAULT '{}',   -- all 196 EMP_CONTROL flag columns as key-value pairs
+    legacy_flags             jsonb          NOT NULL DEFAULT '{}',   -- 196 non-key EMP_CONTROL fields as key-value pairs
     session_count            bigint         NOT NULL DEFAULT 0,      -- COUNT(*) from user_login WHERE u_id = emp_id
     first_session_at         timestamptz              DEFAULT NULL,  -- MIN(start_time) from user_login
     last_session_at          timestamptz              DEFAULT NULL,  -- MAX(start_time) from user_login
-    target_user_account_id   uuid                     DEFAULT NULL REFERENCES user_accounts (id) ON DELETE SET NULL,
+    target_employee_id       uuid                     DEFAULT NULL REFERENCES employees (id) ON DELETE RESTRICT,
     migration_status         varchar(20)    NOT NULL DEFAULT 'PENDING',
     migration_notes          text                     DEFAULT NULL,
 
@@ -323,7 +322,7 @@ backend/src/PharmaCore.Api/Modules/Identity/
 ├── DTOs/
 │   ├── LoginRequest.cs                 -- { Username, Password }
 │   ├── LoginResponse.cs                -- { DisplayName, Permissions[] }
-│   ├── MeResponse.cs                   -- { UserId, Username, DisplayName, Permissions[], LegacyEmployeeId }
+│   ├── MeResponse.cs                   -- { UserId, Username, DisplayName, Status, Permissions[] }
 │   ├── CreateUserRequest.cs
 │   ├── UpdateUserRequest.cs
 │   ├── QueryUsersRequest.cs            -- Paging + filter by active/role
@@ -389,7 +388,7 @@ public interface ICurrentUserContext
     /// Checks whether the user holds the given permission code,
     /// considering role-based grants and per-user overrides (denies take precedence).
     /// Permission codes follow the format: module.resource.action
-    /// Example: "sales.pos.access", "inventory.products.edit"
+    /// Example: "sales.pos.access", "products.edit"
     /// </summary>
     bool HasPermission(string permissionCode);
 
@@ -399,7 +398,6 @@ public interface ICurrentUserContext
     /// Legacy Employee ID for historical attribution (insert_uid / update_uid mapping).
     /// Null for accounts created without a legacy link.
     /// </summary>
-    long? LegacyEmployeeId { get; }
 }
 ```
 
@@ -449,7 +447,7 @@ Incoming Request
 │       revoked_at_utc IS NULL AND                                │
 │       expires_at_utc > NOW()                                    │
 │  4. If session found:                                           │
-│       a. Load UserAccount (is_active = true)                    │
+│       a. Load UserAccount (status = Active)                     │
 │       b. Resolve effective permissions via PermissionService    │
 │       c. Build ClaimsPrincipal with claims:                     │
 │            sub=user_id, name=username, display_name,            │
@@ -546,20 +544,20 @@ Actions:    view | create | edit | delete | access | approve | export | manage
 **Examples:**
 | Code | Description |
 |---|---|
-| `identity.users.manage` | Create/edit/disable user accounts |
-| `identity.roles.manage` | Create/edit roles and assign permissions |
-| `employees.records.view` | View employee list and profiles |
+| `identity.users.create` / `identity.users.disable` / `identity.passwords.reset` | Create, disable, and reset user accounts |
+| `identity.roles.view` / `identity.roles.assign` | View roles and assign/remove roles |
+| `employees.list.view` / `employees.detail.view` | View employee list and profiles |
 | `sales.pos.access` | Access point-of-sale terminal |
-| `sales.invoices.edit` | Edit existing sales invoices |
-| `inventory.products.edit` | Edit product records |
-| `reports.financial.view` | View financial reports |
-| `reports.financial.export` | Export financial report data |
+| `sales.create` / `sales.confirm` | Create and confirm sale documents |
+| `products.edit` | Edit product records |
+| `reports.operational.view` | View operational reports |
+| `reports.export.sensitive` | Export financial or other sensitive report data |
 
 ---
 
 ## Appendix B: Concurrency Strategy
 
-- `user_accounts`, `roles`, `permissions`: use Npgsql `xmin` system column as concurrency token (EF Core `UseXminAsConcurrencyToken()`). No migration required — `xmin` is a PostgreSQL system column.
+- `user_accounts`, `roles`, `permissions`: configure an EF shadow `uint` property as generated-on-add/update and a concurrency token. Npgsql 10.0.2 maps this supported shape to PostgreSQL's internal `xmin`; no physical `xmin` property or migration column is created. Do not call the unavailable `UseXminAsConcurrencyToken()` API.
 - `user_sessions`: no concurrency token needed — `last_seen_at_utc` updates are fire-and-forget (last writer wins is acceptable for activity timestamp).
 - `security_audit_log`: append-only — no updates, no concurrency token.
-- `user_credentials`: single row per user protected by unique constraint. Credential rotation uses a transaction (delete old, insert new).
+- `user_credentials`: single row per user protected by a unique constraint. Credential rotation updates that row in a transaction; previous hashes are not retained.

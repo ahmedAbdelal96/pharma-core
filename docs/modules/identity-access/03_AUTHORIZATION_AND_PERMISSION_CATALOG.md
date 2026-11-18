@@ -1,6 +1,6 @@
 # PharmaCore — Authorization & Permission Catalog
 
-> **Document status:** AUTHORITATIVE
+> **Document status:** REVIEWED DESIGN — PROPOSED CATALOG; OWNER APPROVAL REQUIRED
 > **Version:** 1.0.0
 > **Scope:** Platform-wide — all modules
 > **Maintainer:** Identity & Access module owner
@@ -268,7 +268,7 @@ Each entry:
 | Cash & Financial | 9 |
 | Reports | 6 |
 | Legacy Import | 5 |
-| **TOTAL** | **80** |
+| **TOTAL** | **58** |
 
 ---
 
@@ -280,15 +280,15 @@ A user's effective permission set is computed as follows (in precedence order):
 
 ```
 1. Direct DENY on user    → permission is denied (highest precedence)
-2. Direct GRANT on user   → permission is granted
-3. Role DENY on any role  → permission is denied
-4. Role GRANT on any role → permission is granted
-5. No entry               → permission is denied (default-deny)
+2. Direct GRANT on user   → permission is granted, unless a direct DENY exists
+3. Role GRANT on any role → permission is granted
+4. No entry               → permission is denied (default-deny)
 ```
 
 This means:
 - **Role permissions** are templates that expand the user's base set.
-- **Direct grants/denials** override role-derived permissions in both directions.
+- The canonical `role_permissions` join contains grants only; role-level DENY is not a supported second mechanism.
+- A direct GRANT never overrides a direct DENY. There is no role-level DENY for it to override. This keeps default-deny and privilege escalation deterministic.
 - The effective set is computed at **request time** (or cached at session start with a short TTL).
 
 ### 6.2 Privilege Escalation Prevention
@@ -315,8 +315,8 @@ This rule applies to both role assignment and direct permission assignment:
 
 | Phase | Scope | Description |
 |-------|-------|-------------|
-| Phase 1 (current) | **Global** | No store/branch scope. All permissions apply system-wide. |
-| Phase 2 (designed, not built) | **store_id** | Permissions may carry an optional `store_id` to restrict to a specific branch. The data model column `scope_store_id BIGINT NULL` is reserved in the `user_permissions` table schema. |
+| Discovery baseline | **Explicit store scope in contracts** | The legacy restore contains two Stores rows. Store-bound read/write operations must carry an authorized store scope; no global permission may silently expose every store. |
+| Initial operation | **Owner decision required** | If only one store is operational, it may be the only assigned scope, but the authorization model must remain compatible with a second store from day one. |
 
 ---
 
@@ -337,7 +337,7 @@ Adding a new permission requires:
 
 ## 8. Legacy Flag Isolation Reminder
 
-The legacy `EMP_CONTROL` table contains 196 opaque char(1) flags (groups A, B, C, D, E, F, G, H, I, J) plus 2 char(10) outlier columns (f26, f27). These are **archived only** in `legacy_control_flags JSONB` on the `legacy_identity_evidence` staging table.
+The legacy `EMP_CONTROL` table contains 196 non-key columns: 194 `char(1)` columns plus the `char(10)` outliers `f26` and `f27`. These are **archived only** in `legacy_control_flags JSONB` on the `legacy_identity_evidence` staging table.
 
 No mapping from any EMP_CONTROL flag to any permission code in this catalog is performed without:
 - A documented investigation of what the flag controls

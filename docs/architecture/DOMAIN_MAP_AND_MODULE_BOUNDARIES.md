@@ -79,3 +79,7 @@ CashFinancial is a focused pharmacy cash/subledger boundary until the owner appr
 ## Reports/Analytics boundary — 2026-11-18
 
 Reports owns cross-domain query/read contracts, metric definitions, provenance/freshness, authorized exports, and reconciliation views. It has no independent business fact source and cannot write Sales, Purchases, Inventory, Customer, Employee, or CashFinancial truth. It consumes only public contracts from those owners and must keep legacy evidence, new posted facts, and reconciled continuity visibly separate. The evidence package is [`reports-analytics/README.md`](../modules/reports-analytics/README.md); implementation remains blocked pending owner approval.
+
+## Identity/Employees correction — 2026-11-18
+
+The current code and EF mapping establish `employees.user_account_id` as the only current Employee–UserAccount relationship: optional, unique when present, and `ON DELETE SET NULL`. Employees is not an authentication module, and Identity is not an HR module. Legacy `Employee.pass` is excluded; `user_login` is historical audit; `EMP_CONTROL` is archived evidence with no automatic grants. The Employees deep-discovery package is [`../modules/employees/README.md`](../modules/employees/README.md), and implementation is blocked pending owner decisions.

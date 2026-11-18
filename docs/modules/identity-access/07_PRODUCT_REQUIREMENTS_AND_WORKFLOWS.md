@@ -1,6 +1,6 @@
 # 07 — Identity & Access: Product Requirements & Security Workflows
 
-**Document status:** DRAFT — Authoritative Identity Deep Study
+**Document status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Owner:** Principal Identity & Product Architecture
 **Date:** 2026-11-18
 **Applies to:** PharmaCore Platform, System Settings, Employees, Sales/POS, Inventory, Purchases, Cash/Financial, Reports
@@ -55,9 +55,9 @@ The product philosophy enforces four immutable principles:
 * **I want to** initialize the first administrative user via a dedicated CLI command on the server,
 * **So that** the system is secured immediately without exposing an unauthenticated setup endpoint on the network.
 * **Acceptance Criteria:**
-  1. Bootstrap is executed exclusively via CLI: `dotnet PharmaCore.Api.dll --seed-admin --username <name>`.
-  2. The command strictly checks if `user_accounts` contains zero rows. If any user exists, it aborts with: `"النظام مهيأ بالفعل. استخدم واجهة إدارة المستخدمين."`
-  3. Generates a cryptographically random 12-character alphanumeric password and prints it once to the server console.
+  1. First-install provisioning is an authenticated, out-of-band server operation protected by an advisory lock, serializable transaction, and installation marker; it is not an anonymous HTTP setup endpoint.
+  2. A populated database, including a restored database, fails closed. Recovery never deletes identities, credentials, sessions, role assignments, or audit history.
+  3. Any temporary secret is generated and disclosed only through an approved operator handoff after the transaction commits; it is never placed in logs, arguments, or process-manager output.
   4. Assigns the user the built-in system role `OWNER`.
   5. Sets `must_change_on_next_login = true`.
   6. Logs the bootstrap action to `security_audit_log` (`event_type: BOOTSTRAP_ADMIN_CREATED`). Password text is NEVER stored in log files.
@@ -72,7 +72,7 @@ The product philosophy enforces four immutable principles:
   1. User must provide their current valid password to authorize the change.
   2. New password must meet complexity rules: minimum 8 characters, at least one letter and one number.
   3. New password cannot be identical to the current password.
-  4. On successful update, `user_credentials.password_hash` is updated with a fresh BCrypt hash (work factor 12).
+  4. On successful update, `user_credentials.password_hash` is replaced with a fresh official ASP.NET Core PasswordHasher hash using the approved configuration.
   5. All *other* active sessions for this user across all workstations are immediately revoked in `user_sessions`. The current session remains valid.
   6. An audit record (`PASSWORD_CHANGED`) is logged.
 
@@ -110,7 +110,7 @@ The product philosophy enforces four immutable principles:
 * **I want to** disable a user account when an employee leaves or is suspended,
 * **So that** they can no longer access system data or perform any pharmacy transactions.
 * **Acceptance Criteria:**
-  1. Setting `is_active = false` immediately marks all active rows in `user_sessions` for this user as `is_revoked = true` with `revocation_reason = "ACCOUNT_DISABLED"`.
+  1. Setting the approved account lifecycle status to `Suspended` or `Deactivated` immediately marks all active rows in `user_sessions` as revoked with an auditable reason.
   2. Any subsequent HTTP request with an existing session cookie from that user fails with `401 Unauthorized`.
   3. **Last Owner Protection:** The system strictly rejects disabling or deleting the last active account holding the `OWNER` role with error: `"لا يمكن تعطيل حساب المالك الوحيد النشط في النظام."`
   4. Disabling a user account NEVER modifies, deletes, or anonymizes historical transactions, receipts, or audit records associated with that user ID.

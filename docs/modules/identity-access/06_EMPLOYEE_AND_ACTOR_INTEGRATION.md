@@ -1,6 +1,6 @@
 # 06 — Employee & Actor Integration: Identity ↔ Employees Boundary
 
-**Document status:** DRAFT — Identity Deep Study
+**Document status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Authors:** product-ux agent
 **Date:** 2026-11-18
 **Applies to:** PharmaCore Identity Module + Employees Module
@@ -31,14 +31,14 @@ This document defines the ownership boundary between the **Identity module** and
 
 | Concern | Entity / Field |
 |---|---|
-| Login credential holder | `user_accounts` (id, username, display_name, status, must_change_on_next_login) |
-| Credential storage | `user_credentials` (password_hash, algorithm, salt, changed_at) |
+| Login credential holder | `user_accounts` (id, username, display_name, status) |
+| Credential storage | `user_credentials` (password_hash, algorithm, change flag, changed_at) |
 | Authentication decisions | login attempt validation, lockout policy enforcement |
 | Sessions | `user_sessions` (id, user_account_id, token_hash, workstation, created_at, last_seen_at, revoked_at) |
 | Roles | `roles` (system/custom) |
 | Permission assignments | `user_role_assignments`, `role_permissions` |
 | Authorization decisions | permission resolution, privilege escalation checks |
-| Legacy traceability | `legacy_employee_id` (varchar 20, nullable) on user_accounts |
+| Legacy traceability | Preserved on the Employees/LegacyImport mapping (`legacy_employee_id` `bigint`); it is not a UserAccount column |
 
 ### 2.3 What Employees Module May NOT Read
 
@@ -56,7 +56,7 @@ The Employees module **must never** directly query or join to:
 
 ```
 employees.user_account_id  ──nullable FK──▶  user_accounts.id
-user_accounts.legacy_employee_id  ──nullable──▶  (legacy emp_id, traceability only)
+legacy_import.employee_mapping.legacy_employee_id  ──mapping evidence──▶  employees.legacy_employee_id
 ```
 
 ### Direction
@@ -84,7 +84,7 @@ public record UserAccountSummary(
     Guid Id,
     string Username,
     string DisplayName,
-    bool IsActive
+    string Status // Active | Locked | Suspended | Deactivated
 );
 
 Task<UserAccountSummary?> GetUserAccountSummaryAsync(Guid userAccountId);
@@ -92,7 +92,7 @@ Task<UserAccountSummary?> GetUserAccountSummaryAsync(Guid userAccountId);
 
 - Registered via Identity's `DependencyInjection.cs`.
 - Employees module depends on `IIdentityPublicReadService`, not on any Identity internal service or DbSet.
-- Returns only: `id`, `username`, `display_name`, `is_active`.
+- Returns only: `id`, `username`, `display_name`, canonical `status`.
 - **Never returns:** password hash, session token, permission list, role assignments.
 
 ---
@@ -119,7 +119,6 @@ employees.user_account_id = NULL
 ```
 user_accounts.id = "a1b2..."
 user_accounts.username = "it_admin"
-user_accounts.legacy_employee_id = NULL
 ```
 
 - Exists for technical administrators, IT accounts, automated service accounts.
@@ -129,7 +128,7 @@ user_accounts.legacy_employee_id = NULL
 
 ---
 
-### Scenario 3 — Employee Retirement → UserAccount Disabled
+### Scenario 3 — Employee Retirement → UserAccount Suspended
 
 ```
 Trigger: Employees module marks employees.status = 'retired'
@@ -138,7 +137,7 @@ Trigger: Employees module marks employees.status = 'retired'
 Required outcome:
 1. Employees module raises domain event EmployeeRetired { EmployeeId, UserId? }
    (if user_account_id is not null)
-2. Identity module handles event → sets user_accounts.status = 'disabled'
+2. Employees calls the approved Identity lifecycle contract → sets the linked account status to 'Suspended'
 3. Identity module revokes all active sessions for that account
 4. Identity module writes audit log: "account disabled — employee retirement"
 5. Historical transaction records referencing this user_account.id are PRESERVED
@@ -150,12 +149,12 @@ Required outcome:
 
 ---
 
-### Scenario 4 — UserAccount Disabled → Employee Record Unaffected
+### Scenario 4 — UserAccount Suspended → Employee Record Unaffected
 
 ```
-Admin disables user_accounts.id = "a1b2..." via Identity admin UI.
+Admin suspends user_accounts.id = "a1b2..." via Identity admin UI.
 Result:
-  - user_accounts.status = 'disabled'
+  - user_accounts.status = 'Suspended'
   - All sessions revoked
   - employees.id = 7 record: UNCHANGED
   - employees.employment_status still 'active' (HR data independent)
@@ -170,13 +169,13 @@ HR and payroll operations continue unaffected. Only system login is blocked.
 
 ```
 Employee previously had: employees.user_account_id = "old-uuid"
-  → user_accounts{old-uuid}.status = 'disabled' (from retirement)
+  → user_accounts{old-uuid}.status = 'Suspended' (from retirement)
 
 Re-hire process:
 1. Employees module: departure_date cleared, status = 'active'
 2. Admin creates NEW UserAccount via Identity admin UI
 3. Employees module: user_account_id updated to new UUID
-4. OLD user_account preserved in user_accounts with status = 'disabled' (audit trail)
+4. OLD user_account preserved in user_accounts with status = 'Suspended' or 'Deactivated' according to the approved closure decision (audit trail)
 5. OLD user_account NOT reactivated — ever
 ```
 
@@ -235,7 +234,7 @@ updated_by_user_id  UUID  NOT NULL  REFERENCES user_accounts(id)
 | Actor UUID is NEVER nulled after account disable | FK ON DELETE RESTRICT |
 | Actor UUID is NEVER replaced with a sentinel ("deleted", "unknown") | Application-level invariant |
 | Actor UUID is NEVER removed from historical records | No cascade delete; migrations must not null these |
-| Disabled account's UUID still resolves for display | `IIdentityPublicReadService` returns `IsActive=false` + `DisplayName` |
+| Suspended/deactivated account's UUID still resolves for display | `IIdentityPublicReadService` returns canonical `Status` + `DisplayName` |
 
 ### 6.4 Display Resolution for Disabled Accounts
 
@@ -250,21 +249,22 @@ Do NOT display: "مستخدم محذوف" or "غير معروف" — the account
 
 ---
 
-## 7. Event Contract (Employees → Identity)
+## 7. Lifecycle Contract (Employees → Identity)
 
-The Employees module communicates lifecycle events to the Identity module. In PharmaCore's initial architecture (single-process), this is a simple domain event raised within the same request pipeline.
+The Employees module invokes a narrow in-process lifecycle contract owned by Identity. No queue, broker, or speculative event infrastructure is required for this boundary.
 
 ```csharp
-// Raised by Employees module:
-public record EmployeeStatusChangedEvent(
-    int EmployeeId,
+// Invoked by Employees module after an authorized lifecycle change:
+public record EmployeeStatusChangedContract(
+    Guid EmployeeId,
+    long? LegacyEmployeeId,
     Guid? LinkedUserAccountId,
     EmployeeStatusChange Change  // Retired | Suspended | Reactivated
 );
 
 // Handled by Identity module:
 // If Change == Retired || Change == Suspended:
-//   → disable user_account (if linked)
+//   → set linked user_account status to Suspended/Deactivated (if linked)
 //   → revoke all sessions
 //   → write audit log
 // If Change == Reactivated:

@@ -1,6 +1,6 @@
 # 10 — Identity & Access: Legacy Migration, Attribution & Reconciliation Strategy
 
-**Document status:** DRAFT — Authoritative Identity Deep Study
+**Document status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
 **Owner:** Senior PostgreSQL Architect & Legacy SQL Server Analyst
 **Date:** 2026-11-18
 **Applies to:** PharmaCore Identity Module, Employees Module, LegacyImport Staging, Sales, Purchases, Inventory, CashFinancial
@@ -13,7 +13,7 @@ The modernization of the existing pharmacy management system requires handling h
 
 1. **Zero Credential Reuse (Absolute Rule):** Passwords stored in legacy `Employee.pass` (varchar 50) are **never exported, converted, or reused**. Every active user in PharmaCore must be provisioned with a fresh credential via the secure out-of-band bootstrap or administrative enrollment process with `must_change_on_next_login = true`.
 2. **`user_login` is Historical Audit, Not an Account Store:** The 2,065 rows in `user_login` represent historical workstation login sessions from past years. They do NOT represent active users, passwords, or current sessions. They migrate into a read-only historical staging table (`legacy_login_sessions`).
-3. **No Automatic Authority from `EMP_CONTROL`:** The 196 opaque single-character flag columns in `EMP_CONTROL` (columns A through G31) are preserved verbatim in JSONB staging as historical evidence. **Zero permissions in PharmaCore are granted based on these flags** without documented, line-by-line owner approval.
+3. **No Automatic Authority from `EMP_CONTROL`:** `EMP_CONTROL` has 197 columns: one key, 194 non-key `char(1)` flags, and two non-key `char(10)` outliers (`f26`, `f27`). The raw values are preserved in staging as historical evidence. **Zero permissions in PharmaCore are granted based on these fields** without documented, line-by-line owner approval.
 4. **Permanent Transaction Attribution:** When sales invoices, purchase orders, inventory counts, or cash receipts reference legacy actor IDs (`insert_uid`, `update_uid`, `emp_id`), those historical relationships must resolve cleanly to a preserved `legacy_employee_id` so that audit integrity is never compromised.
 5. **Separation of HR Identity from Application Account:** The 5 legacy employee records represent staff members (human beings). Application login accounts (`user_accounts`) are created separately and linked via foreign keys.
 
@@ -26,7 +26,7 @@ Exact verified source counts from the isolated read-only restore (`PharmaCoreLeg
 | Legacy Table | Exact Row Count | Primary Key | Key Columns Analyzed | Semantic Classification |
 |---|---|---|---|---|
 | `Employee` | 5 | `emp_id` (decimal identity) | `emp_name_ar`, `emp_code`, `job_id`, `active`, `username`, `pass`, inline flags | Staff master data + embedded credentials & inline permissions |
-| `EMP_CONTROL` | 5 | `emp_id` (decimal) | `emp_id`, 196 flag columns (`A` through `G31`) | Legacy permission-like control flags (opaque) |
+| `EMP_CONTROL` | 5 | `emp_id` (decimal) | `emp_id`, 196 non-key columns: 194 `char(1)` plus `f26`/`f27` `char(10)` | Legacy permission-like control flags (opaque) |
 | `user_login` | 2,065 | `lu_id` (decimal identity) | `u_id`, `start_time`, `end_time`, `compu_name` | Historical workstation login/logout audit trail |
 | `Jobs` | 8 | `job_id` (decimal identity) | `job_id`, `job_name_ar` | Organizational job classifications (HR) |
 | Transaction Tables | > 100,000 | Various | `insert_uid`, `update_uid`, `insert_date` | Historical actor stamps across operations |
@@ -56,7 +56,7 @@ Exact verified source counts from the isolated read-only restore (`PharmaCoreLeg
 flowchart TD
     subgraph S1["Phase 1: Raw Staging Import (LegacyImport Module)"]
         L_EMP["Legacy Employee (5 rows)"] --> S_EMP["legacy_employee_staging"]
-        L_CTRL["Legacy EMP_CONTROL (5 rows, 196 flags)"] --> S_FLAGS["JSONB Serialization (legacy_control_flags)"]
+        L_CTRL["Legacy EMP_CONTROL (5 rows, 196 non-key fields)"] --> S_FLAGS["JSONB Serialization (legacy_control_flags)"]
         L_LOG["Legacy user_login (2,065 rows)"] --> S_LOG["legacy_login_sessions (Read-Only Audit)"]
         L_JOBS["Legacy Jobs (8 rows)"] --> S_JOBS["legacy_jobs_staging"]
     end
@@ -64,12 +64,12 @@ flowchart TD
     subgraph S2["Phase 2: Administrative Review & Account Provisioning"]
         S_EMP --> REV["Admin Review & Matching Screen"]
         REV -->|1:1 Create| T_ACC["user_accounts (Target)"]
-        REV -->|Generate Temp Secret| T_CRED["user_credentials (BCrypt v4)"]
+        REV -->|Generate Temp Secret| T_CRED["user_credentials (official PasswordHasher)"]
         REV -->|Assign System Role| T_ROLE["user_roles (Target)"]
     end
 
     subgraph S3["Phase 3: Flag Review (Gated on Owner Approval)"]
-        S_FLAGS -.->|Blocked pending D-01..D-11| DEC["Owner Mapping Decision"]
+        S_FLAGS -.->|Blocked pending owner mapping decision| DEC["Owner Mapping Decision"]
         DEC -.->|Explicit Approval Only| T_OVR["user_permission_overrides"]
     end
 
@@ -89,7 +89,7 @@ flowchart TD
 ```sql
 CREATE TABLE legacy_import.legacy_login_sessions (
     legacy_lu_id decimal(18,0) PRIMARY KEY,
-    legacy_employee_id decimal(18,0) NULL,
+    legacy_employee_id bigint NULL,
     start_time timestamptz NULL,
     end_time timestamptz NULL,
     workstation_name varchar(100) NULL,
@@ -103,13 +103,14 @@ CREATE INDEX idx_legacy_login_emp ON legacy_import.legacy_login_sessions(legacy_
 #### Table: `legacy_identity_staging`
 ```sql
 CREATE TABLE legacy_import.legacy_identity_staging (
-    legacy_emp_id decimal(18,0) PRIMARY KEY,
+    legacy_emp_id bigint PRIMARY KEY,
     emp_code varchar(20) NULL,
     name_ar varchar(100) NOT NULL,
     name_en varchar(100) NULL,
     username varchar(50) NULL, -- Excluded pass column!
     legacy_job_id decimal(18,0) NULL,
-    is_active_legacy boolean NOT NULL,
+    legacy_active char(1) NULL,
+    legacy_deleted char(1) NULL,
     control_flags jsonb NOT NULL DEFAULT '{}'::jsonb,
     target_user_account_id uuid NULL,
     target_employee_id uuid NULL,
@@ -130,7 +131,8 @@ SELECT
     e.emp_name_ar,
     e.emp_name_en,
     e.job_id,
-    CASE WHEN e.active = '1' THEN 1 ELSE 0 END AS is_active_legacy,
+    e.active AS legacy_active,
+    e.deleted AS legacy_deleted,
     e.username, -- Imported as candidate username only
     -- NO 'pass' SELECTED HERE
     e.mobile,
@@ -165,13 +167,13 @@ Because there are only **5 employee rows** in the legacy system, provisioning is
 
 1. **Review & Disambiguation:**
    - The pharmacy owner or administrator inspects the 5 staged records in the Legacy Import UI.
-   - For each active employee who requires software access, the administrator confirms or updates their proposed `username` (normalized lowercase).
+   - For each employee selected for software access, the administrator confirms or updates their proposed `username` (normalized lowercase) and explicitly resolves the raw lifecycle values.
 2. **Account Creation:**
-   - An entry is inserted into `user_accounts` with `legacy_employee_id = staged.emp_id`.
-   - A corresponding `Employee` entity is created in the Employees module with `legacy_employee_id = staged.emp_id` and linked via `user_account_id`.
+   - A corresponding `Employee` entity is created in the Employees module with `legacy_employee_id = staged.emp_id`.
+   - If the owner selects the employee for access, a `UserAccount` is created separately and the Employee row is linked via `user_account_id`.
 3. **Credential Enrollment:**
    - A random temporary password (12 characters, alphanumeric) is generated.
-   - Hashed using BCrypt (work factor 12) and stored in `user_credentials`.
+   - Hashed with the official ASP.NET Core `PasswordHasher<TUser>` using the owner-approved configuration and stored in `user_credentials`.
    - `must_change_on_next_login` is set to `true`.
    - Printed/displayed once to the administrator to hand over directly.
 4. **Role Assignment:**
@@ -203,8 +205,8 @@ SELECT
         ELSE 'HISTORICAL_REFERENCE_ONLY'
     END AS resolution_status
 FROM legacy_import.legacy_identity_staging e
-LEFT JOIN public.user_accounts u ON u.legacy_employee_id = e.emp_id
-LEFT JOIN public.employees emp ON emp.legacy_employee_id = e.emp_id;
+LEFT JOIN public.employees emp ON emp.legacy_employee_id = e.emp_id
+LEFT JOIN public.user_accounts u ON u.id = emp.user_account_id;
 ```
 
 When importing historical sales or cash receipts:
