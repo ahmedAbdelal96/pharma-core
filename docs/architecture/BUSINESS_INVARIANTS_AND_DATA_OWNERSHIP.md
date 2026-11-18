@@ -75,3 +75,12 @@
 - Customers owns identity, lifecycle, privacy-safe search, and approved eligibility policy. CashFinancial owns balances, credit effects, payments, refunds, and ledger reconciliation. Customers never keeps a second editable balance.
 - `customer_current_money`, `customer_max_money`, `customer_start_money`, `Gedo_customers.total`, and `Gedo_Financial.gf_value` remain raw financial evidence until CashFinancial verifies type, direction, timing, and reconciliation. Names are not semantics.
 - Duplicate signals are review candidates only. No name, phone, mobile, address, or code-based automatic merge is allowed; historical source mappings and snapshots survive an approved merge.
+
+## CashFinancial evidence guardrails — 2026-11-18
+
+- `Gedo_Financial=25,866` is the exact current-restore count; the older 25,877 metadata value remains a documented discrepancy, not a migration total.
+- `Gedo_Financial.gf_id` is unique, but 254 of 25,855 distinct matched financial IDs are referenced by more than one profiled source family; all three purchase-return references overlap the Sales family. A global financial-ID ownership assumption is forbidden.
+- `gf_gedo_type`, `gf_from_type`, `gf_to_type`, and `gf_form_type` are raw undecoded buckets. Numeric endpoint overlap with Customer/Vendor is not a party or debt relationship.
+- Positive `gf_value`, `Customer.customer_current_money`, `Vendor.vendor_current_money`, `Gedo_customers.total`, and `Gedo_Vendors.total` remain evidence snapshots until direction, timing, and reconciliation are approved.
+- CashFinancial owns approved payment, refund, cash movement, balance effect, reversal, and reconciliation status. Sales/Purchases own commercial documents; Customers/Vendors own identity/eligibility; Reports consumes reconciled facts.
+- No opening balance may combine ambiguous historical movements with a snapshot. Choose one approved baseline path per scope and preserve rejected/deferred evidence.

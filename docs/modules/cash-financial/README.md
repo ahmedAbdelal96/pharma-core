@@ -1,41 +1,48 @@
-# Cash and Financial Module Brief
+# CashFinancial — Financial Operations Study
 
-**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-18
-**Owner:** Cash/Financial
-**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+| Field | Value |
+|---|---|
+| Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
+| Evidence date | 2026-11-18 |
+| Owner | CashFinancial |
+| Evidence source | `PharmaCoreLegacyAnalysis_20261117`, isolated LocalDB, `READ_ONLY=True` |
+| Profiler | [`scripts/profile-legacy-cash-financial.sql`](../../../scripts/profile-legacy-cash-financial.sql) |
+| Authority | Legacy inventory, exact aggregate profile, approved architecture contract, owner decisions |
 
-## Purpose and scope
+## Purpose
 
-Own cash movements, payment/tender records, shifts, accounts, receivables/payables, and financial reconciliation only after accounting semantics are verified. It is not a place to infer totals from unrelated legacy tables.
+This package reconstructs the legacy financial evidence and defines a practical, pharmacy-focused CashFinancial design for owner review. It does not implement financial tables, APIs, postings, payments, imports, or screens. Legacy values are classified as `VERIFIED`, `INFERRED`, `UNKNOWN`, or `PROPOSED`; a source-row match is never treated as an accounting codebook.
 
-## Legacy evidence
+## Study map
 
-- Exact verified source evidence for this restore is `Gedo_Financial=25,866` (the inventory metadata count `25,877` is stale by 11), `Account_Tree=114`, `Cash_depots=5`, `Checks=0`, and `Cash_disk_close=0`. The inventory contains no exact tables named `Account_types`, `Shift`, `Shift_details`, `Safe`, `Safes_transactions`, or `Payments`; do not carry those names/counts into product design without a separately verified schema version.
-- Customer-linked structures are `Gedo_customers=78`, `Gedo_installment=0`, `installment=0`, `installment_state=0`, and `Tuning_accounts=0`. Their names and columns are evidence only; no debt, installment, payment, or ledger meaning is approved.
-- Financial source names and relationships do not by themselves establish journal meaning or double-entry semantics.
-- Purchase/sale headers contain commercial totals but their accounting effect requires explicit mapping and reconciliation.
-- Suppliers/Purchases profiling found `Gedo_Vendors.gf_id` matches only 232/833 rows and `Purchase_header.gf_id` matches only 1/811 rows. `gf_gedo_type`, `gf_from_type`, and `gf_to_type` are low-cardinality raw values without a verified codebook; they remain UNKNOWN, not payable/payment semantics.
-- Sales/POS profiling found all 24,656 `Sales_header.gf_id` values present, with 24,616 matching `Gedo_Financial`; the source `gf_*_type` buckets remain undecoded. Network money is zero across the observed sales population, `money_change` has an extreme outlier, and several cash/total values are zero or negative. These are reconciliation findings, not payment/tender semantics.
+1. [`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md) — restore provenance, exact counts, schema scope, and safe profiling boundary.
+2. [`02_FINANCIAL_SOURCE_INTERPRETATION.md`](02_FINANCIAL_SOURCE_INTERPRETATION.md) — `Gedo_Financial` fields, type combinations, chronology, and candidate document links.
+3. [`03_ACCOUNT_CASH_CUSTOMER_SUPPLIER_RELATIONSHIPS.md`](03_ACCOUNT_CASH_CUSTOMER_SUPPLIER_RELATIONSHIPS.md) — account tree, cash depots, banks, customer/supplier history, and zero-row structures.
+4. [`04_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md`](04_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) — minimum pharmacy financial workflows and scope alternatives.
+5. [`05_PAYMENTS_REFUNDS_SHIFTS_POSTING.md`](05_PAYMENTS_REFUNDS_SHIFTS_POSTING.md) — tender, refund, cashier-session, and posting consistency design.
+6. [`06_DOMAIN_MODEL_SOURCE_OF_TRUTH_INVARIANTS.md`](06_DOMAIN_MODEL_SOURCE_OF_TRUTH_INVARIANTS.md) — target ownership, lifecycle, and financial invariants without implementation.
+7. [`07_UX_ARCHITECTURE.md`](07_UX_ARCHITECTURE.md) — Arabic RTL navigation, states, permissions, and reconciliation-safe UX.
+8. [`08_BACKEND_POSTGRESQL_CONTRACTS.md`](08_BACKEND_POSTGRESQL_CONTRACTS.md) — future module boundaries, PostgreSQL principles, and cross-module contracts.
+9. [`09_MIGRATION_RECONCILIATION_AND_OPENING_BALANCES.md`](09_MIGRATION_RECONCILIATION_AND_OPENING_BALANCES.md) — deterministic staging, opening-balance policy, and reconciliation gates.
+10. [`10_RISKS_DECISIONS_AND_ACCEPTANCE.md`](10_RISKS_DECISIONS_AND_ACCEPTANCE.md) — unresolved owner decisions, review checklist, and readiness verdict.
 
-## Actors and workflows
+## Verified baseline
 
-Cashiers open/close الوردية, record tender and refunds, and reconcile the drawer. Authorized finance users review balances and adjustments. Posting must be source-document driven and reversible with a reason.
+- `Gedo_Financial` has **25,866 exact rows**; the older metadata inventory says 25,877 and is stale by 11.
+- `Gedo_Financial.gf_id` is non-null and unique for all 25,866 rows. `gf_value` is non-null, positive, and non-zero for all rows; this does not prove receipt, payment, debit, credit, or journal meaning.
+- Raw type combinations are concentrated but undecoded: the dominant combination is `gf_gedo_type=7`, `gf_from_type=10`, `gf_to_type=1`, `gf_form_type=11` with 24,616 rows; the Sales header references align to that combination, but the labels remain unknown.
+- Sales references: 24,616/24,656 `Sales_header.gf_id` values match; 40 headers have zero references. Purchase references: 1/811 `Purchase_header.gf_id` matches. All 1,183 sales-return and 3 purchase-return header references match, but 3 purchase-return financial IDs overlap Sales references.
+- Candidate reference families are not disjoint: 25,855 distinct matched financial IDs were referenced by the profiled source families, 254 by more than one family, and all 3 purchase-return IDs overlapped Sales references. This requires source-aware reconciliation and forbids automatic posting from joins.
+- Customer history links: 78/78 `Gedo_customers` rows match both Customer and financial text references. Supplier history links: 833/833 match Vendor, but only 222/833 match a financial text reference.
+- `Account_Tree` has 114 rows and every non-zero `account_major` candidate matches an account ID; hierarchy usage and accounting classification remain unverified. `Cash_depots` has 5 rows, all with a bank reference that did not match the 2-row `Co_bank` table.
+- `Cash_disk_close`, `Checks`, `Tuning_accounts`, `Gedo_employee`, `Gedo_installment`, `installment`, `installment_state`, and `Employee_cash_advance` are empty in this restore; `Tuning_accounts_reason` has 6 reason rows. No exact `Shift`, `Safe`, `Payments`, or `Safes_transactions` table is established.
 
-## Ownership and consumers
+## Ownership rule
 
-Cash/Financial owns cash events and approved financial records. Sales/Purchases emit business-document effects; Customers/Suppliers may expose balances only through an approved read contract; Reports consumes reconciled facts. No module may silently overwrite a posted financial event or infer one from a money column, `gf_id`, or supplier-history row.
+CashFinancial is the future authority for approved payment effects, customer/supplier receivable or payable effects, cash movements, reconciliation state, and reversals. Sales and Purchases own commercial documents and immutable source snapshots. Customers and Suppliers expose identity and eligibility/read contracts; they do not maintain independently editable live balances. Reports consumes reconciled facts and must show provenance and status.
 
-## Migration and reconciliation
+## Safety boundary
 
-Preserve source identifiers, dates, amounts, currencies, references, account codes, and raw status/type values. Load only after classifying whether each row is a cash event, balance, journal, or report snapshot. Reconcile by document, shift, account, and period; surface unexplained residuals.
+No legacy row is promoted to a payment, receivable, payable, cash movement, journal entry, opening balance, or shift close until its source identity, type classification, direction, document relationship, amount/date policy, and reconciliation result are approved. The original backup was not modified, and no raw financial record, account number, cheque number, contact value, credential, or connection string belongs in this repository.
 
-## Risks and open decisions
-
-Resolve accounting scope, chart-of-accounts authority, payment/tender taxonomy, shift closure, currency/rounding, returns/refunds, and whether legacy financial rows are authoritative or derived.
-
-**Readiness:** NOT READY — accounting semantics and source-version scope are explicitly unverified.
-
-## Sales/POS boundary correction — 2026-11-18
-
-Sales owns the commercial document and immutable money snapshots; CashFinancial owns tender, drawer, refund, and ledger meaning. No sale total, `bill_cash`, `money_change`, `network_money`, or `gf_id` may be converted into a posted payment until the payment taxonomy, rounding, split/credit behavior, shift scope, and reconciliation formula are approved.
+Implementation remains blocked pending the owner decisions listed in [`10_RISKS_DECISIONS_AND_ACCEPTANCE.md`](10_RISKS_DECISIONS_AND_ACCEPTANCE.md).

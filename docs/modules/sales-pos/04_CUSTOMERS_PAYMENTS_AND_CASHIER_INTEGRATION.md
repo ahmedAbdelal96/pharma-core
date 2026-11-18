@@ -36,6 +36,10 @@ All exact sale headers have cashier and insert actor candidate matches to Employ
 
 The source has zero `Cash_disk_close` rows and no verified `Shift`, `Safe`, `Payments`, or `CashierSessions` table in the inventory. Shift/desk closing is therefore a future CashFinancial/operations decision, not a legacy fact.
 
+The CashFinancial profile adds that `network_money` is zero across all 24,656 exact Sales headers; `bill_cash` is positive in 24,062, negative in 3, and zero in 591; and `money_change` is positive in 24,616 with an extreme maximum of 6,224,000,396,145.00. No tested change formula reconciles universally. These values remain historical snapshots and must not become tender or change semantics without owner approval.
+
+The same profile found 24,616 matched Sales financial references, 1,183 matched Sales-return references, and 3 purchase-return references sharing the Sales financial-reference family. Sales must send a typed, idempotent payment/refund intent to CashFinancial; a matching `gf_id` is not a permission to post.
+
 ## Contracts
 
 - Customers → Sales: resolve customer identity, walk-in policy, credit/contract eligibility, and privacy-safe display data.

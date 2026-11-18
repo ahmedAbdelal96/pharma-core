@@ -24,7 +24,53 @@ function Get-SourceFiles([string]$Path) {
         return @()
     }
 
-    return @(Get-ChildItem -LiteralPath $Path -Recurse -File | Where-Object { $_.Extension -in '.cs', '.ts', '.tsx', '.js', '.jsx' })
+    $files = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+    foreach ($filePath in [System.IO.Directory]::EnumerateFiles($Path, '*', [System.IO.SearchOption]::AllDirectories)) {
+        $file = [System.IO.FileInfo]::new($filePath)
+        if ($file.Extension -in '.cs', '.ts', '.tsx', '.js', '.jsx') {
+            $files.Add($file)
+        }
+    }
+
+    return $files.ToArray()
+}
+
+function Get-RepositoryFiles([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        return @()
+    }
+
+    # Do not walk Git internals, build output, or dependency trees. The scan still
+    # includes source locations and the approved docs/old_database directory,
+    # including untracked files, so the legacy-artifact gate remains effective.
+    $excludedDirectoryNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in '.git', 'bin', 'obj', 'node_modules') {
+        [void]$excludedDirectoryNames.Add($name)
+    }
+
+    $files = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+    $pending = [System.Collections.Generic.Queue[string]]::new()
+    $pending.Enqueue([System.IO.Path]::GetFullPath($Path))
+
+    while ($pending.Count -gt 0) {
+        $current = $pending.Dequeue()
+
+        foreach ($filePath in [System.IO.Directory]::EnumerateFiles($current)) {
+            $files.Add([System.IO.FileInfo]::new($filePath))
+        }
+
+        foreach ($directoryPath in [System.IO.Directory]::EnumerateDirectories($current)) {
+            $directory = [System.IO.DirectoryInfo]::new($directoryPath)
+            if ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                continue
+            }
+            if (-not $excludedDirectoryNames.Contains($directory.Name)) {
+                $pending.Enqueue($directory.FullName)
+            }
+        }
+    }
+
+    return $files.ToArray()
 }
 
 function Assert-Condition([bool]$Condition, [string]$Message) {
@@ -47,8 +93,8 @@ foreach ($controller in ($backendFiles | Where-Object { $_.Name -like '*Controll
 }
 
 $safeBackupDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'docs/old_database'))
-$legacyFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Force |
-    Where-Object { $_.Extension -in '.bak', '.mdf', '.ldf' -and $_.FullName -notmatch '\\bin\\|\\obj\\|\\node_modules\\' }
+$legacyFiles = Get-RepositoryFiles $repoRoot |
+    Where-Object { $_.Extension -in '.bak', '.mdf', '.ldf' }
 
 foreach ($file in $legacyFiles) {
     $fullPath = [System.IO.Path]::GetFullPath($file.FullName)

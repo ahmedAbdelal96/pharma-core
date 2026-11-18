@@ -71,3 +71,7 @@ LegacyImport owns staging, mapping, rejects, and reconciliation for every source
 | `Sale_classes` (2) | Sales candidate | Preserve both rows and defer transformation until usage is evidenced | `sale_class_id`, code, name, actor, and date fields support a Sales reference candidate; no consumer join was established | VERIFIED schema / UNKNOWN usage |
 
 These classifications do not create foreign keys, merge similarly named tables, or authorize implementation. ProductsCatalog reads the product references in sales returns and sale classification only through approved public contracts; it does not own the return or financial record.
+
+## CashFinancial discovery boundary — 2026-11-18
+
+CashFinancial is a focused pharmacy cash/subledger boundary until the owner approves broader accounting. It owns approved payment effects, customer/supplier balance effects, cash movements, optional cashier sessions, reversals, and reconciliation status. It does not own Sales/Purchases commercial totals, Inventory quantities, Customer/Vendor identity, or Reports formulas. `Gedo_Financial`, `Account_Tree`, `Cash_depots`, and related structures are staged evidence until raw types, directions, account roles, and opening-balance policy are verified. See [`cash-financial/README.md`](../modules/cash-financial/README.md).

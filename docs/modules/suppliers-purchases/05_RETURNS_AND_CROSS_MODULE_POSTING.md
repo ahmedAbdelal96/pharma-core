@@ -43,6 +43,8 @@ If Inventory rejects the intent because unit, product, store, expiry, batch, or 
 
 Purchases sends a proposed commercial return effect containing source return ID, supplier identity, reconciled amount, source price/discount/tax-like snapshots, and reference to the original approved financial effect when known. CashFinancial decides whether it is a supplier credit, payable reduction, refund, or historical-only record. Purchases does not write a ledger or infer payment from `total` or `gf_id`.
 
+The exact CashFinancial profile found all 3 `Back_purchase_header.gf_id` references matched a financial row, but none matched the candidate `gf_value=total` formula; those 3 financial IDs also appear in the Sales reference family. This confirms candidate coverage only and strengthens the rule that purchase-return effects require source-aware classification, not direct `gf_id` posting.
+
 ## Double-effect prevention
 
 - Use a unique posting reference per return document and per effect type.

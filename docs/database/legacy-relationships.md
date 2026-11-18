@@ -97,3 +97,18 @@ These candidate joins were profiled against the isolated read-only restore. The 
 | `Back_sales_header` | `customer_id` | `Customer` | `customer_id` | 1,183 | 0 | 1,183 |
 
 The financial ID overlaps cannot be promoted to customer debt/payment relationships because `gf_from_type`, `gf_to_type`, and `gf_gedo_type` have no verified codebook. The raw return `customer_id=0` population is explicitly preserved as historical sentinel/walk-in evidence.
+
+## CashFinancial aggregate relationship extensions — 2026-11-18
+
+The financial profiler found no declared foreign keys and therefore records these as candidate evidence only:
+
+| Relationship family | Aggregate evidence | Classification |
+|---|---:|---|
+| `Sales_header.gf_id` → `Gedo_Financial.gf_id` | 24,616/24,656 matched; 40 zero/null | Candidate document reference |
+| `Purchase_header.gf_id` → `Gedo_Financial.gf_id` | 1/811 matched; 810 zero/null | Partial candidate reference |
+| `Back_sales_header.gf_id` → `Gedo_Financial.gf_id` | 1,183/1,183 matched | Candidate return reference |
+| `Back_purchase_header.gf_id` → `Gedo_Financial.gf_id` | 3/3 matched | Candidate return reference; overlaps Sales IDs |
+| `Gedo_customers.gf_id` text → `Gedo_Financial.gf_id` | 78/78 matched | Candidate history reference |
+| `Gedo_Vendors.gf_id` text → `Gedo_Financial.gf_id` | 222/833 matched | Partial candidate history reference |
+
+Across these families, 25,855 distinct matched financial IDs were observed and 254 were referenced by multiple source families. No relationship is promoted to a posting, balance, payable, receivable, or journal link without type-aware codebook evidence and owner approval.

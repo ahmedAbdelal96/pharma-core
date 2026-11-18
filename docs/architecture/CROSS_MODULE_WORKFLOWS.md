@@ -110,3 +110,17 @@ For sales returns, all 1,388 return details match a return header, sale header, 
 | Open | Identity merge, lifecycle flags, class/area meaning, credit/balance semantics, contract/insurance capability, privacy/export scope |
 
 The exact `customer_contracts=0` and blank insurance-code evidence means the product must not expose a complete insurance/contract workflow by default. `Gedo_customers` and financial ID overlaps are staged evidence, not a customer balance formula.
+
+## 9. CashFinancial source-of-truth boundary — 2026-11-18
+
+| Concern | Owner | Contract guard |
+|---|---|---|
+| Commercial sale/purchase and return | Sales/Purchases | Own immutable document and line snapshots; do not infer payment from totals or `gf_id` |
+| Payment/tender confirmation | CashFinancial | Intent → confirmed tender → posted effect; idempotent and actor-authorized |
+| Customer/supplier balance effect | CashFinancial | Customers/Vendors expose identity/eligibility; no second editable balance |
+| Stock effect | Inventory | Financial module does not duplicate quantity or valuation truth |
+| Cash session/drawer | CashFinancial, if approved | Expected cash derives from approved effects; counted cash is an attested input |
+| Legacy financial evidence | LegacyImport | Preserve source tuple/raw types/classification; ambiguous rows remain unreconciled |
+| Financial reporting | Reports | Consume reconciled facts with grain, date basis, freshness, and status |
+
+The current exact profile found 25,866 `Gedo_Financial` rows, 24,616 matched Sales references, 1 matched Purchase reference, 1,183 matched Sales-return references, and 3 matched Purchase-return references. All 3 purchase-return financial IDs also occur in the Sales reference family. This is a source-aware reconciliation boundary, not permission to create postings from joins. See [`cash-financial/02_FINANCIAL_SOURCE_INTERPRETATION.md`](../modules/cash-financial/02_FINANCIAL_SOURCE_INTERPRETATION.md).

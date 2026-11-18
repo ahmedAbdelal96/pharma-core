@@ -64,6 +64,7 @@ The migration run must produce aggregate evidence for:
 - header totals versus approved line formula, with 69/811 currently outside the simple `0.01` diagnostic;
 - return counts, internal linkage, original-document linkage, and unlinked exceptions;
 - financial candidate references and residuals without labeling raw fields as accounting facts;
+- CashFinancial reference-family overlap, raw type combinations, amount/date candidate comparisons, and customer/supplier history formula diagnostics;
 - stock movement count and quantity only after Inventory posting is approved.
 
 The accepted tolerance is an owner decision. The current `0.01` comparison is a diagnostic threshold, not an approved reconciliation tolerance.

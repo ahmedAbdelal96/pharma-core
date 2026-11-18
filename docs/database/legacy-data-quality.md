@@ -69,6 +69,18 @@ The reusable aggregate profile [`scripts/profile-legacy-customers.sql`](../../sc
 - VERIFIED: exact Sales customer attribution is 24,616 raw `customer_id=0` headers and 40 registered-customer headers; exact return attribution is 1,183 raw `customer_id=0` headers. Walk-in/sentinel rows are not fabricated Customer records.
 - UNKNOWN: meaning of `customer_pay_type`, `customer_rate_pay`, `customer_disc_*`, `sell_price_buy`, `customer_current_money`, `customer_max_money`, `customer_start_money`, `Gedo_customers.total`, `gf_*_type`, contracts, insurance-like fields, and source lifecycle flags.
 
+## CashFinancial profile — 2026-11-18
+
+The reusable aggregate profile [`scripts/profile-legacy-cash-financial.sql`](../../scripts/profile-legacy-cash-financial.sql) ran against the isolated LocalDB database `PharmaCoreLegacyAnalysis_20261117` after verifying the exact database/server identity and `READ_ONLY`. It emitted 43 aggregate result sets and no source records.
+
+- VERIFIED: exact counts are `Gedo_Financial=25,866`, `Gedo_customers=78`, `Gedo_Vendors=833`, `Account_Tree=114`, `Cash_depots=5`, `Co_bank=2`, `Sales_header=24,656`, `Back_sales_header=1,183`, `Purchase_header=811`, and `Back_purchase_header=3`; the current source declares zero foreign keys.
+- VERIFIED: `Gedo_Financial.gf_id` is unique/non-null; all 25,866 `gf_value` values are positive/non-zero; raw combinations are 12, with the dominant `7/10/1/11` combination containing 24,616 rows. No codebook was verified.
+- VERIFIED: Sales header financial references match 24,616/24,656; Purchase header references match 1/811; sales-return references match 1,183/1,183; purchase-return references match 3/3. Three purchase-return financial IDs overlap the Sales reference family.
+- VERIFIED: 25,855 distinct matched financial IDs were referenced across the profiled families; 254 appeared in multiple families. This blocks global `gf_id` ownership and automatic posting from joins.
+- VERIFIED: all 78 customer-history financial text references match; supplier-history financial text references match 222/833. Hypothetical customer/supplier balance formulas produce mixed/non-universal matches and remain unapproved.
+- VERIFIED: `Account_Tree` has 114 rows with 113/113 non-zero parent candidates matching an account ID, while `Cash_depots` has 5 rows and 0/5 bank references matching the 2-row `Co_bank` table. This does not prove a chart of accounts or physical drawers.
+- VERIFIED: `network_money` is zero across Sales; `money_change` has an extreme outlier; tested cash/total formulas are inconsistent. Payment method and change semantics remain UNKNOWN.
+
 ## Sales/POS profile — 2026-11-18
 
 The reusable aggregate profile [`scripts/profile-legacy-sales-pos.sql`](../../scripts/profile-legacy-sales-pos.sql) ran against the isolated, read-only database `PharmaCoreLegacyAnalysis_20261117` restored from the approved backup. It emitted aggregate diagnostics only; no customer, invoice, payment, or credential values were selected.
