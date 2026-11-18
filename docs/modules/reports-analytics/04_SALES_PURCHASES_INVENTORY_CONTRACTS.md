@@ -28,7 +28,7 @@ The simple line-cost diagnostic reconciles 742/811 headers within 0.01 and fails
 
 Inventory must publish the authoritative current balance and, later, approved movement/as-of contracts. Each quantity must declare product, store, unit, optional batch/expiry, precision, as-of timestamp, and freshness. A report must not combine `Product_Amount`, purchase history, and sales history into a fabricated balance.
 
-The legacy `Product_Amount` table is a snapshot candidate with 9,692 rows, not a dated historical balance. Change/update sources are populated but incomplete as a replayable ledger; start-stock and store-transfer structures are empty. Shortcomings are not a complete low-stock list because 3,983/6,437 product candidates were unmatched in prior exact evidence.
+The legacy `Product_Amount` table is a snapshot candidate with 9,692 rows, not a dated historical balance. Change/update sources are populated but incomplete as a replayable ledger; start-stock and store-transfer structures are empty. Shortcomings are not a complete low-stock list because 3,983/6,433 product candidates were unmatched in the current exact evidence.
 
 ## Returns
 

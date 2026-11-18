@@ -3,16 +3,16 @@
 | Field | Value |
 |---|---|
 | Status | REVIEWED — READY FOR OWNER REVIEW WITH PROFILING LIMITATION |
-| Evidence date | 2026-11-17 |
-| Source | Dated isolated SQL Server analysis represented by repository inventory, safe aggregates, and candidate joins |
+| Evidence date | 2026-11-18 |
+| Source | Dated isolated SQL Server analysis plus aggregate-only Inventory profiler |
 | Runtime boundary | No live SQL Server connection; no raw records or backup content added |
 | Classification | `VERIFIED` schema/observations; `INFERRED` interpretation; `UNKNOWN` behavior; `PROPOSED` PharmaCore rule |
 
 ## Evidence availability
 
-The repository contains authoritative schema inventory, safe aggregate findings, and candidate joins from a prior dated isolated restore. The LocalDB restore instance is not currently available in this workspace, so a new targeted SQL aggregate run could not be executed for this assignment. This is an explicit limitation, not a reason to fabricate distributions.
+The aggregate-only profiler [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql) completed through ADO.NET against `PharmaCoreLegacyAnalysis_20261117` on LocalDB after verifying `ONLINE` and `READ_ONLY`. It returned nine result sets and selected no source records. Some semantic questions remain unresolved; the profiler does not decode operation codes or establish a movement ledger.
 
-Available evidence is sufficient to establish table shape, row counts, primary keys, null counts, candidate joins, and several anomaly counts. The additional quantity-sign, precision, distinct-value, expiry-pattern, and parent-link queries listed in [the profiling gate](#required-follow-up-profile) remain `NOT RUN` until an isolated read-only restore is supplied.
+Available evidence is sufficient to establish table shape, row counts, primary keys, null counts, candidate joins, and the aggregate quantity/sign/expiry distributions recorded below. Duplicate-key diagnostics, operation/type distributions, parent-link semantics, actor ordering, and business interpretation remain open.
 
 ## In-scope source tables
 
@@ -23,7 +23,7 @@ Available evidence is sufficient to establish table shape, row counts, primary k
 | `Product_amount_update` | 689 | PK `id`; old/new amount/expiry; prices, supplier, `product_unit`, note, store date, actor/date | Inventory | Update/correction candidate VERIFIED; operation semantics UNKNOWN |
 | `Product_amount_reg_update` | 2,996 | PK `id`; `paru_id`; old/new amount/expiry; prices, supplier, `product_unit`, notes, store date, actor/date | Inventory | Registration/update candidate VERIFIED; parent/lifecycle semantics UNKNOWN |
 | `Stores` | 2 | Store ID/code/Arabic-English names, active flag, dates/actor | Inventory/Platform boundary | Store master VERIFIED; `active='0'` meaning UNKNOWN |
-| `Shortcoming` | 6,437 | Product/store/vendor/amount, class/general, notes, actor/date | Inventory | Shortage candidate VERIFIED; product/vendor namespace and business status UNKNOWN |
+| `Shortcoming` | 6,433 | Product/store/vendor/amount, class/general, notes, actor/date | Inventory | Shortage candidate VERIFIED; product/vendor namespace and business status UNKNOWN |
 | `Start_stock_header` | 0 | Header ID, store, product count, total money, cashier/actor, notes/dates | Inventory | Opening-stock workflow shape VERIFIED; zero-row operational use UNKNOWN |
 | `Start_stock_details` | 0 | Composite header/detail key; product/counter/expiry/amount/prices; `unit_id`, `unit_change` | Inventory | Opening line shape VERIFIED; no live opening rows in evidence |
 | `Store_convert_header` | 0 | Transfer ID, from/to store, totals, product count, notes, actor/date | Inventory | Transfer header shape VERIFIED; zero-row workflow use UNKNOWN |
@@ -32,7 +32,7 @@ Available evidence is sufficient to establish table shape, row counts, primary k
 | `Product_units` | 47 | Unit ID/code/Arabic-English names, deleted/date/actor | ProductsCatalog | Unit vocabulary VERIFIED; conversion meaning UNKNOWN |
 | `Purchase_header` / `Purchase_details` | 811 / 13,555 | Purchase headers/lines with product, amount, bonus, expiry, prices, returns, store/vendor | Purchases | Purchase history VERIFIED; posting and stock effect semantics UNKNOWN |
 | `Back_purchase_header` / `Back_purchase_details` | 3 / 61 | Purchase return headers/details with product/amount/unit/expiry/price fields | Purchases | Return evidence VERIFIED; stock reversal semantics UNKNOWN |
-| `Sales_header` / `Sales_details` | 24,667 / 39,768 | Sale headers/lines with product, amount, sale unit, expiry, prices, discounts, returns, actor | Sales | Sale history VERIFIED; 39,747 detail rows matched in candidate join and 21-row count gap requires reconciliation |
+| `Sales_header` / `Sales_details` | 24,656 / 39,747 | Sale headers/lines with product, amount, sale unit, expiry, prices, discounts, returns, actor | Sales | Exact population verified; prior 24,667/39,768 values were stale metadata counts |
 | `Back_sales_header` / `Back_Sales_details` | 1,183 / 1,388 | Sales return headers/details with product, return amount/unit, expiry, prices, discounts | Sales | Return evidence VERIFIED; parent/original-line and stock re-entry semantics UNKNOWN |
 
 ## Available safe aggregate findings
@@ -45,11 +45,26 @@ Available evidence is sufficient to establish table shape, row counts, primary k
 | `Product_amount_Change` is much larger than `Product_Amount` | 55,465 change rows versus 9,692 current-position-shaped rows | VERIFIED count; not proof of complete movement history |
 | `Product_amount_update` and `Product_amount_reg_update` are non-empty | 689 and 2,996 rows with old/new quantities | VERIFIED history candidates; semantics UNKNOWN |
 | Stores have only two rows | `Stores` row count 2; `store_name_en` null for both | VERIFIED; branch/multi-store meaning UNKNOWN |
-| Shortcoming product anomalies | 6,433 non-null product candidates; 2,450 matched; 3,983 orphan candidates | VERIFIED candidate join; namespace/corruption status UNKNOWN |
-| Shortcoming vendor anomalies | 4,849 non-null vendor candidates; 0 matched to `Vendor` | VERIFIED candidate join; alternate namespace/snapshot possibility UNKNOWN |
+| Shortcoming product anomalies | 6,433 rows; 2,450 matched; 3,983 orphan candidates | VERIFIED candidate join; namespace/corruption status UNKNOWN |
+| Shortcoming vendor anomalies | 1,584 null vendor keys; 4,849 non-null candidates; 0 matched to `Vendor` | VERIFIED candidate join; alternate namespace/snapshot possibility UNKNOWN |
 | Purchase/sales expiry nulls | Purchase details 644 null; sales details 2,479 null | VERIFIED source nulls; no default expiry allowed |
 | Product/line references | Purchase detail product 13,555/13,555 matched; Sales detail candidate set 39,747/39,747 matched | VERIFIED recorded joins; sales table total mismatch requires follow-up |
 | Source numeric storage is mixed | Inventory amounts use decimal(18,3) in `Product_Amount` but float in change/update and transaction lines | VERIFIED; target must use explicit decimal policy, not copy float |
+
+## Inventory profiler results — 2026-11-18
+
+| Evidence | Aggregate result | Classification |
+|---|---:|---|
+| `Product_Amount` population | 9,692 rows; 1 store; 3,779 products; 19 counters | VERIFIED shape; counter/batch meaning UNKNOWN |
+| Snapshot quantity distribution | 0 negative; 6,307 zero; 3,385 positive; 859 fractional; min `0.000`; max `526.000`; aggregate sum `7,693.044` | VERIFIED distribution; not a posting/balance approval |
+| Snapshot expiry | 241 null; all observed timestamps at midnight; range 2025-02-01 through 2082-06-01 | VERIFIED source values; expiry policy UNKNOWN |
+| Change transitions | 55,465 rows: 2 unchanged, 15,048 increases, 40,415 decreases, 1 negative-to-nonnegative, 11,276 zero transitions, 8 rows with a negative endpoint | VERIFIED aggregate; not proof of movement semantics |
+| Update transitions | 689 rows: 2 unchanged, 105 increases, 582 decreases, 22 zero transitions, no negative endpoint | VERIFIED aggregate; update meaning UNKNOWN |
+| Registration/update transitions | 2,996 rows: 2,994 unchanged, 2 decreases | VERIFIED aggregate; registration meaning UNKNOWN |
+| Change/update expiry | Change: 3,188 null; update: 0 null; registration/update: 117 null; all observed timestamps at midnight | VERIFIED source shape; no expiry defaults |
+| Product/store candidate coverage | All rows in snapshot and all three change families matched Products and Stores; each family has one distinct store | VERIFIED candidate joins; source does not enforce business semantics |
+| `Shortcoming` | 6,433 rows; 2,450 product matches; 3,983 product candidates unmatched; 1,584 vendor keys null and 4,849 non-null vendor candidates unmatched; 6,422 zero amounts; no negative amounts | VERIFIED aggregate; do not invent product/vendor links |
+| Opening/transfer workflows | Start stock and store conversion header/detail tables are all zero | VERIFIED population; operational meaning UNKNOWN |
 
 ## What the schema does and does not prove
 
@@ -71,7 +86,7 @@ The composite key and presence of store/product/counter, amount, expiry, supplie
 
 ## Required follow-up profile
 
-The previously unavailable LocalDB capability is now restored for this study as `PharmaCoreLegacyAnalysis_20261117` and is read-only. The Suppliers/Purchases profile ran successfully against it. Inventory-specific quantity/change-history and Sales reconciliation queries below remain NOT RUN unless their result is explicitly recorded in the Inventory study; the purchase-specific results must not be generalized to all stock history.
+The inventory profiler has now run against `PharmaCoreLegacyAnalysis_20261117` and is read-only. The remaining follow-up questions below are deliberately narrower: duplicate-key diagnostics, operation/type value distributions, parent-link semantics, actor coverage/order, and the exact business interpretation of source timestamps remain open.
 
 Run only against a dated isolated read-only restore and store aggregate output, never raw pharmacy rows:
 
@@ -84,6 +99,6 @@ Run only against a dated isolated read-only restore and store aggregate output, 
 7. Quantify parent-child matches for opening, transfer, purchase returns, sales returns, and change/update parent candidates.
 8. Compare product/unit fields across Products, Product_units, stock, purchase, sale, return, and change records.
 9. Profile actor/date coverage and ordering; identify whether timestamps can establish a reliable movement sequence.
-10. Reconcile the 39,768 Sales_details rows versus 39,747 candidate-join rows and quantify the exact missing/duplicate cause.
+10. Reconcile the exact 39,747 `Sales_details` rows against candidate joins and document any future source-snapshot discrepancy without treating stale metadata counts as rows.
 
-Until this profile is run, all quantity distribution, negative-stock, fractional-unit, batch, movement-completeness, and historical-reconstruction conclusions remain UNKNOWN.
+The quantity distributions and sign/fraction observations above are now VERIFIED aggregates. Batch identity, unit conversion, operation meaning, movement completeness, historical reconstruction, and target posting behavior remain UNKNOWN until owner/source evidence resolves them.

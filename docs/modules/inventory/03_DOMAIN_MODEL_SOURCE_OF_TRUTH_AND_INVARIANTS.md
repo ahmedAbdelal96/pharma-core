@@ -28,7 +28,7 @@ This provides one runtime stock truth without pretending that unavailable legacy
 | StockCount / CountLine | Physical count session and measured quantity | `Start_stock_*` is not a count source; no live count evidence | Proposed workflow concept |
 | StockTransfer | Paired/intermediate movement between stores | `Store_convert_*` zero rows | Proposed deferred workflow |
 | OpeningStockBaseline | Cutover opening quantity with effective time and lineage | `Start_stock_*` zero rows plus snapshot migration | Required cutover concept |
-| ShortageRecord | Inventory shortage intent/review state | `Shortcoming` 6,437 | Proposed; source namespace open |
+| ShortageRecord | Inventory shortage intent/review state | `Shortcoming` 6,433 | Proposed; source namespace open |
 
 The model does not create a universal transaction engine, a second product catalog, or a separate financial ledger.
 

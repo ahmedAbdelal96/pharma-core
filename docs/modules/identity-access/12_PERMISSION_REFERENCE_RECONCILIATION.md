@@ -6,7 +6,7 @@
 
 ## Purpose
 
-This document prevents design documents from silently creating capabilities outside the central catalog. The catalog currently contains exactly **58** permission codes. A reference that looks like a permission but is not one of those 58 codes is either mapped to an existing capability, classified as a non-permission identifier, or blocked pending an explicit product decision.
+This document prevents design documents from silently creating capabilities outside the central catalog. The catalog currently contains exactly **80** permission codes: 58 three-segment codes and 22 reviewed compact two-segment codes. The role specification references 54 unique catalog codes across 90 table assignment rows (43 unique three-segment codes across 74 rows and 11 compact codes across 16 rows). A reference that looks like a permission but is not one of those 80 codes is either mapped to an existing capability, classified as a non-permission identifier, or blocked pending an explicit product decision.
 
 ## Resolution table
 

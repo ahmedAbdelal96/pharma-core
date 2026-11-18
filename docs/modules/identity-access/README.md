@@ -23,7 +23,7 @@ This directory contains the reviewed 12-document discovery and technical design 
 |---|---|---|---|
 | [01_LEGACY_IDENTITY_EVIDENCE.md](./01_LEGACY_IDENTITY_EVIDENCE.md) | **Legacy Identity Evidence & Profile** | Aggregate-only isolated profile of `Employee` (5 rows), `EMP_CONTROL` (197 columns), `user_login` (2,065 rows), and `Jobs` (8 rows). | REVIEWED — OWNER APPROVAL REQUIRED |
 | [02_ACCOUNT_CREDENTIAL_SESSION_DESIGN.md](./02_ACCOUNT_CREDENTIAL_SESSION_DESIGN.md) | **Account, Credential & Session Design** | Separate UserAccount, UserCredential, and UserSession model; server-side cookie session; official ASP.NET Core PasswordHasher boundary. | REVIEWED — OWNER APPROVAL REQUIRED |
-| [03_AUTHORIZATION_AND_PERMISSION_CATALOG.md](./03_AUTHORIZATION_AND_PERMISSION_CATALOG.md) | **Central Permission Catalog** | Proposed catalog of exactly 58 capability-based permissions and default-deny resolution. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [03_AUTHORIZATION_AND_PERMISSION_CATALOG.md](./03_AUTHORIZATION_AND_PERMISSION_CATALOG.md) | **Central Permission Catalog** | Proposed catalog of exactly 80 capability-based permissions and default-deny resolution. | REVIEWED — OWNER APPROVAL REQUIRED |
 | [04_ROLES_AND_SCOPE.md](./04_ROLES_AND_SCOPE.md) | **Roles, Permission Groups & Scope** | 8 proposed system roles, strict Job ≠ Role distinction, direct overrides, and explicit store scope. | REVIEWED — OWNER APPROVAL REQUIRED |
 | [05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md](./05_BOOTSTRAP_RECOVERY_AND_LIFECYCLE.md) | **Bootstrap, Recovery & Account Lifecycle** | Safe first-install bootstrap, non-destructive recovery, and explicit account lifecycle states. | REVIEWED — OWNER APPROVAL REQUIRED |
 | [06_EMPLOYEE_AND_ACTOR_INTEGRATION.md](./06_EMPLOYEE_AND_ACTOR_INTEGRATION.md) | **Employee & Actor Integration Boundary** | Identity ↔ Employees boundary contracts. Immutable transaction attribution and historical actor preservation. | REVIEWED — OWNER APPROVAL REQUIRED |
@@ -32,7 +32,7 @@ This directory contains the reviewed 12-document discovery and technical design 
 | [09_BACKEND_POSTGRESQL_AND_CONTRACTS.md](./09_BACKEND_POSTGRESQL_AND_CONTRACTS.md) | **Backend, PostgreSQL Schema & Contracts** | Target contracts, Npgsql 10.0.2 concurrency mapping, `ICurrentUserContext`, and session boundary. | REVIEWED — OWNER APPROVAL REQUIRED |
 | [10_MIGRATION_AND_RECONCILIATION.md](./10_MIGRATION_AND_RECONCILIATION.md) | **Legacy Migration & Reconciliation** | Evidence-preserving staging, zero password reuse, deterministic identity mapping, and historical actor reconciliation. | REVIEWED — OWNER APPROVAL REQUIRED |
 | [11_THREAT_MODEL_AND_RISKS.md](./11_THREAT_MODEL_AND_RISKS.md) | **Threat Model, Risks & Security Acceptance** | Material security threats, mitigations, verification methods, and residual risk ratings. | REVIEWED — OWNER APPROVAL REQUIRED |
-| [12_PERMISSION_REFERENCE_RECONCILIATION.md](./12_PERMISSION_REFERENCE_RECONCILIATION.md) | **Permission Reference Reconciliation** | Reconciles permission-like references across existing design documents against the 58-code catalog. | REVIEWED — OWNER APPROVAL REQUIRED |
+| [12_PERMISSION_REFERENCE_RECONCILIATION.md](./12_PERMISSION_REFERENCE_RECONCILIATION.md) | **Permission Reference Reconciliation** | Reconciles permission-like references across existing design documents against the 80-code catalog. | REVIEWED — OWNER APPROVAL REQUIRED |
 
 ---
 
@@ -45,7 +45,7 @@ This directory contains the reviewed 12-document discovery and technical design 
 2. **Initial Administrator Bootstrap: Safe First-Install Provisioning:**
    - No anonymous or public HTTP endpoints are permitted for initial administrative setup.
    - Provisioning is allowed only during a verified first-install transaction when the database is empty and a bootstrap marker is absent. No recovery path deletes identities or security history.
-3. **Capability-Based Authorization (58 Proposed Permissions across 11 Modules):**
+3. **Capability-Based Authorization (80 Proposed Permissions across 11 Modules):**
    - Enforcement is strictly based on fine-grained capability codes (`sales.pos.access`, `inventory.stock.adjust`, `cash.adjustment.approve`).
    - Evaluated server-side via ASP.NET Core policy authorization and the public `ICurrentUserContext` service.
 4. **Roles as Templates, Not Enforcement Boundaries:**

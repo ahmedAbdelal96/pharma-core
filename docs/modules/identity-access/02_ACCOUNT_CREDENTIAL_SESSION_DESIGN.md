@@ -98,7 +98,7 @@ CREATE INDEX ix_user_accounts_status ON user_accounts (status);
 
 ### Account lifecycle correction
 
-The current repository scaffold contains `UserAccount.IsActive` only. That boolean is not sufficient for the documented lock/suspend/deactivate behavior and must not coexist as a competing source of truth in the target design. The target uses one `status` value (`Active`, `Locked`, `Suspended`, `Deactivated`) plus the lockout/credential-policy timestamps described in document 05. A future forward-only migration must preserve and classify any existing rows before converting the foundation; it must not silently map ambiguous values or add a parallel boolean API.
+The current repository scaffold contains `UserAccount.IsActive` only. That boolean is not sufficient for the documented suspend/deactivate behavior and must not coexist as a competing source of truth in the target design. The target uses one account status value (`Active`, `Suspended`, `Deactivated`) plus separate authentication-lockout and credential-policy fields described in document 05. A future forward-only migration must preserve and classify any existing rows before converting the foundation; it must not silently map ambiguous values or add a parallel boolean API.
 
 ---
 

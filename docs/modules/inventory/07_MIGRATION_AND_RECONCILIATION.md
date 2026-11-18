@@ -54,7 +54,7 @@ Reconcile per store/product/approved unit and, only when approved, expiry/batch 
 | `Product_amount_reg_update` | Preserve with `paru_id` and unit/quantity fields; map only after parent/operation profile | Registration/update meaning UNKNOWN |
 | `Start_stock_header/details` | Preserve zero-row structures; may define future opening workflow, not current rows | Zero-row source VERIFIED |
 | `Store_convert_header/details` | Preserve zero-row structures; no transfers loaded from this source | Zero-row source VERIFIED |
-| `Shortcoming` | Inventory shortage evidence with raw product/vendor keys and resolution state | 3,983 product and 4,849 vendor candidate orphans require mapping evidence |
+| `Shortcoming` | Inventory shortage evidence with raw product/vendor keys and resolution state | 6,433 exact rows; 3,983 product and 4,849 vendor candidate orphans require mapping evidence |
 | Purchase/sale/return lines | Owning modules preserve immutable line snapshots and submit only approved effects | Product joins evidenced; unit/expiry/return completeness pending |
 
 ## Reject/defer rules

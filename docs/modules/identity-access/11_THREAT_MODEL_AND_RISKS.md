@@ -84,7 +84,7 @@ This document records all identified security threats against the PharmaCore Ide
 | **Category** | Elevation of Privilege / Spoofing |
 | **Entry Point** | `POST /api/auth/login` |
 | **Impact** | Account compromise through automated password guessing |
-| **Mitigation** | After the owner-approved failed-login threshold, the account transitions to `Locked` for the approved duration. Lockout is per-account and must be combined with rate limiting and the official password verifier. |
+| **Mitigation** | After the owner-approved failed-login threshold, authentication enters a temporary lockout for the approved duration; this does not change the employee employment state or durable account status. Lockout is per-account and must be combined with rate limiting and the official password verifier. |
 | **Verification** | Integration test: submit 6 failed login attempts for the same account → 6th attempt returns HTTP 429 or account-locked error. Verify `locked_until` is set. Verify 7th attempt during lock window also fails. Verify auto-unlock after timeout. |
 | **Residual Risk** | **LOW** |
 | **Implementation Gate** | AUTH-01-GATE: Lockout integration test in CI before Identity module ships |

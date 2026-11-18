@@ -84,7 +84,7 @@ public record UserAccountSummary(
     Guid Id,
     string Username,
     string DisplayName,
-    string Status // Active | Locked | Suspended | Deactivated
+    string Status // Active | Suspended | Deactivated; authentication lockout is separate
 );
 
 Task<UserAccountSummary?> GetUserAccountSummaryAsync(Guid userAccountId);

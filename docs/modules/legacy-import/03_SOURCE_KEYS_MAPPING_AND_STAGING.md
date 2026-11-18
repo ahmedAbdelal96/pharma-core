@@ -1,0 +1,37 @@
+# 03 — Source Keys, Mapping, and Staging
+
+**Status:** PROPOSED TECHNICAL DESIGN — OWNER APPROVAL REQUIRED
+
+## Source identity
+
+Every staged record is identified by:
+
+`(source_system, source_database, source_table, source_snapshot_id, source_key_json)`
+
+Use `source_system = legacy-sqlserver` for the approved restore. `source_snapshot_id` identifies the backup/source fingerprint and read-only profile, not merely a timestamp. `source_key_json` is canonicalized with ordered field names and preserves decimal/integer formatting safely. A generated target UUID never replaces the source identity.
+
+The idempotency key is `(source_snapshot_id, source_table, canonical_source_key, mapping_version)`. A rerun of the same snapshot and mapping version must update evidence state, not create another target identity or business effect.
+
+## Composite and reused identifiers
+
+| Source family | Required identity treatment |
+|---|---|
+| Purchase details | Preserve `(purchase_id, details_id)`; `details_id` is not globally unique |
+| Purchase returns | Preserve `(back_purchase_id, details_id)` and any source detail identity |
+| Sales details | Preserve `(sales_id, details_id)` plus `sales_details_id` where present |
+| Sales returns | Preserve `(back_sales_id, details_id)` and original `(sales_id, details_id)` candidate; 12 duplicate original-pair groups remain review blockers |
+| `gf_id` references | Namespace by source family and context; 254 of 25,855 distinct matched IDs occurred across more than one family |
+| Products/barcodes/codes | Preserve every source identifier and candidate; no name/barcode-only merge |
+| Employee actors | Preserve numeric/string source actor and resolved Employee source ID; unknown actors remain unresolved |
+
+## Staging boundary
+
+LegacyImport owns restricted staging, mapping manifests, validation issues, rejects, run evidence, and cutover controls. Domain modules own the meaning and acceptance of target facts. Do not create one unbounded generic table that hides domain constraints; use a small common run/mapping ledger plus domain-specific staging shapes where the source contract requires them.
+
+Sensitive raw values require a separate retention decision. `Employee.pass` is forbidden. Credentials, session tokens, personal contacts, national IDs, raw financial/private records, and workstation names are not written to Git and are not emitted by aggregate profilers.
+
+## Mapping statuses
+
+`PendingReview`, `Mapped`, `MappedHistorical`, `Ambiguous`, `Rejected`, `Deferred`, `UnresolvedReference`, and `HistoricalUnposted` are evidence statuses, not business lifecycle states. Each status requires a reason, mapping version, run ID, actor/approval where applicable, and reconciliation counts.
+
+An unresolved source row remains queryable in restricted staging. It is not silently dropped, assigned to an administrator, converted to a fake customer/product, or posted into Inventory/CashFinancial.

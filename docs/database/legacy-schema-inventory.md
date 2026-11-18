@@ -87,7 +87,7 @@ The restore contains 113 user tables. The source declares 0 foreign keys. Primar
 | dbo | Gedo_customers | 78 | 04/09/2011 13:16:03 | 02/01/2024 15:01:18 |
 | dbo | Gedo_Dividends_paied | 0 | 12/12/2020 11:48:36 | 12/12/2020 11:48:36 |
 | dbo | Gedo_employee | 0 | 09/11/2012 15:06:29 | 02/01/2024 15:01:18 |
-| dbo | Gedo_Financial | 25877 | 04/17/2011 20:19:53 | 04/17/2011 20:19:53 |
+| dbo | Gedo_Financial | 25866 | 04/17/2011 20:19:53 | 04/17/2011 20:19:53 |
 | dbo | Gedo_Fixed_Assets | 0 | 05/12/2024 14:39:56 | 05/12/2024 14:39:56 |
 | dbo | Gedo_installment | 0 | 09/11/2012 15:06:29 | 09/11/2012 15:06:29 |
 | dbo | Gedo_Vendors | 833 | 12/10/2010 16:03:35 | 02/01/2024 15:01:18 |
@@ -119,11 +119,11 @@ The restore contains 113 user tables. The source declares 0 foreign keys. Primar
 | dbo | Sales_delivery_del_header | 0 | 02/01/2024 14:18:36 | 02/01/2024 14:18:36 |
 | dbo | Sales_delivery_details | 0 | 10/02/2011 14:53:16 | 10/02/2011 14:53:16 |
 | dbo | Sales_delivery_header | 0 | 11/06/2010 10:38:15 | 07/24/2023 14:05:35 |
-| dbo | Sales_details | 39768 | 07/30/2024 17:12:06 | 07/30/2024 17:12:06 |
+| dbo | Sales_details | 39747 | 07/30/2024 17:12:06 | 07/30/2024 17:12:06 |
 | dbo | Sales_details_Temp | 0 | 06/12/2012 15:51:09 | 06/12/2012 15:51:09 |
-| dbo | Sales_header | 24667 | 07/30/2024 17:13:52 | 09/29/2025 23:14:12 |
+| dbo | Sales_header | 24656 | 07/30/2024 17:13:52 | 09/29/2025 23:14:12 |
 | dbo | Sales_header_Temp | 0 | 06/12/2012 15:51:09 | 07/24/2023 14:03:59 |
-| dbo | Shortcoming | 6437 | 01/08/2011 13:20:09 | 01/08/2011 13:20:09 |
+| dbo | Shortcoming | 6433 | 01/08/2011 13:20:09 | 01/08/2011 13:20:09 |
 | dbo | Sites | 1 | 07/12/2016 04:18:50 | 07/12/2016 04:18:50 |
 | dbo | Start_stock_details | 0 | 08/22/2016 12:28:18 | 08/22/2016 12:28:18 |
 | dbo | Start_stock_header | 0 | 08/22/2016 12:28:18 | 08/22/2016 12:28:18 |

@@ -54,24 +54,25 @@ The temporary credential is delivered only after a successful commit through the
 
 ## 3. Lifecycle terminology
 
-Use one explicit lifecycle state, not a boolean plus an independent string that can disagree:
+Use one explicit account lifecycle status, not a boolean plus an independent string that can disagree. Authentication lockout is a separate temporary guard:
 
-| State | Meaning | Authentication | Sessions |
+| State/guard | Meaning | Authentication | Sessions |
 |---|---|---|---|
 | `Active` | Account may authenticate and act if authorized | Allowed | Valid until expiry/revocation |
-| `Locked` | Temporary automated brute-force protection | Blocked until timeout or authorized unlock | Existing sessions remain unless a security response explicitly revokes them |
 | `Suspended` | Reversible administrative/security suspension | Blocked | All active sessions revoked synchronously |
 | `Deactivated` | Terminal administrative closure | Permanently blocked | All active sessions revoked; record retained |
 
-`Locked` is temporary authentication protection. `Suspended` and `Deactivated` are account lifecycle states. `must_change_on_next_login` is a credential policy, not an account state. `failed_login_count` and `locked_until_utc` support `Locked`; they must not be used to represent suspension.
+| `AuthenticationLockout` | Temporary automated brute-force protection represented by `failed_login_count` and `locked_until_utc` | Blocked until timeout or authorized unlock | Existing sessions remain unless a security response explicitly revokes them |
+
+`Suspended` and `Deactivated` are account lifecycle states. `AuthenticationLockout` is not an employment state and is not a durable account lifecycle status. `must_change_on_next_login` is a credential policy, not an account state. Lockout fields must not be used to represent suspension.
 
 The only permitted state transitions are:
 
-- `Active → Locked` after the approved failed-login threshold;
-- `Locked → Active` after timeout or authorized unlock;
-- `Active/Locked → Suspended` after an audited authorized action;
+- `Active → AuthenticationLockout` after the approved failed-login threshold;
+- `AuthenticationLockout → Active` after timeout or authorized unlock;
+- `Active → Suspended` after an audited authorized action;
 - `Suspended → Active` after an audited reactivation review;
-- `Active/Locked/Suspended → Deactivated` after an audited terminal closure;
+- `Active/Suspended → Deactivated` after an audited terminal closure;
 - no transition out of `Deactivated`.
 
 Thresholds and idle timeout remain owner decisions. Do not hardcode pharmacy policy from the discovery document.

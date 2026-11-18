@@ -14,7 +14,7 @@
 | `Product_amount_Change` | 55,465 | Change evidence; not a complete movement ledger |
 | `Product_amount_update` | 689 | Change/update evidence; semantics unresolved |
 | `Product_amount_reg_update` | 2,996 | Change/update evidence; semantics unresolved |
-| `Shortcoming` | 6,437 | Shortage candidate; product match is incomplete |
+| `Shortcoming` | 6,433 | Shortage candidate; product match is incomplete |
 | `Start_stock_header/details` | 0 / 0 | No observed opening-stock workflow rows |
 | `Store_convert_header/details` | 0 / 0 | No observed transfer workflow rows |
 | `Stores` | 2 | Store scope candidate |
@@ -52,7 +52,7 @@
 
 - `Product_Amount` is a 9,692-row snapshot candidate. It has 241 null expiry values. It must not be presented as a historical as-of balance without a timestamp and baseline decision.
 - Change/update sources are populated but do not prove a complete, replayable movement ledger. Start-stock and store-transfer structures are empty in this restore.
-- `Shortcoming` has 6,437 rows; previous exact evidence found 2,450 product matches and 3,983 unmatched rows, with no vendor matches among 4,849 non-null vendor candidates.
+- `Shortcoming` has 6,433 exact rows; the inventory profiler found 2,450 product matches and 3,983 unmatched product candidates, with no vendor matches among 4,849 non-null vendor candidates. Earlier 6,437 values were stale metadata counts.
 - Purchase expiry is null in 644 details; sales expiry is null in 2,479 details. Expiry, FEFO, batch, and unit conversions require pharmacy-owner decisions.
 
 ## Customers, actors, and financial boundary

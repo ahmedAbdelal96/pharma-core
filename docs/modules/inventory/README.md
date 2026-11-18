@@ -28,7 +28,9 @@ Products owns product identity and approved packaging definitions. Purchases and
 
 ## Readiness statement
 
-The design is internally coherent enough for owner review. The reusable isolated restore is now available, but the Inventory-specific quantity/change-history and Sales reconciliation profile remains a separate NOT RUN gate. Implementation still requires owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
+The design is internally coherent enough for owner review. The aggregate-only Inventory profiler completed against the isolated read-only restore on 2026-11-18; implementation still requires owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
+
+The reusable evidence script is [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql). It emits aggregate-only quantity transitions, expiry shape, reference coverage, and workflow populations; it does not decode legacy operation codes or authorize migration behavior.
 
 ## Sales/POS evidence correction — 2026-11-18
 

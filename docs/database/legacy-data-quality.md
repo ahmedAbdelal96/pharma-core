@@ -2,6 +2,8 @@
 
 Only safe aggregates are recorded here. Password, token, identity, customer, supplier, and financial values were not selected or written to the repository.
 
+Exact aggregate profilers supersede stale SQL Server metadata row counts. The 2026-11-18 Inventory profiler verified `Sales_header=24,656`, `Sales_details=39,747`, `Shortcoming=6,433`, and `Gedo_Financial=25,866`; earlier metadata values are retained only as historical analyzer observations, not migration totals.
+
 ## Profiled tables
 
 | table_name | row_count | columns_with_nulls | candidate_columns_with_duplicate_excess |
@@ -22,13 +24,13 @@ Only safe aggregates are recorded here. Password, token, identity, customer, sup
 | Gedo_Vendors | 833 |  |  |
 | Purchase_header | 811 | update_uid=810, man_back_details=811, customer_id=811 | bill_number=1 |
 | Purchase_details | 13555 | exp_date=644, update_uid=13532 |  |
-| Sales_header | 24667 | bill_number=24616, bill_date=24656, update_uid=23512, update_date=23512, cust_name=24656, ticket_name=24616, ticket_id=24616, ticket_num=24616 | bill_number=39 |
-| Sales_details | 39768 | exp_date=2479, back_unit=38371, back_gf_id=38371, update_uid=38371, update_date=38371 |  |
-| Shortcoming | 6437 | update_uid=5899, vendor_id=1584 |  |
+| Sales_header | 24656 | bill_number=24616, bill_date=24656, update_uid=23512, update_date=23512, cust_name=24656, ticket_name=24616, ticket_id=24616, ticket_num=24616 | bill_number=39 |
+| Sales_details | 39747 | exp_date=2479, back_unit=38371, back_gf_id=38371, update_uid=38371, update_date=38371 |  |
+| Shortcoming | 6433 | update_uid=5899, vendor_id=1584 |  |
 | Stores | 2 | store_name_en=2 |  |
 | Customer | 25 | update_uid=17, update_date=19 | customer_insurance_code=24 |
 | Customer_Class | 2 | insert_uid=2 |  |
-| Gedo_Financial | 25877 | gf_code=25866, update_uid=25866 |  |
+| Gedo_Financial | 25866 | gf_code=25866, update_uid=25866 |  |
 | Account_Tree | 114 | account_name_en=114, update_uid=102 |  |
 
 ## Evidence-backed findings

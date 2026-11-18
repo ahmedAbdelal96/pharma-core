@@ -30,15 +30,16 @@ This document is the single source of truth for every permission code recognised
 
 ```
 MODULE.RESOURCE.ACTION
+MODULE.ACTION
 ```
 
 | Segment | Rules |
 |---------|-------|
 | `MODULE` | Lowercase noun — the owning platform module (`sales`, `inventory`, `identity`, …) |
-| `RESOURCE` | Lowercase noun — the specific resource or sub-area within the module |
+| `RESOURCE` | Lowercase noun — the specific resource or sub-area within the module; it is omitted only for a reviewed module-level capability |
 | `ACTION` | Lowercase verb or verb-noun — the operation (`view`, `edit`, `create`, `delete`, `assign`, …) |
 
-All three segments are separated by `.`. Codes are **case-insensitive in the database** but stored and checked in lowercase. Codes are stable — once published they are never renamed; a new code is added and the old one deprecated with a migration.
+Most codes use three segments. A reviewed compact two-segment code is canonical when the module-level resource is unambiguous; compact codes are not aliases. Codes are **case-insensitive in the database** but stored and checked in lowercase. Codes are stable — once published they are never renamed; a new code is added and the old one deprecated with a migration.
 
 **Examples:**
 ```
@@ -46,6 +47,7 @@ sales.pos.access
 inventory.stock.adjust
 identity.permissions.assign
 cash.adjustment.approve
+products.create
 ```
 
 ---
@@ -268,7 +270,15 @@ Each entry:
 | Cash & Financial | 9 |
 | Reports | 6 |
 | Legacy Import | 5 |
-| **TOTAL** | **58** |
+| **TOTAL** | **80** |
+
+### 5.1 Reconciliation result — 2026-11-18
+
+The canonical table contains **80 rows and 80 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted 22 legitimate reviewed compact module-level codes. There are no duplicate canonical rows.
+
+The derived module totals are: Platform 1, Settings 6, Identity 12, Employees 6, Products 7, Inventory 7, Purchases 6, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 7.
+
+Catalog membership is not role approval. The role documents currently reference 54 unique catalog capabilities across 90 table assignment rows (43 unique three-segment capabilities across 74 three-segment rows, plus 11 compact capabilities across 16 compact rows). The remaining catalog capabilities remain proposed, deferred, direct-only, or owner-gated according to their descriptions and the role review. `legacy.cutover.authorize` is cataloged but never included in a built-in role. No permission is created for an alias merely because it appears in a historical document.
 
 ---
 

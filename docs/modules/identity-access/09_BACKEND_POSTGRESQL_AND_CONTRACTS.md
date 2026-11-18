@@ -69,7 +69,7 @@ normalized_username        varchar(100)  NOT NULL,
 display_name              varchar(200)  NOT NULL,
 failed_login_count        integer       NOT NULL DEFAULT 0,             -- NEW: lockout tracking
 locked_until_utc          timestamptz            DEFAULT NULL,          -- NEW: account lockout expiry
-status                    varchar(20)   NOT NULL,                       -- Active | Locked | Suspended | Deactivated
+status                    varchar(20)   NOT NULL,                       -- Active | Suspended | Deactivated
 created_at_utc            timestamptz   NOT NULL,
 updated_at_utc            timestamptz   NOT NULL,
 last_authenticated_at_utc timestamptz            DEFAULT NULL,
@@ -85,7 +85,7 @@ CONSTRAINT uq_user_accounts_normalized_username UNIQUE (normalized_username),
 
 **Gap fields added in a future approved migration:** `failed_login_count`, `locked_until_utc`, and the canonical `status` (plus any explicitly approved system-account marker).
 
-**Lifecycle correction:** the existing foundation has `is_active` only, while the target design requires one canonical `status` (`Active`, `Locked`, `Suspended`, `Deactivated`) plus lockout fields. Do not keep both as independently writable sources of truth. A future forward-only migration must classify any existing target rows before backfilling status; ambiguous rows are blocked for review. No migration is created in this discovery assignment.
+**Lifecycle correction:** the existing foundation has `is_active` only, while the target design requires one canonical account `status` (`Active`, `Suspended`, `Deactivated`) plus separate authentication-lockout fields. Do not keep both as independently writable sources of truth. A future forward-only migration must classify any existing target rows before backfilling status; ambiguous rows are blocked for review. No migration is created in this discovery assignment.
 
 ### 2.2 `user_credentials` (new table)
 
@@ -101,7 +101,7 @@ CREATE TABLE user_credentials (
 
     CONSTRAINT uq_user_credentials_user_account_id UNIQUE (user_account_id)
     -- One active credential set per user account.
-    -- Credential rotation creates a new row and deletes the old row within a transaction.
+    -- Credential rotation updates this single row within a transaction; prior hashes are not retained.
 );
 
 -- INDEX: user_account_id covered by UNIQUE constraint
@@ -162,7 +162,7 @@ CONSTRAINT uq_roles_code UNIQUE (code)
 --   ADD COLUMN module      varchar(50)  NOT NULL DEFAULT 'platform'
 --   ADD COLUMN sensitivity varchar(20)  NOT NULL DEFAULT 'MEDIUM'
 id            uuid          NOT NULL PRIMARY KEY,
-code          varchar(100)  NOT NULL,     -- format: module.resource.action  e.g. sales.pos.access
+code          varchar(100)  NOT NULL,     -- canonical format: module.resource.action or reviewed module.action
 name_en       varchar(200)  NOT NULL,
 name_ar       varchar(200)  NOT NULL,
 description   varchar(500)              DEFAULT NULL,
@@ -387,7 +387,7 @@ public interface ICurrentUserContext
     /// <summary>
     /// Checks whether the user holds the given permission code,
     /// considering role-based grants and per-user overrides (denies take precedence).
-    /// Permission codes follow the format: module.resource.action
+    /// Permission codes follow the reviewed module.resource.action or module.action format.
     /// Example: "sales.pos.access", "products.edit"
     /// </summary>
     bool HasPermission(string permissionCode);

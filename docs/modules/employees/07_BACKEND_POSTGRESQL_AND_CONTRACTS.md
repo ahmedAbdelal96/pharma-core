@@ -6,7 +6,7 @@
 
 The existing single ASP.NET Core runtime and one PostgreSQL DbContext remain the platform boundary. Future Employees code belongs under `Modules/Employees` with thin controllers, an owning service, DTOs, entity configurations under `Infrastructure/Database/Configurations/Employees`, and one module registration entry point. Do not add a generic repository or a second data source.
 
-The current scaffolded entity is evidence, not a complete business contract: `Id`, nullable `LegacyEmployeeId` (`long`), code, Arabic/English names, phone, hire date, boolean `IsActive`, optional `UserAccountId`, and audit timestamps. Before implementation, replace the ambiguous boolean with the approved lifecycle contract and document the migration behavior.
+The current scaffolded entity is evidence, not a complete business contract: `Id`, nullable `LegacyEmployeeId` (`long`), code, Arabic/English names, phone, hire date, boolean `IsActive`, optional `UserAccountId`, and audit timestamps. Before implementation, replace the ambiguous boolean with the approved employment status contract and document the migration behavior; do not introduce an Employee `Locked` state.
 
 ## Contract shape
 

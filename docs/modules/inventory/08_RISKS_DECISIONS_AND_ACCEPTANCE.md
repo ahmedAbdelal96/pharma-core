@@ -4,7 +4,7 @@
 |---|---|
 | Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
 | Review lenses | Pharmacy operations, product, inventory, SQL Server migration, PostgreSQL/backend, frontend/UX, security, QA/reconciliation |
-| Evidence limitation | Required detailed aggregate profile is NOT RUN because the isolated LocalDB restore is not available in this workspace |
+| Evidence limitation | Aggregate Inventory profiler completed on 2026-11-18; semantic operation, batch, movement-completeness, and owner-policy decisions remain open |
 
 ## Independent senior review findings
 
@@ -18,7 +18,7 @@ Inventory is the single future writer of stock quantities. A balance projection 
 
 ### Migration/database
 
-The highest data risk is double-counting a snapshot and incomplete old/new history. The safe migration default is an auditable opening snapshot/baseline plus preserved historical evidence. Exact quantity distributions, duplicate stock keys, operation codes, and parent links still require the isolated aggregate run.
+The highest data risk is double-counting a snapshot and incomplete old/new history. The safe migration default is an auditable opening snapshot/baseline plus preserved historical evidence. Quantity/sign/expiry distributions are now profiled; duplicate stock keys, operation codes, parent links, and business semantics still require review.
 
 ### Backend/security
 
@@ -62,7 +62,7 @@ Central register entries D-016 through D-018 mirror the product-wide decisions t
 - [x] Workflows cover stock, receiving, sales issue, returns, expiry, adjustments, counts, opening, transfer, shortages, and history.
 - [x] UX architecture covers RTL, scanner/keyboard, permissions, conflict, insufficient stock, and historical/snapshot distinction.
 - [x] Migration defines source keys, snapshot baseline, preserves history, rejects, idempotency, and quantitative gates.
-- [ ] Required isolated aggregate profiling is executed and reviewed.
+- [x] Required aggregate quantity/sign/expiry profiling is executed; remaining semantic follow-up is explicitly listed and reviewed as open.
 - [ ] Owners approve quantity/unit/negative-stock policy.
 - [ ] Owners approve batch/expiry/return/FEFO policy.
 - [ ] Owners approve cutover and late-transaction policy.

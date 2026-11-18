@@ -31,3 +31,9 @@ No legacy import is executed in the database foundation phase. This document def
 - Reconciliation differences above the approved threshold.
 
 The current foundation contains no legacy import adapter, staging tables, or source rows by design. It does contain compatibility evidence and source-key fields where needed to prevent a disconnected identity model. A module cannot rely on its target tables until its legacy mapping and reconciliation record is approved.
+
+## Current LegacyImport discovery gate — 2026-11-18
+
+The governed discovery package is [`../modules/legacy-import/README.md`](../modules/legacy-import/README.md). It completes the architecture contract for the 113-table inventory, dependency ordering, composite source identity, staging/idempotency, domain-owned promotion, rejects, reconciliation, operator lifecycle, rehearsal, cutover, rollback, and recovery. Its verdict is **READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED**. No API, EF entity, PostgreSQL migration, import executable, frontend production screen, or production import is authorized by the package.
+
+The package's run manifest must bind every attempt to the exact isolated read-only source snapshot, mapping version, source watermark, target environment, and evidence digest. Historical sales, purchases, returns, and financial rows are not replayed as new operational effects without explicit receiving-domain approval. The existing [`LEGACY_TABLE_COVERAGE_MATRIX.md`](./LEGACY_TABLE_COVERAGE_MATRIX.md) remains the authoritative one-row-per-table disposition inventory and must pass its checker before implementation proceeds.

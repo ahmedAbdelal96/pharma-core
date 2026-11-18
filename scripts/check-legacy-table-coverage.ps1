@@ -1,10 +1,13 @@
 [CmdletBinding()]
 param(
-    [string]$InventoryPath = (Join-Path $PSScriptRoot '..\docs\database\legacy-schema-inventory.md'),
-    [string]$MatrixPath = (Join-Path $PSScriptRoot '..\docs\database\LEGACY_TABLE_COVERAGE_MATRIX.md')
+    [string]$InventoryPath,
+    [string]$MatrixPath
 )
 
 $ErrorActionPreference = 'Stop'
+$scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ([string]::IsNullOrWhiteSpace($InventoryPath)) { $InventoryPath = Join-Path $scriptRoot '..\docs\database\legacy-schema-inventory.md' }
+if ([string]::IsNullOrWhiteSpace($MatrixPath)) { $MatrixPath = Join-Path $scriptRoot '..\docs\database\LEGACY_TABLE_COVERAGE_MATRIX.md' }
 
 function Get-InventoryTables([string]$Path) {
     $lines = Get-Content -LiteralPath $Path

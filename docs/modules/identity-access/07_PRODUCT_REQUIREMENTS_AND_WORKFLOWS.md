@@ -13,7 +13,7 @@ The **Identity and Access Management (IAM)** module of PharmaCore is the securit
 
 The product philosophy enforces four immutable principles:
 1. **Security Without Operational Paralysis:** Security boundaries must be impenetrable (enforced server-side in ASP.NET Core), but day-to-day user interactions must remain fast, intuitive, and natural in Arabic (RTL).
-2. **Explicit Capability-Based Authority:** Roles are human-readable job templates, but enforcement is strictly capability-based using granular machine-readable permission strings (`module.resource.action`).
+2. **Explicit Capability-Based Authority:** Roles are human-readable job templates, but enforcement is strictly capability-based using the reviewed machine-readable permission strings (`module.resource.action` or compact `module.action`).
 3. **Uncompromising Historical Attribution:** An employee may leave, resign, or be dismissed, and their login account deactivated, but every receipt, stock adjustment, purchasing invoice, and cash movement they ever created remains permanently and immutably attributed to their historical record.
 4. **Zero Guesswork from Legacy Artifacts:** No administrative or financial authority is ever inferred from legacy flags (`EMP_CONTROL`) or legacy passwords (`Employee.pass`). All permissions in PharmaCore are explicitly granted and version-controlled.
 

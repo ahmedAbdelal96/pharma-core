@@ -64,7 +64,7 @@ Eight system roles are pre-seeded. Each is described below with:
 
 **Intent:** The pharmacy owner. Holds all operational and administrative permissions. The only role approaching "super-admin," but even this role does **not** include `legacy.cutover.authorize` by default — the owner must receive that permission as an explicit direct grant before the cutover event.
 
-**Permission set:** The approved catalog currently contains 58 proposed permissions. OWNER is not automatically entitled to the irreversible `legacy.cutover.authorize` capability.
+**Permission set:** The reviewed catalog currently contains 80 proposed permissions. OWNER is not automatically entitled to the irreversible `legacy.cutover.authorize` capability.
 
 | Excluded Permission | Reason |
 |---------------------|--------|
@@ -169,7 +169,7 @@ All permissions from the catalog **except**:
 | `platform.status.view` | عرض حالة النظام |
 
 > [!NOTE]
-> Supplier viewing uses the existing `purchases.view` capability until a separately approved supplier-specific capability is required. Do not invent or reference `purchases.suppliers.view`.
+> Supplier viewing uses the existing `purchases.view` capability. A supplier-specific capability requires a new catalog review and approval; it is not implied by this role.
 
 ---
 
