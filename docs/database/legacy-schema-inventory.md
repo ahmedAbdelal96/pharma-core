@@ -2,6 +2,8 @@
 
 This document was generated from an isolated, read-only LocalDB restore. It contains metadata and aggregate counts only; it intentionally contains no source records or credential values.
 
+The object/column inventory metadata was generated from the dated `PharmaCoreLegacyAnalysis_20261115b` restore shown below. Current module profiling reuses the approved isolated `PharmaCoreLegacyAnalysis_20261117` database and runs exact `COUNT_BIG(*)` checks; where `sys.partitions` metadata differs, the exact profile is the migration evidence and the discrepancy is recorded rather than silently replacing this inventory snapshot.
+
 ## Database metadata
 
 | database_name | compatibility_level | collation_name | recovery_model_desc | state_desc | create_date |

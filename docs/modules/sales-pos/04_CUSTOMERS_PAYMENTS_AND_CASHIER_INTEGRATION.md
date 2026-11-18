@@ -8,6 +8,8 @@ The restored profile shows `customer_id=0` for 24,616 of 24,656 exact sales head
 
 Proposed walk-in behavior: a sale can use an explicit `WalkIn` attribution that is not a Customer row. Selecting/creating a customer is required only for an approved credit, contract, insurance, delivery, or customer-history workflow. The original raw customer ID remains in historical migration evidence.
 
+The Customer profile adds that `Customer_Class=2`, `Customer_Area=1`, and `customer_contracts=0`; all 25 Customer class/area references match, all Customer contract IDs are zero-like, and all insurance-like codes are blank. Customer money/rate/discount fields are preserved evidence only. No contract, insurance, credit, or discount capability is activated from these columns.
+
 ## Payment boundary
 
 The source has `bill_cash`, `network_money`, `money_change`, `major_customer_part`, `gf_id`, and cashier/drawer-like fields. Aggregate evidence shows `network_money` and `major_customer_part` are zero for all exact headers, while `money_change` contains an extreme value and `bill_cash` includes 3 negative rows. These fields are not safe payment-method semantics.

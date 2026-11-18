@@ -34,7 +34,7 @@ The profile ran 70 aggregate result sets. It stores no customer names, phone num
 | `Stores` | 2 | 2 | VERIFIED store source. |
 | `Employee` | 5 | 5 | VERIFIED actor source. |
 | `Cash_disk_close` | 0 | 0 | VERIFIED zero-row cash-close structure. |
-| `Gedo_Financial` | 25,877 | 25,877 | VERIFIED financial candidate; meaning UNKNOWN. |
+| `Gedo_Financial` | 25,877 | 25,866 | Metadata is stale by 11 rows; exact customer profile count governs financial-reference reconciliation. |
 | `Cash_depots` | 5 | 5 | VERIFIED cash-depot structure; ownership/semantics UNKNOWN. |
 | `Checks` | 0 | 0 | VERIFIED zero-row check structure. |
 | `Account_Tree` | 114 | 114 | VERIFIED account structure; accounting semantics UNKNOWN. |
@@ -143,3 +143,7 @@ The source gives strong evidence that sale/return unit fields exist, but no safe
 ## Evidence limitations
 
 The profile establishes exact source counts, joins, data quality, value distributions, and arithmetic diagnostics. It does not prove what raw class/status/payment/unit fields did operationally, whether a sale deducted stock, whether a payment was collected, or whether a return re-entered sellable stock. Those remain owner decisions.
+
+## Customer-domain delta — 2026-11-18
+
+The Customer profile verified `Customer=25`, `Customer_Class=2`, `Customer_Area=1`, `customer_contracts=0`, and `Gedo_customers=78`. All 40 nonzero Sales customer references match Customer rows; the remaining 24,616 headers use raw `customer_id=0`. All 1,183 return headers use the same raw sentinel. `customer_disc_per` and `major_customer_part` are zero for both attribution populations; this does not prove old payment, credit, or discount behavior.

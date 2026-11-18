@@ -6,7 +6,7 @@
 | Status | REVIEWED — proposed invariants require domain approval before implementation |
 | Owning domain | Principal Architecture |
 | Evidence | [`DOMAIN_MAP_AND_MODULE_BOUNDARIES.md`](DOMAIN_MAP_AND_MODULE_BOUNDARIES.md), [`CROSS_MODULE_WORKFLOWS.md`](CROSS_MODULE_WORKFLOWS.md), frontend pharmacy safety references, legacy relationship evidence |
-| Last reviewed | 2026-11-17 |
+| Last reviewed | 2026-11-18 |
 
 ## Ownership map
 
@@ -67,3 +67,11 @@
 - `Product_Amount` coverage for every observed sale line is a candidate snapshot relationship only. Sales cannot treat it as proof that stock was deducted, and Inventory remains the sole stock writer.
 - Sale lines preserve raw quantity/unit/expiry and price snapshots. The observed 89 fractional quantities, opaque unit buckets, null expiry values, and arithmetic/payment anomalies block guessed conversion and formula rules.
 - Returns preserve the composite original `(sales_id, details_id)` evidence. `details_id` alone is not a link key, and duplicate original-line pairs require an explicit idempotency/reconciliation policy before reversal effects.
+
+## Customer-domain evidence guardrails
+
+- Customer identity is distinct from sale attribution. The exact restore contains 25 Customer rows, 24,616 Sales headers with raw `customer_id=0`, and 40 registered-customer-linked headers. A walk-in sale never requires a fabricated Customer row.
+- The authoritative customer source names are `Customer`, `Customer_Class`, `Customer_Area`, and `customer_contracts`; the latter is an exact zero-row structure. Empty contract/insurance evidence does not authorize an insurance or contract-billing workflow.
+- Customers owns identity, lifecycle, privacy-safe search, and approved eligibility policy. CashFinancial owns balances, credit effects, payments, refunds, and ledger reconciliation. Customers never keeps a second editable balance.
+- `customer_current_money`, `customer_max_money`, `customer_start_money`, `Gedo_customers.total`, and `Gedo_Financial.gf_value` remain raw financial evidence until CashFinancial verifies type, direction, timing, and reconciliation. Names are not semantics.
+- Duplicate signals are review candidates only. No name, phone, mobile, address, or code-based automatic merge is allowed; historical source mappings and snapshots survive an approved merge.

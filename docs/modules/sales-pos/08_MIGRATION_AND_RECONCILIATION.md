@@ -13,7 +13,7 @@
 | `Customer` / `Customer_Class` | 25/2 | Customers owns target identity and classification; preserve source mappings. |
 | `Gedo_customers` | 78 | Preserve financial/history candidates; do not infer balances. |
 | `Product_Amount` | 9,692 | Inventory snapshot candidate only; do not replay sales against the approved opening baseline automatically. |
-| `Gedo_Financial` | 25,877 | CashFinancial classification only; no automatic payment import. |
+| `Gedo_Financial` | 25,866 exact; 25,877 stale metadata | CashFinancial classification only; no automatic payment import. |
 
 ## Deterministic identity rules
 
@@ -36,6 +36,8 @@
 - Unit, quantity, expiry, price, discount, payment-like, and return fields must be preserved with source precision and raw-value classification.
 - Candidate arithmetic diagnostics are reported by class/status bucket; no tolerance/formula is approved by this study.
 - Stock and payment effects are not replayed from historical rows unless source lineage and the Inventory/CashFinancial opening policies explicitly approve it.
+
+Customer-specific gate: map the 40 registered-customer sale headers to the Customer source mapping, classify 24,616 `customer_id=0` headers as explicit historical walk-in/sentinel attribution, preserve all 1,183 return sentinels, and keep `Gedo_customers`/`Gedo_Financial` rows as financial evidence until CashFinancial approves their semantics. No fake Customer row or balance is created.
 
 ## Historical posting state
 

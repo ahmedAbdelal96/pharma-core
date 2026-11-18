@@ -6,7 +6,7 @@
 | Status | REVIEWED — candidate boundaries require owner approval per domain |
 | Owning domain | Principal Architecture |
 | Evidence | [`../product/PRODUCT_CAPABILITIES_AND_SCOPE.md`](../product/PRODUCT_CAPABILITIES_AND_SCOPE.md), [`../database/LEGACY_TABLE_COVERAGE_MATRIX.md`](../database/LEGACY_TABLE_COVERAGE_MATRIX.md), [`PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md`](PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md) |
-| Last reviewed | 2026-11-17 |
+| Last reviewed | 2026-11-18 |
 
 ## Boundary rule
 
@@ -24,7 +24,7 @@ The legacy schema is evidence, not the module map. A source table may support se
 | Inventory | Stores, stock quantities, batches/expiry, movements, opening stock, transfers, shortages | `Product_Amount`, `Product_amount_*`, `Start_stock_*`, `Store_convert_*`, `Shortcoming`, `Stores` | ProductsCatalog, Employees, Identity | ProductsCatalog | VERIFIED joins / UNKNOWN semantics |
 | Purchases | Supplier purchase documents, lines, returns, supplier-facing effects | `Vendor`, `Gedo_Vendors`, `Purchase_*`, `Back_purchase_*`, `Order_*`, `Product_Vendor` | ProductsCatalog, Inventory, Employees, CashFinancial | ProductsCatalog + Inventory |
 | Sales | Sale/POS documents, lines, returns, delivery variant, posting intent | `Sales_*`, `Back_sales_*`, `Sales_delivery_*`, `Sale_classes` | ProductsCatalog, Inventory, Customers, Employees, CashFinancial, SystemSettings reader | ProductsCatalog + Inventory + secure actor |
-| Customers | Customer identity, classes, contracts, customer history | `Customer`, `Customer_Class`, `customer_contracts`, `Gedo_customers` | Identity/Employees only for attribution | None; consumed by Sales |
+| Customers | Customer identity, classes, areas, contracts, customer history, approved eligibility policy | `Customer`, `Customer_Class`, `Customer_Area`, `customer_contracts`, `Gedo_customers` | Identity/Employees for attribution; CashFinancial only through approved balance/eligibility contract | None; consumed by Sales |
 | CashFinancial | Cash, checks, account tree, financial postings, installments, supplier/customer balances | `Gedo_Financial`, `Account_Tree`, `Cash_depots`, `Cash_disk_close`, `Checks`, `installment*`, `Tuning_accounts*`, employee money tables | Sales, Purchases, Customers, Employees | Approved accounting definitions |
 | Reports | Query/read models and report contracts, never posted business truth | Cross-domain source contracts | All approved domains | Domain read contracts |
 | LegacyImport | Staging, mapping, reconciliation, reject evidence, cutover orchestration | All approved source tables; no runtime business ownership | Every owning module's import contract | Approved mappings and isolated source |

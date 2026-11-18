@@ -47,7 +47,7 @@ Only safe aggregates are recorded here. Password, token, identity, customer, sup
 
 The reusable aggregate profile [`scripts/profile-legacy-suppliers-purchases.sql`](../../scripts/profile-legacy-suppliers-purchases.sql) ran against the isolated, read-only database `PharmaCoreLegacyAnalysis_20261117` restored from backup set `FILE=2`. It recorded no source values or private contact/financial content.
 
-- VERIFIED: `Vendor` 161, `Companys` 1,221, `Product_Vendor` 6,092, `Gedo_Vendors` 833, `Purchase_header` 811, `Purchase_details` 13,555, `Back_purchase_header` 3, `Back_purchase_details` 61, `Order_header`/`Order_details` 0/0, `Temp_Purchase_header`/`Temp_Purchase_details` 3/79, `Products` 33,551, `Product_Amount` 9,692, `Stores` 2, `Employee` 5, and `Gedo_Financial` 25,877.
+- VERIFIED: `Vendor` 161, `Companys` 1,221, `Product_Vendor` 6,092, `Gedo_Vendors` 833, `Purchase_header` 811, `Purchase_details` 13,555, `Back_purchase_header` 3, `Back_purchase_details` 61, `Order_header`/`Order_details` 0/0, `Temp_Purchase_header`/`Temp_Purchase_details` 3/79, `Products` 33,551, `Product_Amount` 9,692, `Stores` 2, `Employee` 5, and `Gedo_Financial` 25,866 exact (25,877 stale metadata).
 - VERIFIED: the restored database declares zero foreign keys. `Purchase_details` has 13,555 rows but only 239 distinct `details_id` values; its composite source identity includes `purchase_id`. `Back_purchase_details` has 61 rows and 45 distinct `details_id` values; its composite source identity includes `back_purchase_id`.
 - VERIFIED: `Purchase_header.bill_number` is non-blank in all 811 rows, with 810 distinct values and one duplicate excess row; it is not a global unique key without business scope.
 - VERIFIED: all 13,555 `Purchase_details.amount` values are positive; 257 are fractional, range `0.16`–`527`. `bouns` is zero in 13,554 rows and positive once, maximum `10`. No explicit purchase-unit column exists in the verified detail schema.
@@ -56,6 +56,18 @@ The reusable aggregate profile [`scripts/profile-legacy-suppliers-purchases.sql`
 - VERIFIED: the purchase discrepancy bucket diagnostic found all 15 non-zero-`bill_other_expenses` headers outside the simple formula (maximum `1,027`), plus 54 zero-expense/class-2/non-return headers outside it (maximum `30.30`); the one class-1 row and one class-2 return row reconcile within `0.01`. This narrows follow-up only and does not approve a formula.
 - VERIFIED: all purchase/return product, supplier, store, actor, and internal header/detail candidate joins matched. `Gedo_Vendors.gf_id` matched `Gedo_Financial` for 232/833 rows; `Purchase_header.gf_id` matched for 1/811. These are not accounting semantics.
 - UNKNOWN: operational meaning of `class`, `back`, `sell_back`, `bouns`, `counter_id`, `gain_price`, tax-like fields, `gf_id`, and financial type codes. Preserve raw values and require owner decisions.
+
+## Customers and customer accounts profile — 2026-11-18
+
+The reusable aggregate profile [`scripts/profile-legacy-customers.sql`](../../scripts/profile-legacy-customers.sql) ran against `PharmaCoreLegacyAnalysis_20261117` after verifying the database was `ONLINE` and `READ_ONLY=True`. The top inventory table counts remain metadata counts; this profile adds exact `COUNT_BIG(*)` evidence where stale metadata was detected.
+
+- VERIFIED exact source names/counts: `Customer=25`, `Customer_Class=2`, `Customer_Area=1`, `customer_contracts=0`, `Gedo_customers=78`, `Account_Tree=114`, `Gedo_Financial=25,866`, `Sales_header=24,656`, `Sales_details=39,747`, and `Back_sales_header=1,183`. Inventory metadata reports `Gedo_Financial=25,877`, `Sales_header=24,667`, and `Sales_details=39,768`; the differences are stale metadata, not source rows.
+- VERIFIED: `Customer.customer_id` and `customer_code` are unique/nonblank across 25 rows; Arabic names are present for all 25, English names are blank for all 25, mobile is nonblank in 3, telephone in 2, and address/insurance code are blank for all 25. Duplicate candidate groups for nonblank code/mobile/telephone are zero in this restore.
+- VERIFIED: all Customer class and area candidate references match their 2-row/1-row parents. All customer contract IDs are zero-like, the contract table is empty, and no populated contract capability is evidenced.
+- VERIFIED: Customer `active` is zero-like for all rows and `deleted` is one-like for 2/25; operational lifecycle meaning remains UNKNOWN. Customer money fields contain zero, negative, and fractional distributions; these are not approved debt, limit, opening balance, or payment semantics.
+- VERIFIED: all 78 `Gedo_customers.customer_id` references match Customer, and all 78 nonblank `Gedo_customers.gf_id` values text-match `Gedo_Financial`. `Gedo_Financial.gf_from_id` and `gf_to_id` overlap Customer IDs, but type fields have no verified codebook and do not prove ledger direction.
+- VERIFIED: exact Sales customer attribution is 24,616 raw `customer_id=0` headers and 40 registered-customer headers; exact return attribution is 1,183 raw `customer_id=0` headers. Walk-in/sentinel rows are not fabricated Customer records.
+- UNKNOWN: meaning of `customer_pay_type`, `customer_rate_pay`, `customer_disc_*`, `sell_price_buy`, `customer_current_money`, `customer_max_money`, `customer_start_money`, `Gedo_customers.total`, `gf_*_type`, contracts, insurance-like fields, and source lifecycle flags.
 
 ## Sales/POS profile — 2026-11-18
 

@@ -11,7 +11,8 @@ Own cash movements, payment/tender records, shifts, accounts, receivables/payabl
 
 ## Legacy evidence
 
-- `Gedo_Financial` (25,877), `Account_Tree` (114), `Account_types` (6), `Shift` (16), `Shift_details` (18), `Safe` (2), `Safes_transactions` (1,108), and payment tables are candidates.
+- Exact verified source evidence for this restore is `Gedo_Financial=25,866` (the inventory metadata count `25,877` is stale by 11), `Account_Tree=114`, `Cash_depots=5`, `Checks=0`, and `Cash_disk_close=0`. The inventory contains no exact tables named `Account_types`, `Shift`, `Shift_details`, `Safe`, `Safes_transactions`, or `Payments`; do not carry those names/counts into product design without a separately verified schema version.
+- Customer-linked structures are `Gedo_customers=78`, `Gedo_installment=0`, `installment=0`, `installment_state=0`, and `Tuning_accounts=0`. Their names and columns are evidence only; no debt, installment, payment, or ledger meaning is approved.
 - Financial source names and relationships do not by themselves establish journal meaning or double-entry semantics.
 - Purchase/sale headers contain commercial totals but their accounting effect requires explicit mapping and reconciliation.
 - Suppliers/Purchases profiling found `Gedo_Vendors.gf_id` matches only 232/833 rows and `Purchase_header.gf_id` matches only 1/811 rows. `gf_gedo_type`, `gf_from_type`, and `gf_to_type` are low-cardinality raw values without a verified codebook; they remain UNKNOWN, not payable/payment semantics.
@@ -33,7 +34,7 @@ Preserve source identifiers, dates, amounts, currencies, references, account cod
 
 Resolve accounting scope, chart-of-accounts authority, payment/tender taxonomy, shift closure, currency/rounding, returns/refunds, and whether legacy financial rows are authoritative or derived.
 
-**Readiness:** NOT READY — accounting semantics are explicitly unverified.
+**Readiness:** NOT READY — accounting semantics and source-version scope are explicitly unverified.
 
 ## Sales/POS boundary correction — 2026-11-18
 

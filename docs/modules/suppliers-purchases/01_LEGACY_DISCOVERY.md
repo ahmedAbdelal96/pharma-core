@@ -33,7 +33,7 @@ The original `.bak` was not modified. Profiling was executed through aggregate-o
 | `Product_Amount` | 9,692 | `(store_id, product_id, counter_id)` | VERIFIED stock snapshot candidate | Inventory owns interpretation; Purchases does not write balances. |
 | `Stores` | 2 | `store_id` | VERIFIED location source | Preserve source store IDs and require mapped target location. |
 | `Employee` | 5 | `emp_id` | VERIFIED actor source | Preserve actor IDs; do not import passwords or default actors. |
-| `Gedo_Financial` | 25,877 | `gf_id` | VERIFIED financial event/reference shape; accounting meaning UNKNOWN | CashFinancial owns interpretation and posting; raw source mapping remains separate. |
+| `Gedo_Financial` | 25,866 exact; 25,877 stale metadata | `gf_id` | VERIFIED financial event/reference shape; accounting meaning UNKNOWN | CashFinancial owns interpretation and posting; raw source mapping remains separate. |
 | `company_Owner` | 0 | `coow_id` | VERIFIED zero-row ownership structure | Defer; no evidence of active ownership rows. |
 
 The restored database declares zero foreign keys. All relationships below are candidate joins validated by aggregate queries, not database-enforced facts.

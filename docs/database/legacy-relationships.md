@@ -79,3 +79,21 @@ The following candidate relationships were profiled against the isolated, read-o
 | Back_sales_header | cashier_id | Employee | emp_id | 1183 | 1183 | 0 |
 
 The composite original-line pair is the only observed complete return-line candidate. It has 12 duplicate pair groups, while a `details_id`-only join is ambiguous for all 1,388 return rows. The `customer_id=0` bucket is a sentinel/walk-in migration decision, not an orphan person to repair by creating a Customer row.
+
+## Customers aggregate relationship extensions — 2026-11-18
+
+These candidate joins were profiled against the isolated read-only restore. The source declares zero foreign keys; matched rows are migration evidence only.
+
+| child_table | child_column | parent_table | parent_column | non_null_child_keys | matched_rows | orphan_rows |
+|---|---|---|---|---:|---:|---:|
+| `Customer` | `customer_class_id` | `Customer_Class` | `customer_class_id` | 25 | 25 | 0 |
+| `Customer` | `area_id` | `Customer_Area` | `area_id` | 25 | 25 | 0 |
+| `Customer` | `contract_id` nonzero | `customer_contracts` | `contract_id` | 0 | 0 | 0 |
+| `Gedo_customers` | `customer_id` | `Customer` | `customer_id` | 78 | 78 | 0 |
+| `Gedo_customers` | `gf_id` text | `Gedo_Financial` | `gf_id` text | 78 | 78 | 0 |
+| `Gedo_Financial` | `gf_from_id` | `Customer` | `customer_id` | 25,866 | 1,248 | 24,618 |
+| `Gedo_Financial` | `gf_to_id` | `Customer` | `customer_id` | 25,866 | 24,671 | 1,195 |
+| `Sales_header` | `customer_id` nonzero | `Customer` | `customer_id` | 40 | 40 | 0 |
+| `Back_sales_header` | `customer_id` | `Customer` | `customer_id` | 1,183 | 0 | 1,183 |
+
+The financial ID overlaps cannot be promoted to customer debt/payment relationships because `gf_from_type`, `gf_to_type`, and `gf_gedo_type` have no verified codebook. The raw return `customer_id=0` population is explicitly preserved as historical sentinel/walk-in evidence.

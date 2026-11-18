@@ -6,7 +6,7 @@
 | Status | REVIEWED — target invariants are proposed until domain approval |
 | Owning domain | Principal Architecture |
 | Evidence | [`../product/PHARMACY_USER_WORKFLOWS.md`](../product/PHARMACY_USER_WORKFLOWS.md), [`../database/legacy-relationships.md`](../database/legacy-relationships.md), [`../database/migration-and-reconciliation-strategy.md`](../database/migration-and-reconciliation-strategy.md) |
-| Last reviewed | 2026-11-17 |
+| Last reviewed | 2026-11-18 |
 
 The legacy database declares zero foreign keys. The relationships below use the observed candidate joins and explicitly separate verified source evidence from proposed PharmaCore behavior.
 
@@ -96,3 +96,17 @@ Reports query authoritative posted domain records. A report definition must spec
 The Sales/POS profile adds a transaction-history guard: exact counts are 24,656 headers and 39,747 detail rows; the apparent 21-row gap from metadata is not an orphan population. All exact detail rows match their header and product, but the sales source lacks bill number/date on every exact header and uses raw customer `0` for 24,616 headers. The target therefore preserves source identifiers and insertion timestamps, models walk-in/sentinel evidence explicitly, and does not invent invoice dates or customers. The 39,747 `Product_Amount` candidate joins do not authorize stock mutation.
 
 For sales returns, all 1,388 return details match a return header, sale header, and product, and the composite `(sales_id, details_id)` matches a source sale line. However, 12 composite pairs repeat and `details_id` alone is ambiguous for every return row. Sales must stage and reconcile those rows before any Inventory or CashFinancial reversal. Print failure, payment uncertainty, and retry behavior must remain separate from the sale-posting effect so a receipt retry cannot create a duplicate sale.
+
+## 8. Customer registration, attribution, and account review
+
+| Aspect | Boundary |
+|---|---|
+| Trigger/actor | Authorized staff searches or creates a customer; cashier optionally attaches a registered customer to a sale |
+| Owner | Customers owns identity and policy; Sales owns attribution/document; CashFinancial owns money/credit effects |
+| Evidence | `Customer=25`, `Customer_Class=2`, `Customer_Area=1`, `customer_contracts=0`, `Gedo_customers=78`; exact Sales attribution is 24,616 raw sentinel `0` and 40 registered references |
+| Proposed state | Walk-in or registered attribution → immutable sale snapshot; customer profile Active/Retired/Review state; financial result Approved/Unknown/Unreconciled |
+| Effects | Customer profile write only in Customers; sale, stock, payment, and ledger effects remain with their owning modules |
+| Failure/recovery | Duplicate candidate, forbidden access, stale edit, unknown balance, or unresolved source mapping remains visible and recoverable; no fake customer or zero-balance fallback |
+| Open | Identity merge, lifecycle flags, class/area meaning, credit/balance semantics, contract/insurance capability, privacy/export scope |
+
+The exact `customer_contracts=0` and blank insurance-code evidence means the product must not expose a complete insurance/contract workflow by default. `Gedo_customers` and financial ID overlaps are staged evidence, not a customer balance formula.

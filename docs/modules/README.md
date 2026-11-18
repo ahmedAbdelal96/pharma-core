@@ -19,7 +19,7 @@
 | Inventory | [`inventory/README.md`](inventory/README.md) | REVIEWED candidate brief | Not implemented |
 | Suppliers and Purchases | [`suppliers-purchases/README.md`](suppliers-purchases/README.md) | READY FOR OWNER REVIEW; evidence-limited implementation blocked | Not implemented |
 | Sales and POS | [`sales-pos/README.md`](sales-pos/README.md) | READY FOR OWNER REVIEW; evidence-backed implementation blocked | Not implemented |
-| Customers | [`customers/README.md`](customers/README.md) | REVIEWED candidate brief | Not implemented |
+| Customers | [`customers/README.md`](customers/README.md) | READY FOR OWNER REVIEW; evidence-backed implementation blocked | Not implemented |
 | Cash and Financial Operations | [`cash-financial/README.md`](cash-financial/README.md) | REVIEWED candidate brief | Not implemented |
 | Reports and Analytics | [`reports-analytics/README.md`](reports-analytics/README.md) | REVIEWED candidate brief | Not implemented |
 | Legacy Import | [`legacy-import/README.md`](legacy-import/README.md) | REVIEWED capability brief | No import adapter implemented |
