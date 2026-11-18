@@ -8,7 +8,11 @@ public sealed class UserPermissionOverrideConfiguration : IEntityTypeConfigurati
 {
     public void Configure(EntityTypeBuilder<UserPermissionOverride> builder)
     {
-        builder.ToTable("user_permission_overrides", table => table.HasCheckConstraint("ck_user_permission_overrides_reason_non_empty", "reason IS NULL OR btrim(reason) <> ''"));
+        builder.ToTable("user_permission_overrides", table =>
+        {
+            table.HasCheckConstraint("ck_user_permission_overrides_reason_non_empty", "reason IS NULL OR btrim(reason) <> ''");
+            table.HasCheckConstraint("ck_user_permission_overrides_scope_not_configured", "scope_store_id IS NULL");
+        });
         builder.HasKey(item => item.Id);
         builder.Property(item => item.Id).HasColumnName("id");
         builder.Property(item => item.UserAccountId).HasColumnName("user_account_id");

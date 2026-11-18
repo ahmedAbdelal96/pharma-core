@@ -11,7 +11,7 @@ export interface CreateUserResult { user: UserResponse; temporaryPassword: strin
 export interface ResetPasswordResult { userId: string; temporaryPassword: string }
 export interface RoleResponse extends RoleSummary { isSystemRole: boolean; permissionCodes: string[] }
 export interface PermissionResponse { id: string; code: string; nameAr: string; nameEn: string; module: string; sensitivity: string; isActive: boolean }
-export interface PermissionEditorItem { permissionId: string; code: string; nameAr: string; nameEn: string; module: string; sensitivity: string; effectiveState: string; inheritedState: string; directState: string }
+export interface PermissionEditorItem { permissionId: string; code: string; nameAr: string; nameEn: string; module: string; sensitivity: string; inheritedState: 'GRANT' | 'NONE'; directState: 'INHERIT' | 'GRANT' | 'DENY'; effectiveState: 'GRANT' | 'DENY'; source: 'ROLE' | 'DIRECT' | 'DEFAULT' | 'SCOPE_BLOCKED'; scopeStoreId?: number; scopeStatus: 'GLOBAL' | 'SCOPE_BLOCKED' }
 export interface AuditEventResponse { id: string; occurredAtUtc: string; eventType: string; module: string; action: string; result: string; actorUserId?: string; actorDisplayName?: string; targetUserId?: string; targetDisplayName?: string; resourceType?: string; resourceId?: string; reason?: string; beforeJson?: string; afterJson?: string; correlationId?: string; workstationName?: string; ipAddress?: string }
 export interface PagedResult<T> { items: T[]; page: number; pageSize: number; totalCount: number; totalPages?: number }
-export interface SetPermissionOverrideRequest { isGranted?: boolean; reason?: string }
+export interface SetPermissionOverrideRequest { isGranted?: boolean; reason?: string; scopeStoreId?: number }

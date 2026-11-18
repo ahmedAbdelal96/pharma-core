@@ -64,8 +64,12 @@ public sealed record EffectivePermissionResponse(
     string NameEn,
     string Module,
     string Sensitivity,
+    string InheritedState,
+    string DirectState,
+    string EffectiveState,
     string Source,
-    string Effect);
+    long? ScopeStoreId,
+    string ScopeStatus);
 
 public sealed record PermissionEditorItem(
     Guid PermissionId,
@@ -74,8 +78,11 @@ public sealed record PermissionEditorItem(
     string NameEn,
     string Module,
     string Sensitivity,
-    string EffectiveState,
     string InheritedState,
-    string DirectState);
+    string DirectState,
+    string EffectiveState,
+    string Source,
+    long? ScopeStoreId,
+    string ScopeStatus);
 
 public sealed record LoginResult(LoginResponse Response, string SessionToken);

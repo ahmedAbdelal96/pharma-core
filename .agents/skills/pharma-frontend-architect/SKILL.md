@@ -43,7 +43,11 @@ The current foundation has the technical Platform module and the implemented Ide
 - TanStack Query owns server state. Do not add a global state library without a demonstrated cross-feature requirement.
 - Backend remains authoritative for permissions, stock, financial totals, expiry decisions, and business calculations.
 - Identity uses an HttpOnly server-side session cookie. Never put tokens, temporary passwords, or credential material in localStorage, sessionStorage, React state persisted to disk, URLs, or query strings. `useCurrentUser` reads `/api/auth/me`; route guards handle authentication/forced-password-change/forbidden states, but the backend remains the final authorization boundary.
+- The shared API client marks requests as `user` or `background` through `X-PharmaCore-Activity`; query hooks use `background` for reads and mutations use `user`. Do not add polling or hidden keepalive calls that extend a session.
 - Identity screens use the real typed contracts under `modules/identity/services`, never mock users, roles, permissions, sessions, or audit events. Permission visibility may improve UX; it must never be treated as security enforcement.
+- Permission administration must render the backend canonical contract: inherited state, direct `INHERIT`/`GRANT`/`DENY`, effective state, source, and scope status. A `SCOPE_BLOCKED` state is an explicit disabled/conflict boundary, not a global fallback.
+- Password reset requires confirmation, renders the returned temporary credential exactly once in transient UI, offers a deliberate one-time copy action, and never writes it to URL, storage, logs, analytics, or persistent query state. Show backend error, forbidden, conflict, and stale-data states honestly.
+- Audit screens must expose safe filters and bounded results, support a non-editable detail view, and never render secret material. Identity UI changes require browser coverage for the critical journey and RTL/keyboard/accessibility states.
 - Frontend module contracts must follow the backend's documented legacy mapping and operational semantics. Do not invent labels, statuses, identifiers, or relationships when the legacy evidence is unresolved; surface the mapping gap for product approval and preserve source identifiers where the approved workflow needs them.
 
 ## Single-language and mixed-direction policy
@@ -130,6 +134,8 @@ Pharmacy safety principles are constraints on approved workflows, not pre-approv
 When a task changes both sides, use the backend skill too. Confirm the real route and DTO shape, update typed frontend services and tests with the backend, and verify the full flow against a real local API. Do not use mock data to hide a backend gap.
 
 The current backend contract uses direct DTO/object responses, PagedResult for approved paginated lists, ProblemDetails for errors, and X-Correlation-ID for correlation. Do not add a { data, meta } envelope or X-Request-Id dependency in the frontend unless the backend contract is intentionally changed.
+
+For cookie-authenticated mutations, preserve the trusted-origin contract; do not add a client-side CSRF token that implies the backend accepts it unless the backend contract is changed. Use the real backend permission and session contracts for loading, forbidden, conflict, and expired-session states.
 
 ## Verification
 

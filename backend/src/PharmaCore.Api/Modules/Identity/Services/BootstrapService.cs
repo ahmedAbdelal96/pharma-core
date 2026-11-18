@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Identity.Errors;
@@ -14,7 +15,8 @@ public sealed class BootstrapService(
     PharmaCoreDbContext dbContext,
     IdentityCatalogSeeder catalogSeeder,
     IPasswordHasher<UserAccount> passwordHasher,
-    IAuditService auditService) : IBootstrapService
+    IAuditService auditService,
+    IClock clock) : IBootstrapService
 {
     public async Task<BootstrapResult> BootstrapAsync(BootstrapRequest request, CancellationToken cancellationToken = default)
     {
@@ -32,7 +34,7 @@ public sealed class BootstrapService(
 
         await catalogSeeder.SeedAsync(cancellationToken);
         var ownerRole = await dbContext.Roles.SingleAsync(item => item.Code == "OWNER", cancellationToken);
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.UtcNow;
         var account = new UserAccount { Id = Guid.NewGuid(), Username = request.Username.Trim(), NormalizedUsername = AuthService.NormalizeUsername(request.Username), DisplayName = request.DisplayName.Trim(), Status = AccountStatus.Active, CreatedAtUtc = now, UpdatedAtUtc = now };
         account.Credential = new UserCredential { Id = Guid.NewGuid(), UserAccountId = account.Id, UserAccount = account, PasswordHash = passwordHasher.HashPassword(account, request.Password), Algorithm = "aspnet_password_hasher_identity_v3", CreatedAtUtc = now, LastChangedAtUtc = now, MustChangeOnNextLogin = true };
         dbContext.UserAccounts.Add(account);

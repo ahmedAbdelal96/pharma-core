@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Authentication;
 using PharmaCore.Api.Common.Exceptions;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.Authentication;
 using PharmaCore.Api.Modules.Identity.DTOs;
@@ -23,7 +24,8 @@ public sealed class AuthService(
     IPermissionService permissionService,
     IAuditService auditService,
     IOptions<SessionSecurityOptions> sessionOptions,
-    IOptions<LoginSecurityOptions> loginOptions) : IAuthService
+    IOptions<LoginSecurityOptions> loginOptions,
+    IClock clock) : IAuthService
 {
     private static readonly UserAccount DummyAccount = new()
     {
@@ -38,7 +40,7 @@ public sealed class AuthService(
     public async Task<LoginResult> LoginAsync(LoginRequest request, HttpContext httpContext, CancellationToken cancellationToken = default)
     {
         var normalized = NormalizeUsername(request.Username);
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.UtcNow;
         var account = await dbContext.UserAccounts.Include(item => item.Credential).SingleOrDefaultAsync(item => item.NormalizedUsername == normalized, cancellationToken);
 
         if (account is null)
@@ -116,7 +118,7 @@ public sealed class AuthService(
             return;
         }
 
-        session.RevokedAtUtc = DateTimeOffset.UtcNow;
+        session.RevokedAtUtc = clock.UtcNow;
         session.RevocationReason = "LOGOUT";
         auditService.Record(new AuditEventData("LOGOUT", "identity", "logout", "SUCCESS", ActorUserId: userId, SessionId: sessionId));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -150,7 +152,7 @@ public sealed class AuthService(
             throw new ApplicationUnauthorizedException(IdentityErrors.PasswordMismatch);
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.UtcNow;
         account.Credential.PasswordHash = passwordHasher.HashPassword(account, request.NewPassword);
         account.Credential.Algorithm = "aspnet_password_hasher_identity_v3";
         account.Credential.LastChangedAtUtc = now;
@@ -169,7 +171,7 @@ public sealed class AuthService(
             throw new ApplicationForbiddenException(IdentityErrors.PermissionDenied);
         }
 
-        return await dbContext.UserSessions.AsNoTracking().Where(item => item.UserAccountId == targetUserId).OrderByDescending(item => item.LastSeenAtUtc).Select(item => new SessionResponse(item.Id, item.WorkstationName, item.IpAddress, item.CreatedAtUtc, item.LastSeenAtUtc, item.ExpiresAtUtc, item.Id == currentSessionId, item.RevokedAtUtc.HasValue)).ToListAsync(cancellationToken);
+        return await dbContext.UserSessions.AsNoTracking().Where(item => item.UserAccountId == targetUserId).OrderByDescending(item => item.LastSeenAtUtc).Take(100).Select(item => new SessionResponse(item.Id, item.WorkstationName, item.IpAddress, item.CreatedAtUtc, item.LastSeenAtUtc, item.ExpiresAtUtc, item.Id == currentSessionId, item.RevokedAtUtc.HasValue)).ToListAsync(cancellationToken);
     }
 
     public async Task RevokeSessionAsync(Guid actorUserId, Guid sessionId, CancellationToken cancellationToken = default)
@@ -180,7 +182,7 @@ public sealed class AuthService(
             throw new ApplicationForbiddenException(IdentityErrors.PermissionDenied);
         }
 
-        session.RevokedAtUtc = DateTimeOffset.UtcNow;
+        session.RevokedAtUtc = clock.UtcNow;
         session.RevocationReason = "ADMINISTRATIVE_REVOCATION";
         auditService.Record(new AuditEventData("SESSION_REVOKED", "identity", "session_revoke", "SUCCESS", ActorUserId: actorUserId, TargetUserId: session.UserAccountId, SessionId: session.Id));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -193,8 +195,13 @@ public sealed class AuthService(
             throw new ApplicationForbiddenException(IdentityErrors.PermissionDenied);
         }
 
-        var now = DateTimeOffset.UtcNow;
-        await dbContext.UserSessions.Where(item => item.UserAccountId == targetUserId && item.RevokedAtUtc == null).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.RevokedAtUtc, now).SetProperty(item => item.RevocationReason, "ALL_SESSIONS_REVOKED"), cancellationToken);
+        var now = clock.UtcNow;
+        var sessions = await dbContext.UserSessions.Where(item => item.UserAccountId == targetUserId && item.RevokedAtUtc == null).ToListAsync(cancellationToken);
+        foreach (var session in sessions)
+        {
+            session.RevokedAtUtc = now;
+            session.RevocationReason = "ALL_SESSIONS_REVOKED";
+        }
         auditService.Record(new AuditEventData("SESSION_REVOKED", "identity", "all_sessions_revoke", "SUCCESS", ActorUserId: actorUserId, TargetUserId: targetUserId, Reason: "ALL_SESSIONS_REVOKED"));
         await dbContext.SaveChangesAsync(cancellationToken);
     }

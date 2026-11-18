@@ -664,6 +664,7 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.ToTable("user_permission_overrides", null, t =>
                         {
                             t.HasCheckConstraint("ck_user_permission_overrides_reason_non_empty", "reason IS NULL OR btrim(reason) <> ''");
+                            t.HasCheckConstraint("ck_user_permission_overrides_scope_not_configured", "scope_store_id IS NULL");
                         });
                 });
 

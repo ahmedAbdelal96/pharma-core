@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Common.Middleware;
+using PharmaCore.Api.Common.Security;
+using PharmaCore.Api.Common.Time;
 
 namespace PharmaCore.Api.Extensions;
 
@@ -15,16 +17,21 @@ public static class CommonServiceExtensions
         {
             options.AddPolicy(AuthPolicies.ProtectedApi, policy =>
             {
-                if (environment.IsDevelopment())
-                {
-                    policy.RequireAssertion(_ => true);
-                    return;
-                }
-
                 policy.RequireAuthenticatedUser();
             });
         });
         services.AddHttpContextAccessor();
+        services.AddSingleton<IClock, SystemClock>();
+        services.AddOptions<CsrfOptions>()
+            .Configure(options =>
+            {
+                options.AllowedOrigins = configuration
+                    .GetSection(CsrfOptions.SectionName)
+                    .GetSection(nameof(CsrfOptions.AllowedOrigins))
+                    .Get<string[]>() ?? [];
+            })
+            .Validate(options => options.AllowedOrigins.Length > 0 && options.AllowedOrigins.All(origin => Uri.TryCreate(origin, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host)), "Security:Csrf:AllowedOrigins must contain at least one absolute origin.")
+            .ValidateOnStart();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddProblemDetails();

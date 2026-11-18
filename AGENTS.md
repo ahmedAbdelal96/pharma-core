@@ -30,6 +30,13 @@ PharmaCore is a replacement and modernization of the existing pharmacy system, n
 - Never connect runtime/development application code to a live legacy database, reuse unverified legacy password hashes, or commit backups, real records, secrets, tokens, or production connection strings. Migration tests use isolated/sanitized data and record reconciliation evidence.
 - Review and correct proven compatibility defects in foundation tables before building on them. Do not start a new business module merely to bypass an unresolved legacy mapping decision.
 
+## Permanent senior delivery and repository workflow rules
+
+- PharmaCore is a large, long-lived product. Treat every prompt, review, refactor, test, documentation change, migration, and implementation sub-step as senior product design, architecture, security, and engineering work. Use every relevant skill under `.agents/skills/` on every step; skills are mandatory execution instructions.
+- Before relying on Identity security behavior, preserve these contracts: user activity is the only session-renewal signal; background reads must not extend idle lifetime; permission responses expose inherited/direct/effective state, source, and explicit scope status; unsupported store scope is blocked rather than treated as global; audit evidence uses an allowlisted before/after shape and is append-only at the database boundary; and last-owner lifecycle operations are serialized by the database.
+- Cookie-authenticated mutation requests require a trusted Origin/Referer. Temporary passwords are returned once, shown transiently, never logged or persisted, and reset revokes existing sessions. New security behavior requires real PostgreSQL regression coverage and browser acceptance coverage where it changes an operator workflow.
+- When the user asks to upload/push the project, include every current repository change, including `.agents/`, unless the user explicitly names an exclusion. Do not cherry-pick only selected files, silently leave modified files behind, or create a feature branch/pull request. Push the existing `dev` branch through the configured SSH remote, and report the exact commit SHA and clean/dirty final status.
+
 ## Senior product, architecture, and execution mandate
 
 PharmaCore is a large, long-lived product that will grow substantially. Every implementation decision must be made as if it will be maintained, extended, migrated, secured, tested, and operated for years. A locally working shortcut is not acceptable if it creates future rework, data risk, architectural drift, or an inconsistent user experience.

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PharmaCore.Api.Common.Authentication;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Identity.Entities;
@@ -24,7 +25,8 @@ public sealed class SessionAuthenticationHandler(
     PharmaCoreDbContext dbContext,
     IPermissionService permissionService,
     IOptions<SessionSecurityOptions> sessionOptions,
-    IHostEnvironment hostEnvironment) : AuthenticationHandler<AuthenticationSchemeOptions>(schemeOptions, logger, encoder, clock)
+    IHostEnvironment hostEnvironment,
+    IClock applicationClock) : AuthenticationHandler<AuthenticationSchemeOptions>(schemeOptions, logger, encoder, clock)
 {
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -35,7 +37,7 @@ public sealed class SessionAuthenticationHandler(
         }
 
         var tokenHash = HashToken(rawToken);
-        var now = DateTimeOffset.UtcNow;
+        var now = applicationClock.UtcNow;
         var session = await dbContext.UserSessions
             .AsNoTracking()
             .Where(item => item.SessionTokenHash == tokenHash && item.RevokedAtUtc == null && item.ExpiresAtUtc > now)
@@ -68,7 +70,10 @@ public sealed class SessionAuthenticationHandler(
         };
         claims.AddRange(permissions.Select(permission => new Claim("permission", permission)));
 
-        await RenewIfDueAsync(session.Id, session.LastSeenAtUtc, now, rawToken);
+        if (SessionActivity.IsQualifying(Request))
+        {
+            await RenewIfDueAsync(session.Id, session.LastSeenAtUtc, now, rawToken);
+        }
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));

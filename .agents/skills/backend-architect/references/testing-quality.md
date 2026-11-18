@@ -32,6 +32,7 @@ Cover behavior, not implementation details:
 - pagination bounds and stable database ordering;
 - concurrency/idempotency when the approved workflow needs them;
 - API-to-frontend contract and relevant Playwright flows.
+- Identity/session regressions: controllable-clock proof that only user activity renews sessions, immediate revocation/suspension/password-reset invalidation, canonical permission precedence and scope-blocked behavior, trusted-origin mutation protection, append-only audit enforcement, and concurrent last-owner protection.
 
 ## Honest report
 

@@ -14,5 +14,7 @@ A correlation ID is diagnostics, not an authorization mechanism. Keep authentica
 
 ## Audit
 
-There is no speculative audit subsystem in the current foundation. When an approved business workflow needs auditability, define the actor, action, entity, before/after or reason, retention, and transaction boundary first. Do not add an audit table or generic audit abstraction merely because this reference mentions it.
+The Identity foundation has one shared `IAuditService` boundary. The owning service records the event inside the same EF Core unit of work as the successful mutation so the audit row cannot commit independently. Every event has a stable module/action/result/context contract; before/after payloads must be constructed through `AuditEvidence.Fields(...)`, which is an allowlist boundary and never receives passwords, password hashes, session tokens, or secrets.
+
+Denied and failed requests are recorded separately from successful mutations. The database migration `20261119003000_IdentityFinalHardening` installs an append-only PostgreSQL trigger on `security_audit_log`; the normal application role cannot UPDATE or DELETE audit rows. Any maintenance exception must use an explicitly controlled database maintenance role and an approved operational record. Future modules must document their event vocabulary, actor/source identifiers, before/after fields, correlation ID, and transaction boundary before writing audit events.
 

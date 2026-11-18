@@ -26,13 +26,13 @@ export function PlatformStatusPanel() {
     const traceNotice = error instanceof ApiError && error.traceId ? ` (معرف التتبع: ${error.traceId})` : ''
 
     const title = isAuthError
-      ? 'نقطة النهاية محمية — يلزم تسجيل الدخول'
+      ? 'النقطة محمية — يلزم تسجيل الدخول'
       : isDbUnavailable
       ? 'قاعدة البيانات غير متاحة مؤقتاً'
       : 'حالة المنصة غير متاحة'
 
     const detail = isAuthError
-      ? `نقطة نهاية حالة المنصة مؤمنة بسياسة ProtectedApi. خارج بيئة التطوير، تتطلب الطلبات توكن مصادقة JWT صالح.${traceNotice}`
+      ? `نقطة حالة المنصة محمية بجلسة دخول آمنة. سجّل الدخول بحساب لديه الصلاحية المطلوبة.${traceNotice}`
       : isDbUnavailable
       ? `تعذر استعلام منصة PostgreSQL في الوقت الحالي. تحقق من تشغيل خادم قاعدة البيانات.${traceNotice}`
       : error instanceof ApiError
@@ -56,18 +56,18 @@ export function PlatformStatusPanel() {
     <div className="space-y-5">
       <Alert variant="default" className="border-primary/30 bg-primary-muted/50 text-foreground">
         <CheckCircle2 className="mb-2 size-5 text-primary" aria-hidden="true" />
-        <AlertTitle className="text-foreground font-bold">Foundation is connected</AlertTitle>
+        <AlertTitle className="text-foreground font-bold">الأساس متصل</AlertTitle>
         <AlertDescription className="text-muted-foreground">
-          The frontend reached the PharmaCore API and the API verified its PostgreSQL connection.
+          وصل التطبيق إلى واجهة PharmaCore وتأكدت الواجهة من اتصالها بقاعدة PostgreSQL.
         </AlertDescription>
       </Alert>
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatusItem icon={<ServerCog aria-hidden="true" />} label="Application" value={data.productName} />
-        <StatusItem icon={<Database aria-hidden="true" />} label="Database" value={data.databaseProvider} />
-        <StatusItem icon={<CheckCircle2 aria-hidden="true" />} label="Environment" value={data.environment} />
+        <StatusItem icon={<ServerCog aria-hidden="true" />} label="التطبيق" value={data.productName} />
+        <StatusItem icon={<Database aria-hidden="true" />} label="قاعدة البيانات" value={data.databaseProvider} />
+        <StatusItem icon={<CheckCircle2 aria-hidden="true" />} label="البيئة" value={data.environment} />
       </div>
       <p className="text-xs text-muted-foreground">
-        Checked {formattedDate}
+        آخر فحص: {formattedDate}
       </p>
     </div>
   )

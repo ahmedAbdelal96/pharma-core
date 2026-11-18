@@ -86,7 +86,11 @@ Modules/<ModuleName>/
 - Development may allow the technical Platform status policy anonymously. Identity APIs use the server-side session cookie in every environment; do not restore JWT authentication or add client-side token storage.
 - Protected module operations use `RequirePermission` and the effective-permission resolver. A missing permission denies; direct DENY overrides direct GRANT and role grants. Keep the `legacy.cutover.authorize` run-bound approval artifact outside normal role/permission assignment.
 - Passwords use the official ASP.NET Core `PasswordHasher<UserAccount>`. Temporary credentials force a change; never import or verify an untrusted legacy password hash.
-- `IAuditService` records security and mutation events transactionally where the owning workflow writes data, redacts sensitive fields, and never stores credentials, hashes, session tokens, or secrets.
+- `IAuditService` is the shared mutation-audit boundary. It records allowlisted actor/context/event data and structured before/after evidence in the owning transaction; denied/failed requests are separate results; it never stores credentials, hashes, session tokens, or secrets. The PostgreSQL append-only trigger is part of the security contract.
+- Session authentication uses an opaque HttpOnly cookie. Only requests marked `X-PharmaCore-Activity: user` qualify for the renewal write; background reads must not refresh `LastSeenAtUtc` or extend the idle expiry. Use `IClock` in tests and keep the cookie expiry aligned with the server-side session expiry.
+- Canonical permission editor state is `INHERIT`, `GRANT`, `DENY`, effective state, source (`ROLE`, `DIRECT`, `DEFAULT`, or `SCOPE_BLOCKED`), and scope status. A store-scoped request is fail-closed and explicitly blocked until an approved user/store assignment model exists; never interpret it as an implicit all-store grant.
+- Last-owner disable/remove-role operations require a database transaction plus an advisory lock. A conflict must preserve at least one active owner. Password reset revokes sessions and returns a temporary secret only through the immediate response.
+- Cookie-authenticated mutations require a trusted configured Origin/Referer. Keep the CSRF/origin boundary in middleware and cover accepted, rejected, and missing-origin cases.
 
 ## Database and data rules
 
@@ -126,7 +130,7 @@ For database work, set `PHARMACORE_TEST_CONNECTION_STRING` to a dedicated UTF-8 
 - `references/api-contract.md`: the existing direct response, ProblemDetails, pagination, and date/money contract.
 - `references/database-postgres.md`: PostgreSQL, EF Core, constraints, migrations, and query guidance.
 - `references/dotnet.md`: ASP.NET Core 10 implementation patterns.
-- `references/errors-logging-audit.md`: current error and correlation behavior; audit only when a business workflow is approved.
+- `references/errors-logging-audit.md`: current error, correlation, denied-request, and append-only audit behavior.
 - `references/security.md`: backend authorization and configuration boundaries.
 - `references/performance-scalability.md`: measured query/performance practices.
 - `references/testing-quality.md`: test and reporting requirements.

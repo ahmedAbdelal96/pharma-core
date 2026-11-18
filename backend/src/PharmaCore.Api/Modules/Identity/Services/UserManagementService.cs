@@ -1,9 +1,11 @@
+using System.Data;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Employees.Interfaces;
 using PharmaCore.Api.Modules.Identity.DTOs;
@@ -18,7 +20,8 @@ public sealed class UserManagementService(
     IPasswordHasher<UserAccount> passwordHasher,
     IPermissionService permissionService,
     IAuditService auditService,
-    IEmployeeIdentityLinkService employeeLinkService) : IUserManagementService
+    IEmployeeIdentityLinkService employeeLinkService,
+    IClock clock) : IUserManagementService
 {
     public async Task<PagedResult<UserResponse>> QueryAsync(Guid actorUserId, QueryUsersRequest request, CancellationToken cancellationToken = default)
     {
@@ -71,7 +74,7 @@ public sealed class UserManagementService(
 
         var roleIds = request.RoleIds?.Distinct().ToArray() ?? [];
         await EnsureRolesAssignableAsync(actorUserId, roleIds, cancellationToken);
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.UtcNow;
         var account = new UserAccount { Id = Guid.NewGuid(), Username = request.Username.Trim(), NormalizedUsername = normalized, DisplayName = request.DisplayName.Trim(), Status = AccountStatus.Active, CreatedAtUtc = now, UpdatedAtUtc = now };
         var temporaryPassword = GenerateTemporaryPassword();
         account.Credential = new UserCredential { Id = Guid.NewGuid(), UserAccountId = account.Id, UserAccount = account, PasswordHash = passwordHasher.HashPassword(account, temporaryPassword), Algorithm = "aspnet_password_hasher_identity_v3", CreatedAtUtc = now, LastChangedAtUtc = now, MustChangeOnNextLogin = true };
@@ -85,7 +88,7 @@ public sealed class UserManagementService(
             dbContext.UserRoles.Add(new UserRole { UserAccountId = account.Id, RoleId = roleId, AssignedByUserId = actorUserId, AssignedAtUtc = now });
             auditService.Record(new AuditEventData("ROLE_ASSIGNED", "identity", "role_assign", "SUCCESS", ActorUserId: actorUserId, TargetUserId: account.Id, ResourceType: "role", ResourceId: roleId.ToString()));
         }
-        auditService.Record(new AuditEventData("ACCOUNT_CREATED", "identity", "user_create", "SUCCESS", ActorUserId: actorUserId, TargetUserId: account.Id, ResourceType: "user_account", ResourceId: account.Id.ToString(), After: new { account.Username, account.DisplayName, request.EmployeeId }));
+        auditService.Record(new AuditEventData("ACCOUNT_CREATED", "identity", "user_create", "SUCCESS", ActorUserId: actorUserId, TargetUserId: account.Id, ResourceType: "user_account", ResourceId: account.Id.ToString(), After: AuditEvidence.Fields(("username", account.Username), ("displayName", account.DisplayName), ("employeeId", request.EmployeeId))));
         await dbContext.SaveChangesAsync(cancellationToken);
         var user = await BuildUserResponseAsync(account, cancellationToken);
         return new CreateUserResult(user, temporaryPassword);
@@ -98,7 +101,7 @@ public sealed class UserManagementService(
         var existingEmployeeMap = await employeeLinkService.GetEmployeeIdsByUserAccountIdsAsync([userId], cancellationToken);
         Guid? oldEmployeeId = existingEmployeeMap.TryGetValue(userId, out var currentEmployeeId) ? currentEmployeeId : null;
         account.DisplayName = request.DisplayName.Trim();
-        account.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        account.UpdatedAtUtc = clock.UtcNow;
         if (oldEmployeeId != request.EmployeeId)
         {
             if (oldEmployeeId.HasValue)
@@ -110,7 +113,7 @@ public sealed class UserManagementService(
                 await employeeLinkService.LinkAsync(request.EmployeeId.Value, userId, cancellationToken);
             }
         }
-        auditService.Record(new AuditEventData("ACCOUNT_UPDATED", "identity", "user_update", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString(), After: new { account.DisplayName, request.EmployeeId }));
+        auditService.Record(new AuditEventData("ACCOUNT_UPDATED", "identity", "user_update", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString(), After: AuditEvidence.Fields(("displayName", account.DisplayName), ("employeeId", request.EmployeeId))));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await BuildUserResponseAsync(account, cancellationToken);
     }
@@ -118,13 +121,17 @@ public sealed class UserManagementService(
     public async Task DisableAsync(Guid actorUserId, Guid userId, CancellationToken cancellationToken = default)
     {
         await EnsurePermissionAsync(actorUserId, "identity.users.disable", cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockOwnerLifecycleAsync(cancellationToken);
         var account = await dbContext.UserAccounts.SingleOrDefaultAsync(item => item.Id == userId, cancellationToken) ?? throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
         await EnsureNotLastOwnerAsync(userId, cancellationToken);
+        var beforeStatus = account.Status.ToString();
         account.Status = AccountStatus.Suspended;
-        account.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        account.UpdatedAtUtc = clock.UtcNow;
         await RevokeSessionsInternalAsync(userId, "ACCOUNT_SUSPENDED", cancellationToken);
-        auditService.Record(new AuditEventData("ACCOUNT_DISABLED", "identity", "user_disable", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString()));
+        auditService.Record(new AuditEventData("ACCOUNT_DISABLED", "identity", "user_disable", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString(), Before: AuditEvidence.Fields(("status", beforeStatus)), After: AuditEvidence.Fields(("status", account.Status.ToString()))));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task ReactivateAsync(Guid actorUserId, Guid userId, CancellationToken cancellationToken = default)
@@ -135,11 +142,12 @@ public sealed class UserManagementService(
         {
             throw new ApplicationConflictException("الحساب المغلق نهائياً لا يمكن إعادة تفعيله.");
         }
+        var beforeStatus = account.Status.ToString();
         account.Status = AccountStatus.Active;
         account.FailedLoginCount = 0;
         account.LockedUntilUtc = null;
-        account.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        auditService.Record(new AuditEventData("ACCOUNT_ENABLED", "identity", "user_reactivate", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString()));
+        account.UpdatedAtUtc = clock.UtcNow;
+        auditService.Record(new AuditEventData("ACCOUNT_ENABLED", "identity", "user_reactivate", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString(), Before: AuditEvidence.Fields(("status", beforeStatus)), After: AuditEvidence.Fields(("status", account.Status.ToString()))));
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
@@ -148,7 +156,7 @@ public sealed class UserManagementService(
         await EnsurePermissionAsync(actorUserId, "identity.passwords.reset", cancellationToken);
         var account = await dbContext.UserAccounts.Include(item => item.Credential).SingleOrDefaultAsync(item => item.Id == userId, cancellationToken) ?? throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
         var temporaryPassword = GenerateTemporaryPassword();
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.UtcNow;
         if (account.Credential is null)
         {
             account.Credential = new UserCredential { Id = Guid.NewGuid(), UserAccountId = userId, UserAccount = account, PasswordHash = string.Empty, CreatedAtUtc = now, LastChangedAtUtc = now, Algorithm = "aspnet_password_hasher_identity_v3" };
@@ -157,7 +165,7 @@ public sealed class UserManagementService(
         account.Credential.LastChangedAtUtc = now;
         account.Credential.MustChangeOnNextLogin = true;
         await RevokeSessionsInternalAsync(userId, "PASSWORD_RESET", cancellationToken);
-        auditService.Record(new AuditEventData("PASSWORD_RESET", "identity", "password_reset", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId));
+        auditService.Record(new AuditEventData("PASSWORD_RESET", "identity", "password_reset", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, Before: AuditEvidence.Fields(("mustChangeOnNextLogin", false)), After: AuditEvidence.Fields(("mustChangeOnNextLogin", true), ("sessionsRevoked", true))));
         await dbContext.SaveChangesAsync(cancellationToken);
         return new ResetPasswordResult(userId, temporaryPassword);
     }
@@ -165,18 +173,23 @@ public sealed class UserManagementService(
     public async Task AssignRoleAsync(Guid actorUserId, Guid userId, Guid roleId, CancellationToken cancellationToken = default)
     {
         await EnsurePermissionAsync(actorUserId, "identity.roles.assign", cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockOwnerLifecycleAsync(cancellationToken);
         await EnsureRolesAssignableAsync(actorUserId, [roleId], cancellationToken);
         var role = await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(item => item.Id == roleId && item.IsActive, cancellationToken) ?? throw new ApplicationNotFoundException("الدور غير موجود.");
         if (!await dbContext.UserAccounts.AnyAsync(item => item.Id == userId, cancellationToken)) throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
         if (await dbContext.UserRoles.AnyAsync(item => item.UserAccountId == userId && item.RoleId == roleId, cancellationToken)) return;
-        dbContext.UserRoles.Add(new UserRole { UserAccountId = userId, RoleId = roleId, AssignedByUserId = actorUserId, AssignedAtUtc = DateTimeOffset.UtcNow });
+        dbContext.UserRoles.Add(new UserRole { UserAccountId = userId, RoleId = roleId, AssignedByUserId = actorUserId, AssignedAtUtc = clock.UtcNow });
         auditService.Record(new AuditEventData("ROLE_ASSIGNED", "identity", "role_assign", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "role", ResourceId: role.Code));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task RemoveRoleAsync(Guid actorUserId, Guid userId, Guid roleId, CancellationToken cancellationToken = default)
     {
         await EnsurePermissionAsync(actorUserId, "identity.roles.assign", cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await LockOwnerLifecycleAsync(cancellationToken);
         var role = await dbContext.Roles.SingleOrDefaultAsync(item => item.Id == roleId, cancellationToken) ?? throw new ApplicationNotFoundException("الدور غير موجود.");
         if (role.Code == "OWNER") await EnsureNotLastOwnerAsync(userId, cancellationToken);
         var assignment = await dbContext.UserRoles.SingleOrDefaultAsync(item => item.UserAccountId == userId && item.RoleId == roleId, cancellationToken);
@@ -184,11 +197,16 @@ public sealed class UserManagementService(
         dbContext.UserRoles.Remove(assignment);
         auditService.Record(new AuditEventData("ROLE_REMOVED", "identity", "role_remove", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "role", ResourceId: role.Code));
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task SetPermissionOverrideAsync(Guid actorUserId, Guid userId, Guid permissionId, SetPermissionOverrideRequest request, CancellationToken cancellationToken = default)
     {
         await EnsurePermissionAsync(actorUserId, "identity.permissions.assign", cancellationToken);
+        if (request.ScopeStoreId.HasValue)
+        {
+            throw new ApplicationConflictException("لا يمكن حفظ صلاحية مرتبطة بمخزن قبل اعتماد جدول ربط المستخدمين بالمخازن.");
+        }
         var permission = await dbContext.Permissions.SingleOrDefaultAsync(item => item.Id == permissionId && item.IsActive, cancellationToken) ?? throw new ApplicationNotFoundException("الصلاحية غير موجودة.");
         if (permission.Code == "legacy.cutover.authorize") throw new ApplicationForbiddenException("صلاحية التحويل النهائي تدار من خلال موافقة مرتبطة بعملية محددة.");
         var actorPermissions = await permissionService.ResolveEffectivePermissionsAsync(actorUserId, cancellationToken: cancellationToken);
@@ -197,14 +215,20 @@ public sealed class UserManagementService(
             throw new ApplicationForbiddenException(IdentityErrors.PermissionDenied);
         }
 
-        var existing = await dbContext.UserPermissionOverrides.SingleOrDefaultAsync(item => item.UserAccountId == userId && item.PermissionId == permissionId, cancellationToken);
+        if (!await dbContext.UserAccounts.AnyAsync(item => item.Id == userId, cancellationToken))
+        {
+            throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
+        }
+
+        var existing = await dbContext.UserPermissionOverrides.SingleOrDefaultAsync(item => item.UserAccountId == userId && item.PermissionId == permissionId && item.ScopeStoreId == null, cancellationToken);
+        var before = existing is null ? AuditEvidence.Fields(("state", PermissionStates.Inherit)) : AuditEvidence.Fields(("state", existing.IsGranted ? PermissionStates.Grant : PermissionStates.Deny), ("reason", existing.Reason));
         if (request.IsGranted is null)
         {
             if (existing is not null) dbContext.UserPermissionOverrides.Remove(existing);
         }
         else if (existing is null)
         {
-            dbContext.UserPermissionOverrides.Add(new UserPermissionOverride { Id = Guid.NewGuid(), UserAccountId = userId, PermissionId = permissionId, IsGranted = request.IsGranted.Value, ScopeStoreId = request.ScopeStoreId, Reason = request.Reason?.Trim(), GrantedByUserId = actorUserId, GrantedAtUtc = DateTimeOffset.UtcNow });
+            dbContext.UserPermissionOverrides.Add(new UserPermissionOverride { Id = Guid.NewGuid(), UserAccountId = userId, PermissionId = permissionId, IsGranted = request.IsGranted.Value, ScopeStoreId = null, Reason = request.Reason?.Trim(), GrantedByUserId = actorUserId, GrantedAtUtc = clock.UtcNow });
         }
         else
         {
@@ -212,16 +236,16 @@ public sealed class UserManagementService(
             existing.ScopeStoreId = request.ScopeStoreId;
             existing.Reason = request.Reason?.Trim();
             existing.GrantedByUserId = actorUserId;
-            existing.GrantedAtUtc = DateTimeOffset.UtcNow;
+            existing.GrantedAtUtc = clock.UtcNow;
         }
-        auditService.Record(new AuditEventData("PERMISSION_CHANGED", "identity", "permission_override", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "permission", ResourceId: permission.Code, Reason: request.Reason, After: new { request.IsGranted, request.ScopeStoreId }));
+        auditService.Record(new AuditEventData("PERMISSION_CHANGED", "identity", "permission_override", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "permission", ResourceId: permission.Code, Reason: request.Reason, Before: before, After: AuditEvidence.Fields(("state", request.IsGranted.HasValue ? (request.IsGranted.Value ? PermissionStates.Grant : PermissionStates.Deny) : PermissionStates.Inherit), ("scopeStatus", "GLOBAL"))));
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<PermissionEditorItem>> GetPermissionEditorAsync(Guid actorUserId, Guid userId, CancellationToken cancellationToken = default)
     {
         await EnsurePermissionAsync(actorUserId, "identity.permissions.view", cancellationToken);
-        return (await permissionService.GetEffectivePermissionDetailsAsync(userId, cancellationToken)).Select(item => new PermissionEditorItem(item.Id, item.Code, item.NameAr, item.NameEn, item.Module, item.Sensitivity, item.Effect, item.Source == "DIRECT" ? item.Effect : "NONE", item.Source == "DIRECT" ? item.Effect : "INHERIT")).ToList();
+        return (await permissionService.GetEffectivePermissionDetailsAsync(userId, cancellationToken)).Select(item => new PermissionEditorItem(item.Id, item.Code, item.NameAr, item.NameEn, item.Module, item.Sensitivity, item.InheritedState, item.DirectState, item.EffectiveState, item.Source, item.ScopeStoreId, item.ScopeStatus)).ToList();
     }
 
     private async Task<UserResponse> BuildUserResponseAsync(UserAccount account, CancellationToken cancellationToken)
@@ -233,7 +257,7 @@ public sealed class UserManagementService(
         return MapUser(account, employeeId, roles, direct);
     }
 
-    private static UserResponse MapUser(UserAccount account, Guid? employeeId, IReadOnlyList<RoleSummaryResponse> roles, IReadOnlyList<string> direct) => new(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.LockedUntilUtc > DateTimeOffset.UtcNow, account.CreatedAtUtc, account.LastAuthenticatedAtUtc, employeeId, roles, direct);
+    private UserResponse MapUser(UserAccount account, Guid? employeeId, IReadOnlyList<RoleSummaryResponse> roles, IReadOnlyList<string> direct) => new(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.LockedUntilUtc > clock.UtcNow, account.CreatedAtUtc, account.LastAuthenticatedAtUtc, employeeId, roles, direct);
 
     private async Task EnsurePermissionAsync(Guid actorUserId, string permission, CancellationToken cancellationToken)
     {
@@ -257,10 +281,20 @@ public sealed class UserManagementService(
         if (activeOwners <= 1) throw new ApplicationConflictException(IdentityErrors.LastOwner);
     }
 
+    private async Task LockOwnerLifecycleAsync(CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('pharmacore.owner-lifecycle', 0))", cancellationToken);
+    }
+
     private async Task RevokeSessionsInternalAsync(Guid userId, string reason, CancellationToken cancellationToken)
     {
-        var now = DateTimeOffset.UtcNow;
-        await dbContext.UserSessions.Where(item => item.UserAccountId == userId && item.RevokedAtUtc == null).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.RevokedAtUtc, now).SetProperty(item => item.RevocationReason, reason), cancellationToken);
+        var now = clock.UtcNow;
+        var sessions = await dbContext.UserSessions.Where(item => item.UserAccountId == userId && item.RevokedAtUtc == null).ToListAsync(cancellationToken);
+        foreach (var session in sessions)
+        {
+            session.RevokedAtUtc = now;
+            session.RevocationReason = reason;
+        }
     }
 
     private static string GenerateTemporaryPassword() => $"PC-{Convert.ToBase64String(RandomNumberGenerator.GetBytes(12)).Replace('+', 'A').Replace('/', 'B').Replace('=', 'C')}9";

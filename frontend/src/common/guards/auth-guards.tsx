@@ -7,7 +7,7 @@ import { ErrorState } from '@/common/components'
 interface GuardUser { permissions: string[]; mustChangePassword: boolean }
 
 function useGuardUser() {
-  return useQuery({ queryKey: ['identity', 'me'], queryFn: () => apiClient.get<GuardUser>('/auth/me'), retry: false })
+  return useQuery({ queryKey: ['identity', 'me'], queryFn: () => apiClient.get<GuardUser>('/auth/me', { activity: 'background' }), retry: false })
 }
 
 export function RequireAuth() {

@@ -20,10 +20,11 @@ public sealed class DeniedAuditMiddleware(RequestDelegate next, ILogger<DeniedAu
                 context.Response.StatusCode == StatusCodes.Status401Unauthorized ? "AUTHENTICATION_DENIED" : "AUTHORIZATION_DENIED",
                 "identity",
                 "protected_request",
-                "FAILURE",
+                "DENIED",
                 ResourceType: "http_endpoint",
                 ResourceId: context.Request.Path,
-                Reason: context.Response.StatusCode.ToString()), context.RequestAborted);
+                Reason: context.Response.StatusCode.ToString(),
+                After: AuditEvidence.Fields(("method", context.Request.Method), ("path", context.Request.Path.ToString()))), context.RequestAborted);
         }
         catch (Exception exception)
         {

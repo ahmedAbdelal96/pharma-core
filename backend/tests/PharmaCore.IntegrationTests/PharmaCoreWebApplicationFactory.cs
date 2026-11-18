@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace PharmaCore.IntegrationTests;
 
-public sealed class PharmaCoreWebApplicationFactory(string environment = "Development") : WebApplicationFactory<Program>
+public class PharmaCoreWebApplicationFactory(string environment = "Development") : WebApplicationFactory<Program>
 {
     public const string TestSigningKey = "integration-test-signing-key-32-characters";
 

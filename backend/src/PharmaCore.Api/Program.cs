@@ -27,7 +27,8 @@ builder.Services.AddCors(options =>
     options.AddPolicy("Frontend", policy => policy
         .WithOrigins(frontendOrigin)
         .AllowAnyHeader()
-        .AllowAnyMethod());
+        .AllowAnyMethod()
+        .AllowCredentials());
 });
 
 var app = builder.Build();
@@ -45,8 +46,9 @@ app.UseCommonMiddleware();
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseAuthentication();
-app.UseMiddleware<PasswordChangeRequiredMiddleware>();
 app.UseMiddleware<DeniedAuditMiddleware>();
+app.UseMiddleware<CsrfProtectionMiddleware>();
+app.UseMiddleware<PasswordChangeRequiredMiddleware>();
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
