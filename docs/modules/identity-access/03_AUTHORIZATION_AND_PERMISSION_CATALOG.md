@@ -1,0 +1,347 @@
+# PharmaCore — Authorization & Permission Catalog
+
+> **Document status:** AUTHORITATIVE
+> **Version:** 1.0.0
+> **Scope:** Platform-wide — all modules
+> **Maintainer:** Identity & Access module owner
+> **Last updated:** 2026-11-18
+
+---
+
+## 1. Purpose and Scope
+
+This document is the single source of truth for every permission code recognised by the PharmaCore authorization engine. It defines:
+
+- The machine-readable permission code format and naming convention
+- The complete, enumerated permission catalog grouped by module
+- Sensitivity classifications and their meaning
+- The relationship between roles and direct grants
+- Privilege-escalation rules
+- Scope dimensions (current and future)
+- Extensibility policy
+
+> [!IMPORTANT]
+> **No permission is derived from, or implied by, any legacy `EMP_CONTROL` flag.**
+> Legacy control flags are archived in `legacy_control_flags JSONB` for reference only. Mapping legacy flags to modern permissions requires explicit written approval from the product owner and architecture lead, one flag at a time. The default for every legacy flag is **NO permission granted**.
+
+---
+
+## 2. Permission Code Format
+
+```
+MODULE.RESOURCE.ACTION
+```
+
+| Segment | Rules |
+|---------|-------|
+| `MODULE` | Lowercase noun — the owning platform module (`sales`, `inventory`, `identity`, …) |
+| `RESOURCE` | Lowercase noun — the specific resource or sub-area within the module |
+| `ACTION` | Lowercase verb or verb-noun — the operation (`view`, `edit`, `create`, `delete`, `assign`, …) |
+
+All three segments are separated by `.`. Codes are **case-insensitive in the database** but stored and checked in lowercase. Codes are stable — once published they are never renamed; a new code is added and the old one deprecated with a migration.
+
+**Examples:**
+```
+sales.pos.access
+inventory.stock.adjust
+identity.permissions.assign
+cash.adjustment.approve
+```
+
+---
+
+## 3. Sensitivity Classifications
+
+| Level | Code | Meaning | Examples |
+|-------|------|---------|---------|
+| Low | `LOW` | Operational read access with no meaningful risk of harm. Any authenticated staff member can hold this. | View product catalog, access POS |
+| Medium | `MEDIUM` | Write or structural access that affects data quality or configuration. Restricted to trained staff. | Edit product data, view employee details |
+| High | `HIGH` | Financial impact, personally identifiable data, or reversible but significant operational impact. Requires explicit approval. | Adjust stock, record payment, view salary |
+| Critical | `CRITICAL` | System-wide effect or irreversible action. Must be held by the fewest users possible; always audit-logged. | Assign permissions, initiate legacy import, authorize cutover |
+
+---
+
+## 4. Permission Catalog
+
+Each entry:
+
+| Column | Description |
+|--------|-------------|
+| **Code** | Machine-readable, stable identifier |
+| **Arabic Label** | UI display name in Egyptian pharmacy terminology |
+| **Description** | English description for developer and audit use |
+| **Sensitivity** | LOW / MEDIUM / HIGH / CRITICAL |
+
+---
+
+### 4.1 Platform & System Settings (`PLATFORM` / `SETTINGS`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `platform.status.view` | عرض حالة النظام | View system health, version, and operational status dashboard | LOW |
+| `settings.profile.view` | عرض بيانات الصيدلية | View pharmacy registration name, license, and contact data | LOW |
+| `settings.profile.edit` | تعديل بيانات الصيدلية | Edit pharmacy name, license number, address, and contact info | MEDIUM |
+| `settings.printing.edit` | ضبط إعدادات الطباعة | Configure receipt and label printer settings | MEDIUM |
+| `settings.barcode.edit` | ضبط إعدادات الباركود | Configure barcode format and scanner behavior | MEDIUM |
+| `settings.operational.edit` | ضبط الإعدادات التشغيلية | Edit operational rules: shift hours, discount ceiling, credit limits | MEDIUM |
+| `settings.admin.manage` | إدارة الإعداد والتهيئة | Full system configuration management, feature flags, and environment settings | CRITICAL |
+
+**Module total: 7**
+
+---
+
+### 4.2 Identity & Access (`IDENTITY`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `identity.users.view` | عرض قائمة المستخدمين | List and search user accounts | MEDIUM |
+| `identity.users.create` | إنشاء حساب مستخدم | Create a new user account linked to an employee | HIGH |
+| `identity.users.disable` | تعطيل حساب مستخدم | Disable an active user account (soft lock) | HIGH |
+| `identity.users.unlock` | رفع الحظر عن حساب | Unlock a user account blocked after failed login attempts | HIGH |
+| `identity.roles.view` | عرض الأدوار | View available system and custom roles and their permission sets | MEDIUM |
+| `identity.roles.assign` | تعيين دور لمستخدم | Assign or remove a role from a user (subject to escalation rule) | HIGH |
+| `identity.permissions.view` | عرض الصلاحيات | View the full permission catalog and effective permissions for any user | MEDIUM |
+| `identity.permissions.assign` | تعيين صلاحية مباشرة | Grant or deny a direct permission override to a user | CRITICAL |
+| `identity.sessions.view` | عرض الجلسات النشطة | View currently active user sessions | MEDIUM |
+| `identity.sessions.revoke` | إنهاء جلسة مستخدم | Forcibly invalidate a user's active session token | HIGH |
+| `identity.audit.view` | عرض سجل الأمان | View the security audit log (login events, permission changes) | HIGH |
+| `identity.passwords.reset` | إعادة تعيين كلمة مرور | Reset another user's password and force change on next login | HIGH |
+
+**Module total: 12**
+
+---
+
+### 4.3 Employees (`EMPLOYEES`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `employees.list.view` | عرض قائمة الموظفين | View the list of employees (name, job title, status) | LOW |
+| `employees.detail.view` | عرض بيانات موظف | View full employee profile excluding sensitive personal/financial fields | MEDIUM |
+| `employees.sensitive.view` | عرض البيانات الحساسة (مرتب، هوية) | View salary, national ID, card details, and financial arrangements | HIGH |
+| `employees.create` | إضافة موظف جديد | Add a new employee record | MEDIUM |
+| `employees.edit` | تعديل بيانات موظف | Edit non-sensitive employee data (name, contact, job) | MEDIUM |
+| `employees.retire` | إنهاء خدمة موظف | Mark an employee as terminated and deactivate their user account | HIGH |
+
+**Module total: 6**
+
+---
+
+### 4.4 Products Catalog (`PRODUCTS`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `products.catalog.view` | عرض الأصناف | Browse and search the product/medicine catalog | LOW |
+| `products.create` | إضافة صنف | Add a new product to the catalog | MEDIUM |
+| `products.edit` | تعديل بيانات صنف | Edit product name, description, unit, barcode, and category | MEDIUM |
+| `products.prices.edit` | تعديل الأسعار | Modify سعر الجمهور (retail) and سعر الشراء (purchase) prices | HIGH |
+| `products.delete` | حذف صنف | Delete or archive a product from the catalog | HIGH |
+| `products.import` | استيراد الأصناف | Bulk-import products from an external file | HIGH |
+| `products.barcode.manage` | إدارة الباركود | Assign, reassign, or generate barcodes for products | MEDIUM |
+
+**Module total: 7**
+
+---
+
+### 4.5 Inventory (`INVENTORY`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `inventory.stock.view` | عرض المخزون | View current stock levels, batch (رقم التشغيلة), and expiry (تاريخ الصلاحية) | LOW |
+| `inventory.stock.adjust` | تعديل الكميات | Manually adjust stock quantities with a reason note | HIGH |
+| `inventory.count.view` | عرض جرد المخزون | View scheduled and completed stock counts | MEDIUM |
+| `inventory.count.perform` | تنفيذ جرد | Perform a physical stock count session | HIGH |
+| `inventory.transfer.create` | تحويل بين المخازن | Create inter-store stock transfer (Phase 2) | HIGH |
+| `inventory.history.view` | عرض تاريخ المخزون | View stock movement history for a product or batch | MEDIUM |
+| `inventory.reconcile` | مراجعة وتسوية المخزون | Review and post inventory reconciliation adjustments | HIGH |
+
+**Module total: 7**
+
+---
+
+### 4.6 Purchases (`PURCHASES`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `purchases.view` | عرض المشتريات | View purchase invoices and order history | LOW |
+| `purchases.create` | إنشاء فاتورة شراء | Create a draft purchase invoice | MEDIUM |
+| `purchases.edit` | تعديل فاتورة شراء | Edit a draft purchase invoice before posting | MEDIUM |
+| `purchases.post` | ترحيل فاتورة شراء | Post (commit) a purchase invoice to inventory and financials | HIGH |
+| `purchases.return` | مرتجع مشتريات | Create a purchase return (مرتجع مشتريات) | HIGH |
+| `purchases.financial.view` | عرض البيانات المالية للمورد | View supplier balances, credit terms, and payment history | HIGH |
+
+**Module total: 6**
+
+---
+
+### 4.7 Sales / POS (`SALES`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `sales.pos.access` | الوصول لنقطة البيع | Open and operate the POS terminal | LOW |
+| `sales.create` | إنشاء فاتورة بيع | Create a new sale invoice | LOW |
+| `sales.confirm` | تأكيد وإتمام البيع | Confirm and complete a sale (commit stock reduction) | LOW |
+| `sales.discount.standard` | خصم ضمن الحد المسموح | Apply a discount within the configured maximum discount ceiling | LOW |
+| `sales.discount.privileged` | خصم استثنائي | Apply a discount exceeding the standard ceiling | HIGH |
+| `sales.cancel` | إلغاء فاتورة | Cancel a posted sale invoice | HIGH |
+| `sales.return` | مرتجع مبيعات | Process a sales return (مرتجع مبيعات) | HIGH |
+| `sales.receipt.reprint` | إعادة طباعة فاتورة | Reprint a past sale receipt | MEDIUM |
+| `sales.price.override` | تغيير سعر البيع | Override the standard سعر الجمهور on a line item | HIGH |
+
+**Module total: 9**
+
+---
+
+### 4.8 Customers (`CUSTOMERS`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `customers.view` | عرض العملاء | View the customer list and basic profile | LOW |
+| `customers.create` | إضافة عميل | Add a new customer record | MEDIUM |
+| `customers.edit` | تعديل بيانات عميل | Edit customer name, address, and category | MEDIUM |
+| `customers.contact.view` | عرض بيانات التواصل الخاصة | View customer mobile number and private contact details | HIGH |
+| `customers.financial.view` | عرض الرصيد والمعاملات المالية | View customer balance, credit limit, and transaction history | HIGH |
+| `customers.duplicates.review` | مراجعة التكرارات | Review and merge duplicate customer records | MEDIUM |
+
+**Module total: 6**
+
+---
+
+### 4.9 Cash & Financial (`CASH`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `cash.summary.view` | عرض ملخص مالي | View daily/periodic financial summary | HIGH |
+| `cash.payment.record` | تسجيل دفعة | Record a customer or supplier payment | HIGH |
+| `cash.payment.confirm` | تأكيد دفعة | Confirm and post a recorded payment | HIGH |
+| `cash.refund` | استرداد مبلغ | Process a cash or credit refund | HIGH |
+| `cash.movement.record` | تسجيل حركة نقدية | Record a petty cash movement (income/expense) | HIGH |
+| `cash.adjustment.approve` | اعتماد تسوية مالية | Approve a financial adjustment or write-off | CRITICAL |
+| `cash.balances.view` | عرض أرصدة العملاء والموردين | View outstanding balances for customers and suppliers | HIGH |
+| `cash.reconcile` | مراجعة المطابقة المالية | Perform end-of-day cash reconciliation | HIGH |
+| `cash.shift.close` | تقفيل الوردية | Close the current shift (تقفيل الوردية) and lock its records | HIGH |
+
+**Module total: 9**
+
+---
+
+### 4.10 Reports (`REPORTS`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `reports.operational.view` | تقارير تشغيلية | View operational reports: sales, inventory movement, purchase orders | MEDIUM |
+| `reports.financial.view` | تقارير مالية | View financial reports: revenue, profit, supplier/customer balances | HIGH |
+| `reports.employee.view` | تقارير نشاط الموظفين | View employee activity and performance reports | HIGH |
+| `reports.export.standard` | تصدير تقارير | Export standard operational reports to PDF or Excel | MEDIUM |
+| `reports.export.sensitive` | تصدير بيانات حساسة | Export reports containing financial, salary, or PII data | CRITICAL |
+| `reports.migration.view` | عرض تقارير الاستيراد | View legacy data import and reconciliation reports | MEDIUM |
+
+**Module total: 6**
+
+---
+
+### 4.11 Legacy Import (`LEGACY`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `legacy.staging.view` | عرض بيانات الاستيراد المرحلي | View staged records in the legacy import staging tables | MEDIUM |
+| `legacy.import.initiate` | بدء استيراد معتمد | Initiate an approved legacy data import batch | CRITICAL |
+| `legacy.rejects.review` | مراجعة السجلات المرفوضة | Review and annotate records rejected during import validation | MEDIUM |
+| `legacy.mappings.approve` | اعتماد تعيينات الاستيراد | Approve field and category mapping decisions before import | CRITICAL |
+| `legacy.cutover.authorize` | تخويل التحويل النهائي | Authorize the final cutover from legacy system (irreversible) | CRITICAL |
+
+**Module total: 5**
+
+---
+
+## 5. Permission Count Summary
+
+| Module | Count |
+|--------|-------|
+| Platform & Settings | 7 |
+| Identity & Access | 12 |
+| Employees | 6 |
+| Products Catalog | 7 |
+| Inventory | 7 |
+| Purchases | 6 |
+| Sales / POS | 9 |
+| Customers | 6 |
+| Cash & Financial | 9 |
+| Reports | 6 |
+| Legacy Import | 5 |
+| **TOTAL** | **80** |
+
+---
+
+## 6. Authorization Model
+
+### 6.1 Effective Permission Resolution
+
+A user's effective permission set is computed as follows (in precedence order):
+
+```
+1. Direct DENY on user    → permission is denied (highest precedence)
+2. Direct GRANT on user   → permission is granted
+3. Role DENY on any role  → permission is denied
+4. Role GRANT on any role → permission is granted
+5. No entry               → permission is denied (default-deny)
+```
+
+This means:
+- **Role permissions** are templates that expand the user's base set.
+- **Direct grants/denials** override role-derived permissions in both directions.
+- The effective set is computed at **request time** (or cached at session start with a short TTL).
+
+### 6.2 Privilege Escalation Prevention
+
+> [!CAUTION]
+> **An administrator cannot grant a permission they do not themselves possess.**
+
+This rule applies to both role assignment and direct permission assignment:
+
+- When assigning a **role** to a user, the assigning user must already hold every permission that the target role would grant.
+- When assigning a **direct permission** to a user, the assigning user must already hold that permission.
+- This is enforced at the service layer in `IdentityService`, not just the UI.
+- Violations are logged at CRITICAL severity in the audit log.
+
+### 6.3 Role-Permission vs Direct-Permission
+
+| Mechanism | Source | Override? | Use Case |
+|-----------|--------|-----------|----------|
+| Role grant | User's assigned role(s) | No (baseline) | Standard access template |
+| Direct grant | Explicit grant on user | Yes — overrides role | Temporary elevation, special case |
+| Direct deny | Explicit deny on user | Yes — overrides role | Restrict a specific permission a role would grant |
+
+### 6.4 Scope Dimensions
+
+| Phase | Scope | Description |
+|-------|-------|-------------|
+| Phase 1 (current) | **Global** | No store/branch scope. All permissions apply system-wide. |
+| Phase 2 (designed, not built) | **store_id** | Permissions may carry an optional `store_id` to restrict to a specific branch. The data model column `scope_store_id BIGINT NULL` is reserved in the `user_permissions` table schema. |
+
+---
+
+## 7. Extensibility Policy
+
+Adding a new permission requires:
+
+1. **Catalog update** — add the entry to this document with code, label, description, and sensitivity.
+2. **Database migration** — insert the permission record into the `permissions` seed table.
+3. **Code reference** — reference the code as a constant in `PharmaCore.Api/Modules/Identity/Permissions/PermissionCodes.cs`.
+4. **Role review** — explicitly decide which system roles (if any) receive the new permission, and document here.
+5. **Audit trail** — the migration script is the audit of when the permission was introduced.
+
+> [!WARNING]
+> Permissions are never renamed or deleted after they are in production. If a permission is superseded, mark the old code as DEPRECATED in this document and add a migration to remove all grants; then add the new code through the standard extensibility process.
+
+---
+
+## 8. Legacy Flag Isolation Reminder
+
+The legacy `EMP_CONTROL` table contains 196 opaque char(1) flags (groups A, B, C, D, E, F, G, H, I, J) plus 2 char(10) outlier columns (f26, f27). These are **archived only** in `legacy_control_flags JSONB` on the `legacy_identity_evidence` staging table.
+
+No mapping from any EMP_CONTROL flag to any permission code in this catalog is performed without:
+- A documented investigation of what the flag controls
+- Written approval from the product owner
+- A specific migration script with reconciliation evidence
+
+**Default position: EMP_CONTROL = no modern permission.**
