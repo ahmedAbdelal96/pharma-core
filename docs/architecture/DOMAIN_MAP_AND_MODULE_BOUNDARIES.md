@@ -75,3 +75,7 @@ These classifications do not create foreign keys, merge similarly named tables, 
 ## CashFinancial discovery boundary — 2026-11-18
 
 CashFinancial is a focused pharmacy cash/subledger boundary until the owner approves broader accounting. It owns approved payment effects, customer/supplier balance effects, cash movements, optional cashier sessions, reversals, and reconciliation status. It does not own Sales/Purchases commercial totals, Inventory quantities, Customer/Vendor identity, or Reports formulas. `Gedo_Financial`, `Account_Tree`, `Cash_depots`, and related structures are staged evidence until raw types, directions, account roles, and opening-balance policy are verified. See [`cash-financial/README.md`](../modules/cash-financial/README.md).
+
+## Reports/Analytics boundary — 2026-11-18
+
+Reports owns cross-domain query/read contracts, metric definitions, provenance/freshness, authorized exports, and reconciliation views. It has no independent business fact source and cannot write Sales, Purchases, Inventory, Customer, Employee, or CashFinancial truth. It consumes only public contracts from those owners and must keep legacy evidence, new posted facts, and reconciled continuity visibly separate. The evidence package is [`reports-analytics/README.md`](../modules/reports-analytics/README.md); implementation remains blocked pending owner approval.

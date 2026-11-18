@@ -59,6 +59,10 @@ try {
     Assert-ArchitectureRejects 'legacy backup file outside docs/old_database'
 
     Remove-Item -LiteralPath (Join-Path $fixtureRoot 'backend/unauthorized.bak')
+    Write-FixtureFile 'docs/old_database_evil/sample.bak' 'dummy backup content'
+    Assert-ArchitectureRejects 'legacy backup file in a sibling path with the approved directory prefix'
+
+    Remove-Item -LiteralPath (Join-Path $fixtureRoot 'docs/old_database_evil/sample.bak')
     Write-FixtureFile 'docs/old_database/sample.bak' 'dummy backup content'
     # Base minimal skeleton for valid check
     Write-FixtureFile 'backend/src/PharmaCore.Api/Modules/Platform/DependencyInjection.cs' '// di'

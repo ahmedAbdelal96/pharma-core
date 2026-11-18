@@ -16,7 +16,7 @@ No raw type value is named `cash`, `customer`, `vendor`, `debit`, `credit`, `sal
 | Field | Verified observation | Safe target decision |
 |---|---|---|
 | `gf_id` | 25,866/25,866 non-null and distinct | Preserve as source identifier; do not make it the target posting ID |
-| `gf_code` | 25,866 non-null and distinct non-blank; no duplicate excess | Preserve raw code; uniqueness is source evidence only |
+| `gf_code` | SQL NULL in all 25,866 rows; non-NULL 0, nonblank 0, blank 0, distinct nonblank 0, duplicate excess 0 | Preserve the nullable source field; do not use it as a report key |
 | `gf_gedo_type` | 3 raw buckets: 4, 7, 29 | Preserve raw integer; codebook UNKNOWN |
 | `gf_value` | 25,866 non-null, positive, non-zero; range 1.00–645,095.00; aggregate 4,521,135.09 | Preserve exact raw decimal; direction UNKNOWN |
 | `gf_from_type` | 5 raw buckets: 1, 2, 5, 10, 15 | Preserve raw integer; endpoint role UNKNOWN |
@@ -39,13 +39,14 @@ The complete observed combinations are aggregate evidence only:
 | 4 | 1 | 5 | 18 | 15 | Vendor-history candidates include 15 |
 | 7 | 10 | 1 | 16 | 14 | Customer-history candidates include 14 |
 | 4 | 1 | 15 | 18 | 3 | Vendor-history candidates include 3 |
+| 4 | 2 | 15 | 18 | 3 | Unclassified cross-endpoint bucket |
 | 7 | 15 | 2 | 16 | 3 | No approved document ownership established |
 | 7 | 5 | 1 | 16 | 2 | Vendor-history candidates include 2 |
 | 29 | 1 | 2 | 18 | 1 | Unclassified single-row bucket |
 | 4 | 1 | 17 | 18 | 1 | Unclassified endpoint bucket |
 | 4 | 1 | 5 | 6 | 1 | The sole matched Purchase-header reference |
 
-The dominant Sales link is strong coverage evidence, not proof that `gf_gedo_type=7` means a sale or that `gf_value` is cash received. The matching Purchase row uses a different combination, while the three purchase-return rows reuse the dominant Sales combination. That reuse makes type-aware, source-aware reconciliation mandatory.
+The table contains 12 combinations whose counts sum exactly to 25,866. No combination contains a NULL type value, and the individual distributions remain 3 `gf_gedo_type` buckets, 5 `gf_from_type` buckets, 6 `gf_to_type` buckets, and 5 `gf_form_type` buckets. The dominant Sales link is strong coverage evidence, not proof that `gf_gedo_type=7` means a sale or that `gf_value` is cash received. The matching Purchase row uses a different combination, while the three purchase-return rows reuse the dominant Sales combination. That reuse makes type-aware, source-aware reconciliation mandatory.
 
 ## Document-reference reconciliation
 

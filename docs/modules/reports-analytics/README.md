@@ -1,32 +1,30 @@
-# Reports and Analytics Module Brief
+# Reports and Analytics — Deep Discovery Package
 
-**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
+**Status:** READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED
+**Evidence date:** 2026-11-18
 **Owner:** Reports/Analytics
-**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [business ownership analysis](../../database/business-ownership-analysis.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+**Scope:** discovery, metric contracts, historical reconciliation, UX architecture, and implementation gates only
 
-## Purpose and scope
+Reports is a read/query boundary. It does not own products, stock, purchase or sale facts, customer identity, employees, or financial postings, and it must never become a second source of truth.
 
-Own report definitions, read models, filters, export contracts, freshness indicators, and reconciliation views. It does not become a second source of truth for products, stock, sales, or finance.
+## Package navigation
 
-## Legacy evidence
+1. [Legacy reporting evidence](01_LEGACY_REPORTING_EVIDENCE.md)
+2. [Reporting needs and scope](02_REPORTING_NEEDS_AND_SCOPE.md)
+3. [Central metric dictionary](03_METRIC_DICTIONARY.md)
+4. [Sales, purchases, and inventory contracts](04_SALES_PURCHASES_INVENTORY_CONTRACTS.md)
+5. [Customers and financial reporting boundaries](05_CUSTOMERS_FINANCIAL_REPORTING_BOUNDARIES.md)
+6. [Historical cutover and reconciliation](06_HISTORICAL_CUTOVER_AND_RECONCILIATION.md)
+7. [UX architecture](07_UX_ARCHITECTURE.md)
+8. [Backend, PostgreSQL, and performance](08_BACKEND_POSTGRESQL_AND_PERFORMANCE.md)
+9. [Security, exports, and permissions](09_SECURITY_EXPORT_AND_PERMISSIONS.md)
+10. [Risks, decisions, and acceptance](10_RISKS_DECISIONS_AND_ACCEPTANCE.md)
 
-No single legacy report table is authoritative. Report inputs span product, stock, purchase, sale, customer, employee, and financial tables; the 113-table coverage matrix records each source disposition.
+## Evidence and safety
 
-## Actors and workflows
+- The reusable profiler is [`scripts/profile-legacy-reports.sql`](../../../scripts/profile-legacy-reports.sql). It ran against the dated, isolated, read-only LocalDB restore `PharmaCoreLegacyAnalysis_20261117` and returned 24 aggregate result sets with no source records selected.
+- Exact source counts and semantic findings are recorded in [legacy reporting evidence](01_LEGACY_REPORTING_EVIDENCE.md). Stale `sys.partitions` metadata is not treated as source truth.
+- Every metric is classified as `VERIFIED SOURCE FACT`, `PROPOSED OPERATIONAL`, `BLOCKED`, or `DEFERRED`. A proposed name is not permission to implement its formula.
+- No business code, entity, migration, report API, dashboard, materialized view, reporting database, or import executable is created by this assignment.
 
-Users run operational reports for نواقص, رواكد, expiry, purchases, sales, returns, cashier/employee activity, and financial reconciliation. Every report declares source authority, as-of time, filters, and known exclusions.
-
-## Ownership and consumers
-
-Reports owns query/read models and metric definitions. Domain modules own facts and posting rules. Product, Inventory, Purchases, Sales, Customers, Employees, and Cash/Financial provide governed facts.
-
-## Migration and reconciliation
-
-Reproduce critical legacy outputs in a sandbox, document differences, and reconcile counts/totals by period and store. Preserve report snapshots only when they are historical evidence; do not treat an unexplained aggregate as a replacement for source records.
-
-## Risks and open decisions
-
-Approve KPI definitions, historical correction policy, freshness/SLA, export and privacy rules, and which legacy reports are business-critical before building read models.
-
-**Readiness:** NOT READY — report authority and metric definitions require sign-off.
+**Final verdict:** READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED.

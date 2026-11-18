@@ -84,3 +84,12 @@
 - Positive `gf_value`, `Customer.customer_current_money`, `Vendor.vendor_current_money`, `Gedo_customers.total`, and `Gedo_Vendors.total` remain evidence snapshots until direction, timing, and reconciliation are approved.
 - CashFinancial owns approved payment, refund, cash movement, balance effect, reversal, and reconciliation status. Sales/Purchases own commercial documents; Customers/Vendors own identity/eligibility; Reports consumes reconciled facts.
 - No opening balance may combine ambiguous historical movements with a snapshot. Choose one approved baseline path per scope and preserve rejected/deferred evidence.
+
+## Reports and Analytics evidence guardrails — 2026-11-18
+
+- Reports is a read/query boundary only. It consumes public domain contracts and never becomes a second source of truth for stock, money, profit, customer balances, supplier payables, or posting state.
+- Every metric has one central definition with an owner, grain, date basis, scope, status, units/precision, inclusion/exclusion, freshness, and reconciliation evidence. `UNKNOWN` or `BLOCKED` evidence cannot be rendered as a guessed zero.
+- Exact legacy report populations come from `PharmaCoreLegacyAnalysis_20261117` in read-only LocalDB. The reusable report profiler emitted aggregate diagnostics only; stale metadata counts do not become migration totals.
+- Sales has no exact historical business date (`bill_date` is missing on all 24,656 headers); Purchases has multiple date candidates. Reports must show the selected date basis and must not blend source insertion time with posted business time.
+- Legacy `Product_Amount` is a snapshot candidate, not a historical as-of ledger. Reports cannot derive stock, turnover, COGS, or valuation by combining incomplete legacy sources.
+- Raw `Gedo_Financial` references and positive values are evidence only. CashFinancial must classify and reconcile direction and posting before financial metrics are exposed.

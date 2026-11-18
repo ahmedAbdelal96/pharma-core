@@ -81,6 +81,12 @@ The reusable aggregate profile [`scripts/profile-legacy-cash-financial.sql`](../
 - VERIFIED: `Account_Tree` has 114 rows with 113/113 non-zero parent candidates matching an account ID, while `Cash_depots` has 5 rows and 0/5 bank references matching the 2-row `Co_bank` table. This does not prove a chart of accounts or physical drawers.
 - VERIFIED: `network_money` is zero across Sales; `money_change` has an extreme outlier; tested cash/total formulas are inconsistent. Payment method and change semantics remain UNKNOWN.
 
+### Phase-zero correction — 2026-11-18
+
+The earlier CashFinancial source-interpretation sentence claiming that all `gf_code` values were present and distinct was incorrect. The authoritative rerun against `PharmaCoreLegacyAnalysis_20261117` found: total rows `25,866`; SQL NULL `25,866`; non-NULL `0`; nonblank `0`; blank non-NULL `0`; distinct nonblank `0`; duplicate excess `0`. The older inventory/data-quality row `gf_code=25866` under null counts was correct; it was not a stale source observation. The field must remain a nullable raw source field and cannot be used as an identity/report key.
+
+The complete type grouping has 12 combinations and sums to exactly 25,866, with no NULL-containing combination. The previously omitted combination is `(gf_gedo_type=4, gf_from_type=2, gf_to_type=15, gf_form_type=18)` with 3 rows.
+
 ## Sales/POS profile — 2026-11-18
 
 The reusable aggregate profile [`scripts/profile-legacy-sales-pos.sql`](../../scripts/profile-legacy-sales-pos.sql) ran against the isolated, read-only database `PharmaCoreLegacyAnalysis_20261117` restored from the approved backup. It emitted aggregate diagnostics only; no customer, invoice, payment, or credential values were selected.

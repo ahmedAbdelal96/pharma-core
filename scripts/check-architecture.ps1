@@ -92,12 +92,14 @@ foreach ($controller in ($backendFiles | Where-Object { $_.Name -like '*Controll
     Assert-Condition ($controller.FullName -match '\\Modules\\[^\\]+\\Controllers\\') "Controller '$($controller.FullName)' is outside its owning module."
 }
 
-$safeBackupDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'docs/old_database'))
+$safeBackupDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'docs/old_database')).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 $legacyFiles = Get-RepositoryFiles $repoRoot |
     Where-Object { $_.Extension -in '.bak', '.mdf', '.ldf' }
 
 foreach ($file in $legacyFiles) {
     $fullPath = [System.IO.Path]::GetFullPath($file.FullName)
+    # The separator is part of the prefix so docs/old_database_evil cannot be
+    # accepted as a sibling of the approved docs/old_database directory.
     $isInSafeDir = $fullPath.StartsWith($safeBackupDir, [System.StringComparison]::OrdinalIgnoreCase)
     Assert-Condition $isInSafeDir "Legacy database artifacts must only reside in 'docs/old_database/': $($file.FullName)"
 

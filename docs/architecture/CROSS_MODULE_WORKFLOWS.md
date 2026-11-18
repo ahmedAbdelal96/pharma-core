@@ -124,3 +124,11 @@ The exact `customer_contracts=0` and blank insurance-code evidence means the pro
 | Financial reporting | Reports | Consume reconciled facts with grain, date basis, freshness, and status |
 
 The current exact profile found 25,866 `Gedo_Financial` rows, 24,616 matched Sales references, 1 matched Purchase reference, 1,183 matched Sales-return references, and 3 matched Purchase-return references. All 3 purchase-return financial IDs also occur in the Sales reference family. This is a source-aware reconciliation boundary, not permission to create postings from joins. See [`cash-financial/02_FINANCIAL_SOURCE_INTERPRETATION.md`](../modules/cash-financial/02_FINANCIAL_SOURCE_INTERPRETATION.md).
+
+## 10. Reports/Analytics contract — 2026-11-18
+
+Reports consumes typed read contracts from Sales, Purchases, Inventory, Customers, Employees, and CashFinancial. It owns metric definitions, filter/query orchestration, freshness/provenance metadata, export policy, and reconciliation views; it does not write domain facts or reinterpret legacy columns.
+
+Every report declares grain, date basis/timezone, store scope, status and return treatment, units/precision, permission, freshness, pagination, export behavior, and reconciliation status. Legacy evidence, PharmaCore posted facts, and reconciled continuity remain distinct populations. A blocked or unreconciled metric is a structured warning/status, never an unexplained zero.
+
+The initial evidence package is [`reports-analytics/README.md`](../modules/reports-analytics/README.md). No report endpoint, dashboard, materialized view, reporting database, or business entity is authorized until the owner approves the central metric dictionary and the dependent domain contracts.

@@ -30,6 +30,7 @@ This package reconstructs the legacy financial evidence and defines a practical,
 
 - `Gedo_Financial` has **25,866 exact rows**; the older metadata inventory says 25,877 and is stale by 11.
 - `Gedo_Financial.gf_id` is non-null and unique for all 25,866 rows. `gf_value` is non-null, positive, and non-zero for all rows; this does not prove receipt, payment, debit, credit, or journal meaning.
+- `Gedo_Financial.gf_code` is SQL NULL for all 25,866 rows; it is not a usable report/business key. The earlier non-null claim was corrected by an explicit Phase-zero rerun.
 - Raw type combinations are concentrated but undecoded: the dominant combination is `gf_gedo_type=7`, `gf_from_type=10`, `gf_to_type=1`, `gf_form_type=11` with 24,616 rows; the Sales header references align to that combination, but the labels remain unknown.
 - Sales references: 24,616/24,656 `Sales_header.gf_id` values match; 40 headers have zero references. Purchase references: 1/811 `Purchase_header.gf_id` matches. All 1,183 sales-return and 3 purchase-return header references match, but 3 purchase-return financial IDs overlap Sales references.
 - Candidate reference families are not disjoint: 25,855 distinct matched financial IDs were referenced by the profiled source families, 254 by more than one family, and all 3 purchase-return IDs overlapped Sales references. This requires source-aware reconciliation and forbids automatic posting from joins.
