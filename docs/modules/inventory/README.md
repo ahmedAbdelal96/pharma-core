@@ -28,4 +28,4 @@ Products owns product identity and approved packaging definitions. Purchases and
 
 ## Readiness statement
 
-The design is internally coherent enough for owner review. It is not implementation-ready until the isolated restore is available for the required aggregate profile and the owners approve quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
+The design is internally coherent enough for owner review. The reusable isolated restore is now available, but the Inventory-specific quantity/change-history and Sales reconciliation profile remains a separate NOT RUN gate. Implementation still requires owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.

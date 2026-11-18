@@ -1,34 +1,43 @@
-# Suppliers and Purchases Module Brief
+# Suppliers and Purchases Module
 
-**Status:** REVIEWED — NOT READY FOR IMPLEMENTATION
-**Evidence date:** 2026-11-17
-**Owner:** Suppliers/Purchases
-**Authority:** [legacy schema inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md)
+| Field | Value |
+|---|---|
+| Purpose | Evidence-led discovery for الموردين وشركات التوزيع وفواتير المشتريات ومرتجع المشتريات |
+| Status | READY FOR OWNER REVIEW — EVIDENCE-LIMITED IMPLEMENTATION BLOCKED |
+| Owning domain | Suppliers/Purchases |
+| Evidence date | 2026-11-18 |
+| Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
+| Analysis database | `PharmaCoreLegacyAnalysis_20261117` — isolated LocalDB, `READ_ONLY` |
+| Open decisions | D-019 through D-025 in the [decision register](../../decisions/DECISION_REGISTER.md) |
 
-## Purpose and scope
+## Scope and readiness
 
-Own supplier master data, purchase orders/documents, receiving, purchase returns, line-level costs, and supplier balances where explicitly approved. It requests inventory movements; Inventory owns the posted stock effect.
+This study defines the future purchasing and supplier design without implementing application code, PostgreSQL tables, migrations, APIs, services, or frontend pages. It separates verified legacy structure and aggregate observations from inferred business meaning and proposed PharmaCore workflows.
 
-## Legacy evidence
+The approved dated backup was inspected through `RESTORE HEADERONLY` and `RESTORE FILELISTONLY`. Backup set `FILE=2` was restored once to the isolated analysis database above, and the database was set read-only. No source records, invoice text, supplier contacts, credentials, or production connection strings were committed.
 
-- `Vendor` (161), `Gedo_Vendors` (833), `Purchase_header` (811), `Purchase_details` (13,555), `Back_purchase_header` (3), and `Back_purchase_details` (61) are primary sources.
-- Purchase header joins to vendor/store/employee are complete in the candidate analysis; detail-to-header/product joins are complete for the observed rows.
-- Temporary/order tables and vendor financial tables require classification before migration.
+The study is ready for owner review, but implementation is blocked until quantity/unit semantics, document posting, financial meaning, supplier/company roles, return linkage, and migration exceptions are approved. A row in `Purchase_header` is not treated as proof of stock receipt or payment.
 
-## Actors and workflows
+## Study package
 
-Staff select a supplier, receive a document, capture الأصناف and quantities, record سعر الشراء and batch/expiry evidence, approve/post, and process purchase returns. Drafts are not stock movements; posting is explicit and idempotent.
+- [`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md) — exact tables, columns, keys, joins, aggregate profiling, and evidence classifications.
+- [`02_SUPPLIER_COMPANY_IDENTITY.md`](02_SUPPLIER_COMPANY_IDENTITY.md) — `Vendor`, `Companys`, `Gedo_Vendors`, `Product_Vendor`, and `Products` ownership.
+- [`03_PURCHASING_REQUIREMENTS_AND_WORKFLOWS.md`](03_PURCHASING_REQUIREMENTS_AND_WORKFLOWS.md) — supplier and purchase workflows, states, permissions, and recovery.
+- [`04_PURCHASE_LINE_COMMERCIAL_AND_UNIT_SEMANTICS.md`](04_PURCHASE_LINE_COMMERCIAL_AND_UNIT_SEMANTICS.md) — quantities, units, packaging, prices, discounts, bonus, expiry, and totals.
+- [`05_RETURNS_AND_CROSS_MODULE_POSTING.md`](05_RETURNS_AND_CROSS_MODULE_POSTING.md) — purchase returns and Inventory/CashFinancial boundaries.
+- [`06_UX_ARCHITECTURE.md`](06_UX_ARCHITECTURE.md) — desktop-first Arabic RTL purchasing experience without implementation pages.
+- [`07_BACKEND_POSTGRESQL_AND_CONTRACTS.md`](07_BACKEND_POSTGRESQL_AND_CONTRACTS.md) — candidate target concepts, constraints, contracts, authorization, and idempotency.
+- [`08_MIGRATION_AND_RECONCILIATION.md`](08_MIGRATION_AND_RECONCILIATION.md) — deterministic mappings, rejects, reruns, cutover, and reconciliation gates.
+- [`09_RISKS_DECISIONS_AND_ACCEPTANCE.md`](09_RISKS_DECISIONS_AND_ACCEPTANCE.md) — independent review, unresolved decisions, acceptance checklist, and readiness.
 
-## Ownership and consumers
+## Ownership boundary
 
-Purchases owns supplier and document lifecycle, line snapshots, and posting intent. Inventory owns resulting movements; Products supplies catalog identity; Cash/Financial consumes payable/cash effects; Reports consumes posted documents.
+Purchases owns supplier master records, supplier-product commercial relationships, purchase documents, purchase-line historical snapshots, return documents, and the explicit intent to post. Products owns canonical الصنف identity and approved packaging definitions. Inventory owns stock identity, movements, current balances, expiry/batch availability, and stock reconciliation. CashFinancial owns approved payable/cash effects. Reports consumes reconciled facts and never recalculates stock or money independently.
 
-## Migration and reconciliation
+## Evidence and safety rules
 
-Preserve supplier/document/line identifiers, dates, prices, discounts, taxes/charges, quantities, and raw status values. Reconcile header/detail totals, supplier links, product links, store and employee references, returns, and rejected lines without defaulting missing money to zero.
-
-## Risks and open decisions
-
-Clarify vendor-vs-distributor identity, document status/posting semantics, cost/discount/tax rules, duplicate invoice policy, returns valuation, and treatment of incomplete/temporary purchase records.
-
-**Readiness:** NOT READY — posting and monetary semantics require approval.
+- Preserve `(source_system, source_table, source_id)` for every migrated source object.
+- Do not merge `Vendor` and `Companys` by name, phone, or code without an approved verified relationship.
+- Do not convert `Purchase_details.amount` or `bouns` into علبة/شريط/قرص without verified unit evidence.
+- Do not decode `class`, `back`, `sell_back`, `gf_*_type`, or similar flags by their names.
+- Do not post stock or money from an import row that has unresolved product, unit, store, actor, return, or financial semantics.

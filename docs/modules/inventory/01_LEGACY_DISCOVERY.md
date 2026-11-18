@@ -71,6 +71,8 @@ The composite key and presence of store/product/counter, amount, expiry, supplie
 
 ## Required follow-up profile
 
+The previously unavailable LocalDB capability is now restored for this study as `PharmaCoreLegacyAnalysis_20261117` and is read-only. The Suppliers/Purchases profile ran successfully against it. Inventory-specific quantity/change-history and Sales reconciliation queries below remain NOT RUN unless their result is explicitly recorded in the Inventory study; the purchase-specific results must not be generalized to all stock history.
+
 Run only against a dated isolated read-only restore and store aggregate output, never raw pharmacy rows:
 
 1. Count total/non-null/null/blank values and duplicate composite keys for every major table key.

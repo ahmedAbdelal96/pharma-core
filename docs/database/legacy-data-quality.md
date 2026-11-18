@@ -42,3 +42,16 @@ Only safe aggregates are recorded here. Password, token, identity, customer, sup
 - VERIFIED: sales history includes a large default/sentinel customer value and many rows without a date; customer and reporting reconciliation must not assume every header is complete.
 - INFERRED: legacy numeric `float` and SQL Server `money` fields require decimal/precision decisions in PostgreSQL; do not port their storage types blindly.
 - UNKNOWN: whether rows marked deleted are historical records, soft-deleted operational records, or both; preserve source evidence only through an approved import policy.
+
+## Suppliers/Purchases profile — 2026-11-18
+
+The reusable aggregate profile [`scripts/profile-legacy-suppliers-purchases.sql`](../../scripts/profile-legacy-suppliers-purchases.sql) ran against the isolated, read-only database `PharmaCoreLegacyAnalysis_20261117` restored from backup set `FILE=2`. It recorded no source values or private contact/financial content.
+
+- VERIFIED: `Vendor` 161, `Companys` 1,221, `Product_Vendor` 6,092, `Gedo_Vendors` 833, `Purchase_header` 811, `Purchase_details` 13,555, `Back_purchase_header` 3, `Back_purchase_details` 61, `Order_header`/`Order_details` 0/0, `Temp_Purchase_header`/`Temp_Purchase_details` 3/79, `Products` 33,551, `Product_Amount` 9,692, `Stores` 2, `Employee` 5, and `Gedo_Financial` 25,877.
+- VERIFIED: the restored database declares zero foreign keys. `Purchase_details` has 13,555 rows but only 239 distinct `details_id` values; its composite source identity includes `purchase_id`. `Back_purchase_details` has 61 rows and 45 distinct `details_id` values; its composite source identity includes `back_purchase_id`.
+- VERIFIED: `Purchase_header.bill_number` is non-blank in all 811 rows, with 810 distinct values and one duplicate excess row; it is not a global unique key without business scope.
+- VERIFIED: all 13,555 `Purchase_details.amount` values are positive; 257 are fractional, range `0.16`–`527`. `bouns` is zero in 13,554 rows and positive once, maximum `10`. No explicit purchase-unit column exists in the verified detail schema.
+- VERIFIED: `Purchase_details.exp_date` is null in 644 rows; non-null values are midnight timestamps in the observed range `2025-03-01`–`2082-06-01`. Return detail expiry is populated for all 61 rows and also midnight.
+- VERIFIED: the simple diagnostic `SUM(amount * buy_price)` is within `0.01` of the purchase header total for 742/811 headers and outside it for 69, maximum difference `1,027`; this is not an approved formula.
+- VERIFIED: all purchase/return product, supplier, store, actor, and internal header/detail candidate joins matched. `Gedo_Vendors.gf_id` matched `Gedo_Financial` for 232/833 rows; `Purchase_header.gf_id` matched for 1/811. These are not accounting semantics.
+- UNKNOWN: operational meaning of `class`, `back`, `sell_back`, `bouns`, `counter_id`, `gain_price`, tax-like fields, `gf_id`, and financial type codes. Preserve raw values and require owner decisions.

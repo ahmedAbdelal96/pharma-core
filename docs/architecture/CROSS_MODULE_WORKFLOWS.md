@@ -48,6 +48,8 @@ sequenceDiagram
 | Failure/recovery | Unresolved product/unit/vendor or invalid amount rejects before posting; downstream failure leaves an explicit pending/retry state, never a silent partial total |
 | Open | `back`, `sell_back`, `order_id`, bonus (`bouns`), tax, cost valuation, posting dates, and return linkage |
 
+The 2026-11-18 isolated aggregate profile found `Purchase_details.amount` positive in all 13,555 rows but fractional in 257, no explicit purchase-unit column, `bouns` positive in only one row, and `Purchase_header.order_id` unmatched for all 811 headers because the order tables are empty. These are evidence gates, not permission to normalize or post quantities.
+
 ## 3. Sale/dispensing and stock decrease
 
 | Aspect | Boundary |
@@ -64,6 +66,8 @@ sequenceDiagram
 
 `Back_purchase_header/details` and `Back_sales_header/details` are separate source structures with small but non-zero history. They must be treated as historical return evidence, not discarded backup tables. Target return documents should link to the original posted document where the source relationship can be verified; otherwise retain an explicit unlinked legacy reference and reconciliation status.
 
+The Suppliers/Purchases profile verified all 61 return details match one of the three return headers, but it found no proven original purchase-document or purchase-line link: `Purchase_header.back_number` had zero numeric matches to return-header IDs, and detail IDs are not globally unique. A return therefore cannot receive a fabricated original-line link or automatic stock/financial reversal.
+
 ## 5. Stock correction, opening stock, and transfer
 
 | Workflow | Evidence | Owner/effect | Open decisions |
@@ -79,6 +83,7 @@ The Inventory study adds an explicit source-of-truth guard: `Product_Amount` is 
 
 - Customer identity is owned by Customers; Sales and CashFinancial consume public read/credit contracts. Sentinel/default customer values must not become a real person.
 - Supplier identity is owned by Purchases; supplier balances belong to CashFinancial only after accounting semantics are approved.
+- `Vendor`, `Companys`, and `Gedo_Vendors` remain distinct source concepts until role/accounting evidence is approved. All 811 purchase headers map to `Vendor`; only 1/811 header `gf_id` candidates match `Gedo_Financial`, so Purchases must not infer payable/payment effects.
 - Employee identity is owned by Employees; account/permission decisions remain in Identity. Legacy password material is never imported.
 - Transaction actor attribution preserves the source employee ID or an explicit unresolved actor record; it never silently maps to a default employee.
 

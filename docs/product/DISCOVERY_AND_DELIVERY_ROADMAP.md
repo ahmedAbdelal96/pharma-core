@@ -30,7 +30,7 @@ System Settings discovery is already documented, but its browser-safe scope and 
 | 2 | Bounded System Settings | Protected production write path or approved deployment bootstrap; mapped fields only | API/UI/DB tests, concurrency, capability-aware print/scanner evidence |
 | 3 | Products and Catalog | Product identifiers, units, barcode policy, lifecycle semantics approved | Legacy mapping/reconciliation and catalog contract verified |
 | 4 | Inventory | Product/unit/batch/expiry/quantity rules approved; legacy snapshot-versus-movement and cutover baseline policy approved | Movement/balance invariants, per-store/product reconciliation, and PostgreSQL integration pass |
-| 5 | Purchases and Suppliers | Inventory posting and money precision rules approved | Header/detail/returns/supplier reconciliation pass |
+| 5 | Purchases and Suppliers | D-019..D-025 approved; Inventory posting, unit conversion, and money precision rules approved | Header/detail/returns/supplier reconciliation pass; no unresolved posting or financial references |
 | 6 | Sales/POS and Customers | Product/inventory/purchase contracts, payment and return rules approved | End-to-end posted sale/return/cash/stock tests pass |
 | 7 | Cash/Financial and Reports | Accounting definitions and report ownership approved | Reconciliation evidence and permission tests pass |
 | 8 | LegacyImport and cutover | Module-by-module mappings, rejects, thresholds, rollback/cutover runbook approved | Dry run, reconciliation sign-off, repeat-import idempotency, cutover rehearsal |
@@ -41,7 +41,7 @@ System Settings discovery is already documented, but its browser-safe scope and 
 2. Stage reference/master identities with source IDs: employees/accounts (without passwords), stores, vendors/companies, customers/classes/contracts, product groups/units/descriptions, and products.
 3. Reconcile product identifiers, barcodes, units, companies, and lifecycle statuses before inventory or documents.
 4. Reconcile stock/batches/expiry and movement/opening balances before accepting purchase/sale posting.
-5. Import purchase/sales/return documents with parent-child, line, total, actor, customer/vendor, and stock/cash reconciliation.
+5. Import purchase/sales/return documents with parent-child, line, total, actor, customer/vendor, and stock/cash reconciliation. Purchases must preserve composite detail IDs, duplicate bill-number evidence, unlinked returns, raw unit/bonus values, and unresolved financial references rather than defaulting or guessing.
 6. Import financial/cash history only after definitions, date basis, and balance thresholds are approved.
 7. Run parallel validation and cutover with source freeze/watermark rules; record rejected and late-arriving transactions.
 

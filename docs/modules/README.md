@@ -17,7 +17,7 @@
 | Employees | [`employees/README.md`](employees/README.md) | REVIEWED candidate brief | Not implemented |
 | Products and Catalog | [`products-catalog/README.md`](products-catalog/README.md) | REVIEWED candidate brief | Not implemented |
 | Inventory | [`inventory/README.md`](inventory/README.md) | REVIEWED candidate brief | Not implemented |
-| Suppliers and Purchases | [`suppliers-purchases/README.md`](suppliers-purchases/README.md) | REVIEWED candidate brief | Not implemented |
+| Suppliers and Purchases | [`suppliers-purchases/README.md`](suppliers-purchases/README.md) | READY FOR OWNER REVIEW; evidence-limited implementation blocked | Not implemented |
 | Sales and POS | [`sales-pos/README.md`](sales-pos/README.md) | REVIEWED candidate brief | Not implemented |
 | Customers | [`customers/README.md`](customers/README.md) | REVIEWED candidate brief | Not implemented |
 | Cash and Financial Operations | [`cash-financial/README.md`](cash-financial/README.md) | REVIEWED candidate brief | Not implemented |

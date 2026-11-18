@@ -14,6 +14,7 @@ Own cash movements, payment/tender records, shifts, accounts, receivables/payabl
 - `Gedo_Financial` (25,877), `Account_Tree` (114), `Account_types` (6), `Shift` (16), `Shift_details` (18), `Safe` (2), `Safes_transactions` (1,108), and payment tables are candidates.
 - Financial source names and relationships do not by themselves establish journal meaning or double-entry semantics.
 - Purchase/sale headers contain commercial totals but their accounting effect requires explicit mapping and reconciliation.
+- Suppliers/Purchases profiling found `Gedo_Vendors.gf_id` matches only 232/833 rows and `Purchase_header.gf_id` matches only 1/811 rows. `gf_gedo_type`, `gf_from_type`, and `gf_to_type` are low-cardinality raw values without a verified codebook; they remain UNKNOWN, not payable/payment semantics.
 
 ## Actors and workflows
 
@@ -21,7 +22,7 @@ Cashiers open/close الوردية, record tender and refunds, and reconcile the
 
 ## Ownership and consumers
 
-Cash/Financial owns cash events and approved financial records. Sales/Purchases emit business-document effects; Customers/Suppliers may expose balances; Reports consumes reconciled facts. No module may silently overwrite a posted financial event.
+Cash/Financial owns cash events and approved financial records. Sales/Purchases emit business-document effects; Customers/Suppliers may expose balances only through an approved read contract; Reports consumes reconciled facts. No module may silently overwrite a posted financial event or infer one from a money column, `gf_id`, or supplier-history row.
 
 ## Migration and reconciliation
 

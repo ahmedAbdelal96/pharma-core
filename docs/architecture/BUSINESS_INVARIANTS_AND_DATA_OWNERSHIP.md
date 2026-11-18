@@ -23,7 +23,7 @@
 | Purchase document | Purchases | `Purchase_*`, `Back_purchase_*`, `Order_*` | Purchases | Inventory, CashFinancial, Reports | Header/detail/total/return reconciliation |
 | Sale document | Sales | `Sales_*`, `Back_sales_*`, delivery tables | Sales | Inventory, CashFinancial, Reports | Preserve historical IDs, dates, actors, customer references, returns |
 | Customer | Customers | `Customer`, class/contracts, `Gedo_customers` | Customers | Sales, CashFinancial, Reports | Sentinel and orphan policy |
-| Supplier | Purchases | `Vendor`, `Gedo_Vendors`, `Companys` candidate overlap | Purchases | Purchase, CashFinancial, Reports | Duplicate/identity precedence and source keys |
+| Supplier | Purchases | `Vendor`, `Gedo_Vendors`; `Companys` is a separate candidate company/manufacturer source | Purchases | Purchase, CashFinancial, Reports | Preserve source IDs; do not merge roles by name/code/phone; financial references remain classified |
 | Cash/financial posting | CashFinancial | `Gedo_Financial`, `Account_Tree`, cash/check/installment tables | CashFinancial | Reports, Sales, Purchases | Do not invent accounting formula or opening balance |
 | Report | Reports read contract only | None as independent source | Reports cannot post domain truth | Users | Reconcile against owning module records |
 
@@ -37,7 +37,7 @@
 6. **Legacy stock snapshots:** A legacy quantity snapshot is not replayed as a movement. Migration chooses one opening baseline path per stock identity and preserves incomplete historical source evidence separately.
 7. **Money:** Backend uses decimal with explicit precision/scale and a documented rounding/currency policy. Frontend never computes authoritative totals.
 8. **Posting:** Draft and posted states are distinct. Posted documents are corrected through returns/reversals/adjustments, not destructive edits.
-9. **Payments/cash:** A sale or purchase's payment/cash effect is recorded by CashFinancial only after payment semantics are approved; a money column alone does not prove a payment workflow.
+9. **Payments/cash:** A sale or purchase's payment/cash effect is recorded by CashFinancial only after payment semantics are approved; a money column, `gf_id`, or `Gedo_Vendors` row alone does not prove a payment or payable workflow.
 10. **Concurrency/idempotency:** Cross-module posting has one owning transaction boundary plus an idempotency/concurrency strategy where retries can repeat effects.
 11. **Audit attribution:** Actor/source identity and reason are preserved; unresolved legacy actors remain explicit rejects or unknown references.
 12. **History:** Historical documents, returns, balances, and technical records are preserved or explicitly deferred with a reason and reconciliation outcome.
@@ -56,4 +56,6 @@
 | Posted document and return lifecycle | Purchases, Sales, CashFinancial | Protects historical and financial integrity |
 | Account/employee/permission mapping | Identity, Employees, all modules | Prevents insecure access and wrong actor attribution |
 | Customer/supplier duplicate and balance rules | Customers, Purchases, Sales, CashFinancial | Prevents divergent balances |
+| Supplier/company role and financial reference policy | Purchases, Products, CashFinancial | Prevents merging manufacturers/distributors and guessing payables from `gf_id` |
+| Purchase quantity/unit/bonus and return linkage | Purchases, Products, Inventory | Prevents wrong stock effects and fabricated return reversals |
 | Report definitions/date basis/reconciliation | Reports and all source domains | Prevents misleading dashboards |

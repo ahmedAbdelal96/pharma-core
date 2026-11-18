@@ -33,6 +33,26 @@ The source database has no declared foreign keys. Rows below are evidence-based 
 | Shortcoming | product_id | Products | product_id | 6433 | 2450 | 3983 |
 | Shortcoming | vendor_id | Vendor | vendor_id | 4849 | 0 | 4849 |
 
+## Suppliers/Purchases aggregate relationship extensions — 2026-11-18
+
+The following joins were executed against `PharmaCoreLegacyAnalysis_20261117` in read-only mode. They remain candidate relationships because the source declares zero foreign keys.
+
+| child_table | child_column | parent_table | parent_column | non_null_child_keys | matched_rows | orphan_rows |
+| --- | --- | --- | --- | --- | --- | --- |
+| Products | company_id | Companys | company_id | 33551 | 33551 | 0 |
+| Gedo_Vendors | vendor_id | Vendor | vendor_id | 833 | 833 | 0 |
+| Gedo_Vendors | gf_id | Gedo_Financial | gf_id | 833 | 232 | 601 |
+| Purchase_header | gf_id | Gedo_Financial | gf_id | 811 | 1 | 810 |
+| Purchase_header | order_id | Order_header | order_id | 811 | 0 | 811 |
+| Back_purchase_details | back_purchase_id | Back_purchase_header | back_purchase_id | 61 | 61 | 0 |
+| Back_purchase_details | product_id | Products | product_id | 61 | 61 | 0 |
+| Back_purchase_header | vendor_id | Vendor | vendor_id | 3 | 3 | 0 |
+| Back_purchase_header | store_id | Stores | store_id | 3 | 3 | 0 |
+| Back_purchase_header | insert_uid | Employee | emp_id | 3 | 3 | 0 |
+| Back_purchase_header | gf_id | Gedo_Financial | gf_id | 3 | 3 | 0 |
+
+`Purchase_header.back_number` produced zero numeric matches to `Back_purchase_header.back_purchase_id`. The purchase/return detail IDs are not globally unique, so neither field is a safe original-document/link key without additional verified evidence.
+
 ## Domain interpretation
 
 - VERIFIED by data joins: employee control and login history point to `Employee.emp_id`; product amount, product/vendor, purchase detail, and sales detail rows point to their product/header/store/vendor keys where the key names and joins agree.
