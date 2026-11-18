@@ -112,4 +112,8 @@ Historical account/employee associations are audit evidence, not a second curren
 
 First-install order remains: safe bootstrap → login → forced credential change → protected System Settings setup → authorized account provisioning. System Settings has no anonymous write window. Recovery does not bypass this authorization boundary.
 
+## 7. Cutover approval trust anchor
+
+The first cutover authorization does not use a special anonymous administrator or a permanent permission grant. The trust anchor is the one-time OWNER account created by the guarded out-of-band bootstrap in Section 1. A verified OWNER creates a run-bound approval artifact under the proposed cutover contract in the permission catalog; a distinct migration operator consumes it. The artifact is single-use, expiring, revocable, manifest-bound, and fully audited. Role assignment, direct overrides, account recovery, and database emptiness cannot create or extend it.
+
 **Readiness:** READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED.

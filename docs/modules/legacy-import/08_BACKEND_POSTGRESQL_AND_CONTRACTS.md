@@ -14,23 +14,23 @@ These are design candidates, not an implementation request:
 
 | Candidate | Responsibility | Required invariants |
 |---|---|---|
-| `legacy_import_runs` | Run identity, state, mode, environment, operator, mapping version | Immutable source identity; monotonic state transitions; no production cutover without approval |
-| `legacy_import_source_snapshots` | Database identity, snapshot ID, captured-at, watermark, table inventory digest | Exact isolated source; read-only provenance; one manifest references one approved snapshot |
+| `legacy_import_runs` | Run identity, state, mode, environment, operator, mapping version, manifest digest | Immutable run evidence; monotonic state transitions; no production activation without approval artifact |
+| `legacy_import_source_snapshots` | Source lineage, database identity, snapshot ID, captured-at, watermark, table inventory digest | Logical lineage is stable across backups; snapshot is immutable read-only provenance |
 | `legacy_import_batches` | Domain/table attempt progress | Idempotent attempt identity; no hidden partial success |
 | `legacy_import_staging_records` | Typed or JSONB staged payload plus source identity | Unique source identity and mapping version; masked operational views; no target FK pretending promotion succeeded |
 | `legacy_import_mappings` | Explicit source-to-target mapping decisions and version | Every transformed field has a decision; unknown/blocked fields cannot promote |
 | `legacy_import_rejects` | Reason-coded rejected records or aggregate exceptions | Reject is immutable; disposition requires actor, reason, and new mapping/source version |
 | `legacy_import_reconciliations` | Check definition, expected/actual aggregate, tolerance, status, evidence reference | Green requires reproducible evidence; financial checks cannot use unexplained tolerance |
-| `legacy_import_approvals` | Separation-of-duties approvals and authorization scope | Approval binds to run digest, watermark, environment, and expiry |
+| `legacy_import_approvals` | Owner approval artifact and separation-of-duties scope | Single-use artifact binds to run digest, watermark, environment, operation, owner, execution operator, and expiry |
 | `legacy_import_audit_events` | Security and operational audit trail | Append-only, actor-attributed, no secrets/raw credentials |
 
 Physical names, indexes, partitioning, JSONB boundaries, retention, and concurrency tokens require an approved implementation design after this discovery package.
 
 ## 3. Contract rules
 
-- Every source record carries the composite source identity from `03_SOURCE_KEYS_MAPPING_AND_STAGING.md`; target UUIDs are not source identity.
+- Every observation carries the source identity layers from `03_SOURCE_KEYS_MAPPING_AND_STAGING.md`; target UUIDs are not source identity.
 - Promotion is domain-owned and must call the receiving domain's validation boundary. LegacyImport cannot insert directly into target tables to bypass business rules.
-- A mapping version is immutable after a run starts. A changed mapping creates a new version and a new attempt/rehearsal.
+- A mapping version is immutable after a run starts. A changed mapping creates a new version and a new attempt/rehearsal, not a duplicate target entity.
 - A target record must retain a deterministic source reference where the domain requires historical reconciliation. Duplicate source identities are a blocking error.
 - `Accepted`, `Transformed`, `Rejected`, `Deferred`, and `NotApplicable` are explicit outcomes; null/default/zero is never an implicit outcome.
 - Historical transactions are posted as historical facts only after the receiving domain approves their accounting and stock semantics. The import does not replay old sales or purchases as new operational events.

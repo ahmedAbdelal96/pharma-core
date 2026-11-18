@@ -1,0 +1,36 @@
+# PharmaCore Owner Decision Pack
+
+**Status:** `ARCHITECTURE BASELINE — READY FOR OWNER REVIEW`
+**Audience:** Pharmacy owner, operations lead, finance owner, security approver, migration approver
+**Rule:** All questions below remain `OPEN` until the named owner records an explicit decision. Recommendations are not approvals.
+
+## How to use this pack
+
+Each question is phrased in pharmacy language. The examples are operational decisions, not technical implementation instructions. An owner may choose a different option, but the decision must include the affected scope, effective date, and reviewer. A decision that affects only a later release does not block the first usable release unless the dependency column says so.
+
+## Priority decisions
+
+| ID | Arabic question and real example | Choices | Recommendation and tradeoff | Affected areas | Blocks | Owner/status |
+|---|---|---|---|---|---|---|
+| D-100 / D-069 | **مين يوافق على التقفيلة النهائية؟** عند تحويل الصيدلية من النظام القديم، هل موافقة المالك تكون لمرة واحدة على عملية محددة أم نعطيه صلاحية دائمة؟ | (أ) موافقة مؤقتة مرتبطة بعملية محددة، (ب) صلاحية دائمة للمالك، (ج) موافقة مجهولة من شاشة التحويل | **(أ)**: موافقة المالك ترتبط بالفاتورة/الدفعة/البيانات وموعد انتهاء، وينفذها موظف آخر. أكثر أماناً وأوضح في المراجعة؛ يتطلب خطوة إضافية. | Identity, LegacyImport, Operations | Cutover فقط | المالك + الأمن — OPEN |
+| D-101 / D-088–089 | **لو نفس الصنف ظهر في نسختين من النسخة الاحتياطية، نعتبره صنفاً جديداً؟** مثال: تم تعديل سعر أو اسم صنف بين نسختين. | (أ) نفس السجل مع نسخة تاريخية، (ب) سجل جديد تلقائياً، (ج) إيقاف للمراجعة عند التعارض | **(أ) مع إيقاف التعارض**: يمنع تكرار الأصناف والفواتير؛ يحتاج تعريف واضح لمصدر السجل. | All migration domains | Migration implementation | Migration owner + domain owners — OPEN |
+| D-102 / D-094–096 | **هل نعتبر تجربة الترحيل الناجحة تشغيلاً فعلياً؟** مثال: rehearsal نجح على قاعدة اختبار لكن لم يبدأ البيع بعد. | (أ) لا؛ موافقة وتشغيل منفصلان، (ب) نعم، (ج) تشغيل جزئي حسب الوحدة | **(أ)**: مراحل التجربة والمراجعة والتشغيل منفصلة؛ يقلل خطر فتح صيدلية على بيانات غير مكتملة. | LegacyImport, all modules | Cutover only | Owner + Architecture — OPEN |
+| D-103 / D-011, D-087 | **مين مسؤول عن جداول الفروع/المزامنة القديمة؟** مثال: جدول `Branches_sales_header` فارغ لكن وجوده لا يثبت أن الفروع غير مطلوبة. | (أ) تشغيل فرع واحد الآن وتأجيل المزامنة، (ب) تشغيل فروع كاملة من البداية، (ج) حفظ الجداول كمعلومة قديمة لحين القرار | **(أ/ج)**: لا نخترع فروعاً؛ نحفظ الدليل ونبني store scope صريحاً. أقل تكلفة وأقل مخاطرة، لكنه يؤجل تشغيل الفروع. | Platform, LegacyImport, all operations | First release store scope; multi-branch later | Owner + Operations — OPEN |
+| D-104 / D-006, D-014–017 | **لما الصنف له علبة وشريط، ما وحدة الرصيد والبيع؟** مثال: شراء 10 علب وبيع شريطين. | (أ) تعريف تحويل معتمد لكل صنف، (ب) كل الكميات علب فقط، (ج) السماح بأي كسر | **(أ)**: يحمي الرصيد ويمنع تحويلات مخترعة؛ يحتاج إدخال/مراجعة conversion لكل صنف. | Products, Inventory, Purchases, Sales | Stock and POS | Pharmacy operations — OPEN |
+| D-105 / D-007, D-017 | **كيف نسجل الصلاحية والتشغيلة؟** مثال: المصدر فيه تاريخ فقط و`counter_id` غير مفهوم. | (أ) تشغيلة مؤكدة، (ب) حفظ التاريخ والرقم كدليل غير مؤكد، (ج) تجاهل التشغيلة | **(ب)** حتى يثبت المعنى؛ يمنع صرفاً خاطئاً لكنه يقلل الأتمتة مؤقتاً. | Inventory, Products, Sales, Purchases | Stock safety; advanced FEFO later | Pharmacy owner — OPEN |
+| D-106 / D-008, D-016, D-032 | **هل نسمح ببيع صنف رصيده صفر أو سالب؟** مثال: فاتورة بيع أثناء تأخر تسجيل استلام. | (أ) منع البيع، (ب) سماح بصلاحية ومراجعة، (ج) سماح للجميع | **(أ) في البداية**: أوضح وأأمن؛ أي استثناء لاحق يحتاج صلاحية وسجل سبب. | Inventory, Sales, Reports | POS/inventory | Pharmacy owner — OPEN |
+| D-107 / D-020–024, D-046–058 | **متى يؤثر الشراء أو المرتجع على الحساب والرصيد المالي؟** مثال: فاتورة شراء إجماليها لا يطابق مجموع السطور. | (أ) عند الحفظ، (ب) عند اعتماد/ترحيل مؤكد، (ج) حفظ تاريخي بلا أثر مالي حتى مراجعة الحسابات | **(ب)** للتشغيل الجديد، و**(ج)** للتاريخ القديم غير المفكوك؛ يحمي المال لكنه يؤجل تقارير المديونية. | Purchases, Inventory, CashFinancial, Reports | Financial posting; basic purchase entry can proceed without payable | Finance owner — OPEN |
+| D-108 / D-030–035 | **ما أقل عملية بيع نستخدمها في أول إصدار؟** مثال: دفع نقدي وفاتورة مطبوعة، دون شبكة أو تقسيط. | (أ) نقدي مؤكد فقط، (ب) نقدي/شبكة/آجل/تقسيم من البداية، (ج) بيع بدون تسجيل الدفع | **(أ)**: أول إصدار قابل للتشغيل والاختبار؛ يؤجل التعقيد ولا يخفي الدفع. | Sales, CashFinancial, Settings | POS | Owner + Finance — OPEN |
+| D-109 / D-027, D-036–045 | **هل البيع بدون اسم عميل يظل بيعاً عادياً؟** مثال: أغلب التاريخ القديم مرتبط بالرقم `0`. | (أ) Walk-in واضح بلا عميل، (ب) إنشاء عميل عام، (ج) رفض البيع بدون عميل | **(أ)**: لا نختلق شخصاً ولا نوقف الكاشير؛ الائتمان يحتاج عميلاً مسجلاً. | Customers, Sales, CashFinancial | POS; credit later | Pharmacy owner — OPEN |
+| D-110 / D-005, D-035 | **هل الطباعة جزء من نجاح البيع؟** مثال: البيع تم لكن الطابعة فصلت. | (أ) البيع ينجح وإعادة الطباعة منفصلة، (ب) إلغاء البيع عند فشل الطباعة، (ج) agent طباعة إجباري | **(أ)** مع شاشة/زر `طباعة الفاتورة` وإعادة طباعة مصرح بها؛ يمنع تكرار البيع، ويؤجل تكامل hardware المتخصص. | Settings, Sales, Platform | POS acceptance | Owner + Operations — OPEN |
+| D-111 / D-080–086 | **ما سياسة الحسابات والموظفين؟** مثال: موظف ترك العمل أو أخطأ كلمة المرور. | (أ) إيقاف الحساب مع حفظ التاريخ، (ب) حذف الحساب، (ج) مشاركة حساب واحد للكاشير | **(أ)**: إيقاف وسحب الجلسات مع حفظ الفواتير؛ لا حذف ولا مشاركة. | Identity, Employees | Secure foundation | Owner + Security — OPEN |
+| D-112 / D-092, D-107 | **هل نعرض أرصدة العملاء والموردين القديمة الآن؟** مثال: مبلغ تاريخي بلا كود حركة مفهوم. | (أ) عرض كدليل غير مسوّى، (ب) تحويله لرصيد فعلي، (ج) تجاهله نهائياً | **(أ)**: يحفظ التاريخ ولا يضلل التشغيل؛ التحويل الفعلي يحتاج codebook وتسوية مالية. | CashFinancial, Customers, Purchases, Reports | Financial reports only | Finance owner — OPEN |
+| D-113 / D-095–096 | **ماذا نفعل بالفواتير المتأخرة أثناء التحويل؟** مثال: سجل دخل بعد الـ watermark. | (أ) delta مُراجع، (ب) إدخال يدوي بلا أثر، (ج) إبقاؤه في النظام القديم مع سجل متابعة | **(أ/ج)** حسب القدرة على التحقق؛ ممنوع الإدخال الصامت أو التكرار. | LegacyImport, all domains | Final cutover | Owner + Operations — OPEN |
+
+## Engineering decisions already safe to carry forward
+
+These do not require the owner to choose a different architecture: PostgreSQL is the runtime source of truth; the application stays a single modular monolith; source IDs and reconciliation evidence are preserved; credentials are reset/enrolled rather than copied; Inventory owns stock effects; CashFinancial owns financial effects; Reports is read-only; frontend authorization is never security; and the 80-code catalog is validated from canonical rows.
+
+## Decisions explicitly deferred from MVP
+
+Insurance/contracts, full accounting ledger, network/split/credit tender beyond the approved first payment slice, multi-branch synchronization, controlled-medicine workflows, FEFO automation, advanced HR/payroll, broad exports, and historical financial posting remain deferred until their evidence and owner are available. Deferral means preserve evidence and design extension points; it does not mean silently discard source data.

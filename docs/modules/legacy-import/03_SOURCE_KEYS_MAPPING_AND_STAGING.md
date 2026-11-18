@@ -4,13 +4,17 @@
 
 ## Source identity
 
-Every staged record is identified by:
+Every staged observation is identified by:
 
 `(source_system, source_database, source_table, source_snapshot_id, source_key_json)`
 
 Use `source_system = legacy-sqlserver` for the approved restore. `source_snapshot_id` identifies the backup/source fingerprint and read-only profile, not merely a timestamp. `source_key_json` is canonicalized with ordered field names and preserves decimal/integer formatting safely. A generated target UUID never replaces the source identity.
 
-The idempotency key is `(source_snapshot_id, source_table, canonical_source_key, mapping_version)`. A rerun of the same snapshot and mapping version must update evidence state, not create another target identity or business effect.
+The stable logical source record identity is `(source_lineage_id, source_table, canonical_source_key)`. `source_lineage_id` is assigned to a verified legacy database family and is not regenerated from a backup timestamp or restored database name. A source snapshot is an observation of that logical record, not its identity.
+
+The observation key is `(source_record_id, source_snapshot_id)` plus a row fingerprint/version. The mapping key is `(source_record_id, mapping_version)`. The import-attempt key is `(run_id, batch_id, source_record_id, mapping_version)`. A target mapping is unique by `(target_domain, source_record_id)`, and a business effect is unique by `(owner_domain, source_record_id, effect_type, effect_version)`. These constraints prevent a successive backup, changed mapping, or retry from creating duplicate entities or stock/financial effects.
+
+When the same source key is observed with changed content, preserve both observations and classify the change as a source correction, new historical version, or key-reuse collision. A mapping version may produce a new decision and attempt, but never a second target identity automatically. Posted historical facts are immutable; master corrections require an approved domain mapping decision.
 
 ## Composite and reused identifiers
 

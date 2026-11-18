@@ -6,7 +6,7 @@
 | Status | REVIEWED — owner approval required before business implementation |
 | Owning domain | Product and Architecture |
 | Last reviewed | 2026-11-18 |
-| Related | [`../architecture/DOMAIN_MAP_AND_MODULE_BOUNDARIES.md`](../architecture/DOMAIN_MAP_AND_MODULE_BOUNDARIES.md), [`../database/migration-and-reconciliation-strategy.md`](../database/migration-and-reconciliation-strategy.md) |
+| Related | [`../architecture/FINAL_ARCHITECTURE_REVIEW.md`](../architecture/FINAL_ARCHITECTURE_REVIEW.md), [`../architecture/CROSS_MODULE_CONTRACT_MATRIX.md`](../architecture/CROSS_MODULE_CONTRACT_MATRIX.md), [`MVP_AND_IMPLEMENTATION_PLAN.md`](MVP_AND_IMPLEMENTATION_PLAN.md), [`../database/MIGRATION_CUTOVER_READINESS_MATRIX.md`](../database/MIGRATION_CUTOVER_READINESS_MATRIX.md) |
 
 ## Discovery sequence
 
@@ -48,5 +48,9 @@ System Settings discovery is already documented, but its browser-safe scope and 
 ## LegacyImport implementation gate
 
 The LegacyImport package under [`../modules/legacy-import/README.md`](../modules/legacy-import/README.md) is the governing discovery package for migration operations. It must be implemented only after the owner decisions and receiving-domain contracts are approved. The migration capability must remain isolated from the live legacy database, must not replay historical documents as new operational effects, and must preserve reproducible aggregate reconciliation evidence. A successful application build or row-count comparison alone cannot satisfy the Stage 8 exit gate.
+
+## Final architecture baseline
+
+The final review and implementation plan are [`../architecture/FINAL_ARCHITECTURE_REVIEW.md`](../architecture/FINAL_ARCHITECTURE_REVIEW.md) and [`MVP_AND_IMPLEMENTATION_PLAN.md`](MVP_AND_IMPLEMENTATION_PLAN.md). The exact next slice is secure Identity foundation plus minimum Employees account linking. It remains owner-gated; roadmap order is not an implementation approval.
 
 These sequences are recommendations (`PROPOSED`), not approved business decisions. Detailed module documents must replace open gates with evidence and explicit approval, not with guessed defaults.

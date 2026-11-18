@@ -35,8 +35,8 @@ The rehearsal package must include:
 3. Verify the snapshot is the approved source and that the run manifest digest has not changed.
 4. Stage and map the final delta using the same mapping version as the approved rehearsal, unless a new approval is recorded.
 5. Reconcile all critical domains and block on unresolved critical rejects, duplicate keys, financial imbalance, missing actor attribution, or unexplained late changes.
-6. Obtain explicit `legacy.cutover.authorize` approval bound to the final evidence.
-7. Promote in dependency order, enable the application read/write boundary only after target health checks, and retain the legacy system as read-only evidence.
+6. Obtain the single-use `legacy.cutover.authorize` approval artifact bound to the final evidence; OWNER approval and execution identity must be distinct in the first release.
+7. Promote in dependency order, enable the application read/write boundary only after target health checks and artifact revalidation, and retain the legacy system as read-only evidence.
 8. Monitor reconciliation and operational smoke checks for the agreed hypercare period.
 9. Close the run only after product owner sign-off; preserve the source snapshot and evidence according to retention policy.
 
@@ -46,7 +46,7 @@ The cutover contract must define whether a record created or changed after the f
 
 ## 5. Rollback and forward recovery
 
-Rollback is a controlled exposure decision, not a destructive database reset. Before cutover, the target is recoverable by restoring the isolated target snapshot and replaying the exact approved run. After cutover, the preferred response is:
+Rollback is a controlled exposure decision, not a destructive database reset. Before production activation, the run may enter `RolledBackPreActivation` by restoring the isolated target and preserving the rehearsal evidence. After operational writes begin, the run enters `ForwardRecoveryRequired`; the preferred response is:
 
 - stop new writes or enter a controlled maintenance state;
 - preserve target and import evidence;

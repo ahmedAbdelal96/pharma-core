@@ -62,16 +62,16 @@ Eight system roles are pre-seeded. Each is described below with:
 
 ### 3.1 `OWNER` — مالك الصيدلية
 
-**Intent:** The pharmacy owner. Holds all operational and administrative permissions. The only role approaching "super-admin," but even this role does **not** include `legacy.cutover.authorize` by default — the owner must receive that permission as an explicit direct grant before the cutover event.
+**Intent:** The pharmacy owner. Holds the approved operational and administrative role permissions. This role does **not** include `legacy.cutover.authorize`; final cutover uses the run-bound, expiring approval artifact defined in the authorization catalog, not a permanent direct grant.
 
-**Permission set:** The reviewed catalog currently contains 80 proposed permissions. OWNER is not automatically entitled to the irreversible `legacy.cutover.authorize` capability.
+**Permission set:** The reviewed catalog currently contains 80 proposed permissions. OWNER is not automatically entitled to the irreversible `legacy.cutover.authorize` capability and cannot add it through role editing.
 
 | Excluded Permission | Reason |
 |---------------------|--------|
-| `legacy.cutover.authorize` | Must be an explicit, audited, one-time direct grant — never automatic |
+| `legacy.cutover.authorize` | Satisfied only by a run-bound, audited, expiring approval artifact — never a permanent role/direct grant |
 
 **Notes:**
-- An OWNER may assign any permission they hold (all except `legacy.cutover.authorize`).
+- An OWNER may assign any permission they hold (all except `legacy.cutover.authorize`); artifact creation and final execution remain separate operations.
 - There must always be at least one active OWNER user account; the system enforces this.
 - The OWNER role cannot be assigned by a MANAGER (escalation rule — MANAGER does not hold all OWNER permissions).
 

@@ -355,3 +355,11 @@ No mapping from any EMP_CONTROL flag to any permission code in this catalog is p
 - A specific migration script with reconciliation evidence
 
 **Default position: EMP_CONTROL = no modern permission.**
+
+## 9. Run-bound cutover authorization (proposed security contract)
+
+`legacy.cutover.authorize` remains a CRITICAL catalog capability and is intentionally excluded from every built-in role. It is not granted permanently through OWNER role editing or a direct override. For the first release, the capability is satisfied only by a short-lived, single-use approval artifact created by the verified initial OWNER under the separate `legacy.mappings.approve` approval boundary and consumed by a distinct operator holding `legacy.import.initiate`.
+
+The artifact is bound to one migration run, source lineage, source snapshot, final watermark, mapping version, manifest digest, target environment, expiry, and allowed operation. Identity and LegacyImport recheck those values inside the activation transaction/lock. The artifact can be revoked before use, expires automatically, cannot be edited or replayed, and becomes immutable audit evidence after use. The owner and execution operator are distinct accounts in the first release. Account suspension, role removal, manifest changes, or a new source watermark invalidate future use.
+
+This is a proposed owner/security contract, not an approval of the permission. It prevents the circular rule “an actor must already hold the cutover permission to grant the cutover permission” without creating an administrator bypass or anonymous endpoint.
