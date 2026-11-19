@@ -117,7 +117,45 @@ Every screen built in PharmaCore must follow one of these 5 proven modern archet
 
 ---
 
-## 3. Strict Anti-Ugly UI Rules (قواعد حظر التصاميم الرديئة)
+## 3. Mandatory Detail View & Routing Laws (قواعد تفاصيل السجلات: صفحة مستقلة vs نافذة منبثقة)
+
+Whenever the user needs to inspect or view details of a record from a `<DataTable>`, the agent **MUST** follow this strict architectural rule based on data complexity:
+
+### Law A: Simple Data / Lightweight Event -> Modal Dialog (`<Dialog>`)
+* **When to use:** The record contains only lightweight metadata, a few read-only fields, an event JSON audit payload, a transient confirmation, or a quick single-step action.
+* **Examples:**
+  - تفاصيل جلسة دخول نشطة (Workstation, IP, Browser, Active status).
+  - سجل حدث تدقيق محدد (Timestamp, User, Action, Diff payload).
+  - نافذة تأكيد إلغاء أو حذف أو إيقاف مؤقت.
+  - نافذة عرض كلمة المرور المؤقتة لمرة واحدة.
+* **Component:** `<Dialog>` or `<ConfirmDialog>` with clean header, structured key-value grid, and clear close/action buttons.
+
+### Law B: Rich Domain Entity -> Dedicated Full-Page Screen (`/route/:id`)
+* **When to use:** The entity has deep operational context, sub-records, financial ledger lines, permission matrices, batch inventories, stock movements, linked accounts, or audit history tabs.
+* **CRITICAL INVARIANT:** **It is strictly FORBIDDEN to cram rich business entities into tiny, cramped modal dialogs!**
+* **Examples:**
+  - **ملف الموظف الكامل (`/employees/:id`):** السجل الوظيفي، حساب الدخول، صلاحيات العمل، سجل الحركات، الأقسام.
+  - **ملف المستخدم وصلاحياته (`/identity/users/:id`):** الأدوار، مصفوفة الصلاحيات المباشرة، سجل تسجيل الدخول، سجل التدقيق.
+  - **بطاقة الصنف الدوائي (`/products/:id`):** بيانات الصنف، الشركات الموردة، رصيد التشغيلات والتواريخ، كروت حركة المخزن، الأسعار وتغيراتها.
+  - **فاتورة مبيعات أو مشتريات (`/sales/:id` / `/purchases/:id`):** بنود الفاتورة، المدفوعات، الضريبة والخصومات، المرتجعات، سجل التعديل والطباعة.
+  - **كشف حساب عميل أو مورد:** حركات الحساب، المديونيات، الشيكات، سجل السداد.
+* **Architecture:** Full page route with back navigation breadcrumb, sticky action bar, summary KPI header, and tabbed sub-sections (Overview, Sub-Records, Audit History).
+
+---
+
+## 4. Multi-Record Presentation Law (قاعدة إلزامية لعرض قوائم السجلات)
+
+* **STRICT LAW:** Any screen displaying collections of operational records (sessions, logs, users, employees, items, batches, movements, transactions) **MUST ALWAYS be presented as a high-density, searchable `<DataTable>`.**
+* **NEVER** render unstyled vertical card lists (stacked boxes) for multi-record data.
+* Every list screen must support:
+  1. Instant Search with auto-focus.
+  2. Compact row density (max 34px–38px per row) with minimal vertical scroll.
+  3. Action buttons (عرض / تعديل) in the last column.
+  4. Proper pagination showing record counts.
+
+---
+
+## 5. Strict Anti-Ugly UI Rules (قواعد حظر التصاميم الرديئة)
 
 1. **NO "GHOST SCREENS":** Any card placed on a background must have clear separation: a solid crisp border (`border-slate-200`) and subtle shadow (`shadow-xs` or `shadow-sm`). White cards blending into white backgrounds without borders are strictly forbidden.
 2. **NO VAST EMPTY VOIDS:** If a screen has a single form (like Change Password or Settings), center it in a max-width container (`max-w-2xl mx-auto`), give the page header a distinct accent, and add an informative sidebar/summary card to balance the composition.
