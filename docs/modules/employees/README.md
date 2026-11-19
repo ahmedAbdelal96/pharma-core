@@ -1,6 +1,6 @@
 # Employees Module — Deep Discovery Package
 
-**Status:** `IMPLEMENTED — MIGRATION IMPORT NOT YET AUTHORIZED`
+**Status:** `IMPLEMENTED APPLICATION SLICE — MIGRATION IMPORT NOT YET AUTHORIZED`
 **Evidence date:** 2026-11-18
 **Owner:** Employees module
 **Boundary:** Employees owns employment identity, job context, profile data, and employment lifecycle. Identity owns accounts, credentials, sessions, roles, and permissions.
@@ -23,9 +23,10 @@ This is a replacement-system discovery package. It is based on an aggregate-only
 
 - `employees` preserves the former `is_active` source flag as `legacy_is_active` through a forward `RenameColumn`; it is evidence only because legacy `active/deleted` operational meaning is `UNKNOWN`.
 - `employment_status` is a separate controlled target lifecycle (`Active`, `Suspended`, `Retired`, `Deactivated`). The five profiled legacy employees are not auto-imported or auto-activated.
+- `employment_status_source` distinguishes pre-existing rows (`Unknown`) from modern application-created rows (`Modern`); the status value on a pre-existing row is not interpreted as a verified legacy lifecycle mapping.
 - `employee_jobs` preserves the legacy job identifier/code when a reviewed migration populates it. No synthetic job titles or rows are seeded because job-name semantics were not verified.
 - Employees may exist without accounts. Account linking uses the Identity public summary/lifecycle contracts; passwords, hashes, sessions, roles, and permission rows are never exposed by Employees.
 - Suspension, retirement, or deactivation of a linked employee suspends the Identity account and revokes its sessions in the same PostgreSQL transaction. Re-activating employment does not auto-reactivate the account or restore roles.
-- Detail phone data is permission-gated and sensitive reads create audit events. History is read through the shared audit query boundary.
+- Detail phone data is permission-gated and sensitive reads create audit events. Phone writes require the same sensitive permission and omitted update fields preserve their stored values; explicit null/empty values are intentional clears. History is read through the shared audit query boundary.
 
 **Readiness verdict:** `APPLICATION SLICE IMPLEMENTED — LEGACY IMPORT AND STATUS MAPPING REMAIN OWNER-GATED`. Production import still requires a reviewed source-to-target run, staged raw flags/control data, reconciliation evidence, and explicit decisions for unresolved lifecycle semantics.

@@ -18,6 +18,8 @@ public sealed class Employee
 
     public EmploymentStatus Status { get; set; } = EmploymentStatus.Active;
 
+    public EmploymentStatusSource StatusSource { get; set; } = EmploymentStatusSource.Modern;
+
     // Preserved source evidence only. Legacy active/deleted flags were not semantically verified.
     public bool LegacyIsActive { get; set; }
 
@@ -37,4 +39,12 @@ public enum EmploymentStatus
     Suspended,
     Retired,
     Deactivated
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum EmploymentStatusSource
+{
+    Unknown,
+    Modern,
+    VerifiedLegacy
 }

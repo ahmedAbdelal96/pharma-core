@@ -80,6 +80,14 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasDefaultValue("Active")
                         .HasColumnName("employment_status");
 
+                    b.Property<string>("StatusSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Unknown")
+                        .HasColumnName("employment_status_source");
+
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -114,6 +122,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.ToTable("employees", null, t =>
                         {
                             t.HasCheckConstraint("ck_employees_employee_code_non_empty", "employee_code IS NULL OR btrim(employee_code) <> ''");
+
+                            t.HasCheckConstraint("ck_employees_employment_status_source_valid", "employment_status_source IN ('Unknown', 'Modern', 'VerifiedLegacy')");
 
                             t.HasCheckConstraint("ck_employees_employment_status_valid", "employment_status IN ('Active', 'Suspended', 'Retired', 'Deactivated')");
 

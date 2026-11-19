@@ -15,6 +15,7 @@ public sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
             table.HasCheckConstraint("ck_employees_name_ar_non_empty", "btrim(name_ar) <> ''");
             table.HasCheckConstraint("ck_employees_name_en_non_empty", "name_en IS NULL OR btrim(name_en) <> ''");
             table.HasCheckConstraint("ck_employees_employment_status_valid", "employment_status IN ('Active', 'Suspended', 'Retired', 'Deactivated')");
+            table.HasCheckConstraint("ck_employees_employment_status_source_valid", "employment_status_source IN ('Unknown', 'Modern', 'VerifiedLegacy')");
         });
 
         builder.HasKey(employee => employee.Id);
@@ -26,6 +27,7 @@ public sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
         builder.Property(employee => employee.PhoneNumber).HasColumnName("phone_number").HasMaxLength(50);
         builder.Property(employee => employee.HiredOn).HasColumnName("hired_on");
         builder.Property(employee => employee.Status).HasColumnName("employment_status").HasConversion<string>().HasMaxLength(20).HasDefaultValue(EmploymentStatus.Active).IsRequired();
+        builder.Property(employee => employee.StatusSource).HasColumnName("employment_status_source").HasConversion<string>().HasMaxLength(20).HasDefaultValue(EmploymentStatusSource.Unknown).IsRequired();
         builder.Property(employee => employee.LegacyIsActive).HasColumnName("legacy_is_active").IsRequired();
         builder.Property(employee => employee.JobId).HasColumnName("job_id");
         builder.Property(employee => employee.UserAccountId).HasColumnName("user_account_id");

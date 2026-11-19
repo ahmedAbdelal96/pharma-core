@@ -19,6 +19,7 @@ frontend/.env.*
 .env.*
 !.env.example
 **/appsettings.Local.json
+backend/src/PharmaCore.Api/appsettings.Development.json
 **/secrets.json
 
 # Legacy data and database artifacts

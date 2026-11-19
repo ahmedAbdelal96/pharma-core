@@ -2,10 +2,10 @@ import { apiClient } from '@/common/api/api-client'
 import type { AuditEvent, ChangeStatusRequest, EmployeeRequest, EmployeeResponse, EmployeeListResponse, JobResponse, PagedResult, UpdateEmployeeRequest, UserAccountSummary } from '../types/employees.types'
 const queryString = (params: Record<string, string | number | boolean | undefined>) => new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => [key, String(value)])).toString()
 export const employeesApi = {
-  list: (params: { page: number; pageSize: number; search?: string; status?: string; jobId?: string; hasAccount?: boolean }) => apiClient.get<PagedResult<EmployeeListResponse>>(`/employees?${queryString(params)}`, { activity: 'background' }),
+  list: (params: { page: number; pageSize: number; search?: string; status?: string; jobId?: string; hasAccount?: boolean }, activity: 'user' | 'background' = 'background') => apiClient.get<PagedResult<EmployeeListResponse>>(`/employees?${queryString(params)}`, { activity }),
   get: (id: string) => apiClient.get<EmployeeResponse>(`/employees/${id}`, { activity: 'background' }),
   jobs: () => apiClient.get<JobResponse[]>('/employees/jobs', { activity: 'background' }),
-  accounts: () => apiClient.get<UserAccountSummary[]>('/employees/accounts', { activity: 'background' }),
+  accounts: (params: { page?: number; pageSize?: number; search?: string } = {}) => apiClient.get<PagedResult<UserAccountSummary>>(`/employees/accounts?${queryString({ page: 1, pageSize: 25, ...params })}`, { activity: 'background' }),
   create: (request: EmployeeRequest) => apiClient.post<EmployeeResponse>('/employees', request, { activity: 'user' }),
   update: (id: string, request: UpdateEmployeeRequest) => apiClient.put<EmployeeResponse>(`/employees/${id}`, request, { activity: 'user' }),
   changeStatus: (id: string, request: ChangeStatusRequest) => apiClient.post<EmployeeResponse>(`/employees/${id}/status`, request, { activity: 'user' }),

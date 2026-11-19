@@ -19,8 +19,8 @@ $decisionText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'docs/decisio
 $decisionIds = [regex]::Matches($decisionText, '(?m)^\|\s*(D-\d+)\s*\|') | ForEach-Object { $_.Groups[1].Value }
 $duplicates = @($decisionIds | Group-Object | Where-Object Count -gt 1)
 if ($duplicates.Count -gt 0) { throw "Duplicate decision IDs: $($duplicates.Name -join ', ')" }
-if ($decisionIds.Count -ne 113) { throw "Expected 113 decision rows, found $($decisionIds.Count)." }
-if ('D-100' -notin $decisionIds -or 'D-113' -notin $decisionIds) { throw 'Final review decision range D-100..D-113 is incomplete.' }
+if ($decisionIds.Count -ne 116) { throw "Expected 116 decision rows, found $($decisionIds.Count)." }
+if ('D-100' -notin $decisionIds -or 'D-116' -notin $decisionIds) { throw 'Final review decision range D-100..D-116 is incomplete.' }
 
 $docsToCheck = $required + @('docs/README.md', 'docs/product/DISCOVERY_AND_DELIVERY_ROADMAP.md', 'docs/decisions/DECISION_REGISTER.md')
 $missingLinks = [System.Collections.Generic.List[string]]::new()

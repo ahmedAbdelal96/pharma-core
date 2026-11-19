@@ -38,7 +38,8 @@ public sealed class EmployeeService(
         var page = request.ToPageRequest();
         var total = await query.CountAsync(cancellationToken);
         var employees = await query.OrderBy(item => item.NameAr).ThenBy(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<EmployeeListResponse>(await MapListAsync(employees, cancellationToken), page.Page, page.PageSize, total);
+        var tokens = await dbContext.Employees.AsNoTracking().Where(item => employees.Select(employee => employee.Id).Contains(item.Id)).Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        return new PagedResult<EmployeeListResponse>(await MapListAsync(employees, tokens, cancellationToken), page.Page, page.PageSize, total);
     }
 
     public async Task<EmployeeResponse> GetAsync(Guid employeeId, CancellationToken cancellationToken = default)
@@ -61,7 +62,7 @@ public sealed class EmployeeService(
         await EnsureCodeAvailableAsync(request.EmployeeCode, null, cancellationToken);
         await EnsureJobAsync(request.JobId, cancellationToken);
         var now = clock.UtcNow;
-        var employee = new Employee { Id = Guid.NewGuid(), NameAr = request.NameAr.Trim(), EmployeeCode = request.EmployeeCode.Trim(), NameEn = Clean(request.NameEn), PhoneNumber = Clean(request.PhoneNumber), HiredOn = request.HiredOn, JobId = request.JobId, Status = EmploymentStatus.Active, LegacyIsActive = false, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var employee = new Employee { Id = Guid.NewGuid(), NameAr = request.NameAr.Trim(), EmployeeCode = request.EmployeeCode.Trim(), NameEn = Clean(request.NameEn), PhoneNumber = Clean(request.PhoneNumber), HiredOn = request.HiredOn, JobId = request.JobId, Status = EmploymentStatus.Active, StatusSource = EmploymentStatusSource.Modern, LegacyIsActive = false, CreatedAtUtc = now, UpdatedAtUtc = now };
         dbContext.Employees.Add(employee);
         auditService.Record(new AuditEventData("EMPLOYEE_CREATED", "employees", "employee_create", "SUCCESS", EmployeeId: employee.Id, ResourceType: "employee", ResourceId: employee.Id.ToString(), After: SafeEvidence(employee)));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -73,10 +74,16 @@ public sealed class EmployeeService(
         Validate(request.NameAr, request.EmployeeCode);
         var employee = await dbContext.Employees.SingleOrDefaultAsync(item => item.Id == employeeId, cancellationToken) ?? throw new ApplicationNotFoundException("الموظف غير موجود.");
         await EnsureCodeAvailableAsync(request.EmployeeCode, employeeId, cancellationToken);
-        await EnsureJobAsync(request.JobId, cancellationToken);
+        if (request.JobIdProvided) await EnsureJobAsync(request.JobId, cancellationToken);
+        if (request.PhoneNumberProvided && !currentUser.HasPermission("employees.sensitive.view")) throw new ApplicationForbiddenException("لا تملك صلاحية تعديل بيانات الاتصال الحساسة.");
         var before = SafeEvidence(employee);
         dbContext.Entry(employee).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
-        employee.NameAr = request.NameAr.Trim(); employee.EmployeeCode = request.EmployeeCode.Trim(); employee.NameEn = Clean(request.NameEn); employee.PhoneNumber = Clean(request.PhoneNumber); employee.HiredOn = request.HiredOn; employee.JobId = request.JobId; employee.UpdatedAtUtc = clock.UtcNow;
+        employee.NameAr = request.NameAr.Trim(); employee.EmployeeCode = request.EmployeeCode.Trim();
+        if (request.NameEnProvided) employee.NameEn = Clean(request.NameEn);
+        if (request.PhoneNumberProvided) employee.PhoneNumber = Clean(request.PhoneNumber);
+        if (request.HiredOnProvided) employee.HiredOn = request.HiredOn;
+        if (request.JobIdProvided) employee.JobId = request.JobId;
+        employee.UpdatedAtUtc = clock.UtcNow;
         auditService.Record(new AuditEventData("EMPLOYEE_UPDATED", "employees", "employee_edit", "SUCCESS", EmployeeId: employee.Id, LegacyEmployeeId: employee.LegacyEmployeeId, ResourceType: "employee", ResourceId: employee.Id.ToString(), Before: before, After: SafeEvidence(employee)));
         await SaveWithConcurrencyAsync(cancellationToken);
         return await GetAsync(employeeId, cancellationToken);
@@ -102,7 +109,9 @@ public sealed class EmployeeService(
 
     public async Task LinkAccountAsync(Guid employeeId, LinkEmployeeAccountRequest request, CancellationToken cancellationToken = default)
     {
+        EnsureReason(request.Reason);
         var summary = await identityRead.GetUserAccountSummaryAsync(request.UserAccountId, cancellationToken) ?? throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
+        if (!string.Equals(summary.Status, "Active", StringComparison.Ordinal)) throw new ApplicationConflictException("لا يمكن ربط موظف بحساب غير نشط.");
         await linkService.LinkAsync(employeeId, request.UserAccountId, cancellationToken);
         var employee = await dbContext.Employees.AsNoTracking().SingleAsync(item => item.Id == employeeId, cancellationToken);
         auditService.Record(new AuditEventData("EMPLOYEE_ACCOUNT_LINKED", "employees", "employee_account_link", "SUCCESS", TargetUserId: request.UserAccountId, EmployeeId: employeeId, LegacyEmployeeId: employee.LegacyEmployeeId, Reason: request.Reason, After: AuditEvidence.Fields(("username", summary.Username))));
@@ -111,6 +120,7 @@ public sealed class EmployeeService(
 
     public async Task UnlinkAccountAsync(Guid employeeId, string reason, CancellationToken cancellationToken = default)
     {
+        EnsureReason(reason);
         var employee = await dbContext.Employees.SingleOrDefaultAsync(item => item.Id == employeeId, cancellationToken) ?? throw new ApplicationNotFoundException("الموظف غير موجود.");
         if (!employee.UserAccountId.HasValue) return;
         var oldAccount = employee.UserAccountId.Value;
@@ -122,28 +132,29 @@ public sealed class EmployeeService(
     public async Task<IReadOnlyList<JobResponse>> GetJobsAsync(CancellationToken cancellationToken = default)
         => await dbContext.Jobs.AsNoTracking().Where(item => item.IsActive).OrderBy(item => item.Code).Select(item => new JobResponse(item.Id, item.LegacyJobId, item.Code, item.NameAr, item.NameEn, item.IsActive)).ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<UserAccountSummaryResponse>> GetAccountsAsync(CancellationToken cancellationToken = default)
-        => (await identityRead.GetUserAccountSummariesAsync(true, cancellationToken)).Select(MapAccount).ToList();
+    public async Task<PagedResult<UserAccountSummaryResponse>> GetAccountsAsync(QueryEmployeeAccountsRequest request, CancellationToken cancellationToken = default)
+        => MapAccounts(await identityRead.QueryUserAccountSummariesAsync(new QueryUserAccountSummariesRequest(request.Page, request.PageSize, request.Search), cancellationToken));
 
     public Task<PagedResult<AuditEventResponse>> GetHistoryAsync(Guid employeeId, int page, int pageSize, CancellationToken cancellationToken = default)
         => auditQuery.QueryAsync(currentUser.UserId!.Value, new AuditQueryRequest(page, pageSize, EmployeeId: employeeId), cancellationToken);
 
-    private async Task<IReadOnlyList<EmployeeListResponse>> MapListAsync(IReadOnlyList<Employee> employees, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<EmployeeListResponse>> MapListAsync(IReadOnlyList<Employee> employees, IReadOnlyDictionary<Guid, uint> tokens, CancellationToken cancellationToken)
     {
         var accountIds = employees.Where(item => item.UserAccountId.HasValue).Select(item => item.UserAccountId!.Value).Distinct().ToArray();
-        var accounts = await identityRead.GetUserAccountSummariesAsync(false, cancellationToken);
+        var accounts = await identityRead.GetUserAccountSummariesByIdsAsync(accountIds, cancellationToken);
         var accountMap = accounts.Where(item => accountIds.Contains(item.Id)).ToDictionary(item => item.Id);
         var jobIds = employees.Where(item => item.JobId.HasValue).Select(item => item.JobId!.Value).Distinct().ToArray();
         var jobs = await dbContext.Jobs.AsNoTracking().Where(item => jobIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
-        return employees.Select(item => new EmployeeListResponse(item.Id, item.LegacyEmployeeId, item.EmployeeCode, item.NameAr, item.NameEn, item.Status, item.JobId.HasValue && jobs.TryGetValue(item.JobId.Value, out var job) ? MapJob(job) : null, item.UserAccountId.HasValue && accountMap.TryGetValue(item.UserAccountId.Value, out var account) ? MapAccount(account) : null, Token(item))).ToList();
+        return employees.Select(item => new EmployeeListResponse(item.Id, item.LegacyEmployeeId, item.EmployeeCode, item.NameAr, item.NameEn, item.Status, item.StatusSource, item.JobId.HasValue && jobs.TryGetValue(item.JobId.Value, out var job) ? MapJob(job) : null, item.UserAccountId.HasValue && accountMap.TryGetValue(item.UserAccountId.Value, out var account) ? MapAccount(account) : null, tokens.GetValueOrDefault(item.Id))).ToList();
     }
 
-    private EmployeeResponse Map(Employee employee, Job? job, UserAccountSummary? account, bool includeSensitive) => new(employee.Id, employee.LegacyEmployeeId, employee.EmployeeCode, employee.NameAr, employee.NameEn, includeSensitive ? employee.PhoneNumber : null, employee.HiredOn, employee.Status, employee.LegacyIsActive, job is null ? null : MapJob(job), account is null ? null : MapAccount(account), TokenFromEntry(employee), employee.CreatedAtUtc, employee.UpdatedAtUtc);
+    private EmployeeResponse Map(Employee employee, Job? job, UserAccountSummary? account, bool includeSensitive) => new(employee.Id, employee.LegacyEmployeeId, employee.EmployeeCode, employee.NameAr, employee.NameEn, includeSensitive ? employee.PhoneNumber : null, employee.HiredOn, employee.Status, employee.StatusSource, employee.LegacyIsActive, job is null ? null : MapJob(job), account is null ? null : MapAccount(account), TokenFromEntry(employee), employee.CreatedAtUtc, employee.UpdatedAtUtc);
     private static JobResponse MapJob(Job item) => new(item.Id, item.LegacyJobId, item.Code, item.NameAr, item.NameEn, item.IsActive);
     private static UserAccountSummaryResponse MapAccount(UserAccountSummary item) => new(item.Id, item.Username, item.DisplayName, item.Status);
-    private static uint Token(Employee item) => 0;
     private uint TokenFromEntry(Employee item) => dbContext.Entry(item).Property<uint>("xmin").CurrentValue;
     private AuditEvidence SafeEvidence(Employee item) => AuditEvidence.Fields(("employeeCode", item.EmployeeCode), ("nameAr", item.NameAr), ("nameEn", item.NameEn), ("hiredOn", item.HiredOn), ("jobId", item.JobId), ("status", item.Status.ToString()));
+    private static void EnsureReason(string? reason) { if (string.IsNullOrWhiteSpace(reason)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["reason"] = ["سبب الإجراء مطلوب."] }); }
+    private static PagedResult<UserAccountSummaryResponse> MapAccounts(PagedResult<UserAccountSummary> result) => new(result.Items.Select(MapAccount).ToList(), result.Page, result.PageSize, result.TotalCount);
     private async Task EnsureCodeAvailableAsync(string code, Guid? currentId, CancellationToken cancellationToken) { if (await dbContext.Employees.AnyAsync(item => item.EmployeeCode == code.Trim() && item.Id != currentId, cancellationToken)) throw new ApplicationConflictException("كود الموظف مستخدم بالفعل."); }
     private async Task EnsureJobAsync(Guid? jobId, CancellationToken cancellationToken) { if (jobId.HasValue && !await dbContext.Jobs.AnyAsync(item => item.Id == jobId.Value && item.IsActive, cancellationToken)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["jobId"] = ["الوظيفة غير موجودة أو غير متاحة."] }); }
     private static void Validate(string nameAr, string code) { var errors = new Dictionary<string, string[]>(); if (string.IsNullOrWhiteSpace(nameAr)) errors["nameAr"] = ["اسم الموظف بالعربية مطلوب."]; if (string.IsNullOrWhiteSpace(code)) errors["employeeCode"] = ["كود الموظف مطلوب."]; if (errors.Count > 0) throw new ApplicationValidationException(errors); }

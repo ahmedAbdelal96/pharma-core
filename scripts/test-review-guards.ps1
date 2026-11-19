@@ -33,6 +33,7 @@ try {
     Write-Output 'REVIEW_GUARD_NEGATIVE_FIXTURES=PASS'
     Write-Output 'OWNERSHIP_MISSING_ROW=REJECTED'
     Write-Output 'PERMISSION_TOTAL_MISMATCH=REJECTED'
+    exit 0
 }
 finally {
     if (Test-Path -LiteralPath $tempDir) { Remove-Item -LiteralPath $tempDir -Recurse -Force }

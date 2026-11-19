@@ -8,10 +8,12 @@ using PharmaCore.Api.Modules.Identity.Interfaces;
 
 namespace PharmaCore.Api.Modules.Identity.Services;
 
-public sealed class IdentityLifecycleService(PharmaCoreDbContext dbContext, IAuditService auditService, IClock clock) : IIdentityLifecycleService
+public sealed class IdentityLifecycleService(PharmaCoreDbContext dbContext, IAuditService auditService, IClock clock, IIdentityOwnerLifecycleGuard ownerGuard) : IIdentityLifecycleService
 {
     public async Task SuspendAccountAsync(Guid userAccountId, Guid? employeeId, long? legacyEmployeeId, string reason, CancellationToken cancellationToken = default)
     {
+        await ownerGuard.LockAsync(cancellationToken);
+        await ownerGuard.EnsureCanSuspendAsync(userAccountId, cancellationToken);
         var account = await dbContext.UserAccounts.SingleOrDefaultAsync(item => item.Id == userAccountId, cancellationToken)
             ?? throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
         var before = account.Status.ToString();

@@ -21,7 +21,7 @@ public sealed class EmployeesController(IEmployeeService service) : ControllerBa
 
     [HttpGet("accounts")]
     [RequirePermission("employees.edit")]
-    public async Task<ActionResult<IReadOnlyList<UserAccountSummaryResponse>>> Accounts(CancellationToken cancellationToken) => Ok(await service.GetAccountsAsync(cancellationToken));
+    public async Task<ActionResult<PagedResult<UserAccountSummaryResponse>>> Accounts([FromQuery] QueryEmployeeAccountsRequest request, CancellationToken cancellationToken) => Ok(await service.GetAccountsAsync(request, cancellationToken));
 
     [HttpGet("{employeeId:guid}")]
     [RequirePermission("employees.detail.view")]

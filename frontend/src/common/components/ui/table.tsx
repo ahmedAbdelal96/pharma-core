@@ -4,13 +4,13 @@ import { cn } from '@/common/utils/cn'
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
     <div className="relative w-full overflow-auto rounded-lg border border-border bg-card shadow-2xs">
-      <table className={cn('w-full caption-bottom text-sm', className)} {...props} />
+      <table className={cn('w-full caption-bottom text-xs sm:text-sm', className)} {...props} />
     </div>
   )
 }
 
 export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('border-b border-border bg-muted/50 text-foreground/80', className)} {...props} />
+  return <thead className={cn('border-b border-border bg-slate-50/75 text-foreground/80', className)} {...props} />
 }
 
 export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
@@ -37,7 +37,7 @@ export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCel
   return (
     <th
       className={cn(
-        'h-11 px-4 text-start align-middle font-semibold text-xs text-muted-foreground uppercase tracking-wider select-none',
+        'h-9 px-3.5 py-2 text-start align-middle font-semibold text-xs text-muted-foreground uppercase tracking-wider select-none bg-slate-50/80',
         className
       )}
       {...props}
@@ -48,12 +48,12 @@ export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCel
 export function TableCell({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={cn('p-4 align-middle text-start text-foreground text-sm', className)}
+      className={cn('px-3.5 py-1.5 align-middle text-start text-foreground text-xs sm:text-sm leading-normal', className)}
       {...props}
     />
   )
 }
 
 export function TableCaption({ className, ...props }: HTMLAttributes<HTMLTableCaptionElement>) {
-  return <caption className={cn('mt-4 text-xs text-muted-foreground', className)} {...props} />
+  return <caption className={cn('mt-3 text-xs text-muted-foreground', className)} {...props} />
 }

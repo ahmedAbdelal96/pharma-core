@@ -14,6 +14,6 @@ public interface IEmployeeService
     Task LinkAccountAsync(Guid employeeId, LinkEmployeeAccountRequest request, CancellationToken cancellationToken = default);
     Task UnlinkAccountAsync(Guid employeeId, string reason, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<JobResponse>> GetJobsAsync(CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<UserAccountSummaryResponse>> GetAccountsAsync(CancellationToken cancellationToken = default);
+    Task<PagedResult<UserAccountSummaryResponse>> GetAccountsAsync(QueryEmployeeAccountsRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<AuditEventResponse>> GetHistoryAsync(Guid employeeId, int page, int pageSize, CancellationToken cancellationToken = default);
 }

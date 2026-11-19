@@ -29,6 +29,7 @@ export interface DataTableProps<T> {
   readonly className?: string
   readonly skeletonRowCount?: number
   readonly tableLayout?: 'auto' | 'fixed'
+  readonly density?: 'compact' | 'normal'
 }
 
 /**
@@ -58,6 +59,7 @@ export function DataTable<T>({
   className,
   skeletonRowCount = 5,
   tableLayout = 'auto',
+  density = 'compact',
 }: DataTableProps<T>) {
   const getRowKey = getRowId ?? keyExtractor ?? ((row: T, idx: number) => {
     if (typeof row === 'object' && row !== null && 'id' in row) {
@@ -156,10 +158,10 @@ export function DataTable<T>({
           <TableBody>
             {isLoading ? (
               Array.from({ length: skeletonRowCount }).map((_, rIdx) => (
-                <TableRow key={`skeleton-row-${rIdx}`} className="h-13">
+                <TableRow key={`skeleton-row-${rIdx}`} className={density === 'compact' ? 'h-9' : 'h-11'}>
                   {columns.map((col) => (
                     <TableCell key={`skeleton-cell-${col.id}-${rIdx}`}>
-                      <Skeleton className="h-4 w-3/4" />
+                      <Skeleton className="h-3.5 w-3/4" />
                     </TableCell>
                   ))}
                 </TableRow>
@@ -216,7 +218,8 @@ export function DataTable<T>({
                     key={key}
                     onClick={() => onRowClick?.(row)}
                     className={cn(
-                      'transition-colors h-13',
+                      'transition-colors',
+                      density === 'compact' ? 'h-9.5' : 'h-11',
                       onRowClick && 'cursor-pointer hover:bg-muted/50 active:bg-muted'
                     )}
                   >

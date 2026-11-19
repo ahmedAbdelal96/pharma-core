@@ -21,7 +21,8 @@ public sealed class UserManagementService(
     IPermissionService permissionService,
     IAuditService auditService,
     IEmployeeIdentityLinkService employeeLinkService,
-    IClock clock) : IUserManagementService
+    IClock clock,
+    IIdentityOwnerLifecycleGuard ownerGuard) : IUserManagementService
 {
     public async Task<PagedResult<UserResponse>> QueryAsync(Guid actorUserId, QueryUsersRequest request, CancellationToken cancellationToken = default)
     {
@@ -122,9 +123,9 @@ public sealed class UserManagementService(
     {
         await EnsurePermissionAsync(actorUserId, "identity.users.disable", cancellationToken);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        await LockOwnerLifecycleAsync(cancellationToken);
+        await ownerGuard.LockAsync(cancellationToken);
         var account = await dbContext.UserAccounts.SingleOrDefaultAsync(item => item.Id == userId, cancellationToken) ?? throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
-        await EnsureNotLastOwnerAsync(userId, cancellationToken);
+        await ownerGuard.EnsureCanSuspendAsync(userId, cancellationToken);
         var beforeStatus = account.Status.ToString();
         account.Status = AccountStatus.Suspended;
         account.UpdatedAtUtc = clock.UtcNow;
@@ -174,7 +175,7 @@ public sealed class UserManagementService(
     {
         await EnsurePermissionAsync(actorUserId, "identity.roles.assign", cancellationToken);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        await LockOwnerLifecycleAsync(cancellationToken);
+        await ownerGuard.LockAsync(cancellationToken);
         await EnsureRolesAssignableAsync(actorUserId, [roleId], cancellationToken);
         var role = await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(item => item.Id == roleId && item.IsActive, cancellationToken) ?? throw new ApplicationNotFoundException("الدور غير موجود.");
         if (!await dbContext.UserAccounts.AnyAsync(item => item.Id == userId, cancellationToken)) throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
@@ -189,9 +190,9 @@ public sealed class UserManagementService(
     {
         await EnsurePermissionAsync(actorUserId, "identity.roles.assign", cancellationToken);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        await LockOwnerLifecycleAsync(cancellationToken);
+        await ownerGuard.LockAsync(cancellationToken);
         var role = await dbContext.Roles.SingleOrDefaultAsync(item => item.Id == roleId, cancellationToken) ?? throw new ApplicationNotFoundException("الدور غير موجود.");
-        if (role.Code == "OWNER") await EnsureNotLastOwnerAsync(userId, cancellationToken);
+        if (role.Code == "OWNER") await ownerGuard.EnsureCanRemoveOwnerRoleAsync(userId, cancellationToken);
         var assignment = await dbContext.UserRoles.SingleOrDefaultAsync(item => item.UserAccountId == userId && item.RoleId == roleId, cancellationToken);
         if (assignment is null) return;
         dbContext.UserRoles.Remove(assignment);
@@ -269,21 +270,6 @@ public sealed class UserManagementService(
         var actorPermissions = await permissionService.ResolveEffectivePermissionsAsync(actorUserId, cancellationToken: cancellationToken);
         var rolePermissionCodes = await (from rolePermission in dbContext.RolePermissions.AsNoTracking() join permission in dbContext.Permissions.AsNoTracking() on rolePermission.PermissionId equals permission.Id where roleIds.Contains(rolePermission.RoleId) select permission.Code).Distinct().ToListAsync(cancellationToken);
         if (rolePermissionCodes.Any(code => !actorPermissions.Contains(code))) throw new ApplicationForbiddenException("لا يمكن تعيين دور يفتح صلاحيات غير موجودة لديك.");
-    }
-
-    private async Task EnsureNotLastOwnerAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        var ownerRole = await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(item => item.Code == "OWNER", cancellationToken);
-        if (ownerRole is null) return;
-        var isOwner = await dbContext.UserRoles.AnyAsync(item => item.UserAccountId == userId && item.RoleId == ownerRole.Id, cancellationToken);
-        if (!isOwner) return;
-        var activeOwners = await (from assignment in dbContext.UserRoles join account in dbContext.UserAccounts on assignment.UserAccountId equals account.Id where assignment.RoleId == ownerRole.Id && account.Status == AccountStatus.Active select account.Id).CountAsync(cancellationToken);
-        if (activeOwners <= 1) throw new ApplicationConflictException(IdentityErrors.LastOwner);
-    }
-
-    private async Task LockOwnerLifecycleAsync(CancellationToken cancellationToken)
-    {
-        await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('pharmacore.owner-lifecycle', 0))", cancellationToken);
     }
 
     private async Task RevokeSessionsInternalAsync(Guid userId, string reason, CancellationToken cancellationToken)

@@ -23,6 +23,6 @@ test('renders the connected Platform status flow', async ({ page }) => {
 
   await expect(page).toHaveTitle('PharmaCore')
   await expect(page.getByRole('heading', { name: 'حالة منصة PharmaCore' })).toBeVisible()
-  await expect(page.getByText('الأساس متصل')).toBeVisible()
+  await expect(page.getByText('الخادم الأساسي وقاعدة البيانات متصلان')).toBeVisible()
   await expect(page.getByText('PostgreSQL', { exact: true })).toBeVisible()
 })

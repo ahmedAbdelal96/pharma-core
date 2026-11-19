@@ -44,6 +44,7 @@ The current foundation has the technical Platform, Identity & Access, and Employ
 - Backend remains authoritative for permissions, stock, financial totals, expiry decisions, and business calculations.
 - Identity uses an HttpOnly server-side session cookie. Never put tokens, temporary passwords, or credential material in localStorage, sessionStorage, React state persisted to disk, URLs, or query strings. `useCurrentUser` reads `/api/auth/me`; route guards handle authentication/forced-password-change/forbidden states, but the backend remains the final authorization boundary.
 - The shared API client marks requests as `user` or `background` through `X-PharmaCore-Activity`; query hooks use `background` for reads and mutations use `user`. Do not add polling or hidden keepalive calls that extend a session.
+- Event-driven list searches, filter changes, explicit detail navigation, and user retries may opt into `user` for that request only; initial loads, query invalidation/cache refetches, and passive navigation must remain `background`. Keep this policy reusable and testable rather than setting every GET to `user`.
 - Identity screens use the real typed contracts under `modules/identity/services`, never mock users, roles, permissions, sessions, or audit events. Permission visibility may improve UX; it must never be treated as security enforcement.
 - Permission administration must render the backend canonical contract: inherited state, direct `INHERIT`/`GRANT`/`DENY`, effective state, source, and scope status. A `SCOPE_BLOCKED` state is an explicit disabled/conflict boundary, not a global fallback.
 - Password reset requires confirmation, renders the returned temporary credential exactly once in transient UI, offers a deliberate one-time copy action, and never writes it to URL, storage, logs, analytics, or persistent query state. Show backend error, forbidden, conflict, and stale-data states honestly.
@@ -112,6 +113,27 @@ This is an essential, non-negotiable rule: **All user-facing copy, labels, place
   - Never use pretentious, bloated, or artificial terms like "ترحيل المعاملة المالية", "نشر القيد", "تقديم النموذج", "التماس شراء", "بوابات الجودة".
 - **Always consult `references/arabic-rtl-pharma.md` before writing any user-facing text.**
 
+## Modern High-Contrast Design System & Visual Standards (Mandatory)
+
+PharmaCore screens must NEVER look like naked, flat, washed-out prototypes or generic 2005 software. Every screen must adhere to the high-contrast healthcare design system detailed in `references/modern-design-system.md`:
+
+1. **High-Contrast Canvas & Surfaces:**
+   - **Page Canvas:** Cool subtle slate `bg-slate-50/80` (never pure blinding white across the whole viewport).
+   - **Surface Cards:** Pure crisp white `bg-white` with a solid perimeter border (`border-slate-200`) and subtle elevation (`shadow-xs hover:shadow-sm`). Low-contrast "ghost cards" blending into the background are strictly forbidden defects.
+   - **Primary Healthcare Emerald:** Base `bg-emerald-600 hover:bg-emerald-700 text-white`, light surface `bg-emerald-50 text-emerald-700 border-emerald-200`, focus ring `ring-2 ring-emerald-500/20`.
+2. **Five Mandatory Screen Archetypes:**
+   - **Archetype 1 (Modern Split Auth):** Never float a lonely, tiny card in a huge empty screen. Use a two-column layout on desktop: a rich branded emerald/navy showcase panel on one side and a sleek, icon-adorned card on the other side.
+   - **Archetype 2 (High-Density ERP Data Grid):** Compact row height (34px - 38px max; `py-1.5` to `py-2` cell padding). Never allow tables to blow up vertically with 50px-70px rows causing endless scrolling. Filter bar with chips and search icon, sticky header `h-9 bg-slate-50/75 text-slate-600 font-semibold`, subtle row hover highlight `hover:bg-emerald-50/30`, and status pills with glowing dots.
+   - **Archetype 3 (Executive KPI Cards):** Multi-column grid, squircle icon badge in tinted background, bold monospace metric value (`text-2xl font-extrabold text-slate-900`), and trend delta badges.
+   - **Archetype 4 (Grouped Multi-Section Forms):** Group related fields into distinct cards (`<FormSection>`) with icon, title, and subtitle. Sticky top/bottom action bar with keyboard shortcuts (`F9`, `Enter`, `Esc`).
+   - **Archetype 5 (Slide-over Detail Drawer):** Clicking any table row opens `<DetailDrawer>` (360 inspector) without losing the user's scroll or active filters.
+3. **Strict Anti-Ugly Rules:**
+   - No vast empty voids with a single tiny card floating in the center.
+   - No borderless white-on-white surfaces.
+   - No raw HTML tables or unstyled inputs.
+   - All codes, Latin names, and dates MUST use `<BidiText>` for bidirectional isolation.
+   - All currency must use `<MoneyDisplay>`.
+
 ## Task depth
 
 - Small fix: inspect the component and contract, make the narrow change, run focused checks.
@@ -167,6 +189,7 @@ First confirm the approved report definition, filters, calculations, date semant
 
 ## Relevant references
 
+- references/modern-design-system.md: authoritative high-contrast visual tokens, card styling, and the 5 mandatory screen archetypes.
 - references/component-architecture.md: ownership, imports, API services, and shared UI.
 - references/quality-gates.md: risk-based frontend checks.
 - references/arabic-rtl-pharma.md: terminology and mixed-direction handling, not multilingual UI.
