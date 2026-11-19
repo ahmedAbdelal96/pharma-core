@@ -63,7 +63,7 @@ The approved Identity & Access foundation is now implemented and is a shared pla
 - Identity owns users, credentials, sessions, roles, permissions, overrides, and security audit. Employees owns the optional `Employee.UserAccountId` link; employee jobs never grant roles automatically.
 - The legacy identity mapping decision log and reconciliation evidence are mandatory inputs before changing Identity, Employees, or any future actor-attribution contract. Do not bypass an unresolved legacy field by dropping it or inventing a default.
 
-The current implemented product slice is Platform plus Identity & Access. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other pharmacy workflows still require their own approved requirements and legacy mapping evidence.
+The current implemented product slice is Platform, Identity & Access, and Employees. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other pharmacy workflows still require their own approved requirements and legacy mapping evidence.
 
 ## Canonical Module Blueprint (Strict Uniform Architecture)
 

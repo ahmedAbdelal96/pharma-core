@@ -38,7 +38,7 @@ PharmaCore is a large system with a long product lifetime. Apply this skill to e
 - `Infrastructure/Database/` owns the single `PharmaCoreDbContext`, Npgsql registration, EF configurations, migrations, and design-time factory.
 - PostgreSQL is the runtime application source of truth for new records, but the legacy SQL Server system is a mandatory product-requirements and compatibility source before designing any corresponding module or entity. Use only a dated, isolated, read-only restore for investigation; never connect application runtime code to it.
 - Before relying on a target table, document the legacy field, identifier, relationship, history, data-quality, and operational-semantic mapping as VERIFIED, INFERRED, or UNKNOWN. Cleaner PostgreSQL structure is allowed, but silent drops, unexplained defaults, invented relationships, unverified password reuse, and disconnected replacement models are forbidden.
-- Current implemented slice: technical `Platform` plus the approved Identity & Access security foundation. Do not create Products, Inventory, Sales, Purchases, Reports, LegacyImport, or other pharmacy workflows without approved requirements and legacy mapping evidence.
+- Current implemented slice: technical `Platform`, the approved Identity & Access security foundation, and the Employees application slice. Do not create Products, Inventory, Sales, Purchases, Reports, LegacyImport, or other pharmacy workflows without approved requirements and legacy mapping evidence.
 
 ### Layer responsibilities
 
@@ -107,6 +107,8 @@ Modules/<ModuleName>/
 - Feature/module: confirm the approved contract, design data ownership and edge cases, implement end-to-end, and run backend plus relevant frontend verification.
 - Security, authorization, financial, concurrency, or migration work: write a short decision note when the trade-off is non-obvious, add a regression test first, and verify against real PostgreSQL where data is involved.
 - Migration compatibility work: review the legacy equivalent before changing an entity, preserve source identifiers where reconciliation needs them, and record unresolved business decisions instead of guessing.
+- For Employees work, keep employment lifecycle separate from Identity account status, preserve ambiguous legacy active/deleted flags as source evidence, use `employee_jobs` only with verified source identifiers, and call the Identity public lifecycle contract for linked-account suspension/session revocation. Do not seed unverified job names or migrate legacy credentials.
+- Before delivery, review `git status --short` and the complete diff, stage all safe assignment changes (including `.agents/` and documentation), and push them to `origin/dev` over SSH. Leave only explicitly forbidden secrets/local configuration uncommitted and report them.
 
 For every change, use test-first regression coverage when behavior changes. Preserve unrelated local work and do not run project initialization or overwrite commands.
 

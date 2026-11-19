@@ -2,7 +2,7 @@ import { apiClient } from '@/common/api/api-client'
 import type { AuditEventResponse, ChangePasswordRequest, CreateUserRequest, CreateUserResult, LoginRequest, LoginResponse, MeResponse, PermissionEditorItem, PermissionResponse, PagedResult, ResetPasswordResult, RoleResponse, SessionResponse, SetPermissionOverrideRequest, UpdateUserRequest, UserResponse } from '../types/identity.types'
 
 export const identityApi = {
-  login: (request: LoginRequest) => apiClient.post<LoginResponse>('/auth/login', request),
+  login: (request: LoginRequest) => apiClient.post<LoginResponse>('/auth/login', request, { activity: 'user' }),
   logout: () => apiClient.post<void>('/auth/logout', undefined, { activity: 'user' }),
   me: () => apiClient.get<MeResponse>('/auth/me', { activity: 'background' }),
   changePassword: (request: ChangePasswordRequest) => apiClient.post<MeResponse>('/auth/change-password', request, { activity: 'user' }),
@@ -22,5 +22,5 @@ export const identityApi = {
   setPermission: (userId: string, permissionId: string, request: SetPermissionOverrideRequest) => apiClient.put<void>(`/users/${userId}/permissions/${permissionId}`, request, { activity: 'user' }),
   roles: () => apiClient.get<RoleResponse[]>('/roles', { activity: 'background' }),
   permissions: () => apiClient.get<PermissionResponse[]>('/roles/permissions', { activity: 'background' }),
-  audit: (params: { page: number; pageSize: number; search?: string; module?: string; action?: string; result?: string; fromUtc?: string; toUtc?: string }) => apiClient.get<PagedResult<AuditEventResponse>>(`/audit?${new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize), ...(params.search ? { search: params.search } : {}), ...(params.module ? { module: params.module } : {}), ...(params.action ? { action: params.action } : {}), ...(params.result ? { result: params.result } : {}), ...(params.fromUtc ? { fromUtc: params.fromUtc } : {}), ...(params.toUtc ? { toUtc: params.toUtc } : {}) })}`, { activity: 'background' }),
+  audit: (params: { page: number; pageSize: number; search?: string; module?: string; action?: string; result?: string; fromUtc?: string; toUtc?: string; employeeId?: string }) => apiClient.get<PagedResult<AuditEventResponse>>(`/audit?${new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize), ...(params.search ? { search: params.search } : {}), ...(params.module ? { module: params.module } : {}), ...(params.action ? { action: params.action } : {}), ...(params.result ? { result: params.result } : {}), ...(params.fromUtc ? { fromUtc: params.fromUtc } : {}), ...(params.toUtc ? { toUtc: params.toUtc } : {}), ...(params.employeeId ? { employeeId: params.employeeId } : {}) })}`, { activity: 'background' }),
 }

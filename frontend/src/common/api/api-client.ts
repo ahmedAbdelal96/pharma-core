@@ -6,7 +6,7 @@ export type ApiActivity = 'user' | 'background'
 export type ApiRequestInit = RequestInit & { readonly activity?: ApiActivity }
 
 async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
-  const { activity = 'user', ...fetchInit } = init ?? {}
+  const { activity = 'background', ...fetchInit } = init ?? {}
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...fetchInit,
     credentials: 'include',

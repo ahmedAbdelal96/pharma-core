@@ -44,15 +44,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("date")
                         .HasColumnName("hired_on");
 
-                    b.Property<bool>("IsActive")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("is_active");
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
 
                     b.Property<long?>("LegacyEmployeeId")
                         .HasColumnType("bigint")
                         .HasColumnName("legacy_employee_id");
+
+                    b.Property<bool>("LegacyIsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("legacy_is_active");
 
                     b.Property<string>("NameAr")
                         .IsRequired()
@@ -70,6 +72,14 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("phone_number");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Active")
+                        .HasColumnName("employment_status");
+
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -80,10 +90,18 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_account_id");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("EmployeeCode")
                         .IsUnique();
+
+                    b.HasIndex("JobId");
 
                     b.HasIndex("LegacyEmployeeId")
                         .IsUnique()
@@ -97,9 +115,79 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_employees_employee_code_non_empty", "employee_code IS NULL OR btrim(employee_code) <> ''");
 
+                            t.HasCheckConstraint("ck_employees_employment_status_valid", "employment_status IN ('Active', 'Suspended', 'Retired', 'Deactivated')");
+
                             t.HasCheckConstraint("ck_employees_name_ar_non_empty", "btrim(name_ar) <> ''");
 
                             t.HasCheckConstraint("ck_employees_name_en_non_empty", "name_en IS NULL OR btrim(name_en) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.Job", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<long?>("LegacyJobId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_job_id");
+
+                    b.Property<string>("NameAr")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_en");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("LegacyJobId")
+                        .IsUnique()
+                        .HasFilter("legacy_job_id IS NOT NULL");
+
+                    b.ToTable("employee_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_employee_jobs_code_non_empty", "btrim(code) <> ''");
+
+                            t.HasCheckConstraint("ck_employee_jobs_name_ar_non_empty", "name_ar IS NULL OR btrim(name_ar) <> ''");
                         });
                 });
 
@@ -664,6 +752,7 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.ToTable("user_permission_overrides", null, t =>
                         {
                             t.HasCheckConstraint("ck_user_permission_overrides_reason_non_empty", "reason IS NULL OR btrim(reason) <> ''");
+
                             t.HasCheckConstraint("ck_user_permission_overrides_scope_not_configured", "scope_store_id IS NULL");
                         });
                 });
@@ -849,6 +938,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.Employee", b =>
                 {
+                    b.HasOne("PharmaCore.Api.Modules.Employees.Entities.Job", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
                         .WithMany()
                         .HasForeignKey("UserAccountId")

@@ -7,6 +7,7 @@ public static class DependencyInjection
     public static IServiceCollection AddEmployeesModule(this IServiceCollection services)
     {
         services.AddScoped<Interfaces.IEmployeeIdentityLinkService, Services.EmployeeIdentityLinkService>();
+        services.AddScoped<Interfaces.IEmployeeService, Services.EmployeeService>();
         return services;
     }
 }

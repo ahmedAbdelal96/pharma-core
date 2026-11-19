@@ -29,7 +29,7 @@ PharmaCore is a large, evolving product, not a collection of isolated screens. A
 - Verify the actual affected boundary: typecheck/lint/unit tests for frontend contracts, rendered/E2E checks for interaction or responsive changes, and real backend/PostgreSQL verification for full-stack behavior. Inspect the final diff and report exact checks, skipped checks, and unresolved product decisions.
 - If the requested UI conflicts with an approved workflow, backend contract, legacy evidence, accessibility, or design-system rule, stop at the boundary and surface the decision rather than inventing a product rule.
 
-The current foundation has the technical Platform module and the implemented Identity & Access module. The approved product order is database foundation, Identity/Users & Permissions, System Settings, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or legacy import without approved requirements and mapping evidence.
+The current foundation has the technical Platform, Identity & Access, and Employees application slices. The approved product order is database foundation, Identity/Users & Permissions, System Settings, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or legacy import without approved requirements and mapping evidence.
 
 ## Fixed stack and ownership
 
@@ -49,6 +49,8 @@ The current foundation has the technical Platform module and the implemented Ide
 - Password reset requires confirmation, renders the returned temporary credential exactly once in transient UI, offers a deliberate one-time copy action, and never writes it to URL, storage, logs, analytics, or persistent query state. Show backend error, forbidden, conflict, and stale-data states honestly.
 - Audit screens must expose safe filters and bounded results, support a non-editable detail view, and never render secret material. Identity UI changes require browser coverage for the critical journey and RTL/keyboard/accessibility states.
 - Frontend module contracts must follow the backend's documented legacy mapping and operational semantics. Do not invent labels, statuses, identifiers, or relationships when the legacy evidence is unresolved; surface the mapping gap for product approval and preserve source identifiers where the approved workflow needs them.
+- For Employees screens, distinguish employment status from Identity account status, show unresolved legacy identifiers as evidence rather than operational truth, keep account linking explicit, and use permission-gated sensitive detail/history states. Do not invent job labels or auto-create accounts from an employee form.
+- Before delivery, review `git status --short` and the complete diff, stage all safe assignment changes (including `.agents/` and documentation), and push them to `origin/dev` over SSH. Leave only explicitly forbidden secrets/local configuration uncommitted and report them.
 
 ## Single-language and mixed-direction policy
 

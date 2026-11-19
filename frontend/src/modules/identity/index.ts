@@ -1,2 +1,1 @@
-export * from './routes'
-export * from './navigation'
+export { useCurrentUser } from './hooks/use-auth'

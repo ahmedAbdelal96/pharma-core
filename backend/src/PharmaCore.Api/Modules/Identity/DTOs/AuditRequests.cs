@@ -9,6 +9,7 @@ public sealed record AuditQueryRequest(
     string? Module = null,
     string? Action = null,
     string? Result = null,
+    Guid? EmployeeId = null,
     DateTimeOffset? FromUtc = null,
     DateTimeOffset? ToUtc = null)
 {

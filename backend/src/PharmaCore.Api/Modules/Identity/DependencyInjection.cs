@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditQueryService, AuditQueryService>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IIdentityPublicReadService, IdentityPublicReadService>();
+        services.AddScoped<IIdentityLifecycleService, IdentityLifecycleService>();
         services.AddScoped<IBootstrapService, BootstrapService>();
         services.AddScoped<IdentityCatalogSeeder>();
         return services;

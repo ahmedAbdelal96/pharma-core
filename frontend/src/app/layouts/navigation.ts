@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
 } from 'lucide-react'
 import { IDENTITY_NAVIGATION } from '@/modules/identity/navigation'
+import { EMPLOYEES_NAVIGATION } from '@/modules/employees/navigation'
 
 export interface NavBadge {
   readonly text: string
@@ -55,5 +56,10 @@ export const PHARMACY_NAVIGATION_GROUPS: readonly NavGroup[] = [
     id: 'identity-access',
     label: 'الهوية والوصول',
     items: IDENTITY_NAVIGATION,
+  },
+  {
+    id: 'employees',
+    label: 'الموارد البشرية',
+    items: EMPLOYEES_NAVIGATION,
   },
 ]

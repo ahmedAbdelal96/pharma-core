@@ -14,4 +14,13 @@ public sealed class IdentityPublicReadService(PharmaCoreDbContext dbContext) : I
             .Select(item => new UserAccountSummary(item.Id, item.Username, item.DisplayName, item.Status.ToString()))
             .SingleOrDefaultAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<UserAccountSummary>> GetUserAccountSummariesAsync(bool activeOnly = true, CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.UserAccounts.AsNoTracking();
+        if (activeOnly) query = query.Where(item => item.Status == AccountStatus.Active);
+        return await query.OrderBy(item => item.DisplayName)
+            .Select(item => new UserAccountSummary(item.Id, item.Username, item.DisplayName, item.Status.ToString()))
+            .ToListAsync(cancellationToken);
+    }
 }

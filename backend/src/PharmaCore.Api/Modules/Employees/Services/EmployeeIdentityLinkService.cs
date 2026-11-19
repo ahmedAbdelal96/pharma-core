@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Employees.Interfaces;
 
@@ -9,16 +10,16 @@ public sealed class EmployeeIdentityLinkService(PharmaCoreDbContext dbContext) :
     public async Task LinkAsync(Guid employeeId, Guid userAccountId, CancellationToken cancellationToken = default)
     {
         var employee = await dbContext.Employees.SingleOrDefaultAsync(item => item.Id == employeeId, cancellationToken)
-            ?? throw new InvalidOperationException("Employee was not found.");
+            ?? throw new ApplicationNotFoundException("الموظف غير موجود.");
         if (employee.UserAccountId.HasValue && employee.UserAccountId != userAccountId)
         {
-            throw new InvalidOperationException("Employee is already linked to another account.");
+            throw new ApplicationConflictException("الموظف مرتبط بحساب مستخدم آخر.");
         }
 
         var existing = await dbContext.Employees.AnyAsync(item => item.UserAccountId == userAccountId && item.Id != employeeId, cancellationToken);
         if (existing)
         {
-            throw new InvalidOperationException("The account is already linked to another employee.");
+            throw new ApplicationConflictException("حساب المستخدم مرتبط بموظف آخر.");
         }
 
         employee.UserAccountId = userAccountId;

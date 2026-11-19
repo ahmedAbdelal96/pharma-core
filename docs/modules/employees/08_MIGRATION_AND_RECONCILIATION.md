@@ -1,6 +1,6 @@
 # 08 — Employees Migration and Reconciliation
 
-**Status:** REVIEWED DESIGN — OWNER APPROVAL REQUIRED
+**Status:** REVIEWED DESIGN — APPLICATION PRESERVATION PATH IMPLEMENTED; IMPORT OWNER-GATED
 
 ## Preservation plan
 
@@ -9,6 +9,8 @@ Stage the source tuple `(source_system, source_table, legacy_employee_id)` and p
 `user_login` is historical session evidence, not a credential or current session source. Historical Sales, Purchase, and Gedo actor references are retained as source IDs; a target account is attached only when the reviewed mapping exists. Unknown/non-numeric/unmatched actors remain explicit reconciliation exceptions and are never assigned to an administrator.
 
 ## Gates
+
+The application migration preserves the existing PostgreSQL scaffold without dropping source evidence: the forward migration renames `employees.is_active` to `employees.legacy_is_active`, adds a separate controlled lifecycle status, and adds an optional job reference. This is not a legacy import and does not populate the five profiled employees or eight jobs.
 
 - 5 Employee rows, 8 Jobs rows, 5 EMP_CONTROL rows, 2,065 login rows, and 10 daily-time rows reconcile exactly.
 - Employee→Jobs, EMP_CONTROL→Employee, login→Employee, and the three observed transaction actor joins reconcile at 100% for the profiled restore.

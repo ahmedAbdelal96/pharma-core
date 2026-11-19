@@ -16,11 +16,25 @@ public sealed class Employee
 
     public DateOnly? HiredOn { get; set; }
 
-    public bool IsActive { get; set; } = true;
+    public EmploymentStatus Status { get; set; } = EmploymentStatus.Active;
+
+    // Preserved source evidence only. Legacy active/deleted flags were not semantically verified.
+    public bool LegacyIsActive { get; set; }
+
+    public Guid? JobId { get; set; }
 
     public Guid? UserAccountId { get; set; }
 
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum EmploymentStatus
+{
+    Active,
+    Suspended,
+    Retired,
+    Deactivated
 }

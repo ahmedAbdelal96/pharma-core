@@ -26,6 +26,7 @@ public sealed class AuditQueryService(PharmaCoreDbContext dbContext, IPermission
         if (!string.IsNullOrWhiteSpace(request.Module)) query = query.Where(item => item.audit.Module == request.Module);
         if (!string.IsNullOrWhiteSpace(request.Action)) query = query.Where(item => item.audit.Action == request.Action);
         if (!string.IsNullOrWhiteSpace(request.Result)) query = query.Where(item => item.audit.Result == request.Result);
+        if (request.EmployeeId.HasValue) query = query.Where(item => item.audit.EmployeeId == request.EmployeeId.Value);
         if (request.FromUtc.HasValue) query = query.Where(item => item.audit.OccurredAtUtc >= request.FromUtc.Value);
         if (request.ToUtc.HasValue) query = query.Where(item => item.audit.OccurredAtUtc <= request.ToUtc.Value);
         var page = request.ToPageRequest();

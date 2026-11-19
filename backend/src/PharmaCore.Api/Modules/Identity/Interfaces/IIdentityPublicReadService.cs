@@ -5,4 +5,5 @@ public sealed record UserAccountSummary(Guid Id, string Username, string Display
 public interface IIdentityPublicReadService
 {
     Task<UserAccountSummary?> GetUserAccountSummaryAsync(Guid userAccountId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<UserAccountSummary>> GetUserAccountSummariesAsync(bool activeOnly = true, CancellationToken cancellationToken = default);
 }
