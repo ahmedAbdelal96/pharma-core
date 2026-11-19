@@ -3,8 +3,11 @@
 # Project root
 Set-Location "G:\Web\Projects\full projects\pharma-core"
 
-# Run only after pulling or creating a new database migration:
-# dotnet dotnet-ef database update
+# Database - run only after pulling or creating a new database migration
+Set-Location "G:\Web\Projects\full projects\pharma-core"
+dotnet dotnet-ef database update `
+  --project "G:\Web\Projects\full projects\pharma-core\backend\src\PharmaCore.Api\PharmaCore.Api.csproj" `
+  --startup-project "G:\Web\Projects\full projects\pharma-core\backend\src\PharmaCore.Api\PharmaCore.Api.csproj"
 
 # Terminal 1 - Backend
 Set-Location "G:\Web\Projects\full projects\pharma-core"
