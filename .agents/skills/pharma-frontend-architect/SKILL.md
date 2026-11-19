@@ -127,7 +127,12 @@ PharmaCore screens must NEVER look like naked, flat, washed-out prototypes or ge
    - **Archetype 3 (Executive KPI Cards):** Multi-column grid, squircle icon badge in tinted background, bold monospace metric value (`text-2xl font-extrabold text-slate-900`), and trend delta badges.
    - **Archetype 4 (Grouped Multi-Section Forms):** Group related fields into distinct cards (`<FormSection>`) with icon, title, and subtitle. Sticky top/bottom action bar with keyboard shortcuts (`F9`, `Enter`, `Esc`).
    - **Archetype 5 (Slide-over Detail Drawer):** Clicking any table row opens `<DetailDrawer>` (360 inspector) without losing the user's scroll or active filters.
-3. **Strict Anti-Ugly Rules:**
+3. **Detail View Hierarchy & Routing Law (قاعدة عرض التفاصيل: صفحة مستقلة vs نافذة منبثقة):**
+   - **Simple Metadata / Event Inspection -> Modal Dialog (`<Dialog>`):** For lightweight records (active sessions, audit event diffs, password reset dialogs, confirmation dialogs).
+   - **Rich Domain Entities -> Dedicated Full-Page Route (`/route/:id`):** For complex business entities with sub-records, financial ledger lines, inventory batches, permissions matrices, or timeline tabs (Employees, Users, Products/Drugs, Invoices, Customer dossiers). **Cramming rich entities into tiny modals is strictly prohibited.**
+4. **Multi-Record Presentation Law:**
+   - Every multi-record dataset (sessions, audit logs, accounts, transactions) MUST be rendered as a compact `<DataTable>` with search, filters, and pagination. NEVER render unstyled vertical card stacks for collections of records.
+5. **Strict Anti-Ugly Rules:**
    - No vast empty voids with a single tiny card floating in the center.
    - No borderless white-on-white surfaces.
    - No raw HTML tables or unstyled inputs.
