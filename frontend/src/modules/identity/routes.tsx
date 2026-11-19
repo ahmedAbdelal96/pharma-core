@@ -7,5 +7,19 @@ import { MyAccountPage } from './pages/MyAccountPage'
 import { RolesPage } from './pages/RolesPage'
 import { SessionsPage } from './pages/SessionsPage'
 import { UsersPage } from './pages/UsersPage'
-export const identityPublicRoutes: RouteObject[] = [{ path: '/login', element: <LoginPage /> }, { path: '/forbidden', element: <ForbiddenPage /> }]
-export const identityRoutes: RouteObject[] = [{ path: '/identity/me', element: <MyAccountPage /> }, { path: '/identity/me/password', element: <ChangePasswordPage /> }, { path: '/identity/sessions', element: <SessionsPage /> }, { path: '/identity/users', element: <UsersPage /> }, { path: '/identity/roles', element: <RolesPage /> }, { path: '/identity/audit', element: <AuditPage /> }]
+import { UserDetailPage } from './pages/UserDetailPage'
+
+export const identityPublicRoutes: RouteObject[] = [
+  { path: '/login', element: <LoginPage /> },
+  { path: '/forbidden', element: <ForbiddenPage /> },
+]
+
+export const identityRoutes: RouteObject[] = [
+  { path: '/identity/me', element: <MyAccountPage /> },
+  { path: '/identity/me/password', element: <ChangePasswordPage /> },
+  { path: '/identity/sessions', element: <SessionsPage /> },
+  { path: '/identity/users', element: <UsersPage /> },
+  { path: '/identity/users/:id', element: <UserDetailPage /> },
+  { path: '/identity/roles', element: <RolesPage /> },
+  { path: '/identity/audit', element: <AuditPage /> },
+]

@@ -104,16 +104,21 @@ Every screen built in PharmaCore must follow one of these 5 proven modern archet
 
 ---
 
-### Archetype 5: Slide-over Detail Inspector (`<DetailDrawer>`)
+### Archetype 5: Centered Reusable Modal Dialog (`<Dialog>`)
 
-**Strict Rule:** Clicking a table row opens a side drawer (360 inspector) without losing the user's scroll or active filters.
+**Strict Rule:** Side drawers (`DetailDrawer` / slide-overs) are **STRICTLY RETIRED & PROHIBITED**. The user explicitly mandated the centered modal (`<Dialog>`) in the middle of the screen as the single, authoritative overlay standard for all modal interactions.
 
-**Layout Structure:**
-* Slides smoothly from the start edge (in RTL: slides from the right or left).
-* Header: Title, status badge, close `Esc` button.
-* Tab Navigation: Segmented pills for switching between tabs (e.g. "نظرة عامة", "حركات المخزون", "سجل التعديلات").
-* Key-Value Meta Grid: High contrast label-value pairs with copy-to-clipboard buttons for codes/barcodes.
-* Sticky Action Footer: Quick actions (`تعديل`, `طباعة`, `تعطيل`).
+**Layout & Architecture Standards:**
+* **Screen Placement:** Perfectly centered in the viewport (`fixed inset-0 flex items-center justify-center p-4 sm:p-6`) with backdrop blur (`backdrop-blur-xs bg-slate-950/60`).
+* **Sizing System (`size` prop):**
+  - `sm` (`max-w-sm`): Small confirmation / single choice.
+  - `md` (`max-w-md`): Focused forms (e.g. Create User, Reset Password, status change).
+  - `lg` (`max-w-lg`): Default standard for structured inspection / multi-field dialogs.
+  - `xl` (`max-w-xl`): Rich inspection (e.g. User details with role assignment chips and permissions toggle).
+  - `2xl` (`max-w-2xl`): Broad comparisons or multi-column dialogs.
+* **Header Bar (`<DialogHeader>`):** Subtle background `bg-slate-50/70`, crisp bottom border `border-b border-slate-100`, title with icon/badge, and accessible close button `X` with focus ring.
+* **Content Container (`<DialogContent>`):** Structured padding (`px-6 py-5`), clear section spacing, scrollable with `max-h-[75vh] overflow-y-auto`.
+* **Footer Action Bar (`<DialogFooter>`):** Subtle background `bg-slate-50/70`, top border `border-t border-slate-100`, right-aligned buttons (Primary Save/Confirm on left in RTL, Cancel on right).
 
 ---
 
@@ -121,18 +126,27 @@ Every screen built in PharmaCore must follow one of these 5 proven modern archet
 
 Whenever the user needs to inspect or view details of a record from a `<DataTable>`, the agent **MUST** follow this strict architectural rule based on data complexity:
 
-### Law A: Simple Data / Lightweight Event -> Modal Dialog (`<Dialog>`)
-* **When to use:** The record contains only lightweight metadata, a few read-only fields, an event JSON audit payload, a transient confirmation, or a quick single-step action.
+### Law A: Simple Data / Lightweight Event / Quick Action -> Centered Modal Dialog (`<Dialog>`)
+* **When to use:** The record contains only lightweight metadata, a few read-only fields, an event JSON audit payload, a transient confirmation, a quick single-step action, or focused creation forms.
+* **Side Drawers (`DetailDrawer`) are FORBIDDEN:** Always use the centered `<Dialog>`.
 * **Examples:**
   - تفاصيل جلسة دخول نشطة (Workstation, IP, Browser, Active status).
   - سجل حدث تدقيق محدد (Timestamp, User, Action, Diff payload).
-  - نافذة تأكيد إلغاء أو حذف أو إيقاف مؤقت.
+  - نافذة تأكيد إلغاء أو حذف أو إيقاف مؤقت (`<ConfirmDialog>`).
   - نافذة عرض كلمة المرور المؤقتة لمرة واحدة.
-* **Component:** `<Dialog>` or `<ConfirmDialog>` with clean header, structured key-value grid, and clear close/action buttons.
+  - نافذة إنشاء مستخدم جديد أو تعديل حقول محددة.
+* **Component:** `<Dialog size="...">` with clean header, structured key-value grid, and clear action buttons.
 
 ### Law B: Rich Domain Entity -> Dedicated Full-Page Screen (`/route/:id`)
 * **When to use:** The entity has deep operational context, sub-records, financial ledger lines, permission matrices, batch inventories, stock movements, linked accounts, or audit history tabs.
-* **CRITICAL INVARIANT:** **It is strictly FORBIDDEN to cram rich business entities into tiny, cramped modal dialogs!**
+* **CRITICAL INVARIANT:** **It is strictly FORBIDDEN to cram rich business entities into modal dialogs or side drawers!**
+* **Examples:**
+  - **ملف الموظف الكامل (`/employees/:id`):** السجل الوظيفي، حساب الدخول، صلاحيات العمل، سجل الحركات، الأقسام.
+  - **ملف المستخدم وصلاحياته (`/identity/users/:id`):** الأدوار، مصفوفة الصلاحيات المباشرة، سجل تسجيل الدخول، سجل التدقيق.
+  - **بطاقة الصنف الدوائي (`/products/:id`):** بيانات الصنف، الشركات الموردة، رصيد التشغيلات والتواريخ، كروت حركة المخزن، الأسعار وتغيراتها.
+  - **فاتورة مبيعات أو مشتريات (`/sales/:id` / `/purchases/:id`):** بنود الفاتورة، المدفوعات، الضريبة والخصومات، المرتجعات، سجل التعديل والطباعة.
+  - **كشف حساب عميل أو مورد:** حركات الحساب، المديونيات، الشيكات، سجل السداد.
+* **Architecture:** Full page route with back navigation breadcrumb, sticky action bar, summary KPI header, and tabbed sub-sections (Overview, Sub-Records, Audit History).
 * **Examples:**
   - **ملف الموظف الكامل (`/employees/:id`):** السجل الوظيفي، حساب الدخول، صلاحيات العمل، سجل الحركات، الأقسام.
   - **ملف المستخدم وصلاحياته (`/identity/users/:id`):** الأدوار، مصفوفة الصلاحيات المباشرة، سجل تسجيل الدخول، سجل التدقيق.

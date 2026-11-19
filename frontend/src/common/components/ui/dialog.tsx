@@ -7,6 +7,8 @@ export interface DialogProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly children: ReactNode
+  readonly size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+  readonly className?: string
   readonly closeOnEscape?: boolean
   readonly closeOnBackdropClick?: boolean
   readonly titleId?: string
@@ -14,10 +16,20 @@ export interface DialogProps {
   readonly role?: 'dialog' | 'alertdialog'
 }
 
+const sizeClasses: Record<'sm' | 'md' | 'lg' | 'xl' | '2xl', string> = {
+  sm: 'max-w-sm',
+  md: 'max-w-md',
+  lg: 'max-w-lg',
+  xl: 'max-w-xl',
+  '2xl': 'max-w-2xl',
+}
+
 export function Dialog({
   open,
   onOpenChange,
   children,
+  size = 'lg',
+  className,
   closeOnEscape = true,
   closeOnBackdropClick = true,
   titleId,
@@ -39,7 +51,7 @@ export function Dialog({
     >
       {/* Backdrop shield */}
       <div
-        className="fixed inset-0 bg-foreground/60 backdrop-blur-xs transition-opacity animate-in fade-in"
+        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity animate-in fade-in"
         onClick={() => closeOnBackdropClick && onOpenChange(false)}
         aria-hidden="true"
       />
@@ -51,7 +63,11 @@ export function Dialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="relative z-50 w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-2xl transition-all animate-in zoom-in-95 outline-none text-card-foreground"
+        className={cn(
+          'relative z-50 w-full rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl transition-all animate-in zoom-in-95 outline-none text-slate-900',
+          sizeClasses[size],
+          className
+        )}
       >
         {children}
       </div>
@@ -67,7 +83,7 @@ export function DialogHeader({
 }: HTMLAttributes<HTMLDivElement> & { onClose?: () => void }) {
   return (
     <div
-      className={cn('flex items-start justify-between gap-4 pb-4 border-b border-border-subtle', className)}
+      className={cn('flex items-start justify-between gap-4 pb-4 border-b border-slate-100', className)}
       {...props}
     >
       <div className="space-y-1">{children}</div>
@@ -75,7 +91,7 @@ export function DialogHeader({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors focus:ring-2 focus:ring-emerald-500/20"
           aria-label="إغلاق النافذة"
         >
           <X className="size-5" />
@@ -86,21 +102,21 @@ export function DialogHeader({
 }
 
 export function DialogTitle({ className, id, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h2 id={id} className={cn('text-lg font-bold text-foreground', className)} {...props} />
+  return <h2 id={id} className={cn('text-lg font-bold text-slate-900 tracking-tight', className)} {...props} />
 }
 
 export function DialogDescription({ className, id, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p id={id} className={cn('text-xs text-muted-foreground leading-relaxed', className)} {...props} />
+  return <p id={id} className={cn('text-xs text-slate-500 leading-relaxed', className)} {...props} />
 }
 
 export function DialogContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('py-4 space-y-4', className)} {...props} />
+  return <div className={cn('py-4 space-y-4 max-h-[75vh] overflow-y-auto', className)} {...props} />
 }
 
 export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex items-center justify-end gap-2 pt-4 border-t border-border-subtle', className)}
+      className={cn('flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100', className)}
       {...props}
     />
   )
