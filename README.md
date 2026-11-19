@@ -37,6 +37,7 @@ The repository includes a local `dotnet-ef` tool manifest. Docker is optional; t
 ## Configuration
 
 The API reads `ConnectionStrings:PharmaCore` from `backend/src/PharmaCore.Api/appsettings.Development.json` when running in Development. Keep this file local and never commit real credentials or production connection strings.
+The current local development database is `pharmacore_dev`; keep the database name consistent with that file.
 
 PowerShell example for a dedicated local database:
 
