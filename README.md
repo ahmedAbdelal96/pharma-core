@@ -36,12 +36,11 @@ The repository includes a local `dotnet-ef` tool manifest. Docker is optional; t
 
 ## Configuration
 
-The API requires `ConnectionStrings:PharmaCore`. Use environment variables or user secrets; do not put a password in tracked `appsettings` files.
+The API reads `ConnectionStrings:PharmaCore` from `backend/src/PharmaCore.Api/appsettings.Development.json` when running in Development. Keep this file local and never commit real credentials or production connection strings.
 
 PowerShell example for a dedicated local database:
 
 ```powershell
-$env:ConnectionStrings__PharmaCore = "Host=localhost;Port=5432;Database=pharmacore_dev;Username=pharmacore;Password=<local-password>"
 $env:ASPNETCORE_ENVIRONMENT = "Development"
 ```
 
