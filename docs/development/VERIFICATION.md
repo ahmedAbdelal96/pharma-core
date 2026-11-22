@@ -84,3 +84,13 @@ The integration and migration rehearsal checks used an isolated temporary Postgr
 - Architecture checks and violation fixtures: PASS.
 - Python architecture audit scripts: NOT RUN; the Windows `python` command is only a Microsoft Store alias in this environment.
 - Physical printer/scanner acceptance and legacy `bar_type`/format decoding: DEFERRED by design; no hardware or legacy semantics were claimed.
+
+## Products & Catalog operational slice (2026-11-22)
+
+- Backend build: PASS; `dotnet build backend/PharmaCore.slnx --no-restore`, 0 warnings and 0 errors after the final cleanup.
+- Products PostgreSQL acceptance: PASS; 3 focused tests against the isolated PostgreSQL 18 cluster on port 55432. Coverage includes create/search/edit, source tuple preservation, leading-zero identifier preservation, explicit ambiguous resolution, duplicate review, stale-token `409`, lifecycle retire/restore, direct-deny barcode permission, audit evidence, and absence of a physical `xmin` column.
+- Frontend typecheck/lint/build: PASS; `npm run typecheck`, `npm run lint`, and `npm run build` from `frontend`.
+- Frontend unit/component tests: PASS; 9 files, 54 tests.
+- Mocked Chromium acceptance: PASS; 9 tests, including the Products search, ambiguity dialog, full-page detail, audit, and edit flow.
+- Real Chromium acceptance: PASS; 3 sequential tests against a fresh isolated PostgreSQL 18 database on port 55432. It covers the existing Employees and System Settings flows plus Products create, reload, edit, duplicate barcode ambiguity, audit, and direct-deny `403`. The real-browser config uses the canonical trusted frontend origin `http://localhost:5173`.
+- Deferred by design: stock, prices, pack conversion, expiry/batch semantics, company/vendor ownership, and legacy import/cutover. No runtime connection to the legacy SQL Server database was used.

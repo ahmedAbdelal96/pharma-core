@@ -1,0 +1,83 @@
+namespace PharmaCore.Api.Modules.ProductsCatalog.Entities;
+
+public sealed class CatalogProduct
+{
+    public Guid Id { get; set; }
+
+    public string? LegacySourceSystem { get; set; }
+
+    public string? LegacySourceTable { get; set; }
+
+    public string? LegacySourceId { get; set; }
+
+    public required string NameAr { get; set; }
+
+    public string? NameEn { get; set; }
+
+    public string? ScientificNameCandidate { get; set; }
+
+    public string? Notes { get; set; }
+
+    public ProductLifecycle Lifecycle { get; set; } = ProductLifecycle.Active;
+
+    // Legacy values are evidence only. They are intentionally not mapped to Lifecycle.
+    public string? LegacyActiveRaw { get; set; }
+
+    public string? LegacyDeletedRaw { get; set; }
+
+    public string? LegacyProductDrugRaw { get; set; }
+
+    public string? LegacyProductHasExpireRaw { get; set; }
+
+    public string? LegacyAmountZeroRaw { get; set; }
+
+    public string? LegacyProductMinusRaw { get; set; }
+
+    public string? LegacyProductMadeRaw { get; set; }
+
+    // Unit-like legacy values are preserved without enabling a conversion.
+    public string? LegacyUnit1Raw { get; set; }
+
+    public string? LegacyUnit1Part2Raw { get; set; }
+
+    public string? LegacyUnit1Part3Raw { get; set; }
+
+    public string? LegacySaleUnitRaw { get; set; }
+
+    public UnitEvidenceStatus UnitEvidenceStatus { get; set; } = UnitEvidenceStatus.Unresolved;
+
+    public long? LegacyCompanyId { get; set; }
+
+    public long? LegacyGroupId { get; set; }
+
+    public long? LegacyDescriptionId { get; set; }
+
+    public long? LegacyDoseId { get; set; }
+
+    public long? LegacySiteId { get; set; }
+
+    public Guid? CreatedByUserId { get; set; }
+
+    public Guid? UpdatedByUserId { get; set; }
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+
+    public ICollection<ProductIdentifier> Identifiers { get; set; } = [];
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum ProductLifecycle
+{
+    Draft,
+    Active,
+    Retired
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum UnitEvidenceStatus
+{
+    Unresolved,
+    Approved
+}

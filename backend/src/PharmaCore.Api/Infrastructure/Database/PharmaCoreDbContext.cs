@@ -3,6 +3,7 @@ using PharmaCore.Api.Modules.Employees.Entities;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Platform.Entities;
 using PharmaCore.Api.Modules.SystemSettings.Entities;
+using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 
 namespace PharmaCore.Api.Infrastructure.Database;
 
@@ -39,6 +40,10 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<Employee> Employees => Set<Employee>();
 
     public DbSet<Job> Jobs => Set<Job>();
+
+    public DbSet<CatalogProduct> CatalogProducts => Set<CatalogProduct>();
+
+    public DbSet<ProductIdentifier> ProductIdentifiers => Set<ProductIdentifier>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

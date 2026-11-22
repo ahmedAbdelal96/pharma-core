@@ -182,6 +182,15 @@ For E2E, run the API and frontend against the local environment and real Postgre
 
 The Settings module is an Arabic-first RTL shell at `/settings/:section` with profile, receipt printing, barcode-label preview, browser device guidance, and keyboard-wedge scanner testing sections. It uses the shared API client and TanStack Query, treats 404 as an unconfigured state, and shows 403/409 honestly. Browser print actions must use the shared isolated print-document utility: preview and print consume the same escaped markup, the hidden iframe contains only the receipt or label, and the action reports only that the browser print dialog was requested. They do not claim printer discovery, physical delivery, or saved device assignment. Read-only forms pass `canSubmit={false}` to `FormActions` so users without edit permission do not receive an enabled save action. Barcode previews use an explicitly labeled CODE128 demo value rendered by a maintained encoder; they must not decode or imply a validated legacy `bar_type` or hardware symbology.
 
+## Reusable Products & Catalog UX contracts
+
+The ProductsCatalog UI is an Arabic-first RTL catalog at `/products` with a full-page detail route `/products/:id`. Lists use `DataTable`, `FilterBar`, `SearchField`, `Combobox`, `Pagination`, and `BarcodeScanInput`; forms use `FormSection`, `FormField`, `FormActions`, and `BidiText`. Do not replace these with raw tables, ad-hoc selects, direct `fetch`, or a detail drawer for the primary product record.
+
+- Search and identifier scan are separate user actions. Exact identifier resolution must render `NO_MATCH`, navigate only for `SINGLE_MATCH`, and show a deliberate candidate dialog for `AMBIGUOUS_MATCHES`; never choose the first match.
+- Product detail must distinguish identity, source evidence, identifier conflict status, lifecycle, loading/error/empty/read-only states, and audit history. Source evidence is not a promise of approved packaging, price, expiry, stock, or therapeutic equivalence.
+- Latin names, codes, dates, and barcode values use `BidiText`; all copy uses natural Egyptian/Arab pharmacy terms such as `أصناف`, `المعرّفات`, `الباركود`, `دليل العبوة`, and `توقف الصنف`.
+- Product edit/create flows must honor backend permission and `409` concurrency states. Identifier mutation controls are independently gated by `products.barcode.manage`; browser acceptance must cover create, reload, edit, duplicate review, ambiguity, audit visibility, and a real forbidden mutation.
+
 ## How to approach common task shapes
 
 ### Backend-only module task

@@ -131,6 +131,17 @@ For database work, set `PHARMACORE_TEST_CONNECTION_STRING` to a dedicated UTF-8 
 
 The implemented browser-safe System Settings slice owns `pharmacy_profiles`, `receipt_print_configs`, and `barcode_label_configs`. It exposes `IPharmacyIdentityReader` and `IReceiptTemplateReader` as narrow in-process contracts for future modules. Receipt snapshots are the responsibility of Sales when that module is approved; no module may query System Settings private entities directly. The module uses `IAuditService`, canonical `settings.*` permissions, and provider-backed `xmin` concurrency. Real PostgreSQL integration covers migration application, validation, authorization, audit behavior, stale-token conflicts, preservation, and absence of a physical `xmin` column. Legacy `co_inf` print/barcode/operational flags remain evidence only until separately verified.
 
+## Reusable Products & Catalog contracts
+
+The implemented ProductsCatalog operational slice owns product identity, Arabic/English names, candidate scientific-name text, source identity `(legacy_source_system, legacy_source_table, legacy_source_id)`, candidate identifiers, exact identifier resolution, duplicate review candidates, lifecycle, and mutation audit evidence. It does not own stock, prices, pack conversion, expiry, batch, supplier, company, or transaction snapshots.
+
+- Preserve identifier raw values and leading zeroes. Normalize only for exact lookup and keep normalized values non-unique so `NO_MATCH`, `SINGLE_MATCH`, and `AMBIGUOUS_MATCHES` remain explicit outcomes; never auto-select an ambiguous product.
+- Preserve legacy flags, unit-like values, and numeric references as evidence only. Expose migration evidence only to an authorized `legacy.staging.view` or `products.import` operator; do not map evidence to lifecycle, stock, pricing, or conversion behavior.
+- The source tuple is deterministic and unique only when all three values are present. Do not introduce global product-code uniqueness or infer company/vendor semantics.
+- Product row optimistic concurrency uses PostgreSQL provider `xmin` as a model-only shadow property. Never create a physical `xmin` column in a migration; add a real PostgreSQL assertion that the target table has no such column.
+- Replacement of identifier rows must use explicit `DbSet<ProductIdentifier>` state changes so an old tracked identifier is not accidentally marked `Modified`. Cover this path with real PostgreSQL tests.
+- Product mutation audit evidence is allowlisted and append-only through `IAuditService`; do not serialize passwords, tokens, raw secrets, or unbounded legacy payloads.
+
 ## Relevant references
 
 - `references/architecture.md`: module ownership and layer decisions.

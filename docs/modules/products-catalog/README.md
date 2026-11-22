@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led discovery and future ownership boundary for pharmacy الأصناف and catalog identity |
-| Status | READY FOR OWNER REVIEW — NOT IMPLEMENTED |
+| Status | IMPLEMENTED OPERATIONAL SLICE — OWNER REVIEW REQUIRED FOR DEFERRED SEMANTICS |
 | Owner | ProductsCatalog |
 | Evidence date | 2026-11-17 |
 | Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
@@ -34,4 +34,10 @@ It does not own stock balances, batches, expiry decisions, purchase/sale posting
 
 [`07_RISKS_DECISIONS_AND_ACCEPTANCE.md`](07_RISKS_DECISIONS_AND_ACCEPTANCE.md) records blockers and review gates. Central decisions are in [`../../decisions/DECISION_REGISTER.md`](../../decisions/DECISION_REGISTER.md), including the product identity and unit-conversion decisions added by this study.
 
-The module is ready for owner review of the design and open decisions. It is not ready for implementation until barcode scope, duplicate handling, unit/conversion semantics, product/company/supplier roles, lifecycle meaning, and dependent posting contracts are approved.
+The module's full future scope remains subject to owner review of the design and open decisions. The deferred workflows are not ready for implementation until barcode scope, duplicate handling, unit/conversion semantics, product/company/supplier roles, lifecycle meaning, and dependent posting contracts are approved.
+
+## Delivered operational slice (2026-11-22)
+
+The approved safe slice is now implemented under the canonical backend/frontend module boundaries. It covers identity, names, source tuple preservation, candidate identifiers with leading-zero preservation, paged search, exact identifier resolution with explicit ambiguity, duplicate review candidates, draft/active/retired lifecycle, PostgreSQL `xmin` optimistic concurrency, permission gates, and allowlisted mutation audit evidence. It deliberately does not approve or calculate stock, prices, pack conversion, expiry, batches, company/vendor roles, or transaction snapshots.
+
+The implementation is not a substitute for the unresolved owner decisions in studies 02–07. Those decisions remain gates for the next ProductsCatalog phase.

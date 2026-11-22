@@ -891,6 +891,277 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("LegacyActiveRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_active_raw");
+
+                    b.Property<string>("LegacyAmountZeroRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_amount_zero_raw");
+
+                    b.Property<long?>("LegacyCompanyId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_company_id");
+
+                    b.Property<string>("LegacyDeletedRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_deleted_raw");
+
+                    b.Property<long?>("LegacyDescriptionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_description_id");
+
+                    b.Property<long?>("LegacyDoseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_dose_id");
+
+                    b.Property<long?>("LegacyGroupId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_group_id");
+
+                    b.Property<string>("LegacyProductDrugRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_product_drug_raw");
+
+                    b.Property<string>("LegacyProductHasExpireRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_product_has_expire_raw");
+
+                    b.Property<string>("LegacyProductMadeRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_product_made_raw");
+
+                    b.Property<string>("LegacyProductMinusRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_product_minus_raw");
+
+                    b.Property<string>("LegacySaleUnitRaw")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_sale_unit_raw");
+
+                    b.Property<long?>("LegacySiteId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("legacy_site_id");
+
+                    b.Property<string>("LegacySourceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_source_id");
+
+                    b.Property<string>("LegacySourceSystem")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_source_system");
+
+                    b.Property<string>("LegacySourceTable")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_source_table");
+
+                    b.Property<string>("LegacyUnit1Part2Raw")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_unit1_part2_raw");
+
+                    b.Property<string>("LegacyUnit1Part3Raw")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_unit1_part3_raw");
+
+                    b.Property<string>("LegacyUnit1Raw")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_unit1_raw");
+
+                    b.Property<string>("Lifecycle")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Active")
+                        .HasColumnName("lifecycle");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_en");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("ScientificNameCandidate")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("scientific_name_candidate");
+
+                    b.Property<string>("UnitEvidenceStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Unresolved")
+                        .HasColumnName("unit_evidence_status");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Lifecycle");
+
+                    b.HasIndex("NameAr");
+
+                    b.HasIndex("NameEn");
+
+                    b.HasIndex("LegacySourceSystem", "LegacySourceTable", "LegacySourceId")
+                        .IsUnique()
+                        .HasFilter("legacy_source_system IS NOT NULL AND legacy_source_table IS NOT NULL AND legacy_source_id IS NOT NULL");
+
+                    b.ToTable("catalog_products", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_products_lifecycle_valid", "lifecycle IN ('Draft', 'Active', 'Retired')");
+
+                            t.HasCheckConstraint("ck_catalog_products_name_ar_non_empty", "btrim(name_ar) <> ''");
+
+                            t.HasCheckConstraint("ck_catalog_products_unit_evidence_valid", "unit_evidence_status IN ('Unresolved', 'Approved')");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductIdentifier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CatalogProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_product_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LegacySourceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_source_id");
+
+                    b.Property<string>("LegacySourceSystem")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_source_system");
+
+                    b.Property<string>("LegacySourceTable")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_source_table");
+
+                    b.Property<string>("NormalizedValue")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("normalized_value");
+
+                    b.Property<string>("Provenance")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("provenance");
+
+                    b.Property<string>("RawValue")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("raw_value");
+
+                    b.Property<string>("ReviewState")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("review_state");
+
+                    b.Property<string>("SourceField")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("source_field");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogProductId");
+
+                    b.HasIndex("NormalizedValue", "Kind");
+
+                    b.ToTable("product_identifiers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_product_identifiers_kind_valid", "kind IN ('ProductCode', 'FastCode', 'InternalCode', 'PrintBarcode', 'Other')");
+
+                            t.HasCheckConstraint("ck_product_identifiers_review_state_valid", "review_state IN ('APPROVED', 'UNREVIEWED', 'COLLISION', 'REJECTED')");
+
+                            t.HasCheckConstraint("ck_product_identifiers_value_non_empty", "btrim(raw_value) <> '' AND btrim(normalized_value) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.BarcodeLabelConfig", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1192,6 +1463,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("UserAccount");
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductIdentifier", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", "CatalogProduct")
+                        .WithMany("Identifiers")
+                        .HasForeignKey("CatalogProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CatalogProduct");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.BarcodeLabelConfig", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", null)
@@ -1224,6 +1506,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("Credential");
 
                     b.Navigation("Sessions");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", b =>
+                {
+                    b.Navigation("Identifiers");
                 });
 #pragma warning restore 612, 618
         }
