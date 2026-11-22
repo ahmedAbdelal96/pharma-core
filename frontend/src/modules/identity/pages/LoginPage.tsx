@@ -5,7 +5,6 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Code2,
   Eye,
   EyeOff,
   Lock,
@@ -26,16 +25,6 @@ export function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-
-  const developmentPreset =
-    import.meta.env.DEV &&
-    import.meta.env.VITE_DEV_LOGIN_USERNAME &&
-    import.meta.env.VITE_DEV_LOGIN_PASSWORD
-      ? {
-          username: import.meta.env.VITE_DEV_LOGIN_USERNAME,
-          password: import.meta.env.VITE_DEV_LOGIN_PASSWORD,
-        }
-      : null
 
   const errorMessage =
     login.error instanceof ApiError
@@ -164,36 +153,6 @@ export function LoginPage() {
                 </Button>
               </form>
 
-              {/* Fast Dev Switcher */}
-              {developmentPreset && (
-                <div className="mt-5 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/50 p-3 text-start">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
-                      <Code2 className="size-3.5 text-emerald-600" />
-                      وضع التطوير المحلي
-                    </span>
-                    <span className="rounded bg-emerald-200/60 px-1.5 py-0.5 text-[10px] font-mono text-emerald-800">
-                      {developmentPreset.username}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-emerald-700 leading-relaxed">
-                    تعبئة بيانات حساب التطوير الافتراضي بنقرة واحدة.
-                  </p>
-                  <Button
-                    className="mt-2.5 w-full text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-100/70"
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={login.isPending}
-                    onClick={() => {
-                      setUsername(developmentPreset.username)
-                      setPassword(developmentPreset.password)
-                    }}
-                  >
-                    استخدام بيانات حساب المالك
-                  </Button>
-                </div>
-              )}
             </CardContent>
           </Card>
         </div>

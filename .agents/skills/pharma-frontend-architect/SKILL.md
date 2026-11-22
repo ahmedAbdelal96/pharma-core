@@ -178,6 +178,10 @@ Run the checks relevant to the change and report each as PASSED, FAILED, or NOT 
 
 For E2E, run the API and frontend against the local environment and real PostgreSQL when the flow needs data. Browser tests do not replace API/integration tests. Also run the relevant backend checks for a full-stack change. Do not claim a check that was not run.
 
+## Reusable System Settings UX contracts
+
+The Settings module is an Arabic-first RTL shell at `/settings/:section` with profile, receipt printing, barcode-label preview, browser device guidance, and keyboard-wedge scanner testing sections. It uses the shared API client and TanStack Query, treats 404 as an unconfigured state, and shows 403/409 honestly. Browser print actions report only that `window.print()` was requested; they do not claim printer discovery, physical delivery, or saved device assignment. Barcode previews use sample content and must not imply a validated hardware symbology.
+
 ## How to approach common task shapes
 
 ### Backend-only module task

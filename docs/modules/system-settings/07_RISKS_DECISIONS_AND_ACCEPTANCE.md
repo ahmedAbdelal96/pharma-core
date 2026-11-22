@@ -37,16 +37,16 @@ Each risk is classified by **Severity** (HIGH / MEDIUM / LOW), **Probability**, 
 |---|---|
 | **Severity** | HIGH |
 | **Probability** | Certain — will occur on every fresh installation |
-| **Impact** | First-run settings write blocked in Production because Identity module is not yet built; pharmacy cannot be initialized without a workaround |
+| **Impact** | First-run settings write remains blocked until the explicit Identity bootstrap creates an authorized operator |
 | **Status** | RESOLVED — no anonymous Production HTTP write |
 
 **Context:**
 - In Development (`ASPNETCORE_ENVIRONMENT=Development`), authorization is bypassed at the middleware level.
 - In Production, every write requires a valid authenticated session.
-- The Identity module (users, roles, JWT issuance) is not yet built.
+- The Identity module is implemented with PostgreSQL-backed opaque sessions, HttpOnly cookies, canonical permissions, and explicit first-install bootstrap.
 - This creates a chicken-and-egg problem: settings cannot be written without auth; auth requires the system to be initialized.
 
-**Decision:** Empty-table state is never an authorization signal. Production writes remain protected by `ProtectedApi`; initial setup is a future documented out-of-band local deployment/bootstrap command using operator/deployment identity, or is deferred until Identity exists. Development-only access remains limited to local verification.
+**Decision:** Empty-table state is never an authorization signal. Production writes remain protected by the existing session and permission contracts; initial setup uses the explicit bootstrap command. Development-only access remains limited to local verification.
 
 **Acceptance gate:** The deployment/bootstrap command and its secret-handling procedure must exist before Production rollout. This is a deployment prerequisite, not a reason to add an anonymous Settings endpoint.
 

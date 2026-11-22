@@ -4,6 +4,8 @@
 **Verdict from `07_RISKS_DECISIONS_AND_ACCEPTANCE.md`:** `DESIGN READY FOR BOUNDED IMPLEMENTATION`
 **Preceding documents:** All previous `01` through `07` documents.
 
+**Delivery note:** Phase 1A browser-safe profile, receipt, barcode-label, device-guidance, and scanner-test contracts are implemented. PostgreSQL integration and real-stack browser acceptance remain environment-gated verification steps, not claims made by a frontend build.
+
 ---
 
 ## 1. Prerequisites and Gates

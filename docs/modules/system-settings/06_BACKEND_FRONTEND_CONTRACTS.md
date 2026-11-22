@@ -1,6 +1,6 @@
 # System Settings — Backend and Frontend Contracts
 
-**Status:** Proposed API design — not yet implemented.  
+**Status:** Implemented bounded browser-safe contract; optional legacy mappings remain deferred.
 **Preceding documents:** `02_PRODUCT_REQUIREMENTS.md`, `05_DATABASE_AND_MIGRATION_DESIGN.md`
 
 ---
@@ -201,6 +201,10 @@ public sealed record SystemSettingsSummaryResponse(
 This endpoint is a public HTTP read contract for the frontend or an approved external client. Future backend modules consume narrow in-process public interfaces owned by SystemSettings (for example `IPharmacyIdentityReader`, `IReceiptTemplateReader`, or `IOperationalDisplayReader`) through DI. They do not make internal HTTP calls and do not import SystemSettings private entities, repositories, or services.
 
 ---
+
+### Implemented-slice boundary
+
+The implementation intentionally includes only profile identity/contact fields, receipt display text/copies, and barcode-label pharmacy name/phone display values. It does not expose license, fax, logo, receipt format, barcode symbology/size, product-field toggles, or operational settings. The existing server-side session permissions and `IAuditService` are authoritative. Future Sales consumes the in-process `IReceiptTemplateReader` contract and snapshots the returned template; it does not query private Settings entities.
 
 ## 3. Service Responsibilities
 

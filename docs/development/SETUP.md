@@ -10,4 +10,4 @@ The root `README.md` is the quick-start guide. This document records the non-neg
 
 The frontend defaults to the Vite proxy and expects the API at `http://localhost:5080`. For a different origin, set `VITE_API_BASE_URL` in an ignored `frontend/.env.local` file.
 
-The API's Development mode permits anonymous access to the technical foundation endpoints only. Any production-like environment must provide a JWT signing key before startup.
+The API uses PostgreSQL-backed opaque sessions in every environment. Configure the database and run the explicit Identity bootstrap command for a local owner account; no JWT signing key or anonymous settings write is required.

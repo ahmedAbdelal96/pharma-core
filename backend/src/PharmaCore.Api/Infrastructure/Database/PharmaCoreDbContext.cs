@@ -12,6 +12,10 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
 
     public DbSet<PharmacyProfile> PharmacyProfiles => Set<PharmacyProfile>();
 
+    public DbSet<ReceiptPrintConfig> ReceiptPrintConfigs => Set<ReceiptPrintConfig>();
+
+    public DbSet<BarcodeLabelConfig> BarcodeLabelConfigs => Set<BarcodeLabelConfig>();
+
     public DbSet<UserAccount> UserAccounts => Set<UserAccount>();
 
     public DbSet<UserCredential> UserCredentials => Set<UserCredential>();

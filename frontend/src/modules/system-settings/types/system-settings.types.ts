@@ -1,0 +1,55 @@
+export interface PharmacyProfile {
+  id: string
+  nameAr: string
+  nameEn?: string
+  ownerName?: string
+  managerName?: string
+  phone?: string
+  address?: string
+  updatedAtUtc: string
+  concurrencyToken: number
+}
+
+export interface UpdatePharmacyProfileRequest {
+  nameAr: string
+  nameEn?: string
+  ownerName?: string
+  managerName?: string
+  phone?: string
+  address?: string
+  concurrencyToken?: number
+}
+
+export interface ReceiptPrintConfig {
+  id: string
+  receiptPharmacyName?: string
+  receiptPharmacyPhone?: string
+  headerText?: string
+  footerText?: string
+  copiesPerTransaction: number
+  updatedAtUtc: string
+  concurrencyToken: number
+}
+
+export interface UpdateReceiptPrintConfigRequest {
+  receiptPharmacyName?: string
+  receiptPharmacyPhone?: string
+  headerText?: string
+  footerText?: string
+  copiesPerTransaction: number
+  concurrencyToken?: number
+}
+
+export interface BarcodeLabelConfig {
+  id: string
+  labelPharmacyName?: string
+  labelPharmacyPhone?: string
+  updatedAtUtc: string
+  concurrencyToken: number
+}
+
+export interface UpdateBarcodeLabelConfigRequest {
+  labelPharmacyName?: string
+  labelPharmacyPhone?: string
+  concurrencyToken?: number
+}

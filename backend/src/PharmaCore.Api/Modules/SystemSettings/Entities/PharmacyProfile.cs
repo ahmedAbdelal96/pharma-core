@@ -10,6 +10,10 @@ public sealed class PharmacyProfile
 
     public string? NameEn { get; set; }
 
+    public string? OwnerName { get; set; }
+
+    public string? ManagerName { get; set; }
+
     public string? Phone { get; set; }
 
     public string? Address { get; set; }

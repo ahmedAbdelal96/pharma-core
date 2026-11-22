@@ -65,6 +65,8 @@ The approved Identity & Access foundation is now implemented and is a shared pla
 
 The current implemented product slice is Platform, Identity & Access, and Employees. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other pharmacy workflows still require their own approved requirements and legacy mapping evidence.
 
+System Settings now provides the bounded browser-safe profile, receipt display, barcode-label display, device guidance, and scanner-test slice. Future Sales consumes its public receipt-template reader and snapshots the template for posted transactions; it must not query private settings entities. Legacy print/barcode/operational flags remain unmapped evidence until verified.
+
 ## Canonical Module Blueprint (Strict Uniform Architecture)
 
 Every future module in PharmaCore MUST adhere strictly to the following unified structure. No agent is permitted to improvise an alternate layout, write ad-hoc UI primitives, or place business logic in controllers.

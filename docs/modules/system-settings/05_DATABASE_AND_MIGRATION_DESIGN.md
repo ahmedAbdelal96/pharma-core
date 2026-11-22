@@ -4,6 +4,8 @@
 **Preceding documents:** `01_LEGACY_DISCOVERY.md`, `02_PRODUCT_REQUIREMENTS.md`  
 **Reference:** `docs/database/postgresql-architecture-and-erd.md`, existing `pharmacy_profiles` entity.
 
+**Implementation note:** The bounded implementation adds only the additive pharmacy profile owner/manager fields plus `receipt_print_configs` and `barcode_label_configs`. The proposed operational table and uncertain license/fax/logo/format fields remain deferred; no inactive configuration table is created for opaque legacy flags.
+
 ---
 
 ## 1. Review of Existing `pharmacy_profiles` Table

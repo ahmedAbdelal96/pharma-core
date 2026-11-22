@@ -891,6 +891,53 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.BarcodeLabelConfig", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("LabelPharmacyName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("label_pharmacy_name");
+
+                    b.Property<string>("LabelPharmacyPhone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("label_pharmacy_phone");
+
+                    b.Property<Guid>("PlatformInstallationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("platform_installation_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlatformInstallationId")
+                        .IsUnique();
+
+                    b.ToTable("barcode_label_configs", (string)null);
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.PharmacyProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -909,6 +956,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnName("created_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<string>("ManagerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("manager_name");
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -919,6 +971,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name_en");
+
+                    b.Property<string>("OwnerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("owner_name");
 
                     b.Property<string>("Phone")
                         .HasMaxLength(50)
@@ -935,6 +992,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnName("updated_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PlatformInstallationId")
@@ -943,6 +1006,72 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.ToTable("pharmacy_profiles", null, t =>
                         {
                             t.HasCheckConstraint("ck_pharmacy_profiles_name_ar_non_empty", "btrim(name_ar) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.ReceiptPrintConfig", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("CopiesPerTransaction")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("copies_per_transaction");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("FooterText")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("footer_text");
+
+                    b.Property<string>("HeaderText")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("header_text");
+
+                    b.Property<Guid>("PlatformInstallationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("platform_installation_id");
+
+                    b.Property<string>("ReceiptPharmacyName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("receipt_pharmacy_name");
+
+                    b.Property<string>("ReceiptPharmacyPhone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("receipt_pharmacy_phone");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlatformInstallationId")
+                        .IsUnique();
+
+                    b.ToTable("receipt_print_configs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_receipt_print_configs_copies_range", "copies_per_transaction BETWEEN 1 AND 5");
                         });
                 });
 
@@ -1063,11 +1192,29 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("UserAccount");
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.BarcodeLabelConfig", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", null)
+                        .WithOne()
+                        .HasForeignKey("PharmaCore.Api.Modules.SystemSettings.Entities.BarcodeLabelConfig", "PlatformInstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.PharmacyProfile", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", null)
                         .WithOne()
                         .HasForeignKey("PharmaCore.Api.Modules.SystemSettings.Entities.PharmacyProfile", "PlatformInstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.ReceiptPrintConfig", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", null)
+                        .WithOne()
+                        .HasForeignKey("PharmaCore.Api.Modules.SystemSettings.Entities.ReceiptPrintConfig", "PlatformInstallationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

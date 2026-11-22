@@ -216,7 +216,7 @@ The following are explicitly OUT OF SCOPE for this module:
 
 System Settings must be configurable before Users & Permissions is implemented.
 
-**Problem:** In Production, the `ProtectedApi` policy requires JWT authentication. But with no users or roles configured, no JWT can be issued.
+**Problem:** In Production, System Settings requires an authenticated operator session. The explicit Identity bootstrap must create that operator before settings writes are available.
 
 **Mandatory rule:** never authorize an HTTP write because `pharmacy_profiles` is empty. An empty table is state, not proof of operator identity.
 

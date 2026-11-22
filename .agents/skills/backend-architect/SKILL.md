@@ -127,6 +127,10 @@ Run only the checks relevant to the change, and report each as `PASSED`, `FAILED
 
 For database work, set `PHARMACORE_TEST_CONNECTION_STRING` to a dedicated UTF-8 PostgreSQL database and run the integration tests. Apply migrations with `PHARMACORE_MIGRATION_CONNECTION_STRING`; never use a production or legacy connection. Identity changes must include bootstrap, forced-password-change, permission precedence, revocation/replay, and audit assertions against real PostgreSQL. Run `python .agents/skills/backend-architect/scripts/audit_backend.py . --changed` when backend files change and review its findings rather than treating heuristics as proof.
 
+## Reusable System Settings contracts
+
+The implemented browser-safe System Settings slice owns `pharmacy_profiles`, `receipt_print_configs`, and `barcode_label_configs`. It exposes `IPharmacyIdentityReader` and `IReceiptTemplateReader` as narrow in-process contracts for future modules. Receipt snapshots are the responsibility of Sales when that module is approved; no module may query System Settings private entities directly. The module uses `IAuditService`, canonical `settings.*` permissions, and provider-backed `xmin` concurrency. Legacy `co_inf` print/barcode/operational flags remain evidence only until separately verified.
+
 ## Relevant references
 
 - `references/architecture.md`: module ownership and layer decisions.

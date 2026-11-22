@@ -47,8 +47,8 @@ The integration and migration rehearsal checks used an isolated temporary Postgr
 
 ### Corrected issues
 
-- Platform status now uses the centralized `ProtectedApi` policy. Development permits the technical endpoint for local foundation work; non-Development environments require authenticated JWT access.
-- Production startup still fails when `Authentication:Jwt:SigningKey` is missing, and this behavior is covered by a unit test.
+- Platform status now uses the centralized `ProtectedApi` policy. Development permits the technical endpoint for local foundation work; Identity and System Settings use authenticated PostgreSQL-backed session cookies in every environment.
+- The obsolete JWT signing-key startup requirement is no longer part of the current session-based architecture.
 - Platform installation metadata is read explicitly with a bounded query. Missing or duplicate records are logged server-side and returned as safe `503 ProblemDetails` without database internals.
 - Runtime environment reporting now comes from the actual hosting environment; the persisted environment column remains for migration compatibility but is no longer authoritative for runtime status.
 - Shared shadcn/ui primitives and the `cn` utility now live under `frontend/src/common/`, matching the approved architecture. The unused pass-through `RouteGuard` was removed.
@@ -67,6 +67,6 @@ The integration and migration rehearsal checks used an isolated temporary Postgr
 
 ### Remaining limitations
 
-- The complete authentication/login/role workflow remains intentionally unimplemented pending approved pharmacy-specific requirements.
-- The Platform endpoint is anonymous only in Development through the centralized authorization policy; production requires a configured JWT signing key and authenticated caller.
+- The current Identity foundation and the bounded System Settings slice are implemented; first-install still requires the explicit bootstrap command.
+- The Platform endpoint is anonymous only in Development through the centralized authorization policy; settings writes require the server-side session and canonical permissions.
 - The temporary PostgreSQL test server is local-only and is stopped after verification.

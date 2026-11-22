@@ -6,7 +6,10 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddSystemSettingsModule(this IServiceCollection services)
     {
-        // The database foundation has no settings API or application service yet.
+        services.AddScoped<Services.SystemSettingsService>();
+        services.AddScoped<Interfaces.ISystemSettingsService>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
+        services.AddScoped<Interfaces.IPharmacyIdentityReader>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
+        services.AddScoped<Interfaces.IReceiptTemplateReader>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
         return services;
     }
 }
