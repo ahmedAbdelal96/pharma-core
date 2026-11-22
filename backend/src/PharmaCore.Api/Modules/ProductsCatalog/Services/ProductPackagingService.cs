@@ -121,6 +121,10 @@ public sealed class ProductPackagingService(
         {
             throw new ApplicationConflictException("تعذر اعتماد الإصدار بسبب اعتماد متزامن. أعد تحميل سجل الإصدارات وحاول مرة أخرى.");
         }
+        catch (InvalidOperationException exception) when (FindPostgresException(exception) is { } postgres && IsApprovalConcurrencyFailure(postgres))
+        {
+            throw new ApplicationConflictException("تعذر اعتماد الإصدار بسبب اعتماد متزامن. أعد تحميل سجل الإصدارات وحاول مرة أخرى.");
+        }
     }
 
     public async Task<PackagingConversionResponse> PreviewAsync(Guid productId, PackagingConversionRequest request, CancellationToken cancellationToken = default)
@@ -227,6 +231,15 @@ public sealed class ProductPackagingService(
 
     private static bool IsApprovalConcurrencyFailure(PostgresException exception)
         => exception.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation;
+
+    private static PostgresException? FindPostgresException(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres) return postgres;
+        }
+        return null;
+    }
 
     private static bool IsIntegerRatio(decimal numerator, decimal denominator)
         => denominator != 0 && decimal.Truncate(numerator / denominator) == numerator / denominator;

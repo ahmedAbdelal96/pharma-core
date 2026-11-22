@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
+| Status | SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED |
 | Review lenses | Pharmacy operations, product, inventory, SQL Server migration, PostgreSQL/backend, frontend/UX, security, QA/reconciliation |
 | Evidence limitation | Aggregate Inventory profiler completed on 2026-11-18; semantic operation, batch, movement-completeness, and owner-policy decisions remain open |
 
@@ -69,4 +69,4 @@ Central register entries D-016 through D-018 mirror the product-wide decisions t
 
 ## Readiness statement
 
-`READY FOR OWNER REVIEW` means the design is traceable, internally consistent, and explicit about the evidence limitation and decisions. It does not mean Inventory is implemented, migration-safe for production, or authorized for application code.
+`SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED` means the PostgreSQL schema, explicit draft/count evidence workflows, API contracts, permissions, idempotency, concurrency handling, and regression coverage exist. It does not mean production Inventory posting is authorized: INV-D03, INV-D04, INV-D06, INV-D07, INV-D08, INV-D09, INV-D11, and INV-D12 remain owner/migration gates.

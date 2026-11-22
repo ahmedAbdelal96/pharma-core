@@ -1,0 +1,196 @@
+using System.ComponentModel.DataAnnotations;
+using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Modules.Inventory.Entities;
+
+namespace PharmaCore.Api.Modules.Inventory.DTOs;
+
+public sealed class QueryStoreLocationsRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+    public string? Search { get; set; }
+    public StoreLocationLifecycle? Lifecycle { get; set; }
+
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed class CreateStoreLocationDraftRequest
+{
+    [Required, StringLength(50)]
+    public string Code { get; set; } = string.Empty;
+
+    [Required, StringLength(160)]
+    public string NameAr { get; set; } = string.Empty;
+
+    [StringLength(160)]
+    public string? NameEn { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceSystem { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceTable { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceId { get; set; }
+
+    [StringLength(50)]
+    public string? LegacyActiveRaw { get; set; }
+}
+
+public sealed class QueryStockIdentitiesRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+    public Guid? ProductId { get; set; }
+    public Guid? StoreLocationId { get; set; }
+    public BatchIdentityStatus? BatchIdentityStatus { get; set; }
+
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed class CreateStockIdentityRequest
+{
+    [Required]
+    public Guid CatalogProductId { get; set; }
+
+    [Required]
+    public Guid StoreLocationId { get; set; }
+
+    [Required]
+    public Guid UnitDefinitionId { get; set; }
+
+    public DateOnly? ExpiryDate { get; set; }
+    public BatchIdentityStatus BatchIdentityStatus { get; set; } = BatchIdentityStatus.NotSupplied;
+
+    [StringLength(120)]
+    public string? BatchReference { get; set; }
+
+    public long? LegacyCounterId { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceSystem { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceTable { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceId { get; set; }
+}
+
+public sealed class QueryOpeningBaselinesRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+    public Guid? StockIdentityId { get; set; }
+    public OpeningBaselineStatus? Status { get; set; }
+    public ReconciliationStatus? ReconciliationStatus { get; set; }
+
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed class CreateOpeningBaselineRequest
+{
+    [Required]
+    public Guid StockIdentityId { get; set; }
+
+    [Required]
+    public Guid UnitDefinitionId { get; set; }
+
+    public OpeningSourceType SourceType { get; set; }
+
+    [Required, StringLength(120)]
+    public string RawQuantityText { get; set; } = string.Empty;
+
+    [Required, StringLength(100)]
+    public string MappingVersion { get; set; } = string.Empty;
+
+    [Required, StringLength(500)]
+    public string IdempotencyKey { get; set; } = string.Empty;
+
+    [StringLength(100)]
+    public string? SourceSystem { get; set; }
+
+    [StringLength(100)]
+    public string? SourceTable { get; set; }
+
+    [StringLength(120)]
+    public string? SourceRecordId { get; set; }
+
+    [StringLength(200)]
+    public string? SourceSnapshotReference { get; set; }
+
+    public DateTimeOffset? SourceSnapshotAtUtc { get; set; }
+
+    [StringLength(500)]
+    public string? Reason { get; set; }
+}
+
+public sealed class PostStockMovementRequest
+{
+    [Required]
+    public Guid StockIdentityId { get; set; }
+
+    [Required]
+    public Guid UnitDefinitionId { get; set; }
+
+    public StockMovementType MovementType { get; set; }
+
+    [Required, StringLength(120)]
+    public string QuantityText { get; set; } = string.Empty;
+
+    [Required, StringLength(50)]
+    public string SourceModule { get; set; } = string.Empty;
+
+    [Required, StringLength(120)]
+    public string SourceDocumentId { get; set; } = string.Empty;
+
+    [StringLength(120)]
+    public string? SourceLineId { get; set; }
+
+    [Range(1, int.MaxValue)]
+    public int PostingVersion { get; set; } = 1;
+
+    [Required, StringLength(500)]
+    public string IdempotencyKey { get; set; } = string.Empty;
+
+    [StringLength(500)]
+    public string? Reason { get; set; }
+}
+
+public sealed class QueryStockMovementsRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+    public Guid? StockIdentityId { get; set; }
+    public Guid? StoreLocationId { get; set; }
+    public StockMovementType? MovementType { get; set; }
+    public StockMovementState? State { get; set; }
+    public DateTimeOffset? FromUtc { get; set; }
+    public DateTimeOffset? ToUtc { get; set; }
+
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed class CreateStockCountSessionRequest
+{
+    [Required]
+    public Guid StoreLocationId { get; set; }
+
+    [StringLength(200)]
+    public string? ScopeReference { get; set; }
+
+    public DateTimeOffset? ExpectedAsOfUtc { get; set; }
+
+    [StringLength(500)]
+    public string? Reason { get; set; }
+}
+
+public sealed class AddStockCountLineRequest
+{
+    [Required]
+    public Guid StockIdentityId { get; set; }
+
+    [Required, StringLength(120)]
+    public string CountedQuantityText { get; set; } = string.Empty;
+}

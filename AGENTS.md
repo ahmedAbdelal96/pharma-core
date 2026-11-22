@@ -63,7 +63,7 @@ The approved Identity & Access foundation is now implemented and is a shared pla
 - Identity owns users, credentials, sessions, roles, permissions, overrides, and security audit. Employees owns the optional `Employee.UserAccountId` link; employee jobs never grant roles automatically.
 - The legacy identity mapping decision log and reconciliation evidence are mandatory inputs before changing Identity, Employees, or any future actor-attribution contract. Do not bypass an unresolved legacy field by dropping it or inventing a default.
 
-The current implemented product slice is Platform, Identity & Access, Employees, ProductsCatalog packaging/unit definitions, and Inventory read-only status. Stock posting, pricing, expiry, batch, Sales, Purchases, Reports, and LegacyImport still require their own approved requirements and legacy mapping evidence.
+The current implemented product slice is Platform, Identity & Access, Employees, ProductsCatalog packaging/unit definitions, and the Inventory safe foundation. Inventory persists store/stock identities, opening drafts, count evidence, movement intents, and legacy snapshots, but stock-changing posting and activation remain blocked by the unresolved INV-D03, D04, D06, D07, D08, D09, D11, and D12 decisions. Pricing, Sales, Purchases, Reports, and LegacyImport still require their own approved requirements and legacy mapping evidence.
 
 ### Implemented packaging/unit safety contract
 

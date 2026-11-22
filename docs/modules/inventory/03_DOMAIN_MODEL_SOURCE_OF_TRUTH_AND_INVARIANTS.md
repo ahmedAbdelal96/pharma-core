@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Status | PROPOSED — READY FOR OWNER REVIEW |
+| Status | SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED |
 | Owner | Inventory |
 | Authority | [business invariants](../../architecture/BUSINESS_INVARIANTS_AND_DATA_OWNERSHIP.md), [legacy discovery](01_LEGACY_DISCOVERY.md) |
-| Implementation status | Candidate design only; no entities/tables/migrations created |
+| Implementation status | Inventory entities, PostgreSQL migration, draft/count APIs, source preservation, exact decimal text contracts, and blocked posting gates are implemented; no balance-changing workflow is enabled |
 
 ## Source-of-truth decision
 

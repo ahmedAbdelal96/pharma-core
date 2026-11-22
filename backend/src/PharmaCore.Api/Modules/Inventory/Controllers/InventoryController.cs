@@ -20,3 +20,78 @@ public sealed class InventoryController(IInventoryReadService service) : Control
     public async Task<ActionResult<InventoryStockDetailResponse>> GetStock(Guid productId, CancellationToken cancellationToken)
         => Ok(await service.GetStockAsync(productId, cancellationToken));
 }
+
+[ApiController]
+[Route("api/inventory")]
+public sealed class InventoryCoreController(IInventoryCoreService service) : ControllerBase
+{
+    [HttpGet("stores")]
+    [RequirePermission("inventory.stores.view")]
+    public async Task<ActionResult<PagedResult<StoreLocationResponse>>> QueryStores([FromQuery] QueryStoreLocationsRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryStoresAsync(request, cancellationToken));
+
+    [HttpPost("stores")]
+    [RequirePermission("inventory.stores.manage")]
+    public async Task<ActionResult<StoreLocationResponse>> CreateStore(CreateStoreLocationDraftRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreateStoreDraftAsync(request, cancellationToken));
+
+    [HttpPost("stores/{storeId:guid}/activate")]
+    [RequirePermission("inventory.stores.manage")]
+    public async Task<ActionResult<StoreLocationResponse>> ActivateStore(Guid storeId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ActivateStoreAsync(storeId, request.ConcurrencyToken, cancellationToken));
+
+    [HttpGet("stock-identities")]
+    [RequirePermission("inventory.stock.view")]
+    public async Task<ActionResult<PagedResult<StockIdentityResponse>>> QueryStockIdentities([FromQuery] QueryStockIdentitiesRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryStockIdentitiesAsync(request, cancellationToken));
+
+    [HttpPost("stock-identities")]
+    [RequirePermission("inventory.reconcile")]
+    public async Task<ActionResult<StockIdentityResponse>> CreateStockIdentity(CreateStockIdentityRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreateStockIdentityAsync(request, cancellationToken));
+
+    [HttpGet("opening-balances")]
+    [RequirePermission("inventory.reconcile")]
+    public async Task<ActionResult<PagedResult<OpeningBaselineResponse>>> QueryOpeningBaselines([FromQuery] QueryOpeningBaselinesRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryOpeningBaselinesAsync(request, cancellationToken));
+
+    [HttpPost("opening-balances")]
+    [RequirePermission("inventory.opening.prepare")]
+    public async Task<ActionResult<OpeningBaselineResponse>> CreateOpeningBaseline(CreateOpeningBaselineRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreateOpeningBaselineAsync(request, cancellationToken));
+
+    [HttpPost("opening-balances/{baselineId:guid}/approve")]
+    [RequirePermission("inventory.opening.approve")]
+    public async Task<ActionResult<OpeningBaselineResponse>> ApproveOpeningBaseline(Guid baselineId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ApproveOpeningBaselineAsync(baselineId, request.ConcurrencyToken, request.Reason, cancellationToken));
+
+    [HttpGet("movements")]
+    [RequirePermission("inventory.history.view")]
+    public async Task<ActionResult<PagedResult<StockMovementResponse>>> QueryMovements([FromQuery] QueryStockMovementsRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryMovementsAsync(request, cancellationToken));
+
+    [HttpPost("movements")]
+    [RequirePermission("inventory.stock.adjust")]
+    public async Task<ActionResult<StockMovementResponse>> PostMovement(PostStockMovementRequest request, CancellationToken cancellationToken)
+        => Ok(await service.PostMovementAsync(request, cancellationToken));
+
+    [HttpPost("count-sessions")]
+    [RequirePermission("inventory.count.perform")]
+    public async Task<ActionResult<StockCountSessionResponse>> CreateCountSession(CreateStockCountSessionRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreateCountSessionAsync(request, cancellationToken));
+
+    [HttpPost("count-sessions/{sessionId:guid}/lines")]
+    [RequirePermission("inventory.count.perform")]
+    public async Task<ActionResult<StockCountSessionResponse>> AddCountLine(Guid sessionId, AddStockCountLineRequest request, CancellationToken cancellationToken)
+        => Ok(await service.AddCountLineAsync(sessionId, request, cancellationToken));
+
+    [HttpPost("count-sessions/{sessionId:guid}/approve")]
+    [RequirePermission("inventory.reconcile")]
+    public async Task<ActionResult<StockCountSessionResponse>> ApproveCountSession(Guid sessionId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ApproveCountSessionAsync(sessionId, request.ConcurrencyToken, request.Reason, cancellationToken));
+
+    [HttpGet("reconciliation")]
+    [RequirePermission("inventory.reconcile")]
+    public async Task<ActionResult<InventoryReconciliationResponse>> GetReconciliation(CancellationToken cancellationToken)
+        => Ok(await service.GetReconciliationAsync(cancellationToken));
+}

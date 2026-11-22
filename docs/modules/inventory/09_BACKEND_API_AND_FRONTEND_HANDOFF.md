@@ -1,0 +1,54 @@
+# Inventory Backend API and Frontend Handoff
+
+Status: backend foundation delivered; operational stock posting is intentionally gated.
+
+This is the authoritative handoff for the current backend contract. The frontend may consume these contracts in a later task, but this change does not modify frontend code.
+
+## Source of truth and numeric contract
+
+- Inventory owns `store_locations`, `stock_identities`, `stock_balances`, `stock_movements`, `opening_stock_baselines`, `stock_count_sessions`, and `stock_count_lines`.
+- `legacy_stock_snapshots` preserves raw source identity and raw quantity without replaying it as a movement.
+- ProductsCatalog remains the owner of product identity, unit definitions, and approved packaging. Inventory uses the public readers and never duplicates conversion logic.
+- Quantity input and output fields are invariant decimal strings (`rawQuantityText`, `normalizedQuantity`, `quantityText`, `countedQuantityText`). PostgreSQL uses explicit `numeric(38,18)` for normalized operational values. No endpoint silently rounds.
+- `counter_id` is stored as opaque `legacyCounterId`; it is not treated as a batch number.
+- PostgreSQL provider `xmin` is a model-only concurrency token. The Inventory migration creates no physical `xmin` columns.
+
+## Routes and permissions
+
+| Method | Route | Permission | Current behavior |
+|---|---|---|---|
+| GET | `/api/inventory/stores` | `inventory.stores.view` | Paginated store evidence/lifecycle |
+| POST | `/api/inventory/stores` | `inventory.stores.manage` | Creates a `Draft` store only |
+| POST | `/api/inventory/stores/{id}/activate` | `inventory.stores.manage` | Returns `422` with `INV-D09`; does not mutate |
+| GET | `/api/inventory/stock-identities` | `inventory.stock.view` | Paginated positions and explicit status |
+| POST | `/api/inventory/stock-identities` | `inventory.reconcile` | Creates an identity/evidence row; no quantity |
+| GET | `/api/inventory/opening-balances` | `inventory.reconcile` | Lists baseline drafts and evidence |
+| POST | `/api/inventory/opening-balances` | `inventory.opening.prepare` | Creates an idempotent `Draft` baseline |
+| POST | `/api/inventory/opening-balances/{id}/approve` | `inventory.opening.approve` | Returns `422` until owner decisions close |
+| GET | `/api/inventory/movements` | `inventory.history.view` | Lists immutable posted/intended movement records |
+| POST | `/api/inventory/movements` | `inventory.stock.adjust` | Returns `422`; creates no movement or balance |
+| POST | `/api/inventory/count-sessions` | `inventory.count.perform` | Creates a count draft |
+| POST | `/api/inventory/count-sessions/{id}/lines` | `inventory.count.perform` | Records exact count evidence; does not post |
+| POST | `/api/inventory/count-sessions/{id}/approve` | `inventory.reconcile` | Returns `422`; does not post a variance |
+| GET | `/api/inventory/reconciliation` | `inventory.reconcile` | Reports pending evidence and decision gates |
+
+All mutation routes require the existing trusted Origin/Referer boundary and server-side session authorization. Direct permission DENY overrides role grants.
+
+## Response states and UX requirements
+
+- A position with no approved balance is not zero. Use `quantity: null`, `evidenceSource: NO_APPROVED_OPENING_BALANCE`, and `NOT_ESTABLISHED` or `UnresolvedStore` as returned by the contract.
+- A draft or blocked workflow must be shown as evidence pending approval, never as operational stock.
+- A `422` response is a business decision gate. Read `decisionCodes` from ProblemDetails and show the blocked action plus the codes; do not retry it as a transient error.
+- `409` means stale concurrency/idempotency conflict. Reload the selected record and preserve the user’s unsaved input for review.
+- `403` means the current session is not authorized. Do not hide the reason by rendering an empty result.
+- Lists use the existing `PagedResult<T>` shape and bounded page/pageSize values. Mixed Arabic labels, codes, dates, and quantities must retain the existing RTL/Bidi presentation rules when frontend work is added.
+
+## Decision gates
+
+Opening activation is gated by `INV-D03`, `INV-D04`, `INV-D06`, `INV-D09`, and `INV-D12`.
+
+Operational posting is gated by `INV-D03`, `INV-D04`, `INV-D06`, `INV-D07`, `INV-D08`, `INV-D09`, `INV-D11`, and `INV-D12`. These are unresolved legacy/owner decisions documented in `08_RISKS_DECISIONS_AND_ACCEPTANCE.md`; the API intentionally preserves drafts and evidence while refusing balance changes.
+
+## Verification boundary
+
+Real PostgreSQL integration covers migration application, exact decimal preservation, idempotent baseline retry, blocked approval/posting, count evidence, direct deny, concurrent blocked approvals, empty movement/balance invariants, and absence of physical `xmin`. A legacy SQL Server restore/import rehearsal remains a separate gate because the required isolated legacy tooling/evidence is not available in this environment.

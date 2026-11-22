@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for pharmacy stock, quantities, expiry, movements, shortages, and reconciliation |
-| Status | READ-ONLY IDENTITY/STATUS SLICE DELIVERED — STOCK WRITES BLOCKED |
+| Status | SAFE FOUNDATION DELIVERED — STOCK POSTING BLOCKED |
 | Owner | Inventory |
 | Evidence date | 2026-11-18 |
 | Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md) |
@@ -22,13 +22,14 @@ Products owns product identity and approved packaging definitions. Purchases and
 - [`03_DOMAIN_MODEL_SOURCE_OF_TRUTH_AND_INVARIANTS.md`](03_DOMAIN_MODEL_SOURCE_OF_TRUTH_AND_INVARIANTS.md) — proposed stock model, one source of truth, ownership, and safety invariants.
 - [`04_UNITS_BATCHES_AND_EXPIRY.md`](04_UNITS_BATCHES_AND_EXPIRY.md) — packaging, quantity, batch, expiry, and unresolved conversion alternatives.
 - [`05_UX_ARCHITECTURE.md`](05_UX_ARCHITECTURE.md) — desktop-first RTL information architecture and safe stock interactions without screens.
-- [`06_BACKEND_DATABASE_AND_CROSS_MODULE_CONTRACTS.md`](06_BACKEND_DATABASE_AND_CROSS_MODULE_CONTRACTS.md) — future PostgreSQL/backend design and Products/Purchases/Sales contracts without code.
+- [`06_BACKEND_DATABASE_AND_CROSS_MODULE_CONTRACTS.md`](06_BACKEND_DATABASE_AND_CROSS_MODULE_CONTRACTS.md) — implemented PostgreSQL/backend foundation and Products/Purchases/Sales contracts.
 - [`07_MIGRATION_AND_RECONCILIATION.md`](07_MIGRATION_AND_RECONCILIATION.md) — snapshot versus history migration, deterministic reruns, discrepancies, and cutover gates.
-- [`08_RISKS_DECISIONS_AND_ACCEPTANCE.md`](08_RISKS_DECISIONS_AND_ACCEPTANCE.md) — independent review, owner decisions, readiness, and implementation blockers.
+- [`08_RISKS_DECISIONS_AND_ACCEPTANCE.md`](08_RISKS_DECISIONS_AND_ACCEPTANCE.md) — independent review, owner decisions, readiness, and posting gates.
+- [`09_BACKEND_API_AND_FRONTEND_HANDOFF.md`](09_BACKEND_API_AND_FRONTEND_HANDOFF.md) — authoritative current backend routes, DTO numeric contract, permissions, and UX states.
 
 ## Readiness statement
 
-The design is internally coherent enough for owner review. The delivered read-only slice provides permission-protected product search, approved ProductsCatalog packaging snapshots, and stock-detail status, but deliberately returns `NOT_ESTABLISHED` with nullable quantity when no approved opening balance/store scope exists. It does not create a stock table, replay legacy movement rows, or fabricate zero.
+The design is internally coherent enough for owner review. The delivered foundation provides permission-protected product search, approved ProductsCatalog packaging snapshots, store/identity/baseline/count evidence, and stock-detail status. It deliberately returns `NOT_ESTABLISHED` with nullable quantity when no approved opening balance/store scope exists. It does not replay legacy movement rows or fabricate zero.
 
 Stock posting and authoritative balances remain blocked pending owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
 

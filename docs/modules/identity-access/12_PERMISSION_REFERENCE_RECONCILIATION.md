@@ -6,7 +6,7 @@
 
 ## Purpose
 
-This document prevents design documents from silently creating capabilities outside the central catalog. The catalog currently contains exactly **84** permission codes, including the versioned Products packaging permissions and its four-segment history permission. The role specification references 54 unique catalog codes across 90 table assignment rows. A reference that looks like a permission but is not one of those 84 codes is either mapped to an existing capability, classified as a non-permission identifier, or blocked pending an explicit product decision.
+This document prevents design documents from silently creating capabilities outside the central catalog. The catalog currently contains exactly **88** permission codes, including the versioned Products packaging permissions, its four-segment history permission, and the Inventory store/opening foundation permissions. The role specification references 54 unique catalog codes across 90 table assignment rows. A reference that looks like a permission but is not one of those 88 codes is either mapped to an existing capability, classified as a non-permission identifier, or blocked pending an explicit product decision.
 
 ## Resolution table
 

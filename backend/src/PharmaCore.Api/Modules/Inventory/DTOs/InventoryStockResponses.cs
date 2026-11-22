@@ -1,5 +1,6 @@
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.DTOs;
+using PharmaCore.Api.Modules.Inventory.Entities;
 
 namespace PharmaCore.Api.Modules.Inventory.DTOs;
 
@@ -9,6 +10,7 @@ public sealed class QueryInventoryStockRequest
     public int PageSize { get; set; } = 25;
     public string? Search { get; set; }
     public ProductLifecycle? Lifecycle { get; set; }
+    public Guid? StoreLocationId { get; set; }
 }
 
 public sealed record InventoryStockItemResponse(
@@ -22,14 +24,23 @@ public sealed record InventoryStockItemResponse(
     UnitEvidenceStatus UnitEvidenceStatus,
     string UnitEvidenceMessage,
     string StockStatus,
-    decimal? Quantity,
+    string? Quantity,
     string? QuantityUnit,
     string StoreScopeStatus,
     string EvidenceSource,
-    IReadOnlyList<string> UnresolvedReasons);
+    IReadOnlyList<string> UnresolvedReasons,
+    Guid? StoreLocationId = null,
+    string? StoreNameAr = null,
+    Guid? StockIdentityId = null,
+    DateOnly? ExpiryDate = null,
+    BatchIdentityStatus BatchIdentityStatus = BatchIdentityStatus.NotSupplied,
+    Guid? UnitDefinitionId = null,
+    DateTimeOffset? AsOfUtc = null);
 
 public sealed record InventoryStockDetailResponse(
     InventoryStockItemResponse Item,
     string HistoryStatus,
     string HistoryMessage,
-    ProductPackagingSnapshotResponse? ApprovedPackaging);
+    ProductPackagingSnapshotResponse? ApprovedPackaging,
+    IReadOnlyList<StockIdentityResponse>? Positions = null,
+    IReadOnlyList<InventoryDecisionGateResponse>? DecisionGates = null);

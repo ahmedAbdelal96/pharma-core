@@ -4,6 +4,7 @@ using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Platform.Entities;
 using PharmaCore.Api.Modules.SystemSettings.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
+using PharmaCore.Api.Modules.Inventory.Entities;
 
 namespace PharmaCore.Api.Infrastructure.Database;
 
@@ -50,6 +51,22 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<ProductPackagingDefinition> ProductPackagingDefinitions => Set<ProductPackagingDefinition>();
 
     public DbSet<ProductPackagingLevel> ProductPackagingLevels => Set<ProductPackagingLevel>();
+
+    public DbSet<StoreLocation> StoreLocations => Set<StoreLocation>();
+
+    public DbSet<StockIdentity> StockIdentities => Set<StockIdentity>();
+
+    public DbSet<StockBalance> StockBalances => Set<StockBalance>();
+
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+
+    public DbSet<OpeningStockBaseline> OpeningStockBaselines => Set<OpeningStockBaseline>();
+
+    public DbSet<StockCountSession> StockCountSessions => Set<StockCountSession>();
+
+    public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
+
+    public DbSet<LegacyStockSnapshot> LegacyStockSnapshots => Set<LegacyStockSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

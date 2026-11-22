@@ -55,6 +55,10 @@ public static class IdentityCatalog
         new("inventory.transfer.create", "تحويل بين المخازن", PermissionSensitivity.High),
         new("inventory.history.view", "عرض تاريخ المخزون", PermissionSensitivity.Medium),
         new("inventory.reconcile", "مراجعة وتسوية المخزون", PermissionSensitivity.High),
+        new("inventory.stores.view", "عرض المخازن", PermissionSensitivity.Low),
+        new("inventory.stores.manage", "إدارة المخازن", PermissionSensitivity.Medium),
+        new("inventory.opening.prepare", "تجهيز رصيد البداية", PermissionSensitivity.High),
+        new("inventory.opening.approve", "اعتماد رصيد البداية", PermissionSensitivity.Critical),
         new("purchases.view", "عرض المشتريات", PermissionSensitivity.Low),
         new("purchases.create", "إنشاء فاتورة شراء", PermissionSensitivity.Medium),
         new("purchases.edit", "تعديل فاتورة شراء", PermissionSensitivity.Medium),
@@ -116,7 +120,7 @@ public static class IdentityCatalog
             ["PHARMACIST"] = Set("products.catalog.view", "products.packaging.view", "products.packaging.history.view", "inventory.stock.view", "inventory.history.view", "sales.pos.access", "sales.create", "sales.confirm", "sales.discount.standard", "sales.receipt.reprint", "customers.view", "reports.operational.view", "platform.status.view", "employees.list.view"),
             ["CASHIER"] = Set("sales.pos.access", "sales.create", "sales.confirm", "sales.discount.standard", "sales.receipt.reprint", "customers.view", "platform.status.view"),
             ["PURCHASING"] = Set("purchases.view", "purchases.create", "purchases.edit", "purchases.post", "purchases.return", "purchases.financial.view", "products.catalog.view", "products.packaging.view", "products.packaging.history.view", "inventory.stock.view", "reports.operational.view", "platform.status.view"),
-            ["INVENTORY_CTRL"] = Set("inventory.stock.view", "inventory.stock.adjust", "inventory.count.view", "inventory.count.perform", "inventory.transfer.create", "inventory.history.view", "inventory.reconcile", "products.catalog.view", "products.packaging.view", "products.packaging.history.view", "reports.operational.view", "platform.status.view"),
+            ["INVENTORY_CTRL"] = Set("inventory.stock.view", "inventory.stock.adjust", "inventory.count.view", "inventory.count.perform", "inventory.transfer.create", "inventory.history.view", "inventory.reconcile", "inventory.stores.view", "inventory.stores.manage", "inventory.opening.prepare", "products.catalog.view", "products.packaging.view", "products.packaging.history.view", "reports.operational.view", "platform.status.view"),
             ["FINANCE"] = Set("cash.summary.view", "cash.payment.record", "cash.payment.confirm", "cash.refund", "cash.movement.record", "cash.adjustment.approve", "cash.balances.view", "cash.reconcile", "cash.shift.close", "reports.financial.view", "reports.export.standard", "customers.financial.view", "purchases.financial.view", "platform.status.view"),
             ["AUDITOR"] = Set("platform.status.view", "settings.profile.view", "identity.users.view", "identity.roles.view", "identity.permissions.view", "identity.sessions.view", "identity.audit.view", "employees.list.view", "employees.detail.view", "employees.sensitive.view", "products.catalog.view", "products.packaging.view", "products.packaging.history.view", "inventory.stock.view", "inventory.count.view", "inventory.history.view", "purchases.view", "purchases.financial.view", "sales.receipt.reprint", "customers.view", "customers.contact.view", "customers.financial.view", "cash.summary.view", "cash.balances.view", "reports.operational.view", "reports.financial.view", "reports.employee.view", "reports.export.standard", "reports.migration.view", "legacy.staging.view", "legacy.rejects.review")
         };

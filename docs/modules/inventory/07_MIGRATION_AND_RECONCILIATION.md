@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | PROPOSED — READY FOR OWNER REVIEW WITH CUTOVER BLOCKERS |
+| Status | SAFE FOUNDATION IMPLEMENTED — CUTOVER BLOCKERS REMAIN |
 | Authority | [migration strategy](../../database/migration-and-reconciliation-strategy.md), [Products migration](../products-catalog/06_MIGRATION_AND_RECONCILIATION.md), [legacy discovery](01_LEGACY_DISCOVERY.md) |
 | Import status | No production import authorized or executed |
 | Core rule | Do not double-count a legacy snapshot and replayed historical movements |

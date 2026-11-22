@@ -5,7 +5,7 @@
 | Status | PROPOSED — READY FOR OWNER REVIEW |
 | Owner | Inventory |
 | Evidence | [`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md), [cross-module workflows](../../architecture/CROSS_MODULE_WORKFLOWS.md), [product study](../products-catalog/README.md) |
-| Implementation status | No application workflow is implemented or authorized by this document |
+| Implementation status | No operational posting workflow is authorized; backend evidence-only drafts/counts are implemented under the cross-module contract |
 
 ## Product outcome
 

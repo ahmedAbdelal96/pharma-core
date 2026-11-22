@@ -159,8 +159,12 @@ Each entry:
 | `inventory.transfer.create` | تحويل بين المخازن | Create inter-store stock transfer (Phase 2) | HIGH |
 | `inventory.history.view` | عرض تاريخ المخزون | View stock movement history for a product or batch | MEDIUM |
 | `inventory.reconcile` | مراجعة وتسوية المخزون | Review and post inventory reconciliation adjustments | HIGH |
+| `inventory.stores.view` | عرض المخازن | View store-location evidence and lifecycle state | LOW |
+| `inventory.stores.manage` | إدارة المخازن | Create and manage store-location drafts | MEDIUM |
+| `inventory.opening.prepare` | تجهيز رصيد البداية | Prepare an opening-baseline draft without posting stock | HIGH |
+| `inventory.opening.approve` | اعتماد رصيد البداية | Request opening-baseline approval; unresolved policy gates still block activation | CRITICAL |
 
-**Module total: 7**
+**Module total: 11**
 
 ---
 
@@ -274,13 +278,13 @@ Each entry:
 | Cash & Financial | 9 |
 | Reports | 6 |
 | Legacy Import | 5 |
-| **TOTAL** | **84** |
+| **TOTAL** | **88** |
 
 ### 5.1 Reconciliation result — 2026-11-18
 
-The canonical table contains **84 rows and 84 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted 22 legitimate reviewed compact module-level codes. Packaging history uses an explicit four-segment permission code. There are no duplicate canonical rows.
+The canonical table contains **88 rows and 88 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted 22 legitimate reviewed compact module-level codes. Packaging history uses an explicit four-segment permission code. Inventory foundation adds separate store and opening-baseline permissions. There are no duplicate canonical rows.
 
-The derived module totals are: Platform 1, Settings 6, Identity 12, Employees 6, Products 11, Inventory 7, Purchases 6, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 7.
+The derived module totals are: Platform 1, Settings 6, Identity 12, Employees 6, Products 11, Inventory 11, Purchases 6, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 7.
 
 Catalog membership is not role approval. The role documents currently reference 54 unique catalog capabilities across 90 table assignment rows (43 unique three-segment capabilities across 74 three-segment rows, plus 11 compact capabilities across 16 compact rows). The remaining catalog capabilities remain proposed, deferred, direct-only, or owner-gated according to their descriptions and the role review. `legacy.cutover.authorize` is cataloged but never included in a built-in role. No permission is created for an alias merely because it appears in a historical document.
 

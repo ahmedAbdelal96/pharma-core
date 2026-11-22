@@ -148,6 +148,17 @@ The implemented ProductsCatalog operational slice owns product identity, Arabic/
 - Packaging approval is version-scoped: draft creation does not change the approved reader result; approval uses the selected draft's `xmin`, serializable PostgreSQL transaction, unique approved-version constraint, and maps serialization/unique conflicts to `409`.
 - The legacy packaging validation report is not a SQL Server execution receipt. Until `docs/database/PHARMACORE_LEGACY_UNIT_VALIDATION_READONLY.sql` runs on an isolated read-only LocalDB restore, legacy conversion remains `UNKNOWN`/`INFERRED` evidence and automatic conversion is blocked.
 
+## Reusable Inventory Core contracts
+
+The implemented Inventory foundation owns `store_locations`, `stock_identities`, `stock_balances`, `stock_movements`, `opening_stock_baselines`, `stock_count_sessions`, `stock_count_lines`, and `legacy_stock_snapshots`. It preserves `(source_system, source_table, source_id)` and raw legacy quantities; `counter_id` is opaque evidence and is never silently promoted to a batch. Inventory consumes `IProductsCatalogReader` and `IProductPackagingReader` only, never ProductsCatalog private entities or a duplicate converter.
+
+- The factor invariant remains `units_per_reference_unit = units at this level per one level-1 unit`; any future Inventory conversion must use the shared exact converter and `quantity × toFactor ÷ fromFactor`. Examples: 1 box→3 strips, 1 box→30 tablets, 1 strip→10 tablets, 10 tablets→1 strip, 1 strip→1/3 box, and 1 tablet→1/30 box.
+- API decimal quantities are invariant strings at the boundary. Parse with explicit invariant decimal rules, persist PostgreSQL `numeric(38,18)` only where an approved operational scale exists, preserve raw text for evidence, and never silently round or turn an exact rational into a binary floating-point approximation.
+- A position without an approved baseline is `quantity=null`, not zero. `StockBalance` is derived from one approved opening baseline plus posted movements; no opening approval, count approval, transfer, adjustment, sale, or purchase may mutate stock while INV-D03, D04, D06, D07, D08, D09, D11, or D12 is unresolved.
+- Draft store/identity/baseline/count workflows must be explicit and auditable. Opening baseline retries are idempotent; immutable movement keys are unique; approvals use provider `xmin` concurrency and return `409` on stale state. Business policy gates return `422` with `decisionCodes` and leave the database unchanged.
+- Inventory, Sales, and Purchases must use the shared converter and public packaging snapshot. A movement must preserve the approved packaging definition/version and conversion outcome; never implement a second quantity conversion in a module or mutate Inventory during product/packaging edits.
+- Every Inventory backend change requires real PostgreSQL tests for source preservation, exact decimal strings, idempotency, authorization/direct deny, concurrency, migration shape, no physical `xmin`, and no unauthorized stock changes. Legacy import remains blocked until the dated isolated read-only restore and reconciliation evidence are available.
+
 ## Relevant references
 
 - `references/architecture.md`: module ownership and layer decisions.

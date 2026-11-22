@@ -24,6 +24,7 @@ public sealed class GlobalExceptionHandler(
             ApplicationForbiddenException => StatusCodes.Status403Forbidden,
             ApplicationNotFoundException => StatusCodes.Status404NotFound,
             ApplicationConflictException => StatusCodes.Status409Conflict,
+            ApplicationBlockedException => StatusCodes.Status422UnprocessableEntity,
             ApplicationDataIntegrityException => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status500InternalServerError
         };
@@ -34,6 +35,7 @@ public sealed class GlobalExceptionHandler(
             ApplicationForbiddenException => "Access denied",
             ApplicationNotFoundException => "Resource not found",
             ApplicationConflictException => "Conflict",
+            ApplicationBlockedException => "Operation blocked by an unresolved business decision",
             ApplicationDataIntegrityException => "Service temporarily unavailable",
             _ => "An unexpected error occurred"
         };
@@ -58,6 +60,7 @@ public sealed class GlobalExceptionHandler(
                 StatusCodes.Status403Forbidden => exception.Message,
                 StatusCodes.Status404NotFound => exception.Message,
                 StatusCodes.Status409Conflict => exception.Message,
+                StatusCodes.Status422UnprocessableEntity => exception.Message,
                 StatusCodes.Status503ServiceUnavailable => "The platform status is temporarily unavailable.",
                 _ => "The request could not be completed."
             },
@@ -68,6 +71,11 @@ public sealed class GlobalExceptionHandler(
         if (exception is ApplicationValidationException validationException)
         {
             problem.Extensions["errors"] = validationException.Errors;
+        }
+
+        if (exception is ApplicationBlockedException blockedException)
+        {
+            problem.Extensions["decisionCodes"] = blockedException.DecisionCodes;
         }
 
         httpContext.Response.StatusCode = statusCode;
