@@ -42,6 +42,8 @@ The model does not create a universal transaction engine, a second product catal
 
 ## Quantity and balance invariants
 
+Every quantity remains distinguishable across these layers: (1) the raw legacy quantity exactly as sourced, such as `0.333`; (2) the source unit and source tuple; (3) the approved product-specific packaging snapshot/version, when one exists; (4) the exact mathematical rational implied by that snapshot; (5) the authoritative target quantity stored under an approved operational scale; (6) any display/reference-unit decomposition; and (7) the reconciliation difference. A display conversion is never permission to rewrite raw source or silently round authoritative quantity.
+
 1. Every posted delta has an explicit unit and approved conversion status.
 2. The authoritative quantity uses PostgreSQL `decimal` with explicit scale/rounding approved by pharmacy and architecture owners; legacy `float` is never copied as authoritative numeric truth.
 3. A balance is derived from posted movements plus one approved opening baseline, never from both a baseline and replayed duplicate history.

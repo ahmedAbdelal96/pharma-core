@@ -12,6 +12,8 @@
 
 The proposed workflows support الرصيد, النواقص, الجرد, التحويل, المرتجعات, and الصلاحية without claiming that the legacy system behaved the same way. The design intentionally avoids automatic FEFO, expiry blocking, negative stock, or unit conversion until owner decisions exist.
 
+Owner behavioral evidence confirms the expected reference-unit presentation concept. That evidence supports a display/reference decomposition only; it does not approve raw-quantity rewriting, rounding, operational conversion, or stock posting.
+
 ### Inventory architecture
 
 Inventory is the single future writer of stock quantities. A balance projection plus immutable movements is coherent for new operations, while legacy `Product_Amount` is treated as snapshot evidence until proven otherwise. No universal transaction engine or second product stock table is introduced.

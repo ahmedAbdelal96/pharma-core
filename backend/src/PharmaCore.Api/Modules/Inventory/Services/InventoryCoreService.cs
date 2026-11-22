@@ -18,6 +18,7 @@ namespace PharmaCore.Api.Modules.Inventory.Services;
 public sealed class InventoryCoreService(
     PharmaCoreDbContext dbContext,
     IProductsCatalogReader productsReader,
+    IProductPackagingReader packagingReader,
     ICurrentUserContext currentUser,
     IAuditService auditService,
     IClock clock) : IInventoryCoreService
@@ -99,6 +100,13 @@ public sealed class InventoryCoreService(
         var store = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
         var unit = await dbContext.UnitDefinitions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.UnitDefinitionId, cancellationToken) ?? throw new ApplicationNotFoundException("وحدة المخزون غير موجودة.");
         if (unit.Lifecycle != UnitDefinitionLifecycle.Active) throw Validation("unitDefinitionId", "لا يمكن استخدام وحدة موقوفة في هوية مخزون.");
+        var requestedProvenance = Clean(request.Provenance)?.ToUpperInvariant() ?? "MODERN";
+        if (requestedProvenance is not ("MODERN" or "LEGACY")) throw Validation("provenance", "مصدر هوية المخزون يجب أن يكون MODERN أو LEGACY.");
+        var approvedPackaging = await packagingReader.GetApprovedSnapshotAsync(request.CatalogProductId, cancellationToken);
+        if (requestedProvenance == "MODERN" && (approvedPackaging is null || approvedPackaging.Levels.All(level => level.Unit.Id != request.UnitDefinitionId)))
+            throw Validation("unitDefinitionId", "وحدة هوية المخزون يجب أن تكون ضمن تعريف العبوة المعتمد للصنف.");
+        if (requestedProvenance == "LEGACY" && (string.IsNullOrWhiteSpace(request.LegacySourceSystem) || string.IsNullOrWhiteSpace(request.LegacySourceTable) || string.IsNullOrWhiteSpace(request.LegacySourceId)))
+            throw Validation("legacySource", "هوية Legacy تحتاج النظام والجدول ومعرّف المصدر معًا.");
         var batchReference = Clean(request.BatchReference);
         if (request.BatchIdentityStatus == BatchIdentityStatus.Verified && batchReference is null) throw Validation("batchReference", "هوية التشغيلة المعتمدة تحتاج رقم تشغيلة.");
         if (request.BatchIdentityStatus != BatchIdentityStatus.Verified && batchReference is not null) throw Validation("batchReference", "لا يمكن حفظ رقم تشغيلة قبل إثبات حالة التشغيلة.");
@@ -109,7 +117,7 @@ public sealed class InventoryCoreService(
         {
             Id = Guid.NewGuid(), CatalogProductId = request.CatalogProductId, StoreLocationId = request.StoreLocationId, UnitDefinitionId = request.UnitDefinitionId,
             ExpiryDate = request.ExpiryDate, BatchIdentityStatus = request.BatchIdentityStatus, BatchReference = batchReference, LegacyCounterId = request.LegacyCounterId,
-            StockIdentityKey = key, Provenance = "MODERN", LegacySourceSystem = Clean(request.LegacySourceSystem), LegacySourceTable = Clean(request.LegacySourceTable), LegacySourceId = Clean(request.LegacySourceId),
+            StockIdentityKey = key, Provenance = requestedProvenance == "LEGACY" ? "LEGACY_EVIDENCE" : "MODERN", LegacySourceSystem = Clean(request.LegacySourceSystem), LegacySourceTable = Clean(request.LegacySourceTable), LegacySourceId = Clean(request.LegacySourceId),
             CreatedByUserId = currentUser.UserId, UpdatedByUserId = currentUser.UserId, CreatedAtUtc = now, UpdatedAtUtc = now, StoreLocation = store
         };
         dbContext.StockIdentities.Add(identity);
@@ -135,12 +143,15 @@ public sealed class InventoryCoreService(
     {
         Require("inventory.opening.prepare");
         var identity = await dbContext.StockIdentities.SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
-        if (await dbContext.OpeningStockBaselines.SingleOrDefaultAsync(item => item.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken) is { } existing)
+        var rawQuantityText = Clean(request.RawQuantityText) ?? throw Validation("rawQuantityText", "الكمية مطلوبة كنص عشري.");
+        var mappingVersion = Clean(request.MappingVersion) ?? throw Validation("mappingVersion", "إصدار التعيين مطلوب.");
+        var idempotencyKey = Clean(request.IdempotencyKey) ?? throw Validation("idempotencyKey", "مفتاح إعادة المحاولة مطلوب.");
+        if (await dbContext.OpeningStockBaselines.AsNoTracking().SingleOrDefaultAsync(item => item.IdempotencyKey == idempotencyKey, cancellationToken) is { } existing)
         {
-            if (existing.StockIdentityId == request.StockIdentityId && existing.RawQuantityText == request.RawQuantityText.Trim()) return MapBaseline(existing);
-            throw new ApplicationConflictException("مفتاح إعادة المحاولة مستخدم ببيانات مختلفة.");
+            if (MatchesOpeningRequest(existing, request, rawQuantityText, mappingVersion, idempotencyKey)) return MapBaseline(existing);
+            throw new ApplicationConflictException("مفتاح إعادة المحاولة مستخدم بطلب مختلف.");
         }
-        if (!TryParseDecimal(request.RawQuantityText, out var quantity)) throw Validation("rawQuantityText", "الكمية يجب أن تكون رقمًا عشريًا نصيًا صحيحًا بدون فقد دقة.");
+        if (!TryParseDecimal(rawQuantityText, out var quantity)) throw Validation("rawQuantityText", "الكمية يجب أن تكون رقمًا عشريًا نصيًا صحيحًا بدون فقد دقة.");
         var unitId = request.UnitDefinitionId;
         if (unitId != identity.UnitDefinitionId) throw Validation("unitDefinitionId", "وحدة الرصيد لا تطابق وحدة هوية المخزون.");
         if (request.SourceType == OpeningSourceType.LegacySnapshot && (string.IsNullOrWhiteSpace(request.SourceSystem) || string.IsNullOrWhiteSpace(request.SourceTable) || string.IsNullOrWhiteSpace(request.SourceRecordId)))
@@ -149,13 +160,21 @@ public sealed class InventoryCoreService(
         var baseline = new OpeningStockBaseline
         {
             Id = Guid.NewGuid(), StockIdentityId = identity.Id, UnitDefinitionId = unitId, SourceType = request.SourceType, Status = OpeningBaselineStatus.Draft,
-            ReconciliationStatus = ReconciliationStatus.Pending, RawQuantityText = request.RawQuantityText.Trim(), NormalizedQuantity = quantity,
+            ReconciliationStatus = ReconciliationStatus.Pending, RawQuantityText = rawQuantityText, NormalizedQuantity = quantity,
             SourceSystem = Clean(request.SourceSystem), SourceTable = Clean(request.SourceTable), SourceRecordId = Clean(request.SourceRecordId), SourceSnapshotReference = Clean(request.SourceSnapshotReference), SourceSnapshotAtUtc = request.SourceSnapshotAtUtc,
-            MappingVersion = request.MappingVersion.Trim(), IdempotencyKey = request.IdempotencyKey.Trim(), DecisionCodes = string.Join(',', OpeningDecisionCodes), Reason = Clean(request.Reason), CreatedByUserId = currentUser.UserId, CreatedAtUtc = now, UpdatedAtUtc = now
+            MappingVersion = mappingVersion, IdempotencyKey = idempotencyKey, DecisionCodes = string.Join(',', OpeningDecisionCodes), Reason = Clean(request.Reason), CreatedByUserId = currentUser.UserId, CreatedAtUtc = now, UpdatedAtUtc = now
         };
         dbContext.OpeningStockBaselines.Add(baseline);
         auditService.Record(new AuditEventData("INVENTORY_OPENING_BASELINE_DRAFT_CREATED", "inventory", "opening_baseline_create", "SUCCESS", ResourceType: "opening_stock_baseline", ResourceId: baseline.Id.ToString(), Reason: baseline.Reason, SourceReference: baseline.SourceSnapshotReference, After: Evidence(("stockIdentityId", baseline.StockIdentityId), ("rawQuantityText", baseline.RawQuantityText), ("sourceType", baseline.SourceType.ToString()), ("mappingVersion", baseline.MappingVersion), ("status", baseline.Status.ToString()), ("decisionCodes", OpeningDecisionCodes))));
-        await SaveAsync(cancellationToken);
+        try
+        {
+            await SaveAsync(cancellationToken);
+        }
+        catch (ApplicationConflictException)
+        {
+            DiscardPendingInsertState();
+            throw new ApplicationConflictException("تم حفظ طلب مطابق بالتزامن؛ أعد قراءة رصيد البداية باستخدام مفتاح إعادة المحاولة.");
+        }
         return MapBaseline(baseline);
     }
 
@@ -191,6 +210,26 @@ public sealed class InventoryCoreService(
         if (string.IsNullOrWhiteSpace(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceDocumentId) || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("source", "مصدر الحركة ومفتاح إعادة المحاولة مطلوبان.");
         _ = await dbContext.StockIdentities.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
         throw new ApplicationBlockedException("ترحيل حركة المخزون محجوب حتى اعتماد سياسة الكمية والوحدة والـbatch/expiry ونطاق المخزن والـcutover.", PostingDecisionCodes);
+    }
+
+    public async Task<PagedResult<StockCountSessionResponse>> QueryCountSessionsAsync(QueryStockCountSessionsRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.count.view");
+        var page = request.ToPageRequest();
+        var query = dbContext.StockCountSessions.AsNoTracking().Include(item => item.Lines).AsQueryable();
+        if (request.StoreLocationId.HasValue) query = query.Where(item => item.StoreLocationId == request.StoreLocationId.Value);
+        if (request.Status.HasValue) query = query.Where(item => item.Status == request.Status.Value);
+        var total = await query.CountAsync(cancellationToken);
+        var sessions = await query.OrderByDescending(item => item.CreatedAtUtc).ThenByDescending(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<StockCountSessionResponse>(sessions.Select(MapCount).ToList(), page.Page, page.PageSize, total);
+    }
+
+    public async Task<StockCountSessionResponse> GetCountSessionAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.count.view");
+        var session = await dbContext.StockCountSessions.AsNoTracking().Include(item => item.Lines).SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("جلسة الجرد غير موجودة.");
+        return MapCount(session);
     }
 
     public async Task<StockCountSessionResponse> CreateCountSessionAsync(CreateStockCountSessionRequest request, CancellationToken cancellationToken = default)
@@ -254,11 +293,15 @@ public sealed class InventoryCoreService(
 
     private StockIdentityResponse MapIdentity(StockIdentity item)
     {
-        var status = item.Balance?.Status ?? (item.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
+        var status = item.Provenance == "LEGACY_EVIDENCE"
+            ? InventoryStockStatus.UnresolvedUnit
+            : item.Balance?.Status ?? (item.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
         return new StockIdentityResponse(item.Id, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, item.ExpiryDate, item.BatchIdentityStatus, item.BatchReference, item.LegacyCounterId, item.Provenance, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, status, item.Balance is null ? null : FormatDecimal(item.Balance.Quantity), item.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", item.Balance?.AsOfUtc, GetConcurrencyToken(item));
     }
 
-    private OpeningBaselineResponse MapBaseline(OpeningStockBaseline item) => new(item.Id, item.StockIdentityId, item.UnitDefinitionId, item.SourceType, item.Status, item.ReconciliationStatus, item.RawQuantityText, item.NormalizedQuantity.HasValue ? FormatDecimal(item.NormalizedQuantity.Value) : null, item.SourceSystem, item.SourceTable, item.SourceRecordId, item.SourceSnapshotReference, item.SourceSnapshotAtUtc, item.MappingVersion, item.IdempotencyKey, SplitCodes(item.DecisionCodes), item.Reason, item.CreatedAtUtc, item.UpdatedAtUtc, item.ApprovedAtUtc, GetConcurrencyToken(item));
+    private OpeningBaselineResponse MapBaseline(OpeningStockBaseline item) => MapBaselineResponse(item, GetConcurrencyToken(item));
+
+    private static OpeningBaselineResponse MapBaselineResponse(OpeningStockBaseline item, uint concurrencyToken) => new(item.Id, item.StockIdentityId, item.UnitDefinitionId, item.SourceType, item.Status, item.ReconciliationStatus, item.RawQuantityText, item.NormalizedQuantity.HasValue ? FormatDecimal(item.NormalizedQuantity.Value) : null, item.SourceSystem, item.SourceTable, item.SourceRecordId, item.SourceSnapshotReference, item.SourceSnapshotAtUtc, item.MappingVersion, item.IdempotencyKey, SplitCodes(item.DecisionCodes), item.Reason, item.CreatedAtUtc, item.UpdatedAtUtc, item.ApprovedAtUtc, concurrencyToken);
 
     private static StockMovementResponse MapMovement(StockMovement item) => new(item.Id, item.StockIdentityId, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, FormatDecimal(item.Quantity), item.MovementType, item.State, item.SourceModule, item.SourceDocumentId, item.SourceLineId, item.PostingVersion, item.IdempotencyKey, item.Reason, item.CorrelationId, item.EffectiveAtUtc, item.CreatedAtUtc, item.PostedAtUtc);
 
@@ -276,6 +319,11 @@ public sealed class InventoryCoreService(
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException postgres && postgres.SqlState == PostgresErrorCodes.UniqueViolation) { throw new ApplicationConflictException("يوجد سجل مخزون مطابق بالفعل أو مفتاح إعادة المحاولة مستخدم."); }
     }
 
+    private void DiscardPendingInsertState()
+    {
+        dbContext.ChangeTracker.Clear();
+    }
+
     private static ApplicationValidationException Validation(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -287,6 +335,20 @@ public sealed class InventoryCoreService(
         => decimal.TryParse(text?.Trim(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value);
 
     private static string FormatDecimal(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
+
+    private static bool MatchesOpeningRequest(OpeningStockBaseline existing, CreateOpeningBaselineRequest request, string rawQuantityText, string mappingVersion, string idempotencyKey)
+        => existing.IdempotencyKey == idempotencyKey
+            && existing.StockIdentityId == request.StockIdentityId
+            && existing.UnitDefinitionId == request.UnitDefinitionId
+            && existing.SourceType == request.SourceType
+            && existing.RawQuantityText == rawQuantityText
+            && existing.MappingVersion == mappingVersion
+            && existing.SourceSystem == Clean(request.SourceSystem)
+            && existing.SourceTable == Clean(request.SourceTable)
+            && existing.SourceRecordId == Clean(request.SourceRecordId)
+            && existing.SourceSnapshotReference == Clean(request.SourceSnapshotReference)
+            && existing.SourceSnapshotAtUtc == request.SourceSnapshotAtUtc
+            && existing.Reason == Clean(request.Reason);
 
     private static IReadOnlyList<string> SplitCodes(string? value) => string.IsNullOrWhiteSpace(value) ? [] : value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 

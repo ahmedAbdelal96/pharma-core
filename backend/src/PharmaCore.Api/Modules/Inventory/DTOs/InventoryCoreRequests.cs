@@ -60,6 +60,9 @@ public sealed class CreateStockIdentityRequest
     [Required]
     public Guid UnitDefinitionId { get; set; }
 
+    [StringLength(30)]
+    public string Provenance { get; set; } = "MODERN";
+
     public DateOnly? ExpiryDate { get; set; }
     public BatchIdentityStatus BatchIdentityStatus { get; set; } = BatchIdentityStatus.NotSupplied;
 
@@ -168,6 +171,16 @@ public sealed class QueryStockMovementsRequest
     public StockMovementState? State { get; set; }
     public DateTimeOffset? FromUtc { get; set; }
     public DateTimeOffset? ToUtc { get; set; }
+
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed class QueryStockCountSessionsRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+    public Guid? StoreLocationId { get; set; }
+    public StockCountSessionStatus? Status { get; set; }
 
     public PageRequest ToPageRequest() => new(Page, PageSize);
 }

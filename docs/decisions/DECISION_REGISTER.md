@@ -8,6 +8,10 @@
 | Evidence | Linked per row; raw source evidence remains in the database documents |
 | Last reviewed | 2026-11-18 |
 
+## 2026-11-22 evidence note
+
+Owner behavioral evidence supports the interpretation that reference-unit presentation is a valid workflow concept. It does not close D-015 (unit/packaging conversion), D-016 (legacy snapshot/source of truth), or D-029 (sale-unit/fraction policy): guarded SQL validation, raw-source preservation, operational scale/rounding, and posting authorization remain open.
+
 | ID | Subject | Affected domains | Options | Recommendation | Evidence | Risks | Status | Approval authority | Related documents |
 |---|---|---|---|---|---|---|---|---|---|
 | D-001 | PostgreSQL runtime source of truth with legacy compatibility | All | Disconnected rebuild / reconciled replacement | Reconciled replacement; preserve source IDs/history and explicit rejects | Architecture contract; migration strategy | Silent loss or divergent totals | APPROVED technical baseline | Architecture contract | [`../architecture/PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md`](../architecture/PHARMACY_PLATFORM_ARCHITECTURE_AND_STRUCTURE.md), [`../database/migration-and-reconciliation-strategy.md`](../database/migration-and-reconciliation-strategy.md) |

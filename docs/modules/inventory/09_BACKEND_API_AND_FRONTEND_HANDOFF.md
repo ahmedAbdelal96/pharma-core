@@ -10,6 +10,9 @@ This is the authoritative handoff for the current backend contract. The frontend
 - `legacy_stock_snapshots` preserves raw source identity and raw quantity without replaying it as a movement.
 - ProductsCatalog remains the owner of product identity, unit definitions, and approved packaging. Inventory uses the public readers and never duplicates conversion logic.
 - Quantity input and output fields are invariant decimal strings (`rawQuantityText`, `normalizedQuantity`, `quantityText`, `countedQuantityText`). PostgreSQL uses explicit `numeric(38,18)` for normalized operational values. No endpoint silently rounds.
+- A modern `stock_identity` is accepted only when its unit exists in the product's approved packaging snapshot. A legacy evidence identity preserves the complete source tuple and remains unresolved, never operational stock.
+- Opening-baseline idempotency is keyed by `idempotencyKey`; an identical committed request is repeatable, while a changed canonical payload is a `409`. A concurrent insert is also a safe conflict, never a second baseline or a `500`.
+- The read model never sums positions across units, batches, expiries, or stores. Multiple positions require explicit scope and are returned as unresolved rather than as a fabricated total.
 - `counter_id` is stored as opaque `legacyCounterId`; it is not treated as a batch number.
 - PostgreSQL provider `xmin` is a model-only concurrency token. The Inventory migration creates no physical `xmin` columns.
 
@@ -29,6 +32,8 @@ This is the authoritative handoff for the current backend contract. The frontend
 | POST | `/api/inventory/movements` | `inventory.stock.adjust` | Returns `422`; creates no movement or balance |
 | POST | `/api/inventory/count-sessions` | `inventory.count.perform` | Creates a count draft |
 | POST | `/api/inventory/count-sessions/{id}/lines` | `inventory.count.perform` | Records exact count evidence; does not post |
+| GET | `/api/inventory/count-sessions` | `inventory.count.view` | Paged count sessions, optionally filtered by store/status |
+| GET | `/api/inventory/count-sessions/{id}` | `inventory.count.view` | Retrieves the session with all count lines |
 | POST | `/api/inventory/count-sessions/{id}/approve` | `inventory.reconcile` | Returns `422`; does not post a variance |
 | GET | `/api/inventory/reconciliation` | `inventory.reconcile` | Reports pending evidence and decision gates |
 
@@ -42,6 +47,26 @@ All mutation routes require the existing trusted Origin/Referer boundary and ser
 - `409` means stale concurrency/idempotency conflict. Reload the selected record and preserve the user’s unsaved input for review.
 - `403` means the current session is not authorized. Do not hide the reason by rendering an empty result.
 - Lists use the existing `PagedResult<T>` shape and bounded page/pageSize values. Mixed Arabic labels, codes, dates, and quantities must retain the existing RTL/Bidi presentation rules when frontend work is added.
+- `GET /api/inventory/stock?storeLocationId=...` reads only positions in the selected store and returns `storeScopeStatus: FILTERED_STORE`; no position in that store is not a zero balance.
+
+## Evidence examples
+
+```json
+POST /api/inventory/opening-balances
+{
+  "stockIdentityId": "...",
+  "unitDefinitionId": "...",
+  "sourceType": "ManualModern",
+  "rawQuantityText": "0.333",
+  "mappingVersion": "inventory-mapping-v1",
+  "idempotencyKey": "cutover-2026-11-22-product-store-unit",
+  "reason": "لقطة أساس محفوظة للمراجعة"
+}
+```
+
+The response preserves both `rawQuantityText: "0.333"` and `normalizedQuantity: "0.333"`; it is still a `Draft` and cannot change stock. A repeated identical request returns the same committed record. A changed quantity, source, mapping version, or reason with the same key returns `409`.
+
+`GET /api/inventory/count-sessions/{id}` returns the session and each line's `countedQuantityText`, `countedQuantity`, `expectedQuantity`, and `varianceQuantity` as strings where present. Count retrieval is evidence only; approval remains blocked by the open policy gates.
 
 ## Decision gates
 

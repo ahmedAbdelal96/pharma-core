@@ -75,6 +75,16 @@ public sealed class InventoryCoreController(IInventoryCoreService service) : Con
     public async Task<ActionResult<StockMovementResponse>> PostMovement(PostStockMovementRequest request, CancellationToken cancellationToken)
         => Ok(await service.PostMovementAsync(request, cancellationToken));
 
+    [HttpGet("count-sessions")]
+    [RequirePermission("inventory.count.view")]
+    public async Task<ActionResult<PagedResult<StockCountSessionResponse>>> QueryCountSessions([FromQuery] QueryStockCountSessionsRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryCountSessionsAsync(request, cancellationToken));
+
+    [HttpGet("count-sessions/{sessionId:guid}")]
+    [RequirePermission("inventory.count.view")]
+    public async Task<ActionResult<StockCountSessionResponse>> GetCountSession(Guid sessionId, CancellationToken cancellationToken)
+        => Ok(await service.GetCountSessionAsync(sessionId, cancellationToken));
+
     [HttpPost("count-sessions")]
     [RequirePermission("inventory.count.perform")]
     public async Task<ActionResult<StockCountSessionResponse>> CreateCountSession(CreateStockCountSessionRequest request, CancellationToken cancellationToken)

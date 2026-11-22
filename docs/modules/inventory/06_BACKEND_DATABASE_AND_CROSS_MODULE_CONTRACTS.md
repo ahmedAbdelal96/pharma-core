@@ -6,9 +6,9 @@
 | Architecture | Single ASP.NET Core modular monolith, one DbContext, PostgreSQL source of truth, typed in-process contracts |
 | Implementation status | Read-only stock/status API plus Inventory foundation entities, migration, draft/count workflows, audit evidence, idempotency, and explicit 422 decision gates implemented; balance-changing writes remain blocked |
 
-## Candidate target design
+## Implemented foundation and gated target design
 
-The delivered Inventory slice uses the public ProductsCatalog reader contract for paginated product identity and approved packaging snapshots. Foundation entities and evidence-only workflows are implemented; balance-changing behavior remains blocked until the owner decisions are closed.
+The delivered Inventory slice uses the public ProductsCatalog reader contract for paginated product identity and approved packaging snapshots. Store/identity/baseline/count entities, the PostgreSQL migration, the store-aware read model, and evidence-only workflows are implemented; balance-changing behavior remains blocked until the owner decisions are closed.
 
 | Concept | Ownership and candidate data | Constraints/notes |
 |---|---|---|
@@ -40,7 +40,7 @@ Use a new PostgreSQL application identity plus `(source_system, source_table, so
 
 Inventory may call public in-process readers to resolve product identity and retrieve the immutable approved-packaging snapshot. ProductsCatalog does not write stock, balance, batch, or expiry. An unresolved product/unit returns an explicit validation result, not a default. Packaging conversion is exact and remains a reference calculation; it is not a stock posting operation.
 
-The current implementation uses `IProductPackagingReader.GetApprovedSnapshotAsync` and exposes `approvedPackaging` only on stock detail. It never copies ProductsCatalog packaging entities, never reimplements conversion, and keeps `stockStatus=NOT_ESTABLISHED`, `quantity=null`, and `evidenceSource=NO_APPROVED_OPENING_BALANCE` until Inventory's own source evidence is approved. Draft creation or packaging approval cannot mutate inventory quantities; operational consumers read the approved snapshot only.
+The current implementation uses `IProductPackagingReader.GetApprovedSnapshotAsync` and exposes `approvedPackaging` on stock detail. It never copies ProductsCatalog packaging entities, never reimplements conversion, and keeps `stockStatus=NOT_ESTABLISHED`, `quantity=null`, and `evidenceSource=NO_APPROVED_OPENING_BALANCE` until Inventory's own source evidence is approved. Draft creation or packaging approval cannot mutate inventory quantities; operational consumers read the approved snapshot only. Stock list reads come from Inventory positions/balances and never aggregate mixed scope implicitly.
 
 The Inventory foundation uses `IProductsCatalogReader` for product identity and active `UnitDefinition` rows for stock identity creation. It stores source tuples and opaque legacy `counter_id` evidence, but never promotes `counter_id` to a batch. It does not duplicate packaging conversion. Any future posting must receive the approved packaging snapshot and preserve its version/conversion outcome in the movement record.
 

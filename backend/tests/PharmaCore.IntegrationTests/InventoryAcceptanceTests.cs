@@ -66,6 +66,7 @@ public sealed class InventoryAcceptanceTests
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة أساس مخزون" });
         Assert.Equal(HttpStatusCode.Created, unitResponse.StatusCode);
         var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
 
         var storeResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = "MAIN-INV", nameAr = "المخزن الرئيسي", legacySourceSystem = "Synthetic", legacySourceTable = "Stores", legacySourceId = "S-1", legacyActiveRaw = "1" });
         Assert.Equal(HttpStatusCode.Created, storeResponse.StatusCode);
@@ -110,6 +111,13 @@ public sealed class InventoryAcceptanceTests
         var countWithLine = await lineResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("1.250000000000000001", countWithLine.GetProperty("lines")[0].GetProperty("countedQuantity").GetString());
 
+        var sessions = await client.GetFromJsonAsync<JsonElement>("/api/inventory/count-sessions?page=1&pageSize=25");
+        Assert.Equal(1, sessions.GetProperty("totalCount").GetInt32());
+        var sessionFromList = Assert.Single(sessions.GetProperty("items").EnumerateArray());
+        Assert.Equal(countSessionId, sessionFromList.GetProperty("id").GetGuid());
+        var sessionDetail = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/count-sessions/{countSessionId}");
+        Assert.Equal("1.250000000000000001", sessionDetail.GetProperty("lines")[0].GetProperty("countedQuantity").GetString());
+
         var countApproval = await client.PostAsJsonAsync($"/api/inventory/count-sessions/{countSessionId}/approve", new { concurrencyToken = countWithLine.GetProperty("concurrencyToken").GetUInt32(), reason = "محاولة اعتماد قبل القرار" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, countApproval.StatusCode);
 
@@ -122,6 +130,84 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal(0, await db.StockBalances.CountAsync());
         Assert.Equal(1, await db.OpeningStockBaselines.CountAsync(item => item.Status == PharmaCore.Api.Modules.Inventory.Entities.OpeningBaselineStatus.Draft));
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name IN ('store_locations', 'stock_identities', 'stock_balances', 'stock_movements', 'opening_stock_baselines', 'stock_count_sessions') AND column_name = 'xmin'").SingleAsync());
+    }
+
+    [Fact]
+    public async Task Opening_baseline_same_key_with_changed_payload_is_conflict_and_keeps_one_row()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-IDEMP-001", "MAIN-IDEMP-1");
+        var payload = new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, sourceType = "ManualModern", rawQuantityText = "0.333", mappingVersion = "synthetic-v1", idempotencyKey = "opening-idempotency-001", reason = "حمولة أصلية" };
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/inventory/opening-balances", payload)).StatusCode);
+        var changed = new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, sourceType = "LegacySnapshot", rawQuantityText = "0.333", mappingVersion = "synthetic-v2", idempotencyKey = "opening-idempotency-001", reason = "حمولة مختلفة" };
+        var response = await client.PostAsJsonAsync("/api/inventory/opening-balances", changed);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(1, await db.OpeningStockBaselines.CountAsync(item => item.IdempotencyKey == payload.idempotencyKey));
+    }
+
+    [Fact]
+    public async Task Concurrent_identical_opening_baseline_requests_are_idempotent()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-IDEMP-002", "MAIN-IDEMP-2");
+        var payload = new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, sourceType = "ManualModern", rawQuantityText = "12345678901234567890.123456789", mappingVersion = "synthetic-v1", idempotencyKey = "opening-idempotency-002", reason = "طلب متزامن مطابق" };
+        var responses = await Task.WhenAll(
+            client.PostAsJsonAsync("/api/inventory/opening-balances", payload),
+            client.PostAsJsonAsync("/api/inventory/opening-balances", payload));
+        Assert.All(responses, response => Assert.Contains(response.StatusCode, new[] { HttpStatusCode.Created, HttpStatusCode.Conflict }));
+        Assert.Equal(1, responses.Count(response => response.StatusCode == HttpStatusCode.Created));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(1, await db.OpeningStockBaselines.CountAsync(item => item.IdempotencyKey == payload.idempotencyKey));
+    }
+
+    [Fact]
+    public async Task Modern_stock_identity_rejects_unit_outside_approved_product_packaging()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف وحدة غير معتمدة", identifiers = new[] { new { kind = "ProductCode", rawValue = "INV-PACK-001" } } });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var approvedUnitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة معتمدة" });
+        var approvedUnitId = (await approvedUnitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var rejectedUnitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة غير معتمدة" });
+        var rejectedUnitId = (await rejectedUnitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ApproveSingleLevelPackagingAsync(client, productId, approvedUnitId);
+        var storeResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = "MAIN-PACK-1", nameAr = "مخزن العبوة" });
+        var storeId = (await storeResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var response = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = rejectedUnitId, batchIdentityStatus = "NotSupplied" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(0, await db.StockIdentities.CountAsync(item => item.CatalogProductId == productId));
+    }
+
+    [Fact]
+    public async Task Stock_read_uses_store_balance_without_aggregating_positions()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-READ-001", "MAIN-READ-1");
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            db.StockBalances.Add(new PharmaCore.Api.Modules.Inventory.Entities.StockBalance { Id = Guid.NewGuid(), StockIdentityId = identity.IdentityId, Quantity = 0.333m, Status = PharmaCore.Api.Modules.Inventory.Entities.InventoryStockStatus.Available, EvidenceSource = "SYNTHETIC_APPROVED", AsOfUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        var list = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock?search=INV-READ-001&storeLocationId={identity.StoreId}&page=1&pageSize=25");
+        var item = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal("0.333", item.GetProperty("quantity").GetString());
+        Assert.Equal("FILTERED_STORE", item.GetProperty("storeScopeStatus").GetString());
+        Assert.Equal(identity.StoreId, item.GetProperty("storeLocationId").GetGuid());
+        Assert.Equal("SYNTHETIC_APPROVED", item.GetProperty("evidenceSource").GetString());
     }
 
     [Fact]
@@ -156,7 +242,7 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal(PharmaCore.Api.Modules.Inventory.Entities.OpeningBaselineStatus.Draft, await verifyDb.OpeningStockBaselines.Where(item => item.Id == baselineId).Select(item => item.Status).SingleAsync());
     }
 
-    private sealed record InventoryIdentity(Guid IdentityId, Guid UnitId);
+    private sealed record InventoryIdentity(Guid ProductId, Guid IdentityId, Guid UnitId, Guid StoreId);
 
     private static async Task<InventoryIdentity> CreateInventoryIdentityAsync(HttpClient client, string productCode, string storeCode)
     {
@@ -164,10 +250,27 @@ public sealed class InventoryAcceptanceTests
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = $"وحدة {productCode}" });
         var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
         var storeResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = storeCode, nameAr = $"مخزن {storeCode}" });
         var storeId = (await storeResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var identityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" });
-        return new InventoryIdentity((await identityResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(), unitId);
+        return new InventoryIdentity(productId, (await identityResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(), unitId, storeId);
+    }
+
+    private static async Task ApproveSingleLevelPackagingAsync(HttpClient client, Guid productId, Guid unitId)
+    {
+        var draftResponse = await client.PostAsJsonAsync($"/api/products/{productId}/packaging", new
+        {
+            levels = new[] { new { levelOrder = 1, unitDefinitionId = unitId, unitsPerReferenceUnit = "1", sellable = true, purchasable = true } }
+        });
+        Assert.Equal(HttpStatusCode.Created, draftResponse.StatusCode);
+        var draft = await draftResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var approvalResponse = await client.PostAsJsonAsync($"/api/products/{productId}/packaging/{draft.GetProperty("id").GetGuid()}/approve", new
+        {
+            concurrencyToken = draft.GetProperty("concurrencyToken").GetUInt32(),
+            reason = "تعريف وحدة اختبار المخزون"
+        });
+        Assert.Equal(HttpStatusCode.OK, approvalResponse.StatusCode);
     }
 
     private static async Task<PharmaCoreWebApplicationFactory> CreateFactoryWithOwnerAsync()

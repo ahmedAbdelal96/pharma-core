@@ -46,6 +46,21 @@ Reconcile per store/product/approved unit and, only when approved, expiry/batch 
 
 ## Source mapping
 
+### Preservation matrix for the current evidence set
+
+| Source | Preserve in target evidence | Classification and decision |
+|---|---|---|
+| `Product_Amount` | `LegacyStockSnapshot` with source system/table/key, legacy store/product/counter, raw quantity/unit/expiry, mapping version, and reconciliation result; create an `OpeningStockBaseline` only after approval | Report extraction `VERIFIED`; current snapshot semantics and unit mapping `INFERRED`; guarded SQL `NOT RUN` |
+| `Product_amount_Change` | Immutable source history with operation/type, raw old/new values, source key, actor/time, and reconciliation status; never replay automatically | Shape/count `VERIFIED`; complete movement meaning `UNKNOWN` |
+| `Product_amount_update` | Correction evidence with raw old/new values, unit-like fields, actor/time, and parent/source references | Shape/count `VERIFIED`; business meaning `UNKNOWN` |
+| `Product_amount_reg_update` | Registration/update evidence including `paru_id`, parent references, raw unit/quantity values, and mapping status | Shape/count `VERIFIED`; parent/operation meaning `UNKNOWN` |
+| `Start_stock_header/details` | Preserve source definitions and zero-row result; no invented opening rows | Zero-row structure `VERIFIED`; operational semantics `UNKNOWN` |
+| `Store_convert_header/details` | Preserve source definitions and zero-row result; no invented transfer | Zero-row structure `VERIFIED`; transfer semantics `UNKNOWN` |
+| `Shortcoming` | Preserve raw product/vendor keys, quantities, dates, actor/source, and unresolved classification; never guess product/vendor | Row shape/count `VERIFIED`; candidate orphan mappings remain `UNKNOWN` |
+| `Sales_details`, `Back_Sales_details`, `Purchase_details`, `Back_purchase_details` | Preserve source identity and historical unit/factor/expiry snapshots; no stock effect until the owning module and import gate are approved | Product joins `VERIFIED`; effect, unit, return, and batch completeness `UNKNOWN` |
+
+The validation SQL was not executed because the isolated SQL Server tooling/restore was unavailable. This matrix is a preservation plan, not an import authorization.
+
 | Legacy source | Target treatment | Decision status |
 |---|---|---|
 | `Product_Amount` | `LegacyStockSnapshot` then one approved opening baseline or preserved-only | Snapshot candidate VERIFIED; current semantics and duplicate profiles pending |
