@@ -1,17 +1,8 @@
 import { expect, test } from '@playwright/test'
+import { loginOwner } from './owner-auth'
 
 test('real Chromium configures Settings through the API and PostgreSQL', async ({ page }) => {
-  await page.goto('/login')
-  await page.locator('input[autocomplete="username"]').fill('owner')
-  await page.locator('input[autocomplete="current-password"]').fill('Owner1234!')
-  await page.getByRole('button', { name: /تسجيل الدخول للمنظومة/ }).click()
-  await expect(page).toHaveURL(/\/identity\/me\/password$/)
-
-  await page.locator('input[autocomplete="current-password"]').fill('Owner1234!')
-  await page.locator('input[autocomplete="new-password"]').nth(0).fill('Owner1234!New')
-  await page.locator('input[autocomplete="new-password"]').nth(1).fill('Owner1234!New')
-  await page.getByRole('button', { name: 'حفظ واعتماد كلمة المرور' }).click()
-  await expect(page).toHaveURL(/\/platform$/)
+  await loginOwner(page)
 
   await page.goto('/settings/profile')
   await page.getByLabel('اسم الصيدلية بالعربي').fill('صيدلية الاختبار الواقعية')

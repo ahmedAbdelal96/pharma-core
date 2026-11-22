@@ -80,7 +80,7 @@ The integration and migration rehearsal checks used an isolated temporary Postgr
 - Frontend typecheck/lint/build: PASS.
 - Frontend unit/component tests: PASS; 9 files, 54 tests.
 - Mocked Playwright E2E: PASS; 8 passed, including both corrected Identity selectors and print isolation.
-- Real Chromium→API→PostgreSQL System Settings acceptance: PASS; 1 passed, covering bootstrap/login, forced password change, settings saves/reloads, receipt and label preview/print isolation, scanner input, stale `409`, direct-deny `403`, and audit-visible mutations.
+- Real Chromium→API→PostgreSQL acceptance: PASS; 2 passed sequentially against a fresh disposable database. The Employees journey bootstraps/logs in through the current Identity flow, creates a real employee through the UI, and opens its detail page; the Settings journey covers saves/reloads, receipt and label preview/print isolation, scanner input, stale `409`, direct-deny `403`, and audit-visible mutations.
 - Architecture checks and violation fixtures: PASS.
 - Python architecture audit scripts: NOT RUN; the Windows `python` command is only a Microsoft Store alias in this environment.
 - Physical printer/scanner acceptance and legacy `bar_type`/format decoding: DEFERRED by design; no hardware or legacy semantics were claimed.
