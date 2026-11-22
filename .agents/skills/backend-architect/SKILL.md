@@ -146,7 +146,8 @@ The implemented ProductsCatalog operational slice owns product identity, Arabic/
 - The factor invariant is `units_per_reference_unit = units at this level per one level-1 unit`; therefore conversion is `quantity × toFactor ÷ fromFactor`. Regression examples must independently prove box/strip/tablet (`1→3`, `1→30`, `3→30`, and reverses), same-level identity, fractions, non-divisible factors, zero/invalid input, and large valid decimal text.
 - Decimal request values may be read from JSON strings with explicit number handling, while response factors/input/decimal results are serialized as invariant decimal strings. Exact rationals expose numerator/denominator; do not convert them to an approximate decimal or silently round.
 - Packaging approval is version-scoped: draft creation does not change the approved reader result; approval uses the selected draft's `xmin`, serializable PostgreSQL transaction, unique approved-version constraint, and maps serialization/unique conflicts to `409`.
-- The legacy packaging validation report is not a SQL Server execution receipt. Until `docs/database/PHARMACORE_LEGACY_UNIT_VALIDATION_READONLY.sql` runs on an isolated read-only LocalDB restore, legacy conversion remains `UNKNOWN`/`INFERRED` evidence and automatic conversion is blocked.
+- The legacy packaging validation report is not, by itself, a SQL Server execution receipt. The 2026-11-22 guarded run now executes `docs/database/PHARMACORE_LEGACY_UNIT_VALIDATION_READONLY.sql` on the isolated read-only LocalDB restore; its aggregate evidence remains bounded and automatic conversion/posting is still blocked until product mappings and owner policy are approved.
+- On 2026-11-22 the inventory profiler and guarded unit-validation script were executed through .NET SqlClient against `PharmaCoreLegacyAnalysis_20261117` (`ONLINE`, `READ_ONLY`); all 20 aggregate CSV result sets matched the scripts. Verified evidence is product-specific: 166 box/strip/tablet definitions had 164 divisible and 2 exception factor pairs; sales matching was 39,685/39,747 and returns 1,381/1,388. Preserve raw quantities and historical factor snapshots; exceptions remain reconciliation evidence, not automatic posting rules.
 
 ## Reusable Inventory Core contracts
 
@@ -169,6 +170,8 @@ The implemented Inventory foundation owns `store_locations`, `stock_identities`,
 - Opening-baseline idempotency compares the complete canonical request. Same-payload retries return the committed row when determinable; competing unique inserts are safe `409` responses with cleared pending state, no duplicate audit, and no stock effect. Changed payloads are `409`.
 - Count-session list/detail reads must be server-paged and must not use unbounded `Include(Lines)`. Preserve line count and expected/counted/variance snapshots in the paged response.
 - Regressions must cover nonzero/current/stale `xmin`, physical-column absence, duplicate source rows, mapping-version retries, concurrent idempotency, bounded count pages, exact decimal text, and zero unauthorized stock changes.
+- Any AsNoTracking `xmin` projection must include the entity key with the token (`new { item.Id, Token = EF.Property<uint>(item, "xmin") }` or equivalent). Scalar-only provider projections have produced intermittent materialization failures and are not an accepted pattern.
+- The opening-baseline idempotency retry path reads the existing entity first and retrieves its PostgreSQL system-column `xmin` through a keyed scalar query; this avoids an observed Npgsql materialization failure under concurrent read/insert while still using model-only `xmin` and never creating a physical column.
 
 ## Relevant references
 

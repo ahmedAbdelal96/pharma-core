@@ -6,7 +6,7 @@
 | Status | REVIEWED — no new business approval is manufactured here |
 | Owning domain | Architecture and Product Governance |
 | Evidence | Linked per row; raw source evidence remains in the database documents |
-| Last reviewed | 2026-11-18 |
+| Last reviewed | 2026-11-22 |
 
 ## 2026-11-22 evidence note
 
@@ -14,7 +14,9 @@ Owner behavioral evidence supports the interpretation that reference-unit presen
 
 The 2026-11-22 Inventory integrity correction closes only technical implementation defects: modern operational identity is separated from the complete legacy source tuple; exact duplicate mapping retries are constrained by source tuple plus mapping version; AsNoTracking `xmin` reads are explicit; and count-line reads are bounded. These changes do not approve legacy unit semantics, batch/expiry policy, rounding, cutover, or stock posting.
 
-The 2026-11-22 Inventory decision package closes the safe technical treatment of `Product_Amount` as preserved snapshot evidence, change/update tables as non-replayable history evidence, `counter_id` as opaque source data, raw decimal preservation, and shortage orphan handling. It does not close the pharmacy-owner choices for authoritative current balance meaning, operational precision/negative stock, unit conversion mapping, batch/expiry/FEFO, returns, store scope, or cutover. The current machine could not execute the guarded SQL because no SQL Server/LocalDB engine or client tools were installed; historical LocalDB profiling evidence remains separately identified as historical.
+The 2026-11-22 Inventory decision package closes the safe technical treatment of `Product_Amount` as preserved snapshot evidence, change/update tables as non-replayable history evidence, `counter_id` as opaque source data, raw decimal preservation, and shortage orphan handling. It does not close the pharmacy-owner choices for authoritative current balance meaning, operational precision/negative stock, unit conversion mapping, batch/expiry/FEFO, returns, store scope, or cutover. The guarded SQL evidence is now executed and replay-verified against the isolated read-only LocalDB database; it remains aggregate evidence and does not authorize import or posting.
+
+The verified 2026-11-22 run supersedes that environment limitation: both guarded scripts executed on the isolated `PharmaCoreLegacyAnalysis_20261117` LocalDB database, and all 20 CSV result sets matched. This closes the evidence-execution gate only; it does not grant owner approval or authorize operational posting.
 
 | ID | Subject | Affected domains | Options | Recommendation | Evidence | Risks | Status | Approval authority | Related documents |
 |---|---|---|---|---|---|---|---|---|---|

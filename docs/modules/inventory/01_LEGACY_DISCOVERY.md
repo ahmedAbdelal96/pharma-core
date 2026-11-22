@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | REVIEWED — READY FOR OWNER REVIEW WITH PROFILING LIMITATION |
+| Status | VERIFIED AGGREGATE RESULTS — READY FOR OWNER DECISION REVIEW |
 | Evidence date | 2026-11-18 |
 | Source | Dated isolated SQL Server analysis plus aggregate-only Inventory profiler |
 | Runtime boundary | No live SQL Server connection; no raw records or backup content added |
@@ -10,7 +10,7 @@
 
 ## Evidence availability
 
-The aggregate-only profiler [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql) is recorded as having completed through ADO.NET against `PharmaCoreLegacyAnalysis_20261117` on LocalDB after verifying `ONLINE` and `READ_ONLY`; it returned nine result sets and selected no source records. This is historical analysis evidence from the dated execution record. The current machine has no LocalDB/SQL Server engine or `sqlcmd`, so a fresh guarded validation run is still pending. Some semantic questions remain unresolved; the profiler does not decode operation codes or establish a movement ledger.
+The aggregate-only profiler [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql) and guarded unit validation both executed through ADO.NET against `PharmaCoreLegacyAnalysis_20261117` on LocalDB after verifying `ONLINE` and `READ_ONLY`. The nine inventory CSV result sets and eleven unit-validation CSV result sets were replayed against the scripts and matched exactly. No source records were selected. Operation codes, parent semantics, and movement completeness remain unresolved.
 
 Available evidence is sufficient to establish table shape, row counts, primary keys, null counts, candidate joins, and the aggregate quantity/sign/expiry distributions recorded below. Duplicate-key diagnostics, operation/type distributions, parent-link semantics, actor ordering, and business interpretation remain open.
 
@@ -48,7 +48,7 @@ Available evidence is sufficient to establish table shape, row counts, primary k
 | Shortcoming product anomalies | 6,433 rows; 2,450 matched; 3,983 orphan candidates | VERIFIED candidate join; namespace/corruption status UNKNOWN |
 | Shortcoming vendor anomalies | 1,584 null vendor keys; 4,849 non-null candidates; 0 matched to `Vendor` | VERIFIED candidate join; alternate namespace/snapshot possibility UNKNOWN |
 | Purchase/sales expiry nulls | Purchase details 644 null; sales details 2,479 null | VERIFIED source nulls; no default expiry allowed |
-| Product/line references | Purchase detail product 13,555/13,555 matched; Sales detail candidate set 39,747/39,747 matched | VERIFIED recorded joins; sales table total mismatch requires follow-up |
+| Product/line references | Purchase detail product 13,555/13,555 matched; Sales detail 39,747/39,747 matched | VERIFIED recorded joins; prior 39,768 metadata value is stale |
 | Source numeric storage is mixed | Inventory amounts use decimal(18,3) in `Product_Amount` but float in change/update and transaction lines | VERIFIED; target must use explicit decimal policy, not copy float |
 
 ## Inventory profiler results — 2026-11-18
@@ -63,7 +63,7 @@ Available evidence is sufficient to establish table shape, row counts, primary k
 | Registration/update transitions | 2,996 rows: 2,994 unchanged, 2 decreases | VERIFIED aggregate; registration meaning UNKNOWN |
 | Change/update expiry | Change: 3,188 null; update: 0 null; registration/update: 117 null; all observed timestamps at midnight | VERIFIED source shape; no expiry defaults |
 | Product/store candidate coverage | All rows in snapshot and all three change families matched Products and Stores; each family has one distinct store | VERIFIED candidate joins; source does not enforce business semantics |
-| `Shortcoming` | 6,433 rows; 2,450 product matches; 3,983 product candidates unmatched; 1,584 vendor keys null and 4,849 non-null vendor candidates unmatched; 6,422 zero amounts; no negative amounts | VERIFIED aggregate; do not invent product/vendor links |
+| `Shortcoming` | 6,433 rows; 2,450 product matches; 3,983 product candidates unmatched; 1,584 vendor keys null and 4,849 non-null vendor candidates unmatched; 6,422 zero amounts; no negative amounts | VERIFIED guarded aggregate; do not invent product/vendor links |
 | Opening/transfer workflows | Start stock and store conversion header/detail tables are all zero | VERIFIED population; operational meaning UNKNOWN |
 
 ## What the schema does and does not prove

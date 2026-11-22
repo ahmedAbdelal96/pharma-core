@@ -151,17 +151,35 @@ public sealed class InventoryCoreService(
     public async Task<OpeningBaselineResponse> CreateOpeningBaselineAsync(CreateOpeningBaselineRequest request, CancellationToken cancellationToken = default)
     {
         Require("inventory.opening.prepare");
-        var identity = await dbContext.StockIdentities.SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
+        var identity = await dbContext.StockIdentities.AsNoTracking()
+            .Where(item => item.Id == request.StockIdentityId)
+            .Select(item => new { item.Id, item.UnitDefinitionId })
+            .SingleOrDefaultAsync(cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
         var rawQuantityText = Clean(request.RawQuantityText) ?? throw Validation("rawQuantityText", "الكمية مطلوبة كنص عشري.");
         var mappingVersion = Clean(request.MappingVersion) ?? throw Validation("mappingVersion", "إصدار التعيين مطلوب.");
         var idempotencyKey = Clean(request.IdempotencyKey) ?? throw Validation("idempotencyKey", "مفتاح إعادة المحاولة مطلوب.");
-        var existingWithToken = await dbContext.OpeningStockBaselines.AsNoTracking()
+        var existingRow = await dbContext.OpeningStockBaselines.AsNoTracking()
             .Where(item => item.IdempotencyKey == idempotencyKey)
-            .Select(item => new { Item = item, Token = EF.Property<uint>(item, "xmin") })
+            .Select(item => new
+            {
+                item.Id, item.StockIdentityId, item.UnitDefinitionId, item.SourceType, item.Status, item.ReconciliationStatus,
+                item.RawQuantityText, item.NormalizedQuantity, item.SourceSystem, item.SourceTable, item.SourceRecordId,
+                item.SourceSnapshotReference, item.SourceSnapshotAtUtc, item.MappingVersion, item.IdempotencyKey,
+                item.DecisionCodes, item.Reason, item.CreatedAtUtc, item.UpdatedAtUtc, item.ApprovedAtUtc
+            })
             .SingleOrDefaultAsync(cancellationToken);
-        if (existingWithToken is { } existing)
+        var existing = existingRow is null ? null : new OpeningBaselineLookup(
+            existingRow.Id, existingRow.StockIdentityId, existingRow.UnitDefinitionId, existingRow.SourceType, existingRow.Status, existingRow.ReconciliationStatus,
+            existingRow.RawQuantityText, existingRow.NormalizedQuantity, existingRow.SourceSystem, existingRow.SourceTable, existingRow.SourceRecordId,
+            existingRow.SourceSnapshotReference, existingRow.SourceSnapshotAtUtc, existingRow.MappingVersion, existingRow.IdempotencyKey,
+            existingRow.DecisionCodes, existingRow.Reason, existingRow.CreatedAtUtc, existingRow.UpdatedAtUtc, existingRow.ApprovedAtUtc);
+        if (existing is not null)
         {
-            if (MatchesOpeningRequest(existing.Item, request, rawQuantityText, mappingVersion, idempotencyKey)) return MapBaseline(existing.Item, existing.Token);
+            var existingTokenValue = await dbContext.Database.SqlQueryRaw<long>(
+                "SELECT xmin::text::bigint AS \"Value\" FROM opening_stock_baselines WHERE id = {0}", existing.Id)
+                .SingleAsync(cancellationToken);
+            var existingToken = checked((uint)existingTokenValue);
+            if (MatchesOpeningRequest(existing, request, rawQuantityText, mappingVersion, idempotencyKey)) return MapBaseline(existing, existingToken);
             throw new ApplicationConflictException("مفتاح إعادة المحاولة مستخدم بطلب مختلف.");
         }
         if (!TryParseDecimal(rawQuantityText, out var quantity)) throw Validation("rawQuantityText", "الكمية يجب أن تكون رقمًا عشريًا نصيًا صحيحًا بدون فقد دقة.");
@@ -329,6 +347,9 @@ public sealed class InventoryCoreService(
 
     private static OpeningBaselineResponse MapBaseline(OpeningStockBaseline item, uint concurrencyToken) => MapBaselineResponse(item, concurrencyToken);
 
+    private static OpeningBaselineResponse MapBaseline(OpeningBaselineLookup item, uint concurrencyToken)
+        => new(item.Id, item.StockIdentityId, item.UnitDefinitionId, item.SourceType, item.Status, item.ReconciliationStatus, item.RawQuantityText, item.NormalizedQuantity.HasValue ? FormatDecimal(item.NormalizedQuantity.Value) : null, item.SourceSystem, item.SourceTable, item.SourceRecordId, item.SourceSnapshotReference, item.SourceSnapshotAtUtc, item.MappingVersion, item.IdempotencyKey, SplitCodes(item.DecisionCodes), item.Reason, item.CreatedAtUtc, item.UpdatedAtUtc, item.ApprovedAtUtc, concurrencyToken);
+
     private static OpeningBaselineResponse MapBaselineResponse(OpeningStockBaseline item, uint concurrencyToken) => new(item.Id, item.StockIdentityId, item.UnitDefinitionId, item.SourceType, item.Status, item.ReconciliationStatus, item.RawQuantityText, item.NormalizedQuantity.HasValue ? FormatDecimal(item.NormalizedQuantity.Value) : null, item.SourceSystem, item.SourceTable, item.SourceRecordId, item.SourceSnapshotReference, item.SourceSnapshotAtUtc, item.MappingVersion, item.IdempotencyKey, SplitCodes(item.DecisionCodes), item.Reason, item.CreatedAtUtc, item.UpdatedAtUtc, item.ApprovedAtUtc, concurrencyToken);
 
     private static StockMovementResponse MapMovement(StockMovement item) => new(item.Id, item.StockIdentityId, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, FormatDecimal(item.Quantity), item.MovementType, item.State, item.SourceModule, item.SourceDocumentId, item.SourceLineId, item.PostingVersion, item.IdempotencyKey, item.Reason, item.CorrelationId, item.EffectiveAtUtc, item.CreatedAtUtc, item.PostedAtUtc);
@@ -345,7 +366,8 @@ public sealed class InventoryCoreService(
     {
         try { await dbContext.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("السجل اتغير من مستخدم آخر. أعد تحميل البيانات وحاول مرة أخرى."); }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException postgres && postgres.SqlState == PostgresErrorCodes.UniqueViolation) { throw new ApplicationConflictException("يوجد سجل مخزون مطابق بالفعل أو مفتاح إعادة المحاولة مستخدم."); }
+        catch (DbUpdateException exception) when (FindPostgresException(exception) is { } postgres && IsConcurrencyOrUniqueFailure(postgres)) { throw new ApplicationConflictException("يوجد سجل مخزون مطابق بالفعل أو حدث تعارض متزامن."); }
+        catch (InvalidOperationException exception) when (FindPostgresException(exception) is { } postgres && IsConcurrencyOrUniqueFailure(postgres)) { throw new ApplicationConflictException("يوجد سجل مخزون مطابق بالفعل أو حدث تعارض متزامن."); }
     }
 
     private void DiscardPendingInsertState()
@@ -368,7 +390,20 @@ public sealed class InventoryCoreService(
 
     private static string FormatDecimal(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 
-    private static bool MatchesOpeningRequest(OpeningStockBaseline existing, CreateOpeningBaselineRequest request, string rawQuantityText, string mappingVersion, string idempotencyKey)
+    private static bool IsConcurrencyOrUniqueFailure(PostgresException exception)
+        => exception.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation;
+
+    private static PostgresException? FindPostgresException(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres) return postgres;
+        }
+
+        return null;
+    }
+
+    private static bool MatchesOpeningRequest(OpeningBaselineLookup existing, CreateOpeningBaselineRequest request, string rawQuantityText, string mappingVersion, string idempotencyKey)
         => existing.IdempotencyKey == idempotencyKey
             && existing.StockIdentityId == request.StockIdentityId
             && existing.UnitDefinitionId == request.UnitDefinitionId
@@ -387,4 +422,26 @@ public sealed class InventoryCoreService(
     private static AuditEvidence Evidence(params (string Name, object? Value)[] fields) => AuditEvidence.Fields(fields);
 
     private uint GetConcurrencyToken<TEntity>(TEntity entity) where TEntity : class => dbContext.Entry(entity).Property<uint>("xmin").CurrentValue;
+
+    private sealed record OpeningBaselineLookup(
+        Guid Id,
+        Guid StockIdentityId,
+        Guid UnitDefinitionId,
+        OpeningSourceType SourceType,
+        OpeningBaselineStatus Status,
+        ReconciliationStatus ReconciliationStatus,
+        string RawQuantityText,
+        decimal? NormalizedQuantity,
+        string? SourceSystem,
+        string? SourceTable,
+        string? SourceRecordId,
+        string? SourceSnapshotReference,
+        DateTimeOffset? SourceSnapshotAtUtc,
+        string MappingVersion,
+        string IdempotencyKey,
+        string? DecisionCodes,
+        string? Reason,
+        DateTimeOffset CreatedAtUtc,
+        DateTimeOffset UpdatedAtUtc,
+        DateTimeOffset? ApprovedAtUtc);
 }

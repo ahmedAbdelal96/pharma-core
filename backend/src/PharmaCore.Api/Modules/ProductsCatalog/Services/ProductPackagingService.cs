@@ -62,7 +62,10 @@ public sealed class ProductPackagingService(
         var query = dbContext.ProductPackagingDefinitions.AsNoTracking().Where(item => item.CatalogProductId == productId).Include(item => item.Levels).ThenInclude(item => item.UnitDefinition);
         var definition = definitionId.HasValue ? await query.SingleOrDefaultAsync(item => item.Id == definitionId.Value, cancellationToken) : await query.OrderByDescending(item => item.Status == PackagingDefinitionStatus.Approved).ThenByDescending(item => item.VersionNumber).FirstOrDefaultAsync(cancellationToken);
         if (definition is null) throw new ApplicationNotFoundException("لا توجد تعريفات عبوة للصنف حتى الآن.");
-        var concurrencyToken = await dbContext.ProductPackagingDefinitions.AsNoTracking().Where(item => item.Id == definition.Id).Select(item => EF.Property<uint>(item, "xmin")).SingleAsync(cancellationToken);
+        var concurrencyToken = (await dbContext.ProductPackagingDefinitions.AsNoTracking()
+            .Where(item => item.Id == definition.Id)
+            .Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") })
+            .SingleAsync(cancellationToken)).Token;
         return MapDefinition(definition, ValidateLevels(definition.Levels), concurrencyToken);
     }
 
@@ -114,7 +117,10 @@ public sealed class ProductPackagingService(
             auditService.Record(new AuditEventData("PRODUCT_PACKAGING_APPROVED", "products", "packaging_approve", "SUCCESS", ResourceType: "product_packaging_definition", ResourceId: definition.Id.ToString(), Reason: request.Reason.Trim(), Before: before, After: SafeDefinition(definition, definition.Levels, definition.Levels.Select(item => item.UnitDefinition))));
             await SaveWithConcurrencyAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            var concurrencyToken = await dbContext.ProductPackagingDefinitions.AsNoTracking().Where(item => item.Id == definition.Id).Select(item => EF.Property<uint>(item, "xmin")).SingleAsync(cancellationToken);
+            var concurrencyToken = (await dbContext.ProductPackagingDefinitions.AsNoTracking()
+                .Where(item => item.Id == definition.Id)
+                .Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") })
+                .SingleAsync(cancellationToken)).Token;
             return MapDefinition(definition, validation, concurrencyToken);
         }
         catch (PostgresException exception) when (IsApprovalConcurrencyFailure(exception))

@@ -50,7 +50,7 @@ Reconcile per store/product/approved unit and, only when approved, expiry/batch 
 
 | Source | Preserve in target evidence | Classification and decision |
 |---|---|---|
-| `Product_Amount` | `LegacyStockSnapshot` with source system/table/key, legacy store/product/counter, raw quantity/unit/expiry, mapping version, and reconciliation result; create an `OpeningStockBaseline` only after approval | Report extraction `VERIFIED`; current snapshot semantics and unit mapping `INFERRED`; guarded SQL `NOT RUN` |
+| `Product_Amount` | `LegacyStockSnapshot` with source system/table/key, legacy store/product/counter, raw quantity/unit/expiry, mapping version, and reconciliation result; create an `OpeningStockBaseline` only after approval | Guarded SQL aggregate `VERIFIED`; current snapshot semantics and unit mapping `INFERRED` |
 | `Product_amount_Change` | Immutable source history with operation/type, raw old/new values, source key, actor/time, and reconciliation status; never replay automatically | Shape/count `VERIFIED`; complete movement meaning `UNKNOWN` |
 | `Product_amount_update` | Correction evidence with raw old/new values, unit-like fields, actor/time, and parent/source references | Shape/count `VERIFIED`; business meaning `UNKNOWN` |
 | `Product_amount_reg_update` | Registration/update evidence including `paru_id`, parent references, raw unit/quantity values, and mapping status | Shape/count `VERIFIED`; parent/operation meaning `UNKNOWN` |
@@ -59,7 +59,7 @@ Reconcile per store/product/approved unit and, only when approved, expiry/batch 
 | `Shortcoming` | Preserve raw product/vendor keys, quantities, dates, actor/source, and unresolved classification; never guess product/vendor | Row shape/count `VERIFIED`; candidate orphan mappings remain `UNKNOWN` |
 | `Sales_details`, `Back_Sales_details`, `Purchase_details`, `Back_purchase_details` | Preserve source identity and historical unit/factor/expiry snapshots; no stock effect until the owning module and import gate are approved | Product joins `VERIFIED`; effect, unit, return, and batch completeness `UNKNOWN` |
 
-The validation SQL was not executed because the isolated SQL Server tooling/restore was unavailable. This matrix is a preservation plan, not an import authorization.
+The guarded inventory and unit-validation SQL was executed against the isolated `PharmaCoreLegacyAnalysis_20261117` database and its 20 CSV result sets were replay-verified. This matrix remains a preservation plan, not an import authorization.
 
 | Legacy source | Target treatment | Decision status |
 |---|---|---|

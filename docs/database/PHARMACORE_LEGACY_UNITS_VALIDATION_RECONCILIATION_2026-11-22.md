@@ -2,9 +2,9 @@
 
 ## Execution status
 
-The supplied aggregate evidence report was reviewed on 2026-11-22. The guarded SQL validation script was **NOT RUN in the current Windows environment**: `sqllocaldb`, `sqlcmd`, `sqlservr`, SQL Server services, and SQL Server instance registry entries were absent. Docker Desktop was installed, but its Linux engine was stopped and no SQL Server container was available. The `.bak` file was not attached to a runtime database and was not modified.
+The supplied aggregate evidence report was revalidated on 2026-11-22. Both guarded scripts were **EXECUTED** through .NET SqlClient against `(localdb)\MSSQLLocalDB`, database `PharmaCoreLegacyAnalysis_20261117`. The guard confirmed `ONLINE`, `READ_ONLY`, database identity, and LocalDB instance identity. All 9 inventory result sets and all 11 unit-validation result sets matched the 20 local CSV files in schema, row count, and values.
 
-Historical repository evidence records a prior isolated LocalDB run against `PharmaCoreLegacyAnalysis_20261117` with `ONLINE`/`READ_ONLY` checks and aggregate profiling. That is retained as historical analysis evidence, not claimed as a fresh execution of the guarded unit-validation script in this environment. The current backup fingerprint is SHA-256 `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` and size `125,996,544` bytes; SQL Server `RESTORE HEADERONLY`, `FILELISTONLY`, `CHECKDB`, and the guarded script still require a supported engine.
+The current backup fingerprint is SHA-256 `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` and size `125,996,544` bytes. The backup was not modified or restored again in this task. Historical `RESTORE VERIFYONLY`, `DBCC CHECKDB`, and backup-set metadata remain recorded in the repository execution record; the current task used the already-restored read-only database as required.
 
 ### Concrete resolution path
 
@@ -20,13 +20,13 @@ Install one approved local SQL Server option through the Windows installer/UI wi
 | Owner behavioral evidence: reference-unit presentation is expected in the pharmacy workflow | INFERRED / OWNER BEHAVIOR CONFIRMED | Keep display/reference decomposition separate from raw source and authoritative quantity; this does not approve rounding or stock posting |
 | Sales/returns unit and factor snapshots | INFERRED | Future transaction owners must snapshot unit/factor at document time |
 | Fractional stock compatibility | INFERRED | No float reuse; quantity scale/rounding remains a product decision |
-| Exact exception counts from the report | UNKNOWN until guarded SQL runs | Reconcile against the isolated restore before enabling conversion |
+| Exact exception counts from the report | VERIFIED by guarded SQL and CSV replay | Preserve exception categories; owner decides operational treatment |
 | Live legacy connection or password reuse | FORBIDDEN | Runtime/development code has no legacy connector |
 
 ## Target implementation gate
 
 PharmaCore now owns a PostgreSQL `UnitDefinition` dictionary, versioned per-product packaging definitions, exact decimal/rational preview, approval history, allowlisted audit events, and a narrow Inventory read contract. It does **not** migrate legacy packaging automatically, rewrite transaction history, create stock balances, or treat an approved target definition as proof of opening stock.
 
-The next legacy step is to run [`PHARMACORE_LEGACY_UNIT_VALIDATION_READONLY.sql`](PHARMACORE_LEGACY_UNIT_VALIDATION_READONLY.sql) against a dated, isolated, read-only LocalDB restore and attach its aggregate output to this decision record. Only after the owner reviews discrepancies may a separate LegacyImport task map source IDs into explicit packaging drafts.
+The next legacy step is owner review of the verified exception categories and a non-operational reconciliation dry-run. Only after that review may a separate LegacyImport task map source IDs into explicit packaging drafts.
 
-The owner behavioral confirmation supports the reference-level interpretation only. It does not close D-015/D-016/D-029 and does not authorize conversion, rounding, negative quantities, batch/expiry grouping, or operational Inventory posting.
+The owner behavioral confirmation and verified SQL support product-specific reference-level packaging interpretation. They do not authorize rounding, negative quantities, batch/expiry grouping, or operational Inventory posting.

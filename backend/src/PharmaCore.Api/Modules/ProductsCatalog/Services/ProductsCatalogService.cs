@@ -305,7 +305,10 @@ public sealed class ProductsCatalogService(
     }
 
     private async Task<uint> GetTokenAsync(Guid productId, CancellationToken cancellationToken)
-        => await dbContext.CatalogProducts.AsNoTracking().Where(item => item.Id == productId).Select(item => EF.Property<uint>(item, "xmin")).SingleAsync(cancellationToken);
+        => (await dbContext.CatalogProducts.AsNoTracking()
+            .Where(item => item.Id == productId)
+            .Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") })
+            .SingleAsync(cancellationToken)).Token;
 
     private async Task<IReadOnlyDictionary<string, int>> GetCollisionCountsAsync(IReadOnlyList<string> normalizedValues, CancellationToken cancellationToken)
         => await dbContext.ProductIdentifiers.AsNoTracking().Where(item => normalizedValues.Contains(item.NormalizedValue)).GroupBy(item => item.NormalizedValue).Select(group => new { group.Key, Count = group.Select(item => item.CatalogProductId).Distinct().Count() }).ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken);

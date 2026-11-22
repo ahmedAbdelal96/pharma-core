@@ -4,7 +4,7 @@
 
 This package separates technical conclusions that are supported by the available aggregate evidence from decisions that require pharmacy-owner approval. It does not authorize legacy import, opening-stock activation, stock posting, rounding, or a live legacy connection.
 
-Evidence available:
+Evidence available and replay-verified:
 
 - Historical aggregate profiling from the isolated database `PharmaCoreLegacyAnalysis_20261117`, previously verified `ONLINE` and `READ_ONLY`.
 - `Product_Amount`: 9,692 rows, one store, 3,779 products, 19 counter values, 859 fractional quantities, 0 negative current quantities, 241 null expiry values.
@@ -14,8 +14,9 @@ Evidence available:
 - `Shortcoming`: 6,433 rows; 2,450 product candidates matched and 3,983 unmatched; 1,584 vendor keys null and 4,849 non-null candidates unmatched.
 - `Start_stock_*` and `Store_convert_*`: zero rows in the historical profile.
 - Product/store candidate joins for the profiled stock and change families matched without orphan candidates; the source database declares no foreign keys.
+- The nine inventory and eleven unit-validation result sets matched the twenty local CSV files exactly in schema, row count, and values after rerunning the guarded SQL through .NET SqlClient.
 
-The guarded SQL unit-validation script and a fresh validation run were not executable on the current machine. Therefore factor, operation-code, parent-link, and source-semantic conclusions below remain bounded by the historical aggregate evidence.
+The verified output is aggregate-only. Factor, operation-code, parent-link, and source-semantic conclusions remain bounded where the scripts intentionally do not expose row-level records.
 
 ## Compatibility matrix
 
@@ -40,17 +41,17 @@ The classifications are intentionally non-overlapping at the treatment boundary:
 
 | Decision | Evidence-supported technical conclusion | Remaining owner approval |
 |---|---|---|
-| INV-D01 — `Product_Amount` meaning | Treat it as a legacy snapshot candidate, not a proven current balance or batch ledger. | Confirm whether the pharmacy treats the row as current available stock and what `counter_id` represents. |
+| INV-D01 — `Product_Amount` meaning | Treat it as a legacy snapshot candidate, not a proven current balance or batch ledger; 9,692 rows have no duplicate composite keys, but 1,955/3,779 product-store groups use multiple counters. | Confirm whether the pharmacy treats the row as current available stock and what `counter_id` represents. |
 | INV-D02 — movement completeness | Change/update tables are history candidates, not a proven complete ledger; do not replay them. | Approve whether any verified subset may become historical movements. |
 | INV-D03 — quantity source of truth | Technical target is Inventory-owned movements plus one approved opening baseline; never combine snapshot and replay. | Approve the cutover baseline and source-of-truth activation. |
 | INV-D04 — precision/negative stock | Preserve raw decimal text; never copy legacy float as authority and never silently round. | Approve operational scale, rounding rule, fractional stock, and negative-stock behavior. |
 | INV-D05 — `counter_id` | Keep it opaque source evidence; do not map it to batch, expiry lot, or unit. | Provide pharmacy evidence if counter has a documented business meaning. |
-| INV-D06 — units/conversion | Explicit target packaging uses the shared exact converter; legacy unit meaning is not proven by names or fields alone. | Approve product-level source mappings and the allowed conversion/posting policy. |
-| INV-D07 — batch/expiry | Preserve nullable expiry and counter evidence; no batch identity is verified. | Approve batch identity, expiry grouping, and historical missing-expiry treatment. |
+| INV-D06 — units/conversion | Product-specific factors are verified: among 166 box/strip/tablet definitions, 164 are divisible; 2 factor pairs are exceptions. Sales factor matching is 39,685/39,747 (99.844%), with 36 unit-slot and 26 factor exceptions. | Approve product-level source mappings, exception treatment, and the allowed conversion/posting policy. |
+| INV-D07 — batch/expiry | Preserve nullable expiry and counter evidence; 241/9,692 snapshot rows have null expiry and all observed expiry times are midnight. No batch identity is verified. | Approve batch identity, expiry grouping, and historical missing-expiry treatment. |
 | INV-D08 — FEFO/blocking | No evidence authorizes FEFO thresholds or expiry blocking. | Approve thresholds, warnings, and hard-block behavior. |
 | INV-D09 — store/branch/transfer | Source store joins are usable as evidence, but active/branch semantics and transfer workflow are unresolved. | Approve store scope, branch behavior, and transfer authorization. |
 | INV-D10 — shortage namespaces | Preserve all raw product/vendor keys; matched candidates may be reviewed, unmatched keys must not be guessed. | Approve reconciliation outcome for orphan product/vendor namespaces. |
-| INV-D11 — returns | Return rows exist, but original-line linkage and stock re-entry semantics are not proven. | Approve eligible return linkage and exception handling. |
+| INV-D11 — returns | 1,381/1,388 sales returns match a current product unit/factor; 7 remain exceptions. Historical return eligibility and stock re-entry are still not proven. | Approve eligible return linkage and exception handling. |
 | INV-D12 — cutover/late transactions | Require a frozen source timestamp, final snapshot, one baseline path, and explicit late-delta handling. | Approve cutover watermark, late-arrival policy, rollback, and sign-off. |
 
 ## Activation gate
