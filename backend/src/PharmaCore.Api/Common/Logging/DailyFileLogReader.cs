@@ -53,8 +53,7 @@ public sealed class DailyFileLogReader(
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!TryParseDate(file, out var date)) continue;
-            var count = 0;
-            await foreach (var _ in File.ReadLinesAsync(file, cancellationToken)) count++;
+            var count = await CountLinesAsync(file, cancellationToken);
             days.Add(new DailyLogDay(date, count));
         }
 
@@ -68,7 +67,10 @@ public sealed class DailyFileLogReader(
 
         var records = new List<DailyLogItem>();
         var lineNumber = 0;
-        await foreach (var line in File.ReadLinesAsync(file, cancellationToken))
+        await using var stream = OpenSharedReadStream(file);
+        using var reader = new StreamReader(stream);
+        string? line;
+        while ((line = await reader.ReadLineAsync(cancellationToken)) is not null)
         {
             lineNumber++;
             if (string.IsNullOrWhiteSpace(line)) continue;
@@ -96,6 +98,24 @@ public sealed class DailyFileLogReader(
         var maxEntries = Math.Clamp(settings.MaxEntriesPerDay, 1_000, 1_000_000);
         return records.Count <= maxEntries ? records : records.Skip(records.Count - maxEntries).ToList();
     }
+
+    private static async Task<int> CountLinesAsync(string file, CancellationToken cancellationToken)
+    {
+        await using var stream = OpenSharedReadStream(file);
+        using var reader = new StreamReader(stream);
+        var count = 0;
+        while (await reader.ReadLineAsync(cancellationToken) is not null) count++;
+        return count;
+    }
+
+    private static FileStream OpenSharedReadStream(string file)
+        => new(file, new FileStreamOptions
+        {
+            Mode = FileMode.Open,
+            Access = FileAccess.Read,
+            Share = FileShare.ReadWrite,
+            Options = FileOptions.Asynchronous | FileOptions.SequentialScan
+        });
 
     private static DailyLogSummary CreateSummary(IEnumerable<DailyLogItem> records)
     {

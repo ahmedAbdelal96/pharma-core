@@ -40,6 +40,45 @@ public sealed class DailyFileLogReaderTests
         }
     }
 
+    [Fact]
+    public async Task Reader_can_read_the_current_file_while_the_logger_keeps_it_open_for_append()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"pharmacore-log-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var file = Path.Combine(directory, "pharmacore-2026-11-22.jsonl");
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new
+            {
+                timestampUtc = "2026-11-22T10:00:00Z",
+                level = "Information",
+                category = "Request",
+                eventId = 1001,
+                message = "تم الطلب",
+                properties = new { Path = "/health" }
+            }) + Environment.NewLine);
+
+            await using var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            await using var writer = new StreamWriter(stream);
+            await writer.FlushAsync();
+
+            var reader = new DailyFileLogReader(
+                Options.Create(new LoggingFileOptions { Directory = directory, TimeZoneId = "UTC" }),
+                new TestHostEnvironment { ContentRootPath = directory });
+
+            var result = await reader.QueryAsync(new DateOnly(2026, 11, 22), null, null, new PageRequest(1, 25));
+            var days = await reader.GetDaysAsync();
+
+            Assert.Single(result.Page.Items);
+            Assert.Single(days);
+            Assert.Equal(1, days[0].EntryCount);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private sealed class TestHostEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = Environments.Development;
