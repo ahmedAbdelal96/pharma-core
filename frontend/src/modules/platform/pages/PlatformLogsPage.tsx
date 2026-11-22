@@ -138,7 +138,7 @@ export function PlatformLogsPage() {
               <BidiText>{row.httpMethod ? `${row.httpMethod} ` : ''}{row.requestPath}</BidiText>
             </p>
           ) : <span className="text-xs text-slate-400">—</span>}
-          {row.statusCode !== undefined && (
+          {row.statusCode != null && (
             <span className={`text-[10px] font-semibold ${row.statusCode >= 500 ? 'text-rose-700' : row.statusCode >= 400 ? 'text-amber-700' : 'text-emerald-700'}`}>
               <BidiText>HTTP {row.statusCode}</BidiText>
             </span>
@@ -151,7 +151,7 @@ export function PlatformLogsPage() {
       header: 'المدة',
       align: 'end',
       width: '90px',
-      cell: ({ row }) => <BidiText>{row.durationMs === undefined ? '—' : `${row.durationMs.toFixed(0)} مللي`}</BidiText>,
+      cell: ({ row }) => <BidiText>{row.durationMs == null ? '—' : `${row.durationMs.toFixed(0)} مللي`}</BidiText>,
     },
   ]
 
@@ -233,8 +233,8 @@ export function PlatformLogsPage() {
               <Detail label="التصنيف" value={selected.category} bidi />
               <Detail label="رقم الحدث" value={String(selected.eventId)} bidi />
               {selected.requestPath && <Detail label="المسار" value={`${selected.httpMethod ?? ''} ${selected.requestPath}`} bidi />}
-              {selected.statusCode !== undefined && <Detail label="الاستجابة" value={`HTTP ${selected.statusCode}`} bidi />}
-              {selected.durationMs !== undefined && <Detail label="المدة" value={`${selected.durationMs.toFixed(2)} مللي ثانية`} bidi />}
+              {selected.statusCode != null && <Detail label="الاستجابة" value={`HTTP ${selected.statusCode}`} bidi />}
+              {selected.durationMs != null && <Detail label="المدة" value={`${selected.durationMs.toFixed(2)} مللي ثانية`} bidi />}
               {selected.correlationId && <Detail label="معرف التتبع" value={selected.correlationId} bidi />}
               {selected.userId && <Detail label="معرف المستخدم" value={selected.userId} bidi />}
             </div>

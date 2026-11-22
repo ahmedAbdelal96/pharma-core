@@ -19,8 +19,8 @@ export type PlatformLog = {
   exceptionMessage?: string
   httpMethod?: string
   requestPath?: string
-  statusCode?: number
-  durationMs?: number
+  statusCode?: number | null
+  durationMs?: number | null
   correlationId?: string
   userId?: string
 }

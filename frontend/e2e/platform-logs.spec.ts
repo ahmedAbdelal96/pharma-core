@@ -14,7 +14,7 @@ const logs = {
       httpMethod: 'GET',
       requestPath: '/api/auth/login',
       statusCode: 503,
-      durationMs: 412.4,
+      durationMs: null,
       correlationId: 'trace-2026-11-22-001',
       userId: 'anonymous',
     },
