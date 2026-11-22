@@ -25,6 +25,10 @@ export function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const developmentPreset =
+    import.meta.env.DEV && import.meta.env.VITE_DEV_LOGIN_USERNAME && import.meta.env.VITE_DEV_LOGIN_PASSWORD
+      ? { username: import.meta.env.VITE_DEV_LOGIN_USERNAME, password: import.meta.env.VITE_DEV_LOGIN_PASSWORD }
+      : null
 
   const errorMessage =
     login.error instanceof ApiError
@@ -152,6 +156,25 @@ export function LoginPage() {
                   )}
                 </Button>
               </form>
+
+              {developmentPreset && (
+                <section className="mt-5 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-3" aria-label="بيانات دخول التطوير">
+                  <p className="text-sm font-semibold text-slate-800">دخول سريع للتطوير</p>
+                  <p className="mt-1 text-xs text-slate-500">متاح محليًا في مرحلة التطوير فقط.</p>
+                  <Button
+                    className="mt-3 w-full"
+                    type="button"
+                    variant="outline"
+                    disabled={login.isPending}
+                    onClick={() => {
+                      setUsername(developmentPreset.username)
+                      setPassword(developmentPreset.password)
+                    }}
+                  >
+                    استخدام حساب التطوير
+                  </Button>
+                </section>
+              )}
 
             </CardContent>
           </Card>
