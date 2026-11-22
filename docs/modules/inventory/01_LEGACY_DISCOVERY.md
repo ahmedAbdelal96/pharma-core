@@ -10,7 +10,7 @@
 
 ## Evidence availability
 
-The aggregate-only profiler [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql) completed through ADO.NET against `PharmaCoreLegacyAnalysis_20261117` on LocalDB after verifying `ONLINE` and `READ_ONLY`. It returned nine result sets and selected no source records. Some semantic questions remain unresolved; the profiler does not decode operation codes or establish a movement ledger.
+The aggregate-only profiler [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql) is recorded as having completed through ADO.NET against `PharmaCoreLegacyAnalysis_20261117` on LocalDB after verifying `ONLINE` and `READ_ONLY`; it returned nine result sets and selected no source records. This is historical analysis evidence from the dated execution record. The current machine has no LocalDB/SQL Server engine or `sqlcmd`, so a fresh guarded validation run is still pending. Some semantic questions remain unresolved; the profiler does not decode operation codes or establish a movement ledger.
 
 Available evidence is sufficient to establish table shape, row counts, primary keys, null counts, candidate joins, and the aggregate quantity/sign/expiry distributions recorded below. Duplicate-key diagnostics, operation/type distributions, parent-link semantics, actor ordering, and business interpretation remain open.
 

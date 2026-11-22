@@ -2,7 +2,13 @@
 
 ## Execution status
 
-The supplied aggregate evidence report was reviewed on 2026-11-22. The guarded SQL validation script was **NOT RUN** in this environment because `sqllocaldb`, `sqlcmd`, and a SQL Server/LocalDB engine were unavailable. The `.bak` file was not attached to a runtime database and was not modified. Therefore the report is not a replacement for a read-only `RESTORE`, `CHECKDB`, and script execution on the isolated database named by the guard.
+The supplied aggregate evidence report was reviewed on 2026-11-22. The guarded SQL validation script was **NOT RUN in the current Windows environment**: `sqllocaldb`, `sqlcmd`, `sqlservr`, SQL Server services, and SQL Server instance registry entries were absent. Docker Desktop was installed, but its Linux engine was stopped and no SQL Server container was available. The `.bak` file was not attached to a runtime database and was not modified.
+
+Historical repository evidence records a prior isolated LocalDB run against `PharmaCoreLegacyAnalysis_20261117` with `ONLINE`/`READ_ONLY` checks and aggregate profiling. That is retained as historical analysis evidence, not claimed as a fresh execution of the guarded unit-validation script in this environment. The current backup fingerprint is SHA-256 `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` and size `125,996,544` bytes; SQL Server `RESTORE HEADERONLY`, `FILELISTONLY`, `CHECKDB`, and the guarded script still require a supported engine.
+
+### Concrete resolution path
+
+Install one approved local SQL Server option through the Windows installer/UI with owner approval: SQL Server Express/Developer Database Engine plus the current `sqlcmd` utility, or SQL Server LocalDB through Visual Studio Installer. Do not install silently from the agent and do not use the production instance. Then restore backup set `FILE = 2` to a new database named `PharmaCoreLegacyAnalysis_20261122` on that local instance, verify database name, source backup identity, `ONLINE`, and `READ_ONLY`, run `CHECKDB`, execute `scripts/profile-legacy-inventory.sql`, and execute `PHARMACORE_LEGACY_UNIT_VALIDATION_READONLY.sql` without changing its guards. Store aggregate output only outside the repository or in a reviewed evidence document; never commit source rows or the backup.
 
 ## Evidence classification
 

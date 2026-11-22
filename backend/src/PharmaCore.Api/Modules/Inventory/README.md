@@ -1,6 +1,6 @@
 # Inventory module
 
-Inventory owns the future stock source of truth. The delivered backend foundation persists store locations, stock identities, immutable movement intents, opening-baseline drafts, count sessions, legacy snapshots, and explicit reconciliation state. Operational posting and approval remain blocked behind the unresolved legacy/business decisions listed below.
+Inventory owns the future stock source of truth. The delivered backend foundation persists store locations, stock identities, immutable movement intents, opening-baseline drafts, count sessions, legacy snapshots, and explicit reconciliation state. The evidence-based owner package is documented in `docs/modules/inventory/10_OWNER_DECISION_PACKAGE_2026-11-22.md`. Operational posting and approval remain blocked behind the unresolved legacy/business decisions listed below.
 
 The module depends on ProductsCatalog only through `IProductsCatalogReader`. It does not reference ProductsCatalog entities, private services, or legacy database connections. No stock quantity, unit conversion, store assignment, batch, expiry, movement, adjustment, count, transfer, or migration replay is implemented until the documented owner decisions are approved.
 

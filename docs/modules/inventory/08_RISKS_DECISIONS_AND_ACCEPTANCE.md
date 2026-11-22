@@ -4,7 +4,7 @@
 |---|---|
 | Status | SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED |
 | Review lenses | Pharmacy operations, product, inventory, SQL Server migration, PostgreSQL/backend, frontend/UX, security, QA/reconciliation |
-| Evidence limitation | Aggregate Inventory profiler completed on 2026-11-18; semantic operation, batch, movement-completeness, and owner-policy decisions remain open |
+| Evidence limitation | Historical aggregate Inventory profiler completed on 2026-11-18; current guarded SQL validation is not executable on this machine; semantic operation, batch, movement-completeness, and owner-policy decisions remain bounded/open |
 
 ## Independent senior review findings
 
@@ -38,16 +38,16 @@ The acceptance model requires exact source-row accounting, per-stock-identity re
 
 | ID | Decision | Current safe position | Owner |
 |---|---|---|---|
-| INV-D01 | Is `Product_Amount` a current balance/snapshot? | Strong candidate shape; not verified as authoritative or batch-level | Pharmacy operations + Inventory |
-| INV-D02 | Is there a complete movement ledger? | Not proven; do not replay change/update tables | Inventory + Migration |
+| INV-D01 | Is `Product_Amount` a current balance/snapshot? | Technical treatment closed as snapshot candidate only; authoritative/current/batch meaning still needs owner confirmation | Pharmacy operations + Inventory |
+| INV-D02 | Is there a complete movement ledger? | Technical treatment closed: not proven; do not replay change/update tables | Inventory + Migration |
 | INV-D03 | Future quantity source of truth | Inventory movements plus derived balance; one approved legacy baseline at cutover | Architecture + Inventory |
-| INV-D04 | Quantity precision and negative stock | Explicit decimal policy required; no inference from legacy flags | Pharmacy owner + Inventory |
-| INV-D05 | `counter_id` meaning | Opaque namespace; never a batch without evidence | Inventory + Pharmacy operations |
-| INV-D06 | Base/purchase/sale units and conversions | Products-owned approved definition; no unresolved posting | Products + Inventory + Purchases + Sales |
+| INV-D04 | Quantity precision and negative stock | Technical preservation rule closed: raw text/decimal evidence only; operational scale and negative policy require approval | Pharmacy owner + Inventory |
+| INV-D05 | `counter_id` meaning | Technical treatment closed as opaque evidence; business meaning remains unverified | Inventory + Pharmacy operations |
+| INV-D06 | Base/purchase/sale units and conversions | Shared target converter is technically defined; legacy source mapping and posting permission require approval | Products + Inventory + Purchases + Sales |
 | INV-D07 | Batch and expiry model | Expiry evidence exists; batch ID not evidenced; alternatives remain open | Pharmacy owner + Inventory |
 | INV-D08 | Expiry thresholds/FEFO/blocking | Not approved by discovery; owner/legal decision required | Pharmacy owner |
 | INV-D09 | Store/branch/transfer scope | Two Stores rows; active/branch meaning and transfer behavior open | Product + Architecture |
-| INV-D10 | Shortcoming namespaces | Preserve unmatched keys; no guessed Product/Vendor links | Inventory + Migration |
+| INV-D10 | Shortcoming namespaces | Technical treatment closed: preserve raw keys and explicit unmatched state; owner decides final reconciliation of 3,983 product candidates and vendor candidates | Inventory + Migration |
 | INV-D11 | Return-to-stock eligibility | Must reference original line/batch/unit where reliable; exception path otherwise | Sales/Purchases + Inventory |
 | INV-D12 | Cutover and late legacy transactions | Freeze/timestamp and late-delta policy required | Product + Migration + Operations |
 

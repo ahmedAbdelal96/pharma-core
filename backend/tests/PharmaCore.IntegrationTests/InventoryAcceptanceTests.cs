@@ -306,6 +306,33 @@ public sealed class InventoryAcceptanceTests
     }
 
     [Fact]
+    public async Task Nullable_legacy_source_identity_survives_current_schema_upgrade_shape()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-LEGACY-NULL-SOURCE-001", "MAIN-LEGACY-NULL-SOURCE-1");
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            db.StockIdentities.Add(new PharmaCore.Api.Modules.Inventory.Entities.StockIdentity
+            {
+                Id = Guid.NewGuid(), CatalogProductId = identity.ProductId, StoreLocationId = identity.StoreId, UnitDefinitionId = identity.UnitId,
+                StockIdentityKey = "historical-null-source-key", SourceIdentityKey = null, Provenance = "LEGACY_EVIDENCE",
+                BatchIdentityStatus = PharmaCore.Api.Modules.Inventory.Entities.BatchIdentityStatus.NotSupplied,
+                CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(1, await verifyDb.StockIdentities.CountAsync(item => item.StockIdentityKey == "historical-null-source-key" && item.SourceIdentityKey == null));
+        Assert.Equal(1, await verifyDb.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name = 'stock_identities' AND column_name = 'source_identity_key'").SingleAsync());
+    }
+
+    [Fact]
     public async Task Count_session_detail_pages_lines_server_side_and_preserves_count_snapshot()
     {
         await using var factory = await CreateFactoryWithOwnerAsync();
