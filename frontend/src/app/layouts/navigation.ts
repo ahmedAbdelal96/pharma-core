@@ -7,6 +7,7 @@ import { IDENTITY_NAVIGATION } from '@/modules/identity/navigation'
 import { EMPLOYEES_NAVIGATION } from '@/modules/employees/navigation'
 import { SYSTEM_SETTINGS_NAVIGATION } from '@/modules/system-settings/navigation'
 import { PRODUCTS_NAVIGATION } from '@/modules/products-catalog/navigation'
+import { INVENTORY_NAVIGATION } from '@/modules/inventory/navigation'
 
 export interface NavBadge {
   readonly text: string
@@ -74,6 +75,11 @@ export const PHARMACY_NAVIGATION_GROUPS: readonly NavGroup[] = [
     id: 'products-catalog',
     label: 'الكتالوج',
     items: PRODUCTS_NAVIGATION,
+  },
+  {
+    id: 'inventory',
+    label: 'المخزون',
+    items: INVENTORY_NAVIGATION,
   },
   {
     id: 'system-settings',

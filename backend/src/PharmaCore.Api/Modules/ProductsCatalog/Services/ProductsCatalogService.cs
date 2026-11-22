@@ -21,7 +21,7 @@ public sealed class ProductsCatalogService(
     IAuditService auditService,
     IAuditQueryService auditQuery,
     ICurrentUserContext currentUser,
-    IClock clock) : IProductsCatalogService
+    IClock clock) : IProductsCatalogService, IProductsCatalogReader
 {
     private static readonly IReadOnlySet<string> IdentifierKinds = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -65,23 +65,37 @@ public sealed class ProductsCatalogService(
         return Map(product, identifiers, collisions, await GetTokenAsync(productId, cancellationToken), CanViewLegacyEvidence());
     }
 
+    async Task<PagedResult<ProductCatalogReferenceResponse>> IProductsCatalogReader.SearchAsync(QueryProductsRequest request, CancellationToken cancellationToken)
+    {
+        var result = await QueryAsync(request, cancellationToken);
+        return new PagedResult<ProductCatalogReferenceResponse>(result.Items.Select(MapReference).ToList(), result.Page, result.PageSize, result.TotalCount);
+    }
+
+    async Task<ProductCatalogReferenceResponse> IProductsCatalogReader.GetAsync(Guid productId, CancellationToken cancellationToken)
+        => MapReference(await GetAsync(productId, cancellationToken));
+
+    private static ProductCatalogReferenceResponse MapReference(ProductListResponse product)
+        => new(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.UnitEvidenceStatus, UnitEvidenceMessage(product.UnitEvidenceStatus), product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier);
+
+    private static ProductCatalogReferenceResponse MapReference(ProductResponse product)
+        => new(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.UnitEvidence.Status, product.UnitEvidence.Message, product.Identifiers.FirstOrDefault()?.RawValue, product.Identifiers.Count, product.Identifiers.Any(item => item.ConflictStatus == "AMBIGUOUS"));
+
+    private static string UnitEvidenceMessage(UnitEvidenceStatus status)
+        => status == UnitEvidenceStatus.Approved ? "وصف العبوة معتمد للاستخدام المحدد فقط." : "وحدة الصنف غير محسومة؛ لا يمكن اعتماد رصيد أو تحويل.";
+
     public async Task<ProductResponse> CreateAsync(CreateProductRequest request, CancellationToken cancellationToken = default)
     {
         ValidateProduct(request.NameAr, request.NameEn, request.ScientificNameCandidate);
         ValidateLifecycle(request.Lifecycle);
-        ValidateSourceTuple(request.LegacySourceSystem, request.LegacySourceTable, request.LegacySourceId);
-        var identifiers = ValidateIdentifiers(request.Identifiers ?? []);
+        RejectSourceIdentityOnManualWorkflow(request.LegacySourceSystem, request.LegacySourceTable, request.LegacySourceId);
+        var identifiers = ValidateIdentifiers(request.Identifiers ?? [], allowExistingIds: false);
         if (identifiers.Count > 0) EnsureIdentifierPermission();
-        await EnsureSourceIdentityAvailableAsync(request.LegacySourceSystem, request.LegacySourceTable, request.LegacySourceId, null, cancellationToken);
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         var now = clock.UtcNow;
         var product = new CatalogProduct
         {
             Id = Guid.NewGuid(),
-            LegacySourceSystem = Clean(request.LegacySourceSystem),
-            LegacySourceTable = Clean(request.LegacySourceTable),
-            LegacySourceId = Clean(request.LegacySourceId),
             NameAr = request.NameAr.Trim(),
             NameEn = Clean(request.NameEn),
             ScientificNameCandidate = Clean(request.ScientificNameCandidate),
@@ -104,13 +118,12 @@ public sealed class ProductsCatalogService(
     public async Task<ProductResponse> UpdateAsync(Guid productId, UpdateProductRequest request, CancellationToken cancellationToken = default)
     {
         ValidateProduct(request.NameAr, request.NameEn, request.ScientificNameCandidate);
-        ValidateLifecycle(request.Lifecycle);
-        ValidateSourceTuple(request.LegacySourceSystem, request.LegacySourceTable, request.LegacySourceId);
+        if (request.Lifecycle.HasValue) throw new ApplicationForbiddenException("تغيير حالة الصنف يتم من خلال إجراء الإيقاف أو الاستعادة مع تسجيل السبب.");
+        RejectSourceIdentityOnManualWorkflow(request.LegacySourceSystem, request.LegacySourceTable, request.LegacySourceId);
         var product = await dbContext.CatalogProducts.SingleOrDefaultAsync(item => item.Id == productId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
         var existingIdentifiers = await dbContext.ProductIdentifiers.Where(item => item.CatalogProductId == productId).ToListAsync(cancellationToken);
-        var identifiers = request.Identifiers is null ? null : ValidateIdentifiers(request.Identifiers);
+        var identifiers = request.Identifiers is null ? null : ValidateIdentifiers(request.Identifiers, allowExistingIds: true);
         if (identifiers is not null) EnsureIdentifierPermission();
-        await EnsureSourceIdentityAvailableAsync(request.LegacySourceSystem, request.LegacySourceTable, request.LegacySourceId, productId, cancellationToken);
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         dbContext.Entry(product).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
@@ -119,19 +132,14 @@ public sealed class ProductsCatalogService(
         product.NameEn = Clean(request.NameEn);
         product.ScientificNameCandidate = Clean(request.ScientificNameCandidate);
         product.Notes = Clean(request.Notes);
-        product.Lifecycle = request.Lifecycle;
-        product.LegacySourceSystem = Clean(request.LegacySourceSystem);
-        product.LegacySourceTable = Clean(request.LegacySourceTable);
-        product.LegacySourceId = Clean(request.LegacySourceId);
         product.UpdatedByUserId = currentUser.UserId;
         product.UpdatedAtUtc = clock.UtcNow;
+        IReadOnlyList<ProductIdentifier> afterIdentifiers = existingIdentifiers;
         if (identifiers is not null)
         {
-            dbContext.ProductIdentifiers.RemoveRange(existingIdentifiers);
-            AddIdentifiers(product, identifiers, product.UpdatedAtUtc);
+            afterIdentifiers = ApplyIdentifierUpdate(product, existingIdentifiers, identifiers, product.UpdatedAtUtc);
         }
 
-        var afterIdentifiers = identifiers is null ? existingIdentifiers.Select(item => new IdentifierAuditValue(item.Kind, item.RawValue, item.SourceField, item.Provenance, item.ReviewState)) : identifiers.Select(item => new IdentifierAuditValue(item.Kind, item.RawValue, item.SourceField, "MODERN", "APPROVED"));
         auditService.Record(new AuditEventData("PRODUCT_UPDATED", "products", "product_edit", "SUCCESS", ResourceType: "catalog_product", ResourceId: product.Id.ToString(), SourceReference: SourceReference(product), Before: before, After: SafeEvidence(product, afterIdentifiers)));
         await SaveWithConcurrencyAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -212,8 +220,38 @@ public sealed class ProductsCatalogService(
     {
         foreach (var identifier in identifiers)
         {
-            dbContext.ProductIdentifiers.Add(new ProductIdentifier { Id = Guid.NewGuid(), CatalogProductId = product.Id, Kind = identifier.Kind, RawValue = identifier.RawValue, NormalizedValue = identifier.NormalizedValue, SourceField = identifier.SourceField, Provenance = "MODERN", ReviewState = "APPROVED", CreatedAtUtc = now, UpdatedAtUtc = now });
+            dbContext.ProductIdentifiers.Add(new ProductIdentifier { Id = identifier.Id ?? Guid.NewGuid(), CatalogProductId = product.Id, Kind = identifier.Kind, RawValue = identifier.RawValue, NormalizedValue = identifier.NormalizedValue, SourceField = identifier.SourceField, Provenance = "MODERN", ReviewState = "APPROVED", CreatedAtUtc = now, UpdatedAtUtc = now });
         }
+    }
+
+    private IReadOnlyList<ProductIdentifier> ApplyIdentifierUpdate(CatalogProduct product, IReadOnlyList<ProductIdentifier> existing, IReadOnlyList<ValidatedIdentifier> requested, DateTimeOffset now)
+    {
+        var requestedIds = requested.Where(item => item.Id.HasValue).Select(item => item.Id!.Value).ToHashSet();
+        var existingById = existing.ToDictionary(item => item.Id);
+        var legacyRemoved = existing.Where(item => !requestedIds.Contains(item.Id) && !string.Equals(item.Provenance, "MODERN", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (legacyRemoved.Count > 0) throw new ApplicationConflictException("لا يمكن حذف معرّف مصدر قديم من تعديل يدوي؛ استخدم مسار مراجعة الاستيراد المصرح.");
+
+        foreach (var current in existing.Where(item => !requestedIds.Contains(item.Id))) dbContext.ProductIdentifiers.Remove(current);
+        var result = new List<ProductIdentifier>();
+        foreach (var item in requested)
+        {
+            if (item.Id is null)
+            {
+                var created = new ProductIdentifier { Id = Guid.NewGuid(), CatalogProductId = product.Id, Kind = item.Kind, RawValue = item.RawValue, NormalizedValue = item.NormalizedValue, SourceField = item.SourceField, Provenance = "MODERN", ReviewState = "APPROVED", CreatedAtUtc = now, UpdatedAtUtc = now };
+                dbContext.ProductIdentifiers.Add(created);
+                result.Add(created);
+                continue;
+            }
+
+            if (!existingById.TryGetValue(item.Id.Value, out var current)) throw new ApplicationConflictException("المعرّف المطلوب تعديله لا ينتمي للصنف الحالي.");
+            current.Kind = item.Kind;
+            current.RawValue = item.RawValue;
+            current.NormalizedValue = item.NormalizedValue;
+            current.SourceField = item.SourceField;
+            current.UpdatedAtUtc = now;
+            result.Add(current);
+        }
+        return result;
     }
 
     private void AddIdentifiers(CatalogProduct product, IReadOnlyList<ProductIdentifier> identifiers, DateTimeOffset now)
@@ -221,17 +259,20 @@ public sealed class ProductsCatalogService(
         foreach (var identifier in identifiers) dbContext.ProductIdentifiers.Add(new ProductIdentifier { Id = Guid.NewGuid(), CatalogProductId = product.Id, Kind = identifier.Kind, RawValue = identifier.RawValue, NormalizedValue = identifier.NormalizedValue, SourceField = identifier.SourceField, Provenance = identifier.Provenance, ReviewState = identifier.ReviewState, LegacySourceSystem = identifier.LegacySourceSystem, LegacySourceTable = identifier.LegacySourceTable, LegacySourceId = identifier.LegacySourceId, CreatedAtUtc = now, UpdatedAtUtc = now });
     }
 
-    private static IReadOnlyList<ValidatedIdentifier> ValidateIdentifiers(IReadOnlyList<UpsertProductIdentifierRequest> requests)
+    private static IReadOnlyList<ValidatedIdentifier> ValidateIdentifiers(IReadOnlyList<UpsertProductIdentifierRequest> requests, bool allowExistingIds)
     {
         var result = new List<ValidatedIdentifier>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seenIds = new HashSet<Guid>();
         foreach (var request in requests)
         {
+            if (!allowExistingIds && request.Id.HasValue) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["identifiers"] = ["معرّف الصنف يُنشأ تلقائيًا ولا يُقبل من طلب الإضافة."] });
+            if (request.Id.HasValue && !seenIds.Add(request.Id.Value)) throw new ApplicationConflictException("لا يمكن تكرار نفس المعرّف في طلب التعديل.");
             var kind = NormalizeKind(request.Kind, allowNull: false)!;
             var raw = Clean(request.RawValue) ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["identifiers"] = [ProductsCatalogErrors.EmptyIdentifier] });
             var normalized = NormalizeIdentifier(raw);
             if (!seen.Add($"{kind}:{normalized}")) throw new ApplicationConflictException(ProductsCatalogErrors.DuplicateIdentifierInProduct);
-            result.Add(new ValidatedIdentifier(kind, raw, normalized, Clean(request.SourceField)));
+            result.Add(new ValidatedIdentifier(request.Id, kind, raw, normalized, Clean(request.SourceField)));
         }
         return result;
     }
@@ -251,17 +292,11 @@ public sealed class ProductsCatalogService(
         if (!Enum.IsDefined(lifecycle)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["lifecycle"] = ["حالة الصنف غير معتمدة."] });
     }
 
-    private static void ValidateSourceTuple(string? system, string? table, string? id)
+    private static void RejectSourceIdentityOnManualWorkflow(string? system, string? table, string? id)
     {
         var count = new[] { system, table, id }.Count(value => !string.IsNullOrWhiteSpace(value));
-        if (count is 0 or 3) return;
-        throw new ApplicationValidationException(new Dictionary<string, string[]> { ["legacySource"] = ["هوية المصدر تحتاج النظام والجدول ورقم المصدر معًا."] });
-    }
-
-    private async Task EnsureSourceIdentityAvailableAsync(string? system, string? table, string? id, Guid? currentId, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(system) || string.IsNullOrWhiteSpace(table) || string.IsNullOrWhiteSpace(id)) return;
-        if (await dbContext.CatalogProducts.AnyAsync(item => item.LegacySourceSystem == system.Trim() && item.LegacySourceTable == table.Trim() && item.LegacySourceId == id.Trim() && item.Id != currentId, cancellationToken)) throw new ApplicationConflictException("هوية المصدر مستخدمة بالفعل لصنف آخر.");
+        if (count == 0) return;
+        throw new ApplicationForbiddenException("هوية المصدر القديمة لا تُنشأ أو تُغيّر من شاشة الأصناف؛ استخدم مسار الاستيراد والمطابقة المصرح.");
     }
 
     private void EnsureIdentifierPermission()
@@ -312,7 +347,7 @@ public sealed class ProductsCatalogService(
     private static AuditEvidence SafeEvidence(CatalogProduct product, IEnumerable<IdentifierAuditValue> identifiers)
         => AuditEvidence.Fields(("nameAr", product.NameAr), ("nameEn", product.NameEn), ("scientificNameCandidate", product.ScientificNameCandidate), ("lifecycle", product.Lifecycle.ToString()), ("legacySourceSystem", product.LegacySourceSystem), ("legacySourceTable", product.LegacySourceTable), ("legacySourceId", product.LegacySourceId), ("identifiers", identifiers.ToArray()));
 
-    private sealed record ValidatedIdentifier(string Kind, string RawValue, string NormalizedValue, string? SourceField);
+    private sealed record ValidatedIdentifier(Guid? Id, string Kind, string RawValue, string NormalizedValue, string? SourceField);
 
     private sealed record IdentifierAuditValue(string Kind, string RawValue, string? SourceField, string Provenance, string ReviewState);
 }

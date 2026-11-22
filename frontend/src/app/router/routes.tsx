@@ -6,6 +6,7 @@ import { RequireAuth } from '@/common/guards/auth-guards'
 import { employeesRoutes } from '@/modules/employees/routes'
 import { systemSettingsRoutes } from '@/modules/system-settings/routes'
 import { productsCatalogRoutes } from '@/modules/products-catalog/routes'
+import { inventoryRoutes } from '@/modules/inventory/routes'
 
 export const router = createBrowserRouter([
   ...identityPublicRoutes,
@@ -13,7 +14,7 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [{
       element: <AppLayout />,
-      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...systemSettingsRoutes],
+      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...inventoryRoutes, ...systemSettingsRoutes],
     }],
   },
 ])

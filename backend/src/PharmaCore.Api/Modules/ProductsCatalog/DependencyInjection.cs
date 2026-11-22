@@ -8,7 +8,9 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddProductsCatalogModule(this IServiceCollection services)
     {
-        services.AddScoped<IProductsCatalogService, ProductsCatalogService>();
+        services.AddScoped<ProductsCatalogService>();
+        services.AddScoped<IProductsCatalogService>(sp => sp.GetRequiredService<ProductsCatalogService>());
+        services.AddScoped<IProductsCatalogReader>(sp => sp.GetRequiredService<ProductsCatalogService>());
         return services;
     }
 }

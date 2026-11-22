@@ -8,6 +8,8 @@
 
 ## Candidate target design
 
+The first delivered Inventory slice is intentionally read-only. It uses the public ProductsCatalog reader contract for paginated product identity and returns explicit unresolved stock status; the candidate stock entities below remain design inputs and are not implemented until the owner decisions are closed.
+
 | Concept | Ownership and candidate data | Constraints/notes |
 |---|---|---|
 | StoreLocation | Inventory-owned store ID, source mapping, code/names, lifecycle | Preserve source `Stores.store_id`; branch meaning remains open |

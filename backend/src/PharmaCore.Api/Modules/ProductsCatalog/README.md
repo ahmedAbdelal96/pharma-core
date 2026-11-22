@@ -5,13 +5,19 @@ ProductsCatalog owns the modern catalog identity and safe identifier resolution 
 ## Delivered operational slice
 
 - Server-side paginated product search across Arabic/English names, scientific-name candidates, source IDs, and identifiers.
-- Product create/edit with source identity preservation, lifecycle (`Draft`, `Active`, `Retired`), optimistic `xmin` concurrency, and centralized mutation audit.
+- Product create/edit with modern identity ownership, optimistic `xmin` concurrency, and centralized mutation audit. Ordinary edit cannot change lifecycle or legacy source identity.
 - Multiple identifier candidates with raw value/provenance, leading-zero preservation, no global uniqueness assumption, and explicit `NO_MATCH`, `SINGLE_MATCH`, or `AMBIGUOUS_MATCHES` resolution.
 - Exact-name duplicate review candidates without automatic merge or destructive selection.
 - Raw legacy flag/reference/unit evidence fields remain separate from modern lifecycle and unit approval. No box/strip/tablet conversion is enabled.
 - Retire/restore are soft lifecycle operations. Products referenced by future historical documents must never be hard-deleted.
 
 Identifier writes require `products.barcode.manage` in addition to the owning product mutation permission. Product history uses the shared audit query boundary and requires the existing audit permission.
+
+## Public reader contract
+
+Other modules consume `IProductsCatalogReader` only. It returns a narrow `ProductCatalogReferenceResponse` containing product identity, lifecycle, identifier summary, and explicit unit-evidence status; it does not expose ProductsCatalog entities or allow mutation. Inventory uses this contract for product search and stock-detail identity.
+
+Legacy source identity and legacy identifier provenance are migration-owned. The ordinary product endpoints reject source tuple input, preserve existing identifier IDs and provenance, reject removal of legacy identifiers, and route lifecycle changes through the reasoned retire/restore endpoints.
 
 ## Deferred by evidence policy
 

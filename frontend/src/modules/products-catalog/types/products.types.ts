@@ -54,6 +54,7 @@ export interface ProductResponse extends ProductListItem {
 }
 
 export interface ProductIdentifierInput {
+  id?: string
   kind: ProductIdentifierKind
   rawValue: string
   sourceField?: string
@@ -66,12 +67,14 @@ export interface ProductRequest {
   notes?: string | null
   lifecycle?: ProductLifecycle
   identifiers?: ProductIdentifierInput[]
-  legacySourceSystem?: string | null
-  legacySourceTable?: string | null
-  legacySourceId?: string | null
 }
 
-export interface UpdateProductRequest extends ProductRequest {
+export interface UpdateProductRequest {
+  nameAr: string
+  nameEn?: string | null
+  scientificNameCandidate?: string | null
+  notes?: string | null
+  identifiers?: ProductIdentifierInput[]
   concurrencyToken: number
 }
 

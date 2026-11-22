@@ -45,14 +45,42 @@ public class CreateProductRequest
     public string? LegacySourceId { get; set; }
 }
 
-public sealed class UpdateProductRequest : CreateProductRequest
+public sealed class UpdateProductRequest
 {
+    [Required(ErrorMessage = "اسم الصنف بالعربية مطلوب.")]
+    [StringLength(200, ErrorMessage = "اسم الصنف بالعربية طويل أكثر من اللازم.")]
+    public string NameAr { get; set; } = string.Empty;
+
+    [StringLength(200, ErrorMessage = "الاسم بالإنجليزية طويل أكثر من اللازم.")]
+    public string? NameEn { get; set; }
+
+    [StringLength(200, ErrorMessage = "المادة الفعالة المرشحة طويلة أكثر من اللازم.")]
+    public string? ScientificNameCandidate { get; set; }
+
+    [StringLength(2000, ErrorMessage = "ملاحظات الصنف طويلة أكثر من اللازم.")]
+    public string? Notes { get; set; }
+
+    public ProductLifecycle? Lifecycle { get; set; }
+
+    public List<UpsertProductIdentifierRequest>? Identifiers { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceSystem { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceTable { get; set; }
+
+    [StringLength(100)]
+    public string? LegacySourceId { get; set; }
+
     [Range(1, uint.MaxValue, ErrorMessage = "رمز التعديل غير صالح.")]
     public uint ConcurrencyToken { get; set; }
 }
 
 public sealed class UpsertProductIdentifierRequest
 {
+    public Guid? Id { get; set; }
+
     [Required(ErrorMessage = "نوع المعرّف مطلوب.")]
     public string Kind { get; set; } = string.Empty;
 

@@ -5,7 +5,7 @@
 | Status | PROPOSED — READY FOR OWNER REVIEW |
 | Audience | Inventory staff, pharmacist, purchaser, cashier, supervisor, migration/reconciliation operator |
 | Design authority | PharmaCore frontend architecture, Arabic/RTL pharmacy reference, [inventory workflows](02_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) |
-| Implementation status | No routes, pages, components, or frontend data calls are being created |
+| Implementation status | Read-only stock identity/status route delivered; posting, balance, and movement UI remain blocked |
 
 ## Information architecture
 

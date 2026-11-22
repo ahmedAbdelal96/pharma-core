@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for pharmacy stock, quantities, expiry, movements, shortages, and reconciliation |
-| Status | READY FOR OWNER REVIEW — IMPLEMENTATION NOT READY |
+| Status | READ-ONLY IDENTITY/STATUS SLICE DELIVERED — STOCK WRITES BLOCKED |
 | Owner | Inventory |
 | Evidence date | 2026-11-18 |
 | Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md) |
@@ -28,7 +28,9 @@ Products owns product identity and approved packaging definitions. Purchases and
 
 ## Readiness statement
 
-The design is internally coherent enough for owner review. The aggregate-only Inventory profiler completed against the isolated read-only restore on 2026-11-18; implementation still requires owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
+The design is internally coherent enough for owner review. The aggregate-only Inventory profiler completed against the isolated read-only restore on 2026-11-18. The delivered read-only slice provides permission-protected product search and stock-detail status, but deliberately returns `NOT_ESTABLISHED` with nullable quantity when no approved opening balance/store scope exists. It does not create a stock table, replay legacy movement rows, or fabricate zero.
+
+Stock posting and authoritative balances remain blocked pending owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
 
 The reusable evidence script is [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql). It emits aggregate-only quantity transitions, expiry shape, reference coverage, and workflow populations; it does not decode legacy operation codes or authorize migration behavior.
 

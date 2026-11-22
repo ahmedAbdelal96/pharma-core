@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Barcode, FileText, Languages, Plus, ShieldAlert, Trash2 } from 'lucide-react'
+import { Barcode, Languages, Plus, ShieldAlert, Trash2 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '@/common/api/api-error'
 import { Badge, BidiText, Button, Combobox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormActions, FormField, FormSection, Input, PageHeader, Textarea } from '@/common/components'
@@ -22,13 +22,10 @@ interface ProductFormState {
   scientificNameCandidate: string
   notes: string
   lifecycle: ProductLifecycle
-  legacySourceSystem: string
-  legacySourceTable: string
-  legacySourceId: string
   identifiers: ProductIdentifierInput[]
 }
 
-const emptyState: ProductFormState = { nameAr: '', nameEn: '', scientificNameCandidate: '', notes: '', lifecycle: 'Active', legacySourceSystem: '', legacySourceTable: '', legacySourceId: '', identifiers: [] }
+const emptyState: ProductFormState = { nameAr: '', nameEn: '', scientificNameCandidate: '', notes: '', lifecycle: 'Active', identifiers: [] }
 
 export function ProductFormPage() {
   const { id } = useParams<{ id: string }>()
@@ -53,7 +50,7 @@ export function ProductFormPage() {
 
   useEffect(() => {
     if (!product.data) return
-    setForm({ nameAr: product.data.nameAr, nameEn: product.data.nameEn ?? '', scientificNameCandidate: product.data.scientificNameCandidate ?? '', notes: product.data.notes ?? '', lifecycle: product.data.lifecycle, legacySourceSystem: product.data.legacySourceSystem ?? '', legacySourceTable: product.data.legacySourceTable ?? '', legacySourceId: product.data.legacySourceId ?? '', identifiers: product.data.identifiers.map((item) => ({ kind: item.kind, rawValue: item.rawValue, sourceField: item.sourceField })) })
+    setForm({ nameAr: product.data.nameAr, nameEn: product.data.nameEn ?? '', scientificNameCandidate: product.data.scientificNameCandidate ?? '', notes: product.data.notes ?? '', lifecycle: product.data.lifecycle, identifiers: product.data.identifiers.map((item) => ({ id: item.id, kind: item.kind, rawValue: item.rawValue, sourceField: item.sourceField })) })
     setToken(product.data.concurrencyToken)
   }, [product.data?.id])
 
@@ -63,7 +60,7 @@ export function ProductFormPage() {
   const removeIdentifier = (index: number) => setForm((current) => ({ ...current, identifiers: current.identifiers.filter((_, itemIndex) => itemIndex !== index) }))
 
   const save = () => {
-    const request: ProductRequest = { nameAr: form.nameAr, nameEn: form.nameEn || null, scientificNameCandidate: form.scientificNameCandidate || null, notes: form.notes || null, lifecycle: form.lifecycle, identifiers: canManageIdentifiers ? form.identifiers : undefined, legacySourceSystem: form.legacySourceSystem || null, legacySourceTable: form.legacySourceTable || null, legacySourceId: form.legacySourceId || null }
+    const request: ProductRequest = { nameAr: form.nameAr, nameEn: form.nameEn || null, scientificNameCandidate: form.scientificNameCandidate || null, notes: form.notes || null, lifecycle: isEdit ? undefined : form.lifecycle, identifiers: canManageIdentifiers ? form.identifiers : undefined }
     if (isEdit && id) update.mutate({ id, request: { ...request, concurrencyToken: token } }, { onSuccess: (result) => navigate(`/products/${(result as ProductResponse).id}`) })
     else create.mutate(request, { onSuccess: (result) => navigate(`/products/${(result as ProductResponse).id}`) })
   }
@@ -87,7 +84,7 @@ export function ProductFormPage() {
           <FormField label="اسم الصنف بالعربية" required><Input value={form.nameAr} onChange={(event) => setField('nameAr', event.target.value)} disabled={!canSubmit} placeholder="مثال: باراسيتامول 500 مجم" /></FormField>
           <FormField label="الاسم بالإنجليزية"><Input value={form.nameEn} onChange={(event) => setField('nameEn', event.target.value)} disabled={!canSubmit} dir="ltr" placeholder="مثال: Paracetamol 500 mg" /></FormField>
           <FormField label="المادة الفعالة المرشحة" hint="بيانات بحثية مرشحة وليست قرار تكافؤ علاجي."><Input value={form.scientificNameCandidate} onChange={(event) => setField('scientificNameCandidate', event.target.value)} disabled={!canSubmit} placeholder="مثال: Paracetamol" dir="ltr" /></FormField>
-          <FormField label="حالة الصنف"><Combobox value={form.lifecycle} onChange={(value) => setField('lifecycle', value as ProductLifecycle)} options={lifecycleOptions} disabled={!canSubmit} /></FormField>
+          {!isEdit && <FormField label="حالة الصنف"><Combobox value={form.lifecycle} onChange={(value) => setField('lifecycle', value as ProductLifecycle)} options={lifecycleOptions} disabled={!canSubmit} /></FormField>}
         </div>
         <FormField label="ملاحظات الصنف"><Textarea value={form.notes} onChange={(event) => setField('notes', event.target.value)} disabled={!canSubmit} placeholder="ملاحظات تشغيلية آمنة، من غير تفسير لحقول قديمة غير محسومة." /></FormField>
         <Button type="button" variant="outline" onClick={() => void checkDuplicates()} disabled={!form.nameAr.trim() || duplicateQuery.isFetching} className="gap-2"><SearchIcon />{duplicateQuery.isFetching ? 'جاري المراجعة...' : 'مراجعة تشابه الأصناف'}</Button>
@@ -106,14 +103,7 @@ export function ProductFormPage() {
         {canManageIdentifiers && <Button type="button" variant="outline" onClick={addIdentifier} className="gap-2"><Plus className="size-4" />إضافة معرّف</Button>}
       </FormSection>
 
-      <FormSection title="هوية المصدر ودليل البيانات" description="حقول المصدر محفوظة للتطابق والمراجعة، وليست تفسيرًا تلقائيًا لمعنى الصنف." icon={<FileText className="size-4" />}>
-        <div className="grid gap-4 md:grid-cols-3">
-          <FormField label="النظام المصدر"><Input value={form.legacySourceSystem} onChange={(event) => setField('legacySourceSystem', event.target.value)} disabled={!canSubmit} dir="ltr" placeholder="LegacySqlServer" /></FormField>
-          <FormField label="جدول المصدر"><Input value={form.legacySourceTable} onChange={(event) => setField('legacySourceTable', event.target.value)} disabled={!canSubmit} dir="ltr" placeholder="Products" /></FormField>
-          <FormField label="رقم الصنف في المصدر"><Input value={form.legacySourceId} onChange={(event) => setField('legacySourceId', event.target.value)} disabled={!canSubmit} dir="ltr" placeholder="33001" /></FormField>
-        </div>
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-6 text-amber-900">بيانات العلبة والوحدة والتحويلات وأسعار الشراء والبيع تفضل غير محسومة لحد ما يتم اعتماد معناها من أصحاب المصلحة. لن يتم استخدامها لتعديل الرصيد.</div>
-      </FormSection>
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">هوية المصدر القديمة تُحفظ من خلال مسار الاستيراد والمطابقة فقط، ولا يمكن تعديلها من شاشة الصنف. بيانات العلبة والوحدة والتحويلات وأسعار الشراء والبيع غير محسومة ولن تُستخدم لتعديل الرصيد.</div>
       <FormActions onSubmit={save} onCancel={() => navigate(isEdit && id ? `/products/${id}` : '/products')} submitLabel={isEdit ? 'حفظ التعديلات' : 'حفظ الصنف'} isSubmitting={isSaving} canSubmit={canSubmit} sticky />
     </form>
 
