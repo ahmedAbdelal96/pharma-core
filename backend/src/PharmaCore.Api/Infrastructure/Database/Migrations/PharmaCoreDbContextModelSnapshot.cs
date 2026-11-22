@@ -1356,6 +1356,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("provenance");
 
+                    b.Property<string>("SourceIdentityKey")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("source_identity_key");
+
                     b.Property<string>("StockIdentityKey")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1388,8 +1393,13 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SourceIdentityKey")
+                        .IsUnique()
+                        .HasFilter("provenance = 'LEGACY_EVIDENCE' AND source_identity_key IS NOT NULL");
+
                     b.HasIndex("StockIdentityKey")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("provenance = 'MODERN'");
 
                     b.HasIndex("UnitDefinitionId");
 

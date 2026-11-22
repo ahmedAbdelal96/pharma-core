@@ -35,6 +35,8 @@ The model does not create a universal transaction engine, a second product catal
 ## Identity and keys
 
 - New target identities use application keys; source references retain `(source_system, source_table, source_id)`.
+- The modern operational identity key `(product, store, approved unit, expiry/batch dimensions)` is separate from legacy source-row identity. Two legacy rows may share every current operational dimension and still be distinct source evidence; they must not collide or be merged because their source tuple differs.
+- `LegacyStockSnapshot` uniqueness is `(source_system, source_table, source_record_id, mapping_version)`, so a mapping retry/version is preserved as a new observation of the same source row while an exact duplicate retry is rejected. `counter_id` remains an opaque source attribute, not a batch identity.
 - A stock identity must include the target product identity, store, and approved quantity unit. Batch/expiry dimensions are included only when the owner-approved policy says they are part of availability.
 - `counter_id` remains a legacy attribute until its meaning is proven. It is not a batch ID by naming or reuse across tables.
 - A movement has a stable idempotency key derived from its originating module/document/line and posting version. A migration baseline has a source snapshot key and run ID.

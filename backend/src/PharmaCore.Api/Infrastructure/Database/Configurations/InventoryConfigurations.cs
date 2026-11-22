@@ -52,6 +52,7 @@ public sealed class StockIdentityConfiguration : IEntityTypeConfiguration<StockI
         builder.Property(item => item.BatchReference).HasColumnName("batch_reference").HasMaxLength(120);
         builder.Property(item => item.LegacyCounterId).HasColumnName("legacy_counter_id");
         builder.Property(item => item.StockIdentityKey).HasColumnName("stock_identity_key").HasMaxLength(500).IsRequired();
+        builder.Property(item => item.SourceIdentityKey).HasColumnName("source_identity_key").HasMaxLength(500);
         builder.Property(item => item.Provenance).HasColumnName("provenance").HasMaxLength(30).IsRequired();
         builder.Property(item => item.LegacySourceSystem).HasColumnName("legacy_source_system").HasMaxLength(100);
         builder.Property(item => item.LegacySourceTable).HasColumnName("legacy_source_table").HasMaxLength(100);
@@ -60,7 +61,8 @@ public sealed class StockIdentityConfiguration : IEntityTypeConfiguration<StockI
         builder.Property(item => item.UpdatedByUserId).HasColumnName("updated_by_user_id");
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
-        builder.HasIndex(item => item.StockIdentityKey).IsUnique();
+        builder.HasIndex(item => item.StockIdentityKey).IsUnique().HasFilter("provenance = 'MODERN'");
+        builder.HasIndex(item => item.SourceIdentityKey).IsUnique().HasFilter("provenance = 'LEGACY_EVIDENCE' AND source_identity_key IS NOT NULL");
         builder.HasIndex(item => new { item.CatalogProductId, item.StoreLocationId });
         builder.HasIndex(item => new { item.StoreLocationId, item.ExpiryDate });
         builder.HasIndex(item => new { item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId }).IsUnique().HasFilter("legacy_source_system IS NOT NULL AND legacy_source_table IS NOT NULL AND legacy_source_id IS NOT NULL");

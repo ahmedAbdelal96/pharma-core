@@ -162,6 +162,14 @@ The implemented Inventory foundation owns `store_locations`, `stock_identities`,
 - Inventory, Sales, and Purchases must use the shared converter and public packaging snapshot. A movement must preserve the approved packaging definition/version and conversion outcome; never implement a second quantity conversion in a module or mutate Inventory during product/packaging edits.
 - Every Inventory backend change requires real PostgreSQL tests for source preservation, exact decimal strings, idempotency, authorization/direct deny, concurrency, migration shape, no physical `xmin`, and no unauthorized stock changes. Guarded SQL Server validation remains an explicit `NOT RUN` gate when the isolated restore/tooling is unavailable; report it and do not infer operational conversion or rounding policy from report extraction alone. Legacy import remains blocked until the dated isolated read-only restore and reconciliation evidence are available.
 
+### Inventory integrity additions
+
+- PostgreSQL `xmin` is a model-only concurrency token. For every Inventory `AsNoTracking` read that returns a concurrency token (stores, stock identities, opening baselines, count sessions, or stock detail), project `EF.Property<uint>(item, "xmin")` explicitly, preferably in the same projection as the entity key. Never add a physical `xmin` column and never depend on `Entry` for a detached read.
+- Separate modern operational identity from legacy source-row identity. Preserve the complete `(source_system, source_table, source_record_id)` tuple; `counter_id` is opaque evidence and is never inferred as a batch. Allow distinct source rows with identical operational dimensions, and make mapping retries unique by source tuple plus mapping version.
+- Opening-baseline idempotency compares the complete canonical request. Same-payload retries return the committed row when determinable; competing unique inserts are safe `409` responses with cleared pending state, no duplicate audit, and no stock effect. Changed payloads are `409`.
+- Count-session list/detail reads must be server-paged and must not use unbounded `Include(Lines)`. Preserve line count and expected/counted/variance snapshots in the paged response.
+- Regressions must cover nonzero/current/stale `xmin`, physical-column absence, duplicate source rows, mapping-version retries, concurrent idempotency, bounded count pages, exact decimal text, and zero unauthorized stock changes.
+
 ## Relevant references
 
 - `references/architecture.md`: module ownership and layer decisions.

@@ -78,7 +78,7 @@ Reject or quarantine when source key, product, store, unit, quantity, expiry, or
 
 ## Deterministic reruns and idempotency
 
-The source tuple plus mapping version identifies one staged record. The opening baseline uses `(cutover_run, target_stock_identity)` as its idempotency key. A movement derived from a document uses `(source_module, source_document, source_line, posting_version)`. Re-running a migration produces the same accepted/rejected/deferred set and never creates another opening baseline or movement.
+The source tuple `(source_system, source_table, source_record_id)` identifies the preserved legacy row. `Product_Amount` source context such as `(store_id, product_id, counter_id)` is stored as evidence and is not used as a substitute for the source row key or as a batch identity. The mapping version is part of the staged snapshot identity: a new mapping version preserves a new observation/review of the same source row, while an exact duplicate `(source tuple, mapping version)` is rejected. The opening baseline uses `(cutover_run, target_stock_identity)` as its idempotency key. A movement derived from a document uses `(source_module, source_document, source_line, posting_version)`. Re-running a migration produces the same accepted/rejected/deferred set and never creates another opening baseline or movement.
 
 ## Quantitative acceptance tests
 

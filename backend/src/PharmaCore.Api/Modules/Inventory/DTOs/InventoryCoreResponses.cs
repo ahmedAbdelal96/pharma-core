@@ -27,6 +27,7 @@ public sealed record StockIdentityResponse(
     string? BatchReference,
     long? LegacyCounterId,
     string Provenance,
+    string? SourceIdentityKey,
     string? LegacySourceSystem,
     string? LegacySourceTable,
     string? LegacySourceId,
@@ -98,7 +99,11 @@ public sealed record StockCountSessionResponse(
     IReadOnlyList<StockCountLineResponse> Lines,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    int LineCount = 0,
+    int LinesPage = 1,
+    int LinesPageSize = 25,
+    int LinesTotalPages = 0);
 
 public sealed record InventoryReconciliationResponse(
     int DraftBaselines,

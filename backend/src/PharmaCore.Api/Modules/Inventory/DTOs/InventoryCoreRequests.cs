@@ -181,6 +181,16 @@ public sealed class QueryStockCountSessionsRequest
     public int PageSize { get; set; } = 25;
     public Guid? StoreLocationId { get; set; }
     public StockCountSessionStatus? Status { get; set; }
+    public int LinePage { get; set; } = 1;
+    public int LinePageSize { get; set; } = 25;
+
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed class QueryStockCountLinesRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
 
     public PageRequest ToPageRequest() => new(Page, PageSize);
 }

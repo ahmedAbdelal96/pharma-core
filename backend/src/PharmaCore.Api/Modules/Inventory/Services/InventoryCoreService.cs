@@ -42,7 +42,8 @@ public sealed class InventoryCoreService(
         if (request.Lifecycle.HasValue) query = query.Where(item => item.Lifecycle == request.Lifecycle.Value);
         var total = await query.CountAsync(cancellationToken);
         var stores = await query.OrderBy(item => item.NameAr).ThenBy(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<StoreLocationResponse>(stores.Select(MapStore).ToList(), page.Page, page.PageSize, total);
+        var tokens = await dbContext.StoreLocations.AsNoTracking().Where(item => stores.Select(store => store.Id).Contains(item.Id)).Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        return new PagedResult<StoreLocationResponse>(stores.Select(item => MapStore(item, tokens[item.Id])).ToList(), page.Page, page.PageSize, total);
     }
 
     public async Task<StoreLocationResponse> CreateStoreDraftAsync(CreateStoreLocationDraftRequest request, CancellationToken cancellationToken = default)
@@ -69,7 +70,7 @@ public sealed class InventoryCoreService(
         dbContext.StoreLocations.Add(store);
         auditService.Record(new AuditEventData("INVENTORY_STORE_DRAFT_CREATED", "inventory", "store_draft_create", "SUCCESS", ResourceType: "store_location", ResourceId: store.Id.ToString(), After: Evidence(("code", store.Code), ("nameAr", store.NameAr), ("lifecycle", store.Lifecycle.ToString()), ("legacySourceId", store.LegacySourceId))));
         await SaveAsync(cancellationToken);
-        return MapStore(store);
+        return MapStore(store, GetConcurrencyToken(store));
     }
 
     public async Task<StoreLocationResponse> ActivateStoreAsync(Guid storeId, uint concurrencyToken, CancellationToken cancellationToken = default)
@@ -90,7 +91,8 @@ public sealed class InventoryCoreService(
         if (request.BatchIdentityStatus.HasValue) query = query.Where(item => item.BatchIdentityStatus == request.BatchIdentityStatus.Value);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(item => item.StoreLocationId).ThenBy(item => item.CatalogProductId).ThenBy(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<StockIdentityResponse>(items.Select(MapIdentity).ToList(), page.Page, page.PageSize, total);
+        var tokens = await dbContext.StockIdentities.AsNoTracking().Where(item => items.Select(identity => identity.Id).Contains(item.Id)).Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        return new PagedResult<StockIdentityResponse>(items.Select(item => MapIdentity(item, tokens[item.Id])).ToList(), page.Page, page.PageSize, total);
     }
 
     public async Task<StockIdentityResponse> CreateStockIdentityAsync(CreateStockIdentityRequest request, CancellationToken cancellationToken = default)
@@ -107,23 +109,29 @@ public sealed class InventoryCoreService(
             throw Validation("unitDefinitionId", "وحدة هوية المخزون يجب أن تكون ضمن تعريف العبوة المعتمد للصنف.");
         if (requestedProvenance == "LEGACY" && (string.IsNullOrWhiteSpace(request.LegacySourceSystem) || string.IsNullOrWhiteSpace(request.LegacySourceTable) || string.IsNullOrWhiteSpace(request.LegacySourceId)))
             throw Validation("legacySource", "هوية Legacy تحتاج النظام والجدول ومعرّف المصدر معًا.");
+        var sourceIdentityKey = requestedProvenance == "LEGACY"
+            ? BuildSourceIdentityKey(request.LegacySourceSystem!, request.LegacySourceTable!, request.LegacySourceId!)
+            : null;
         var batchReference = Clean(request.BatchReference);
         if (request.BatchIdentityStatus == BatchIdentityStatus.Verified && batchReference is null) throw Validation("batchReference", "هوية التشغيلة المعتمدة تحتاج رقم تشغيلة.");
         if (request.BatchIdentityStatus != BatchIdentityStatus.Verified && batchReference is not null) throw Validation("batchReference", "لا يمكن حفظ رقم تشغيلة قبل إثبات حالة التشغيلة.");
         var key = BuildIdentityKey(request.CatalogProductId, request.StoreLocationId, request.UnitDefinitionId, request.ExpiryDate, request.BatchIdentityStatus, batchReference);
-        if (await dbContext.StockIdentities.AnyAsync(item => item.StockIdentityKey == key, cancellationToken)) throw new ApplicationConflictException("هوية المخزون موجودة بالفعل لنفس المنتج والمخزن والوحدة والأبعاد المثبتة.");
+        if (requestedProvenance == "MODERN" && await dbContext.StockIdentities.AnyAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken))
+            throw new ApplicationConflictException("هوية المخزون موجودة بالفعل لنفس المنتج والمخزن والوحدة والأبعاد المثبتة.");
+        if (sourceIdentityKey is not null && await dbContext.StockIdentities.AnyAsync(item => item.Provenance == "LEGACY_EVIDENCE" && item.SourceIdentityKey == sourceIdentityKey, cancellationToken))
+            throw new ApplicationConflictException("صف المصدر القديم مستخدم بالفعل؛ لا يمكن إنشاء هوية Legacy مكررة.");
         var now = clock.UtcNow;
         var identity = new StockIdentity
         {
             Id = Guid.NewGuid(), CatalogProductId = request.CatalogProductId, StoreLocationId = request.StoreLocationId, UnitDefinitionId = request.UnitDefinitionId,
             ExpiryDate = request.ExpiryDate, BatchIdentityStatus = request.BatchIdentityStatus, BatchReference = batchReference, LegacyCounterId = request.LegacyCounterId,
-            StockIdentityKey = key, Provenance = requestedProvenance == "LEGACY" ? "LEGACY_EVIDENCE" : "MODERN", LegacySourceSystem = Clean(request.LegacySourceSystem), LegacySourceTable = Clean(request.LegacySourceTable), LegacySourceId = Clean(request.LegacySourceId),
+            StockIdentityKey = key, SourceIdentityKey = sourceIdentityKey, Provenance = requestedProvenance == "LEGACY" ? "LEGACY_EVIDENCE" : "MODERN", LegacySourceSystem = Clean(request.LegacySourceSystem), LegacySourceTable = Clean(request.LegacySourceTable), LegacySourceId = Clean(request.LegacySourceId),
             CreatedByUserId = currentUser.UserId, UpdatedByUserId = currentUser.UserId, CreatedAtUtc = now, UpdatedAtUtc = now, StoreLocation = store
         };
         dbContext.StockIdentities.Add(identity);
         auditService.Record(new AuditEventData("INVENTORY_STOCK_IDENTITY_CREATED", "inventory", "stock_identity_create", "SUCCESS", ResourceType: "stock_identity", ResourceId: identity.Id.ToString(), StoreScopeId: null, After: Evidence(("productId", identity.CatalogProductId), ("storeLocationId", identity.StoreLocationId), ("unitDefinitionId", identity.UnitDefinitionId), ("expiryDate", identity.ExpiryDate), ("batchIdentityStatus", identity.BatchIdentityStatus.ToString()), ("legacyCounterId", identity.LegacyCounterId))));
         await SaveAsync(cancellationToken);
-        return MapIdentity(identity);
+        return MapIdentity(identity, GetConcurrencyToken(identity));
     }
 
     public async Task<PagedResult<OpeningBaselineResponse>> QueryOpeningBaselinesAsync(QueryOpeningBaselinesRequest request, CancellationToken cancellationToken = default)
@@ -136,7 +144,8 @@ public sealed class InventoryCoreService(
         if (request.ReconciliationStatus.HasValue) query = query.Where(item => item.ReconciliationStatus == request.ReconciliationStatus.Value);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(item => item.CreatedAtUtc).ThenByDescending(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<OpeningBaselineResponse>(items.Select(MapBaseline).ToList(), page.Page, page.PageSize, total);
+        var tokens = await dbContext.OpeningStockBaselines.AsNoTracking().Where(item => items.Select(baseline => baseline.Id).Contains(item.Id)).Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        return new PagedResult<OpeningBaselineResponse>(items.Select(item => MapBaseline(item, tokens[item.Id])).ToList(), page.Page, page.PageSize, total);
     }
 
     public async Task<OpeningBaselineResponse> CreateOpeningBaselineAsync(CreateOpeningBaselineRequest request, CancellationToken cancellationToken = default)
@@ -146,9 +155,13 @@ public sealed class InventoryCoreService(
         var rawQuantityText = Clean(request.RawQuantityText) ?? throw Validation("rawQuantityText", "الكمية مطلوبة كنص عشري.");
         var mappingVersion = Clean(request.MappingVersion) ?? throw Validation("mappingVersion", "إصدار التعيين مطلوب.");
         var idempotencyKey = Clean(request.IdempotencyKey) ?? throw Validation("idempotencyKey", "مفتاح إعادة المحاولة مطلوب.");
-        if (await dbContext.OpeningStockBaselines.AsNoTracking().SingleOrDefaultAsync(item => item.IdempotencyKey == idempotencyKey, cancellationToken) is { } existing)
+        var existingWithToken = await dbContext.OpeningStockBaselines.AsNoTracking()
+            .Where(item => item.IdempotencyKey == idempotencyKey)
+            .Select(item => new { Item = item, Token = EF.Property<uint>(item, "xmin") })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (existingWithToken is { } existing)
         {
-            if (MatchesOpeningRequest(existing, request, rawQuantityText, mappingVersion, idempotencyKey)) return MapBaseline(existing);
+            if (MatchesOpeningRequest(existing.Item, request, rawQuantityText, mappingVersion, idempotencyKey)) return MapBaseline(existing.Item, existing.Token);
             throw new ApplicationConflictException("مفتاح إعادة المحاولة مستخدم بطلب مختلف.");
         }
         if (!TryParseDecimal(rawQuantityText, out var quantity)) throw Validation("rawQuantityText", "الكمية يجب أن تكون رقمًا عشريًا نصيًا صحيحًا بدون فقد دقة.");
@@ -175,7 +188,7 @@ public sealed class InventoryCoreService(
             DiscardPendingInsertState();
             throw new ApplicationConflictException("تم حفظ طلب مطابق بالتزامن؛ أعد قراءة رصيد البداية باستخدام مفتاح إعادة المحاولة.");
         }
-        return MapBaseline(baseline);
+        return MapBaseline(baseline, GetConcurrencyToken(baseline));
     }
 
     public async Task<OpeningBaselineResponse> ApproveOpeningBaselineAsync(Guid baselineId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default)
@@ -216,20 +229,33 @@ public sealed class InventoryCoreService(
     {
         Require("inventory.count.view");
         var page = request.ToPageRequest();
-        var query = dbContext.StockCountSessions.AsNoTracking().Include(item => item.Lines).AsQueryable();
+        var query = dbContext.StockCountSessions.AsNoTracking().AsQueryable();
         if (request.StoreLocationId.HasValue) query = query.Where(item => item.StoreLocationId == request.StoreLocationId.Value);
         if (request.Status.HasValue) query = query.Where(item => item.Status == request.Status.Value);
         var total = await query.CountAsync(cancellationToken);
         var sessions = await query.OrderByDescending(item => item.CreatedAtUtc).ThenByDescending(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<StockCountSessionResponse>(sessions.Select(MapCount).ToList(), page.Page, page.PageSize, total);
+        var sessionIds = sessions.Select(item => item.Id).ToArray();
+        var lineCounts = await dbContext.StockCountLines.AsNoTracking().Where(item => sessionIds.Contains(item.StockCountSessionId)).GroupBy(item => item.StockCountSessionId).Select(group => new { SessionId = group.Key, Count = group.Count() }).ToDictionaryAsync(item => item.SessionId, item => item.Count, cancellationToken);
+        var tokens = await dbContext.StockCountSessions.AsNoTracking().Where(item => sessionIds.Contains(item.Id)).Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        var linePageSize = new PageRequest(request.LinePage, request.LinePageSize).PageSize;
+        var responses = sessions.Select(item => MapCount(item, [], lineCounts.GetValueOrDefault(item.Id), request.LinePage, linePageSize, tokens[item.Id])).ToList();
+        return new PagedResult<StockCountSessionResponse>(responses, page.Page, page.PageSize, total);
     }
 
-    public async Task<StockCountSessionResponse> GetCountSessionAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    public async Task<StockCountSessionResponse> GetCountSessionAsync(Guid sessionId, QueryStockCountLinesRequest request, CancellationToken cancellationToken = default)
     {
         Require("inventory.count.view");
-        var session = await dbContext.StockCountSessions.AsNoTracking().Include(item => item.Lines).SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken)
+        var session = await dbContext.StockCountSessions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken)
             ?? throw new ApplicationNotFoundException("جلسة الجرد غير موجودة.");
-        return MapCount(session);
+        var page = request.ToPageRequest();
+        var linesQuery = dbContext.StockCountLines.AsNoTracking().Where(item => item.StockCountSessionId == sessionId);
+        var totalLines = await linesQuery.CountAsync(cancellationToken);
+        var lines = await linesQuery.OrderBy(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        var token = (await dbContext.StockCountSessions.AsNoTracking()
+            .Where(item => item.Id == sessionId)
+            .Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") })
+            .SingleAsync(cancellationToken)).Token;
+        return MapCount(session, lines, totalLines, page.Page, page.PageSize, token);
     }
 
     public async Task<StockCountSessionResponse> CreateCountSessionAsync(CreateStockCountSessionRequest request, CancellationToken cancellationToken = default)
@@ -241,7 +267,7 @@ public sealed class InventoryCoreService(
         dbContext.StockCountSessions.Add(session);
         auditService.Record(new AuditEventData("INVENTORY_COUNT_SESSION_CREATED", "inventory", "count_session_create", "SUCCESS", ResourceType: "stock_count_session", ResourceId: session.Id.ToString(), Reason: session.Reason, After: Evidence(("storeLocationId", session.StoreLocationId), ("status", session.Status.ToString()), ("scopeReference", session.ScopeReference))));
         await SaveAsync(cancellationToken);
-        return MapCount(session);
+        return MapCount(session, [], 0, 1, 25, GetConcurrencyToken(session));
     }
 
     public async Task<StockCountSessionResponse> AddCountLineAsync(Guid sessionId, AddStockCountLineRequest request, CancellationToken cancellationToken = default)
@@ -265,14 +291,16 @@ public sealed class InventoryCoreService(
         session.Status = StockCountSessionStatus.InProgress; session.UpdatedAtUtc = clock.UtcNow;
         auditService.Record(new AuditEventData("INVENTORY_COUNT_LINE_RECORDED", "inventory", "count_line_record", "SUCCESS", ResourceType: "stock_count_line", ResourceId: line.Id.ToString(), Reason: session.Reason, After: Evidence(("sessionId", session.Id), ("stockIdentityId", line.StockIdentityId), ("countedQuantityText", line.CountedQuantityText), ("expectedQuantity", line.ExpectedQuantity), ("varianceQuantity", line.VarianceQuantity))));
         await SaveAsync(cancellationToken);
-        await dbContext.Entry(session).Collection(item => item.Lines).LoadAsync(cancellationToken);
-        return MapCount(session);
+        var linePage = new PageRequest(1, 25);
+        var totalLines = await dbContext.StockCountLines.AsNoTracking().CountAsync(item => item.StockCountSessionId == session.Id, cancellationToken);
+        var lines = await dbContext.StockCountLines.AsNoTracking().Where(item => item.StockCountSessionId == session.Id).OrderBy(item => item.Id).Take(linePage.PageSize).ToListAsync(cancellationToken);
+        return MapCount(session, lines, totalLines, linePage.Page, linePage.PageSize, GetConcurrencyToken(session));
     }
 
     public async Task<StockCountSessionResponse> ApproveCountSessionAsync(Guid sessionId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default)
     {
         Require("inventory.reconcile");
-        var session = await dbContext.StockCountSessions.Include(item => item.Lines).SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken) ?? throw new ApplicationNotFoundException("جلسة الجرد غير موجودة.");
+        var session = await dbContext.StockCountSessions.SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken) ?? throw new ApplicationNotFoundException("جلسة الجرد غير موجودة.");
         if (GetConcurrencyToken(session) != concurrencyToken) throw new ApplicationConflictException("جلسة الجرد اتغيرت من مستخدم آخر. أعد تحميلها.");
         if (string.IsNullOrWhiteSpace(reason)) throw Validation("reason", "سبب مراجعة جلسة الجرد مطلوب.");
         throw new ApplicationBlockedException("اعتماد فروق الجرد محجوب حتى اعتماد سياسة الدقة والسالب والـbatch/expiry.", ["INV-D04", "INV-D07", "INV-D08"]);
@@ -289,23 +317,24 @@ public sealed class InventoryCoreService(
         return new InventoryReconciliationResponse(draft, blocked, approved, posted, counts, PostingDecisionCodes, "BLOCKED_PENDING_APPROVAL", "الترحيل التشغيلي متوقف حتى اعتماد قرارات Inventory المفتوحة؛ الأدلة والمسودات محفوظة بدون تغيير الرصيد.");
     }
 
-    private StoreLocationResponse MapStore(StoreLocation item) => new(item.Id, item.Code ?? string.Empty, item.NameAr, item.NameEn, item.Lifecycle, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, item.LegacyActiveRaw, item.CreatedAtUtc, item.UpdatedAtUtc, GetConcurrencyToken(item));
+    private static StoreLocationResponse MapStore(StoreLocation item, uint concurrencyToken) => new(item.Id, item.Code ?? string.Empty, item.NameAr, item.NameEn, item.Lifecycle, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, item.LegacyActiveRaw, item.CreatedAtUtc, item.UpdatedAtUtc, concurrencyToken);
 
-    private StockIdentityResponse MapIdentity(StockIdentity item)
+    private static StockIdentityResponse MapIdentity(StockIdentity item, uint concurrencyToken)
     {
         var status = item.Provenance == "LEGACY_EVIDENCE"
             ? InventoryStockStatus.UnresolvedUnit
             : item.Balance?.Status ?? (item.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
-        return new StockIdentityResponse(item.Id, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, item.ExpiryDate, item.BatchIdentityStatus, item.BatchReference, item.LegacyCounterId, item.Provenance, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, status, item.Balance is null ? null : FormatDecimal(item.Balance.Quantity), item.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", item.Balance?.AsOfUtc, GetConcurrencyToken(item));
+        return new StockIdentityResponse(item.Id, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, item.ExpiryDate, item.BatchIdentityStatus, item.BatchReference, item.LegacyCounterId, item.Provenance, item.SourceIdentityKey, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, status, item.Balance is null ? null : FormatDecimal(item.Balance.Quantity), item.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", item.Balance?.AsOfUtc, concurrencyToken);
     }
 
-    private OpeningBaselineResponse MapBaseline(OpeningStockBaseline item) => MapBaselineResponse(item, GetConcurrencyToken(item));
+    private static OpeningBaselineResponse MapBaseline(OpeningStockBaseline item, uint concurrencyToken) => MapBaselineResponse(item, concurrencyToken);
 
     private static OpeningBaselineResponse MapBaselineResponse(OpeningStockBaseline item, uint concurrencyToken) => new(item.Id, item.StockIdentityId, item.UnitDefinitionId, item.SourceType, item.Status, item.ReconciliationStatus, item.RawQuantityText, item.NormalizedQuantity.HasValue ? FormatDecimal(item.NormalizedQuantity.Value) : null, item.SourceSystem, item.SourceTable, item.SourceRecordId, item.SourceSnapshotReference, item.SourceSnapshotAtUtc, item.MappingVersion, item.IdempotencyKey, SplitCodes(item.DecisionCodes), item.Reason, item.CreatedAtUtc, item.UpdatedAtUtc, item.ApprovedAtUtc, concurrencyToken);
 
     private static StockMovementResponse MapMovement(StockMovement item) => new(item.Id, item.StockIdentityId, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, FormatDecimal(item.Quantity), item.MovementType, item.State, item.SourceModule, item.SourceDocumentId, item.SourceLineId, item.PostingVersion, item.IdempotencyKey, item.Reason, item.CorrelationId, item.EffectiveAtUtc, item.CreatedAtUtc, item.PostedAtUtc);
 
-    private StockCountSessionResponse MapCount(StockCountSession item) => new(item.Id, item.StoreLocationId, item.Status, item.ScopeReference, item.ExpectedAsOfUtc, item.Reason, item.Lines.OrderBy(line => line.Id).Select(line => new StockCountLineResponse(line.Id, line.StockIdentityId, line.CountedQuantityText, line.CountedQuantity.HasValue ? FormatDecimal(line.CountedQuantity.Value) : null, line.ExpectedQuantity.HasValue ? FormatDecimal(line.ExpectedQuantity.Value) : null, line.VarianceQuantity.HasValue ? FormatDecimal(line.VarianceQuantity.Value) : null, line.ReviewState)).ToList(), item.CreatedAtUtc, item.UpdatedAtUtc, GetConcurrencyToken(item));
+    private static StockCountSessionResponse MapCount(StockCountSession item, IReadOnlyList<StockCountLine> lines, int lineCount, int linePage, int linePageSize, uint concurrencyToken)
+        => new(item.Id, item.StoreLocationId, item.Status, item.ScopeReference, item.ExpectedAsOfUtc, item.Reason, lines.OrderBy(line => line.Id).Select(line => new StockCountLineResponse(line.Id, line.StockIdentityId, line.CountedQuantityText, line.CountedQuantity.HasValue ? FormatDecimal(line.CountedQuantity.Value) : null, line.ExpectedQuantity.HasValue ? FormatDecimal(line.ExpectedQuantity.Value) : null, line.VarianceQuantity.HasValue ? FormatDecimal(line.VarianceQuantity.Value) : null, line.ReviewState)).ToList(), item.CreatedAtUtc, item.UpdatedAtUtc, concurrencyToken, lineCount, linePage, linePageSize, linePageSize == 0 ? 0 : (int)Math.Ceiling(lineCount / (double)linePageSize));
 
     private void Require(string permission)
     {
@@ -330,6 +359,9 @@ public sealed class InventoryCoreService(
 
     private static string BuildIdentityKey(Guid productId, Guid storeId, Guid unitId, DateOnly? expiry, BatchIdentityStatus batchStatus, string? batchReference)
         => $"{productId:N}|{storeId:N}|{unitId:N}|{(expiry?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "NULL")}|{batchStatus}|{batchReference ?? "NULL"}";
+
+    private static string BuildSourceIdentityKey(string sourceSystem, string sourceTable, string sourceRecordId)
+        => $"{sourceSystem.Trim()}|{sourceTable.Trim()}|{sourceRecordId.Trim()}";
 
     private static bool TryParseDecimal(string? text, out decimal value)
         => decimal.TryParse(text?.Trim(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value);

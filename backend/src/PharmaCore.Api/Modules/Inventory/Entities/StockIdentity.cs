@@ -11,6 +11,7 @@ public sealed class StockIdentity
     public string? BatchReference { get; set; }
     public long? LegacyCounterId { get; set; }
     public string StockIdentityKey { get; set; } = string.Empty;
+    public string? SourceIdentityKey { get; set; }
     public string Provenance { get; set; } = "MODERN";
     public string? LegacySourceSystem { get; set; }
     public string? LegacySourceTable { get; set; }

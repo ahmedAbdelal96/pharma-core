@@ -51,7 +51,8 @@ public sealed class InventoryReadService(
             new InventoryDecisionGateResponse("INV-D04", "OPEN", "سياسة الدقة والتحويل التشغيلي لم تُعتمد بعد."),
             new InventoryDecisionGateResponse("INV-D06", "OPEN", "سياسة إثبات الوحدة والـbatch/expiry لم تُغلق بعد.")
         };
-        return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging, positions.Select(MapPosition).ToList(), decisionGates);
+        var positionTokens = await dbContext.StockIdentities.AsNoTracking().Where(position => positions.Select(item => item.Id).Contains(position.Id)).Select(position => new { position.Id, Token = EF.Property<uint>(position, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging, positions.Select(position => MapPosition(position, positionTokens[position.Id])).ToList(), decisionGates);
     }
 
     private async Task<List<StockIdentity>> LoadPositionsAsync(Guid[] productIds, Guid? storeLocationId, CancellationToken cancellationToken)
@@ -95,13 +96,11 @@ public sealed class InventoryReadService(
         return new InventoryStockItemResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.UnitEvidenceStatus, product.UnitEvidenceMessage, status.ToString().ToUpperInvariant(), position.Balance is null ? null : FormatDecimal(position.Balance.Quantity), position.Balance is null ? null : position.UnitDefinitionId.ToString(), requestedStoreId.HasValue ? "FILTERED_STORE" : "SINGLE_POSITION", position.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", reasons, position.StoreLocationId, position.StoreLocation.NameAr, position.Id, position.ExpiryDate, position.BatchIdentityStatus, position.UnitDefinitionId, position.Balance?.AsOfUtc);
     }
 
-    private StockIdentityResponse MapPosition(StockIdentity item)
+    private static StockIdentityResponse MapPosition(StockIdentity item, uint concurrencyToken)
     {
         var status = item.Provenance == "LEGACY_EVIDENCE" ? InventoryStockStatus.UnresolvedUnit : item.Balance?.Status ?? (item.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
-        return new StockIdentityResponse(item.Id, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, item.ExpiryDate, item.BatchIdentityStatus, item.BatchReference, item.LegacyCounterId, item.Provenance, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, status, item.Balance is null ? null : FormatDecimal(item.Balance.Quantity), item.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", item.Balance?.AsOfUtc, GetConcurrencyToken(item));
+        return new StockIdentityResponse(item.Id, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, item.ExpiryDate, item.BatchIdentityStatus, item.BatchReference, item.LegacyCounterId, item.Provenance, item.SourceIdentityKey, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, status, item.Balance is null ? null : FormatDecimal(item.Balance.Quantity), item.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", item.Balance?.AsOfUtc, concurrencyToken);
     }
-
-    private uint GetConcurrencyToken<TEntity>(TEntity entity) where TEntity : class => dbContext.Entry(entity).Property<uint>("xmin").CurrentValue;
 
     private static string FormatDecimal(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 }

@@ -72,3 +72,10 @@ Central register entries D-016 through D-018 mirror the product-wide decisions t
 ## Readiness statement
 
 `SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED` means the PostgreSQL schema, explicit draft/count evidence workflows, API contracts, permissions, idempotency, concurrency handling, and regression coverage exist. It does not mean production Inventory posting is authorized: INV-D03, INV-D04, INV-D06, INV-D07, INV-D08, INV-D09, INV-D11, and INV-D12 remain owner/migration gates.
+
+## 2026-11-22 technical integrity corrections
+
+- `StockIdentity` now separates the modern operational uniqueness key from `SourceIdentityKey`; distinct legacy `Product_Amount` source rows cannot overwrite one another merely because their current dimensions match. `counter_id` remains opaque evidence.
+- Inventory AsNoTracking reads retrieve `xmin` through explicit projections, and count-session detail retrieval is server-paged. These are implementation safeguards, not approvals of posting policy.
+- Same-payload opening-baseline retries are canonical-payload checked; concurrent unique-key races produce one committed draft and a safe `409` for the competing request. A changed payload remains `409`. No balance-changing behavior is enabled.
+- Legacy SQL Server semantic validation remains `NOT RUN` until the dated backup can be restored into an isolated read-only SQL Server/LocalDB instance with the guarded validation script.

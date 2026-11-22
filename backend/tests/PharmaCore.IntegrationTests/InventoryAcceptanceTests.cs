@@ -73,6 +73,7 @@ public sealed class InventoryAcceptanceTests
         var store = await storeResponse.Content.ReadFromJsonAsync<JsonElement>();
         var storeId = store.GetProperty("id").GetGuid();
         Assert.Equal("Draft", store.GetProperty("lifecycle").GetString());
+        Assert.True(store.GetProperty("concurrencyToken").GetUInt32() > 0);
 
         var identityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied", legacyCounterId = 17L });
         Assert.Equal(HttpStatusCode.Created, identityResponse.StatusCode);
@@ -80,6 +81,12 @@ public sealed class InventoryAcceptanceTests
         var identityId = identity.GetProperty("id").GetGuid();
         Assert.Equal("UnresolvedStore", identity.GetProperty("stockStatus").GetString());
         Assert.Equal("NO_APPROVED_OPENING_BALANCE", identity.GetProperty("evidenceSource").GetString());
+        Assert.True(identity.GetProperty("concurrencyToken").GetUInt32() > 0);
+
+        var storeRead = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stores?page=1&pageSize=25&search=MAIN-INV");
+        Assert.Equal(store.GetProperty("concurrencyToken").GetUInt32(), Assert.Single(storeRead.GetProperty("items").EnumerateArray()).GetProperty("concurrencyToken").GetUInt32());
+        var identityRead = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&page=1&pageSize=25");
+        Assert.Equal(identity.GetProperty("concurrencyToken").GetUInt32(), Assert.Single(identityRead.GetProperty("items").EnumerateArray()).GetProperty("concurrencyToken").GetUInt32());
 
         var baselinePayload = new { stockIdentityId = identityId, unitDefinitionId = unitId, sourceType = "ManualModern", rawQuantityText = "0.125000000000000001", mappingVersion = "synthetic-v1", idempotencyKey = "opening-inv-core-001", reason = "دليل أساس اختباري" };
         var baselineResponse = await client.PostAsJsonAsync("/api/inventory/opening-balances", baselinePayload);
@@ -89,6 +96,10 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal("0.125000000000000001", baseline.GetProperty("rawQuantityText").GetString());
         Assert.Equal("0.125000000000000001", baseline.GetProperty("normalizedQuantity").GetString());
         Assert.Equal("Draft", baseline.GetProperty("status").GetString());
+        Assert.True(baseline.GetProperty("concurrencyToken").GetUInt32() > 0);
+
+        var baselineRead = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/opening-balances?stockIdentityId={identityId}&page=1&pageSize=25");
+        Assert.Equal(baseline.GetProperty("concurrencyToken").GetUInt32(), Assert.Single(baselineRead.GetProperty("items").EnumerateArray()).GetProperty("concurrencyToken").GetUInt32());
 
         var retry = await client.PostAsJsonAsync("/api/inventory/opening-balances", baselinePayload);
         Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
@@ -110,6 +121,7 @@ public sealed class InventoryAcceptanceTests
         Assert.True(lineResponse.StatusCode == HttpStatusCode.OK, await lineResponse.Content.ReadAsStringAsync());
         var countWithLine = await lineResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("1.250000000000000001", countWithLine.GetProperty("lines")[0].GetProperty("countedQuantity").GetString());
+        Assert.True(countWithLine.GetProperty("concurrencyToken").GetUInt32() > countSession.GetProperty("concurrencyToken").GetUInt32());
 
         var sessions = await client.GetFromJsonAsync<JsonElement>("/api/inventory/count-sessions?page=1&pageSize=25");
         Assert.Equal(1, sessions.GetProperty("totalCount").GetInt32());
@@ -117,12 +129,18 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal(countSessionId, sessionFromList.GetProperty("id").GetGuid());
         var sessionDetail = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/count-sessions/{countSessionId}");
         Assert.Equal("1.250000000000000001", sessionDetail.GetProperty("lines")[0].GetProperty("countedQuantity").GetString());
+        Assert.Equal(countWithLine.GetProperty("concurrencyToken").GetUInt32(), sessionDetail.GetProperty("concurrencyToken").GetUInt32());
 
         var countApproval = await client.PostAsJsonAsync($"/api/inventory/count-sessions/{countSessionId}/approve", new { concurrencyToken = countWithLine.GetProperty("concurrencyToken").GetUInt32(), reason = "محاولة اعتماد قبل القرار" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, countApproval.StatusCode);
 
         var activate = await client.PostAsJsonAsync($"/api/inventory/stores/{storeId}/activate", new { concurrencyToken = store.GetProperty("concurrencyToken").GetUInt32(), reason = "محاولة تفعيل قبل القرار" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, activate.StatusCode);
+
+        var currentStoreToken = store.GetProperty("concurrencyToken").GetUInt32();
+        var staleStoreToken = currentStoreToken == 1 ? 2u : currentStoreToken - 1;
+        var staleActivate = await client.PostAsJsonAsync($"/api/inventory/stores/{storeId}/activate", new { concurrencyToken = staleStoreToken, reason = "توكن قديم" });
+        Assert.Equal(HttpStatusCode.Conflict, staleActivate.StatusCode);
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
@@ -208,6 +226,121 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal("FILTERED_STORE", item.GetProperty("storeScopeStatus").GetString());
         Assert.Equal(identity.StoreId, item.GetProperty("storeLocationId").GetGuid());
         Assert.Equal("SYNTHETIC_APPROVED", item.GetProperty("evidenceSource").GetString());
+    }
+
+    [Fact]
+    public async Task Legacy_source_rows_with_same_operational_shape_remain_distinct_and_duplicate_source_is_rejected()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-LEGACY-001", "MAIN-LEGACY-1");
+
+        var sourceOne = new { catalogProductId = identity.ProductId, storeLocationId = identity.StoreId, unitDefinitionId = identity.UnitId, provenance = "LEGACY", legacyCounterId = 7L, legacySourceSystem = "LegacySqlServer", legacySourceTable = "Product_Amount", legacySourceId = "1:100:7", batchIdentityStatus = "NotSupplied" };
+        var sourceTwo = new { catalogProductId = identity.ProductId, storeLocationId = identity.StoreId, unitDefinitionId = identity.UnitId, provenance = "LEGACY", legacyCounterId = 7L, legacySourceSystem = "LegacySqlServer", legacySourceTable = "Product_Amount", legacySourceId = "1:100:8", batchIdentityStatus = "NotSupplied" };
+        var firstResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", sourceOne);
+        var secondResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", sourceTwo);
+        Assert.Equal(HttpStatusCode.Created, firstResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, secondResponse.StatusCode);
+        var first = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var second = await secondResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
+        Assert.Equal("LEGACY_EVIDENCE", first.GetProperty("provenance").GetString());
+        Assert.Equal("LegacySqlServer|Product_Amount|1:100:7", first.GetProperty("sourceIdentityKey").GetString());
+        Assert.Null(first.GetProperty("quantity").GetString());
+
+        var duplicateSource = new { catalogProductId = identity.ProductId, storeLocationId = identity.StoreId, unitDefinitionId = identity.UnitId, provenance = "LEGACY", legacyCounterId = 99L, legacySourceSystem = "LegacySqlServer", legacySourceTable = "Product_Amount", legacySourceId = "1:100:7", batchIdentityStatus = "NotSupplied" };
+        var duplicateResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", duplicateSource);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Legacy_snapshot_mapping_retries_preserve_source_row_and_mapping_version_identity()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-LEGACY-SNAPSHOT-001", "MAIN-LEGACY-SNAPSHOT-1");
+        var sourceSystem = "LegacySqlServer";
+        var sourceTable = "Product_Amount";
+        var sourceRecordId = "1:100:55";
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            db.LegacyStockSnapshots.AddRange(
+                new PharmaCore.Api.Modules.Inventory.Entities.LegacyStockSnapshot
+                {
+                    Id = Guid.NewGuid(), SourceSystem = sourceSystem, SourceTable = sourceTable, SourceRecordId = sourceRecordId,
+                    LegacyStoreId = 1, LegacyProductId = 100, LegacyCounterId = 55, RawQuantityText = "0.333", ParsedQuantity = 0.333m,
+                    MappingVersion = "mapping-v1", ReconciliationStatus = PharmaCore.Api.Modules.Inventory.Entities.ReconciliationStatus.Pending,
+                    TargetStoreLocationId = identity.StoreId, TargetStockIdentityId = identity.IdentityId, CreatedAtUtc = DateTimeOffset.UtcNow
+                },
+                new PharmaCore.Api.Modules.Inventory.Entities.LegacyStockSnapshot
+                {
+                    Id = Guid.NewGuid(), SourceSystem = sourceSystem, SourceTable = sourceTable, SourceRecordId = sourceRecordId,
+                    LegacyStoreId = 1, LegacyProductId = 100, LegacyCounterId = 55, RawQuantityText = "1/3",
+                    MappingVersion = "mapping-v2", ReconciliationStatus = PharmaCore.Api.Modules.Inventory.Entities.ReconciliationStatus.Pending,
+                    TargetStoreLocationId = identity.StoreId, TargetStockIdentityId = identity.IdentityId, CreatedAtUtc = DateTimeOffset.UtcNow
+                });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var verifyScope = factory.Services.CreateAsyncScope())
+        {
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(2, await verifyDb.LegacyStockSnapshots.CountAsync(item => item.SourceSystem == sourceSystem && item.SourceTable == sourceTable && item.SourceRecordId == sourceRecordId));
+        }
+
+        await using (var duplicateScope = factory.Services.CreateAsyncScope())
+        {
+            var duplicateDb = duplicateScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            duplicateDb.LegacyStockSnapshots.Add(new PharmaCore.Api.Modules.Inventory.Entities.LegacyStockSnapshot
+            {
+                Id = Guid.NewGuid(), SourceSystem = sourceSystem, SourceTable = sourceTable, SourceRecordId = sourceRecordId,
+                RawQuantityText = "0.333", MappingVersion = "mapping-v1", ReconciliationStatus = PharmaCore.Api.Modules.Inventory.Entities.ReconciliationStatus.Pending,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => duplicateDb.SaveChangesAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Count_session_detail_pages_lines_server_side_and_preserves_count_snapshot()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-COUNT-PAGE-001", "MAIN-COUNT-PAGE-1");
+        var sessionResponse = await client.PostAsJsonAsync("/api/inventory/count-sessions", new { storeLocationId = identity.StoreId, scopeReference = "synthetic-large-count", reason = "اختبار صفحات الجرد" });
+        Assert.Equal(HttpStatusCode.Created, sessionResponse.StatusCode);
+        var session = await sessionResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var sessionId = session.GetProperty("id").GetGuid();
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var units = Enumerable.Range(1, 29).Select(index => new PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitDefinition { Id = Guid.NewGuid(), NameAr = $"وحدة جرد {index}", Lifecycle = PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitDefinitionLifecycle.Active, Provenance = "MODERN", CreatedAtUtc = now, UpdatedAtUtc = now }).ToList();
+            db.UnitDefinitions.AddRange(units);
+            var identities = units.Select((unit, index) => new PharmaCore.Api.Modules.Inventory.Entities.StockIdentity { Id = Guid.NewGuid(), CatalogProductId = identity.ProductId, StoreLocationId = identity.StoreId, UnitDefinitionId = unit.Id, StockIdentityKey = $"synthetic-count-{index}", Provenance = "MODERN", CreatedAtUtc = now, UpdatedAtUtc = now }).ToList();
+            db.StockIdentities.AddRange(identities);
+            var lines = identities.Select(item => new PharmaCore.Api.Modules.Inventory.Entities.StockCountLine { Id = Guid.NewGuid(), StockCountSessionId = sessionId, StockIdentityId = item.Id, CountedQuantityText = "1.25", CountedQuantity = 1.25m, ReviewState = "PENDING_REVIEW", CreatedAtUtc = now, UpdatedAtUtc = now }).ToList();
+            lines.Add(new PharmaCore.Api.Modules.Inventory.Entities.StockCountLine { Id = Guid.NewGuid(), StockCountSessionId = sessionId, StockIdentityId = identity.IdentityId, CountedQuantityText = "2.5", CountedQuantity = 2.5m, ReviewState = "PENDING_REVIEW", CreatedAtUtc = now, UpdatedAtUtc = now });
+            db.StockCountLines.AddRange(lines);
+            await db.SaveChangesAsync();
+        }
+
+        var list = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/count-sessions?page=1&pageSize=25");
+        var listed = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(30, listed.GetProperty("lineCount").GetInt32());
+        Assert.Empty(listed.GetProperty("lines").EnumerateArray());
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/count-sessions/{sessionId}?page=2&pageSize=10");
+        Assert.Equal(30, detail.GetProperty("lineCount").GetInt32());
+        Assert.Equal(2, detail.GetProperty("linesPage").GetInt32());
+        Assert.Equal(10, detail.GetProperty("linesPageSize").GetInt32());
+        Assert.Equal(3, detail.GetProperty("linesTotalPages").GetInt32());
+        Assert.Equal(10, detail.GetProperty("lines").GetArrayLength());
     }
 
     [Fact]
