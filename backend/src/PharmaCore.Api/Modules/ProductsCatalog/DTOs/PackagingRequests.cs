@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 
 namespace PharmaCore.Api.Modules.ProductsCatalog.DTOs;
@@ -47,6 +48,7 @@ public sealed class PackagingLevelRequest
     public Guid UnitDefinitionId { get; set; }
 
     [Range(typeof(decimal), "0.000000000001", "9999999999999999999999999999")]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public decimal UnitsPerReferenceUnit { get; set; }
 
     public bool Sellable { get; set; }
@@ -75,5 +77,6 @@ public sealed class PackagingConversionRequest
     public int ToLevel { get; set; }
 
     [Range(typeof(decimal), "0.000000000001", "9999999999999999999999999999")]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public decimal Quantity { get; set; }
 }

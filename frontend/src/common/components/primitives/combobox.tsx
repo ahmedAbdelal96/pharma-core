@@ -233,7 +233,13 @@ export function Combobox({
       : undefined
 
   return (
-    <div ref={containerRef} className={cn('relative w-full', className)}>
+    <div ref={containerRef} className={cn('relative w-full', className)} onKeyDown={(event) => {
+      if (event.key === 'Escape' && isOpen) {
+        event.preventDefault()
+        setIsOpen(false)
+        triggerRef.current?.focus()
+      }
+    }}>
       {/* Combobox Trigger Button */}
       <button
         ref={triggerRef}

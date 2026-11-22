@@ -7,13 +7,14 @@ import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
 import { useProduct } from '../hooks/use-products'
 import { useApprovePackaging, useCreatePackagingDraft, useCreateUnit, usePackagingDefinition, usePackagingHistory, usePackagingUnits, usePreviewPackaging } from '../hooks/use-packaging'
+import type { PackagingLevelInput } from '../services/packaging.api'
 import type { PackagingHistoryItem } from '../types/packaging.types'
 
-type LevelDraft = { levelOrder: number; unitDefinitionId: string | null; unitsPerReferenceUnit: number; sellable: boolean; purchasable: boolean }
+type LevelDraft = { levelOrder: number; unitDefinitionId: string | null; unitsPerReferenceUnit: string; sellable: boolean; purchasable: boolean }
 
 const statusLabels = { Draft: 'مسودة', Approved: 'معتمدة', Superseded: 'نسخة سابقة', Rejected: 'مرفوضة' } as const
 
-const newLevel = (order: number): LevelDraft => ({ levelOrder: order, unitDefinitionId: null, unitsPerReferenceUnit: order === 1 ? 1 : 1, sellable: true, purchasable: order === 1 })
+const newLevel = (order: number): LevelDraft => ({ levelOrder: order, unitDefinitionId: null, unitsPerReferenceUnit: '1', sellable: true, purchasable: order === 1 })
 
 export function ProductPackagingPage() {
   const { id } = useParams<{ id: string }>()
@@ -21,8 +22,8 @@ export function ProductPackagingPage() {
   const user = useCurrentUser()
   const product = useProduct(id)
   const units = usePackagingUnits()
-  const definition = usePackagingDefinition(id)
-  const history = usePackagingHistory(id)
+  const [selectedDefinitionId, setSelectedDefinitionId] = useState<string>()
+  const definition = usePackagingDefinition(id, selectedDefinitionId)
   const createDraft = useCreatePackagingDraft()
   const approve = useApprovePackaging()
   const createUnit = useCreateUnit()
@@ -39,8 +40,9 @@ export function ProductPackagingPage() {
   const [unitCode, setUnitCode] = useState('')
   const [fromLevel, setFromLevel] = useState(1)
   const [toLevel, setToLevel] = useState(2)
-  const [quantity, setQuantity] = useState(1)
+  const [quantity, setQuantity] = useState('1')
   const [page, setPage] = useState(1)
+  const history = usePackagingHistory(id, page, 25)
 
   useEffect(() => {
     const loaded = definition.data
@@ -64,7 +66,8 @@ export function ProductPackagingPage() {
   const updateLevel = (index: number, patch: Partial<LevelDraft>) => setLevels((current) => current.map((level, levelIndex) => levelIndex === index ? { ...level, ...patch } : level))
   const saveDraft = () => {
     if (!id || levels.some((level) => !level.unitDefinitionId)) return
-    createDraft.mutate({ productId: id, request: { reason: reason.trim() || undefined, levels: levels.map((level) => ({ ...level, unitDefinitionId: level.unitDefinitionId })) } })
+    const requestLevels: PackagingLevelInput[] = levels.map((level) => ({ ...level, unitDefinitionId: level.unitDefinitionId! }))
+    createDraft.mutate({ productId: id, request: { reason: reason.trim() || undefined, levels: requestLevels } }, { onSuccess: (created) => setSelectedDefinitionId(created.id) })
   }
   const submitUnit = () => {
     if (!unitNameAr.trim()) return
@@ -74,7 +77,7 @@ export function ProductPackagingPage() {
     if (!id || !activeDefinition || !approvalReason.trim()) return
     approve.mutate({ productId: id, definitionId: activeDefinition.id, request: { concurrencyToken: activeDefinition.concurrencyToken, reason: approvalReason.trim() } }, { onSuccess: () => { setApprovalDialogOpen(false); setApprovalReason('') } })
   }
-  const runPreview = () => { if (id) preview.mutate({ productId: id, request: { definitionId: activeDefinition?.id, fromLevel, toLevel, quantity } }) }
+  const runPreview = () => { if (id && quantity.trim()) preview.mutate({ productId: id, request: { definitionId: activeDefinition?.id, fromLevel, toLevel, quantity } }) }
 
   return <div className="mx-auto max-w-7xl space-y-5">
     <Button variant="ghost" size="sm" className="gap-2" onClick={() => navigate(`/products/${id}`)}><ArrowRight className="size-4" />العودة لبيانات الصنف</Button>
@@ -88,7 +91,7 @@ export function ProductPackagingPage() {
           {levels.map((level, index) => <div key={level.levelOrder} className="grid gap-3 rounded-xl border border-slate-200 p-4 lg:grid-cols-[90px_minmax(0,1fr)_170px_150px] lg:items-end">
             <div><p className="text-xs font-semibold text-slate-500">المستوى</p><p className="mt-2 font-bold">{level.levelOrder}</p></div>
             <FormField label="الوحدة" required><Combobox options={unitOptions} value={level.unitDefinitionId} onChange={(value) => updateLevel(index, { unitDefinitionId: value })} placeholder="اختر الوحدة..." searchPlaceholder="ابحث عن الوحدة..." isLoading={units.isLoading} disabled={!canEdit} /></FormField>
-            <FormField label="المعامل" required hint={level.levelOrder === 1 ? 'الوحدة المرجعية' : 'عدد الوحدات المرجعية داخل هذه الوحدة'}><Input type="number" min="0.000000000001" step="any" value={level.unitsPerReferenceUnit} disabled={!canEdit || level.levelOrder === 1} onChange={(event) => updateLevel(index, { unitsPerReferenceUnit: Number(event.target.value) })} /></FormField>
+            <FormField label="المعامل" required hint={level.levelOrder === 1 ? 'الوحدة المرجعية' : 'عدد الوحدات المرجعية داخل هذه الوحدة'}><Input type="number" min="0.000000000001" step="any" value={level.unitsPerReferenceUnit} disabled={!canEdit || level.levelOrder === 1} onChange={(event) => updateLevel(index, { unitsPerReferenceUnit: event.target.value })} /></FormField>
             <div className="flex flex-wrap gap-3 pb-2 text-xs font-semibold"><label className="flex items-center gap-2"><Input className="size-4 h-4 w-4" type="checkbox" checked={level.sellable} disabled={!canEdit} onChange={(event) => updateLevel(index, { sellable: event.target.checked })} />تباع</label><label className="flex items-center gap-2"><Input className="size-4 h-4 w-4" type="checkbox" checked={level.purchasable} disabled={!canEdit} onChange={(event) => updateLevel(index, { purchasable: event.target.checked })} />تشترى</label></div>
             {canEdit && levels.length > 1 && <Button type="button" variant="ghost" size="sm" className="justify-self-start text-rose-700" onClick={() => setLevels((current) => current.filter((_, levelIndex) => levelIndex !== index).map((item, levelIndex) => ({ ...item, levelOrder: levelIndex + 1 })))}>حذف المستوى</Button>}
           </div>)}
@@ -99,12 +102,13 @@ export function ProductPackagingPage() {
       </FormSection>
 
       <div className="space-y-5">
-        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Check className="size-4 text-emerald-600" />حالة الإصدار الحالي</CardTitle></CardHeader><CardContent>{activeDefinition ? <div className="space-y-3 text-sm"><div className="flex items-center justify-between"><span className="text-slate-500">الإصدار</span><BidiText className="font-bold">v{activeDefinition.versionNumber}</BidiText></div><div className="flex items-center justify-between"><span className="text-slate-500">الحالة</span><Badge variant={activeDefinition.status === 'Approved' ? 'success' : 'warning'}>{statusLabels[activeDefinition.status]}</Badge></div><div className="flex items-center justify-between"><span className="text-slate-500">المراجعة</span><span>{activeDefinition.validationStatus === 'Valid' ? 'صالحة' : 'تحتاج مراجعة'}</span></div>{canApprove && activeDefinition.status === 'Draft' && <Button className="w-full" onClick={() => setApprovalDialogOpen(true)}>اعتماد الإصدار</Button>}</div> : <p className="text-sm leading-7 text-slate-600">لا يوجد إصدار محفوظ بعد.</p>}</CardContent></Card>
-        <Card><CardHeader><CardTitle>معاينة التحويل</CardTitle></CardHeader><CardContent className="space-y-3"><div className="grid gap-3 grid-cols-2"><FormField label="من مستوى"><Input type="number" min="1" max="3" value={fromLevel} onChange={(event) => setFromLevel(Number(event.target.value))} /></FormField><FormField label="إلى مستوى"><Input type="number" min="1" max="3" value={toLevel} onChange={(event) => setToLevel(Number(event.target.value))} /></FormField></div><FormField label="الكمية"><Input type="number" min="0.000000000001" step="any" value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} /></FormField><Button variant="outline" className="w-full" disabled={!activeDefinition || preview.isPending} onClick={runPreview}>احسب بدقة</Button>{preview.data && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><p className="font-bold">{preview.data.decimalQuantity !== undefined && preview.data.decimalQuantity !== null ? preview.data.decimalQuantity : `${preview.data.exactNumerator}/${preview.data.exactDenominator}`}</p><p className="mt-1 text-xs">{preview.data.message}</p></div>}</CardContent></Card>
+        {approve.isError && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-900">{approve.error instanceof ApiError && approve.error.status === 409 ? 'تم تغيير هذا الإصدار أو اعتماده من مستخدم آخر. أعد تحميل الحالة وراجع سجل الإصدارات قبل المحاولة مرة أخرى.' : 'تعذر اعتماد الإصدار. راجع البيانات والصلاحيات ثم حاول مرة أخرى.'}</div>}
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Check className="size-4 text-emerald-600" />حالة الإصدار الحالي</CardTitle></CardHeader><CardContent>{activeDefinition ? <div className="space-y-3 text-sm"><div className="flex items-center justify-between"><span className="text-slate-500">الإصدار</span><BidiText className="font-bold">v{activeDefinition.versionNumber}</BidiText></div><div className="flex items-center justify-between"><span className="text-slate-500">الحالة</span><Badge variant={activeDefinition.status === 'Approved' ? 'success' : activeDefinition.status === 'Draft' ? 'warning' : 'secondary'}>{statusLabels[activeDefinition.status]}</Badge></div><div className="flex items-center justify-between"><span className="text-slate-500">المراجعة</span><span>{activeDefinition.validationStatus === 'Valid' ? 'صالحة' : 'تحتاج مراجعة'}</span></div>{canApprove && activeDefinition.status === 'Draft' && <Button className="w-full" onClick={() => setApprovalDialogOpen(true)}>اعتماد الإصدار</Button>}</div> : <p className="text-sm leading-7 text-slate-600">لا يوجد إصدار محفوظ بعد.</p>}</CardContent></Card>
+        <Card><CardHeader><CardTitle>معاينة التحويل</CardTitle></CardHeader><CardContent className="space-y-3"><div className="grid gap-3 grid-cols-2"><FormField label="من مستوى"><Input type="number" min="1" max="3" value={fromLevel} onChange={(event) => setFromLevel(Number(event.target.value))} /></FormField><FormField label="إلى مستوى"><Input type="number" min="1" max="3" value={toLevel} onChange={(event) => setToLevel(Number(event.target.value))} /></FormField></div><FormField label="الكمية"><Input type="number" min="0.000000000001" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></FormField><Button variant="outline" className="w-full" disabled={!activeDefinition || preview.isPending || !quantity.trim()} onClick={runPreview}>احسب بدقة</Button>{preview.data && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><p className="font-bold">{preview.data.decimalQuantity !== undefined && preview.data.decimalQuantity !== null ? preview.data.decimalQuantity : `${preview.data.exactNumerator}/${preview.data.exactDenominator}`}</p><p className="mt-1 text-xs">{preview.data.message}</p></div>}</CardContent></Card>
       </div>
     </div>
     <FormSection title="سجل إصدارات تعريف العبوة" description="كل إصدار محفوظ للمراجعة؛ الاعتماد لا يحذف النسخ السابقة." icon={<History className="size-4" />}>
-      <DataTable columns={historyColumns} data={history.data?.items ?? []} isLoading={history.isLoading} error={history.isError ? 'تعذر تحميل سجل الإصدارات.' : null} onRetry={() => void history.refetch()} emptyTitle="لا توجد إصدارات" emptyDescription="لم يتم حفظ تعريف عبوة لهذا الصنف بعد." />
+      <DataTable columns={historyColumns} data={history.data?.items ?? []} isLoading={history.isLoading} error={history.isError ? 'تعذر تحميل سجل الإصدارات.' : null} onRetry={() => void history.refetch()} onRowClick={(row) => setSelectedDefinitionId(row.id)} emptyTitle="لا توجد إصدارات" emptyDescription="لم يتم حفظ تعريف عبوة لهذا الصنف بعد." />
       <Pagination pageIndex={page - 1} pageSize={25} totalCount={history.data?.totalCount ?? 0} onPageChange={(next) => setPage(next + 1)} />
     </FormSection>
 

@@ -12,9 +12,11 @@ export default defineConfig({
     },
   },
   server: {
+    // Keep browser requests same-origin in real Chromium runs; the target is
+    // overridable so isolated E2E databases can use a temporary API process.
     proxy: {
-      '/api': 'http://localhost:5080',
-      '/health': 'http://localhost:5080',
+      '/api': process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:5080',
+      '/health': process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:5080',
     },
   },
 })

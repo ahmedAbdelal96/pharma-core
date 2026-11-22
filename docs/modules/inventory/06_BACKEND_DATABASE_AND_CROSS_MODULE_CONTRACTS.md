@@ -40,7 +40,7 @@ Use a new PostgreSQL application identity plus `(source_system, source_table, so
 
 Inventory may call public in-process readers to resolve product identity and retrieve the immutable approved-packaging snapshot. ProductsCatalog does not write stock, balance, batch, or expiry. An unresolved product/unit returns an explicit validation result, not a default. Packaging conversion is exact and remains a reference calculation; it is not a stock posting operation.
 
-The current implementation uses `IProductPackagingReader.GetApprovedSnapshotAsync` and exposes `approvedPackaging` only on stock detail. It never copies ProductsCatalog packaging entities and keeps `stockStatus=NOT_ESTABLISHED`, `quantity=null`, and `evidenceSource=NO_APPROVED_OPENING_BALANCE` until Inventory's own source evidence is approved.
+The current implementation uses `IProductPackagingReader.GetApprovedSnapshotAsync` and exposes `approvedPackaging` only on stock detail. It never copies ProductsCatalog packaging entities, never reimplements conversion, and keeps `stockStatus=NOT_ESTABLISHED`, `quantity=null`, and `evidenceSource=NO_APPROVED_OPENING_BALANCE` until Inventory's own source evidence is approved. Draft creation or packaging approval cannot mutate inventory quantities; operational consumers read the approved snapshot only.
 
 ### Purchases → Inventory
 

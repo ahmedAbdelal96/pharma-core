@@ -193,6 +193,9 @@ The ProductsCatalog UI is an Arabic-first RTL catalog at `/products` with a full
 - Product packaging lives at the dedicated full-page route `/products/:id/packaging`, not in a drawer. It uses `Combobox` for unit selection, `FormSection`/`FormField` for level editing, `DataTable` for version history, and centered `Dialog` overlays for adding units and approval reasons.
 - Show packaging status as `مسودة`, `معتمدة`, `نسخة سابقة`, or `مرفوضة`; distinguish validation warnings from errors; expose the exact fraction when the backend returns `EXACT_RATIONAL`; never format a null numeric value with `toFixed` or imply that a conversion proves stock exists.
 - The frontend gates edit/approve actions with `products.packaging.edit`/`products.packaging.approve`, but the backend remains authoritative. Inventory may render the approved packaging snapshot as reference only while its stock state remains `NOT_ESTABLISHED`.
+- Packaging factors and quantities are controlled decimal strings in form state and API requests; the page must not call `Number()` for authoritative quantities. Render backend `decimalQuantity` strings or `exactNumerator/exactDenominator` strings as received, and never use JavaScript floating-point conversion for pharmacy quantities.
+- The conversion direction is `quantity × toFactor ÷ fromFactor`; the UI must show independent examples consistently (علبة→شريط 3, علبة→قرص 30, شريط→قرص 10, and reverse fractions) without implying that a mathematical preview posts stock.
+- After saving a draft, select the returned draft ID and show its `مسودة` status. History rows select their definition ID, approval submits that selected definition's concurrency token, and pagination changes must refetch the requested server page. Keep the approved definition visible in history and handle `409` approval conflicts with a reload/review message.
 
 ## How to approach common task shapes
 

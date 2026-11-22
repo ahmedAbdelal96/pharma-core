@@ -1,6 +1,8 @@
 using System.Data;
+using System.Globalization;
 using System.Numerics;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
@@ -91,23 +93,34 @@ public sealed class ProductPackagingService(
         if (definition.Status != PackagingDefinitionStatus.Draft) throw new ApplicationConflictException("لا يمكن اعتماد تعريف عبوة غير موجود في حالة مسودة.");
         var validation = ValidateLevels(definition.Levels);
         if (validation.Status != PackagingValidationStatus.Valid) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["levels"] = validation.Errors.Count > 0 ? validation.Errors.ToArray() : ["تعريف العبوة يحتاج مراجعة قبل الاعتماد."] });
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        dbContext.Entry(definition).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
-        var previous = await dbContext.ProductPackagingDefinitions.Where(item => item.CatalogProductId == productId && item.Status == PackagingDefinitionStatus.Approved && item.Id != definitionId).ToListAsync(cancellationToken);
-        var before = SafeDefinition(definition, definition.Levels, definition.Levels.Select(item => item.UnitDefinition));
-        foreach (var item in previous) { item.Status = PackagingDefinitionStatus.Superseded; item.EffectiveToUtc = clock.UtcNow; item.UpdatedAtUtc = clock.UtcNow; }
-        definition.Status = PackagingDefinitionStatus.Approved;
-        definition.ValidationStatus = PackagingValidationStatus.Valid;
-        definition.EffectiveFromUtc = clock.UtcNow;
-        definition.ApprovedByUserId = currentUser.UserId;
-        definition.UpdatedByUserId = currentUser.UserId;
-        definition.UpdatedAtUtc = clock.UtcNow;
-        definition.ApprovalReason = request.Reason.Trim();
-        auditService.Record(new AuditEventData("PRODUCT_PACKAGING_APPROVED", "products", "packaging_approve", "SUCCESS", ResourceType: "product_packaging_definition", ResourceId: definition.Id.ToString(), Reason: request.Reason.Trim(), Before: before, After: SafeDefinition(definition, definition.Levels, definition.Levels.Select(item => item.UnitDefinition))));
-        await SaveWithConcurrencyAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        var concurrencyToken = await dbContext.ProductPackagingDefinitions.AsNoTracking().Where(item => item.Id == definition.Id).Select(item => EF.Property<uint>(item, "xmin")).SingleAsync(cancellationToken);
-        return MapDefinition(definition, validation, concurrencyToken);
+        try
+        {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            dbContext.Entry(definition).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+            var previous = await dbContext.ProductPackagingDefinitions.Where(item => item.CatalogProductId == productId && item.Status == PackagingDefinitionStatus.Approved && item.Id != definitionId).ToListAsync(cancellationToken);
+            var before = SafeDefinition(definition, definition.Levels, definition.Levels.Select(item => item.UnitDefinition));
+            foreach (var item in previous) { item.Status = PackagingDefinitionStatus.Superseded; item.EffectiveToUtc = clock.UtcNow; item.UpdatedAtUtc = clock.UtcNow; }
+            // The partial unique index permits one approved version only. Persist the
+            // supersession before promoting the new draft so PostgreSQL never has to
+            // evaluate two Approved rows in one SaveChanges batch.
+            await SaveWithConcurrencyAsync(cancellationToken);
+            definition.Status = PackagingDefinitionStatus.Approved;
+            definition.ValidationStatus = PackagingValidationStatus.Valid;
+            definition.EffectiveFromUtc = clock.UtcNow;
+            definition.ApprovedByUserId = currentUser.UserId;
+            definition.UpdatedByUserId = currentUser.UserId;
+            definition.UpdatedAtUtc = clock.UtcNow;
+            definition.ApprovalReason = request.Reason.Trim();
+            auditService.Record(new AuditEventData("PRODUCT_PACKAGING_APPROVED", "products", "packaging_approve", "SUCCESS", ResourceType: "product_packaging_definition", ResourceId: definition.Id.ToString(), Reason: request.Reason.Trim(), Before: before, After: SafeDefinition(definition, definition.Levels, definition.Levels.Select(item => item.UnitDefinition))));
+            await SaveWithConcurrencyAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            var concurrencyToken = await dbContext.ProductPackagingDefinitions.AsNoTracking().Where(item => item.Id == definition.Id).Select(item => EF.Property<uint>(item, "xmin")).SingleAsync(cancellationToken);
+            return MapDefinition(definition, validation, concurrencyToken);
+        }
+        catch (PostgresException exception) when (IsApprovalConcurrencyFailure(exception))
+        {
+            throw new ApplicationConflictException("تعذر اعتماد الإصدار بسبب اعتماد متزامن. أعد تحميل سجل الإصدارات وحاول مرة أخرى.");
+        }
     }
 
     public async Task<PackagingConversionResponse> PreviewAsync(Guid productId, PackagingConversionRequest request, CancellationToken cancellationToken = default)
@@ -173,20 +186,20 @@ public sealed class ProductPackagingService(
         var from = definition.Levels.SingleOrDefault(item => item.LevelOrder == request.FromLevel);
         var to = definition.Levels.SingleOrDefault(item => item.LevelOrder == request.ToLevel);
         if (from is null || to is null) return InvalidConversion(definition, request, "المستوى المطلوب غير موجود في تعريف العبوة.");
-        var result = Rational.FromDecimal(request.Quantity).Multiply(Rational.FromDecimal(from.UnitsPerReferenceUnit)).Divide(Rational.FromDecimal(to.UnitsPerReferenceUnit));
+        var result = Rational.FromDecimal(request.Quantity).Multiply(Rational.FromDecimal(to.UnitsPerReferenceUnit)).Divide(Rational.FromDecimal(from.UnitsPerReferenceUnit));
         var exactDecimal = result.TryToDecimal(out var value);
-        return new PackagingConversionResponse(exactDecimal ? "EXACT" : "EXACT_RATIONAL", request.Quantity, request.FromLevel, request.ToLevel, result.Numerator.ToString(), result.Denominator.ToString(), exactDecimal ? value : null, !exactDecimal, exactDecimal ? "النتيجة محسوبة بدقة من تعريف العبوة." : "النتيجة محفوظة ككسر دقيق؛ لا يتم التقريب تلقائيًا.", definition.Id, definition.VersionNumber);
+        return new PackagingConversionResponse(exactDecimal ? "EXACT" : "EXACT_RATIONAL", FormatDecimal(request.Quantity), request.FromLevel, request.ToLevel, result.Numerator.ToString(), result.Denominator.ToString(), exactDecimal ? FormatDecimal(value) : null, !exactDecimal, exactDecimal ? "النتيجة محسوبة بدقة من تعريف العبوة." : "النتيجة محفوظة ككسر دقيق؛ لا يتم التقريب تلقائيًا.", definition.Id, definition.VersionNumber);
     }
 
     private static PackagingConversionResponse InvalidConversion(ProductPackagingDefinition definition, PackagingConversionRequest request, string message)
-        => new("UNRESOLVED", request.Quantity, request.FromLevel, request.ToLevel, null, null, null, false, message, definition.Id, definition.VersionNumber);
+        => new("UNRESOLVED", FormatDecimal(request.Quantity), request.FromLevel, request.ToLevel, null, null, null, false, message, definition.Id, definition.VersionNumber);
 
     private ProductPackagingDefinitionResponse MapDefinition(ProductPackagingDefinition definition, PackagingValidationResponse validation, uint? concurrencyToken = null)
         => new(definition.Id, definition.CatalogProductId, definition.VersionNumber, definition.Status, definition.ValidationStatus, definition.Provenance, definition.EffectiveFromUtc, definition.EffectiveToUtc, definition.Levels.OrderBy(item => item.LevelOrder).Select(MapLevel).ToList(), validation, definition.CreatedByUserId, definition.ApprovedByUserId, definition.CreatedAtUtc, definition.UpdatedAtUtc, concurrencyToken ?? GetConcurrencyToken(definition));
 
     private UnitDefinitionResponse MapUnit(UnitDefinition unit) => new(unit.Id, unit.NameAr, unit.NameEn, unit.Code, unit.Lifecycle, unit.Provenance, CanViewLegacyEvidence() ? unit.LegacySourceId : null);
 
-    private ProductPackagingLevelResponse MapLevel(ProductPackagingLevel level) => new(level.Id, level.LevelOrder, MapUnit(level.UnitDefinition), level.UnitsPerReferenceUnit, level.Sellable, level.Purchasable, level.SourceEvidenceStatus);
+    private ProductPackagingLevelResponse MapLevel(ProductPackagingLevel level) => new(level.Id, level.LevelOrder, MapUnit(level.UnitDefinition), FormatDecimal(level.UnitsPerReferenceUnit), level.Sellable, level.Purchasable, level.SourceEvidenceStatus);
 
     private uint GetConcurrencyToken(ProductPackagingDefinition definition) => dbContext.Entry(definition).Property<uint>("xmin").CurrentValue;
 
@@ -209,13 +222,18 @@ public sealed class ProductPackagingService(
     {
         try { await dbContext.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("تعريف العبوة اتعدل من مستخدم آخر. أعد تحميل الصفحة وراجع النسخة الجديدة."); }
-        catch (DbUpdateException exception) when (exception.InnerException?.Message.Contains("product_packaging_definitions", StringComparison.OrdinalIgnoreCase) == true) { throw new ApplicationConflictException("يوجد تعريف عبوة معتمد آخر للصنف؛ أعد تحميل الصفحة."); }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException postgres && IsApprovalConcurrencyFailure(postgres)) { throw new ApplicationConflictException("تعذر اعتماد الإصدار بسبب اعتماد متزامن. أعد تحميل سجل الإصدارات وحاول مرة أخرى."); }
     }
+
+    private static bool IsApprovalConcurrencyFailure(PostgresException exception)
+        => exception.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation;
 
     private static bool IsIntegerRatio(decimal numerator, decimal denominator)
         => denominator != 0 && decimal.Truncate(numerator / denominator) == numerator / denominator;
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string FormatDecimal(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 
     private readonly record struct Rational(BigInteger Numerator, BigInteger Denominator)
     {

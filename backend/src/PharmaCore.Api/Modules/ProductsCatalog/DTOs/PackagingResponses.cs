@@ -15,7 +15,7 @@ public sealed record ProductPackagingLevelResponse(
     Guid Id,
     int LevelOrder,
     UnitDefinitionResponse Unit,
-    decimal UnitsPerReferenceUnit,
+    string UnitsPerReferenceUnit,
     bool Sellable,
     bool Purchasable,
     string? SourceEvidenceStatus);
@@ -54,12 +54,12 @@ public sealed record ProductPackagingHistoryItemResponse(
 
 public sealed record PackagingConversionResponse(
     string Outcome,
-    decimal InputQuantity,
+    string InputQuantity,
     int FromLevel,
     int ToLevel,
     string? ExactNumerator,
     string? ExactDenominator,
-    decimal? DecimalQuantity,
+    string? DecimalQuantity,
     bool RequiresRounding,
     string Message,
     Guid DefinitionId,

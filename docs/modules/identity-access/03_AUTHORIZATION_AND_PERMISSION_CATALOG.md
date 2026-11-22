@@ -139,8 +139,12 @@ Each entry:
 | `products.delete` | حذف صنف | Delete or archive a product from the catalog | HIGH |
 | `products.import` | استيراد الأصناف | Bulk-import products from an external file | HIGH |
 | `products.barcode.manage` | إدارة الباركود | Assign, reassign, or generate barcodes for products | MEDIUM |
+| `products.packaging.view` | عرض تعريف العبوة | View the explicit unit and packaging definition for a product | LOW |
+| `products.packaging.edit` | تعديل تعريف العبوة | Create and edit a draft packaging definition without changing stock | MEDIUM |
+| `products.packaging.approve` | اعتماد تعريف العبوة | Approve one versioned packaging definition for operational readers | HIGH |
+| `products.packaging.history.view` | عرض تاريخ تعريف العبوة | View packaging definition versions and approval history | MEDIUM |
 
-**Module total: 7**
+**Module total: 11**
 
 ---
 
@@ -262,7 +266,7 @@ Each entry:
 | Platform & Settings | 7 |
 | Identity & Access | 12 |
 | Employees | 6 |
-| Products Catalog | 7 |
+| Products Catalog | 11 |
 | Inventory | 7 |
 | Purchases | 6 |
 | Sales / POS | 9 |
@@ -270,13 +274,13 @@ Each entry:
 | Cash & Financial | 9 |
 | Reports | 6 |
 | Legacy Import | 5 |
-| **TOTAL** | **80** |
+| **TOTAL** | **84** |
 
 ### 5.1 Reconciliation result — 2026-11-18
 
-The canonical table contains **80 rows and 80 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted 22 legitimate reviewed compact module-level codes. There are no duplicate canonical rows.
+The canonical table contains **84 rows and 84 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted 22 legitimate reviewed compact module-level codes. Packaging history uses an explicit four-segment permission code. There are no duplicate canonical rows.
 
-The derived module totals are: Platform 1, Settings 6, Identity 12, Employees 6, Products 7, Inventory 7, Purchases 6, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 7.
+The derived module totals are: Platform 1, Settings 6, Identity 12, Employees 6, Products 11, Inventory 7, Purchases 6, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 7.
 
 Catalog membership is not role approval. The role documents currently reference 54 unique catalog capabilities across 90 table assignment rows (43 unique three-segment capabilities across 74 three-segment rows, plus 11 compact capabilities across 16 compact rows). The remaining catalog capabilities remain proposed, deferred, direct-only, or owner-gated according to their descriptions and the role review. `legacy.cutover.authorize` is cataloged but never included in a built-in role. No permission is created for an alias merely because it appears in a historical document.
 

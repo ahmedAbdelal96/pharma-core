@@ -17,7 +17,7 @@ export interface PackagingLevel {
   levelOrder: number
   unit: UnitDefinition
   unitDefinitionId?: string
-  unitsPerReferenceUnit: number
+  unitsPerReferenceUnit: string
   sellable: boolean
   purchasable: boolean
   sourceEvidenceStatus?: string
@@ -60,12 +60,12 @@ export interface PackagingHistoryItem {
 
 export interface PackagingConversionResult {
   outcome: 'EXACT' | 'EXACT_RATIONAL' | 'UNRESOLVED'
-  inputQuantity: number
+  inputQuantity: string
   fromLevel: number
   toLevel: number
   exactNumerator?: string
   exactDenominator?: string
-  decimalQuantity?: number
+  decimalQuantity?: string
   requiresRounding: boolean
   message: string
   definitionId: string
