@@ -19,4 +19,16 @@ public sealed class PlatformController(IPlatformService platformService) : Contr
         var response = await platformService.GetStatusAsync(cancellationToken);
         return response.DatabaseConnected ? Ok(response) : StatusCode(StatusCodes.Status503ServiceUnavailable, response);
     }
+
+    [HttpGet("logs")]
+    [RequirePermission("identity.audit.view")]
+    [ProducesResponseType<PlatformLogsResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<PlatformLogsResponse>> GetLogs([FromQuery] QueryPlatformLogsRequest request, CancellationToken cancellationToken)
+        => Ok(await platformService.QueryLogsAsync(request, cancellationToken));
+
+    [HttpGet("logs/days")]
+    [RequirePermission("identity.audit.view")]
+    [ProducesResponseType<IReadOnlyList<PlatformLogDayResponse>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<PlatformLogDayResponse>>> GetLogDays(CancellationToken cancellationToken)
+        => Ok(await platformService.GetLogDaysAsync(cancellationToken));
 }

@@ -34,5 +34,6 @@ backend/src/PharmaCore.Api/appsettings.Development.json
 .codex/
 .tmp/
 *.log
+**/logs/
 __pycache__/
 *.pyc

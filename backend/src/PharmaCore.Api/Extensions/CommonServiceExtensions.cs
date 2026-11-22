@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using PharmaCore.Api.Common.Authorization;
+using PharmaCore.Api.Common.Logging;
 using PharmaCore.Api.Common.Middleware;
 using PharmaCore.Api.Common.Security;
 using PharmaCore.Api.Common.Time;
@@ -21,6 +22,7 @@ public static class CommonServiceExtensions
             });
         });
         services.AddHttpContextAccessor();
+        services.AddSingleton<IDailyLogReader, DailyFileLogReader>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddOptions<CsrfOptions>()
             .Configure(options =>

@@ -28,7 +28,12 @@ public sealed class DeniedAuditMiddleware(RequestDelegate next, ILogger<DeniedAu
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Unable to record denied request audit event for {Path}.", context.Request.Path);
+            logger.LogWarning(
+                new EventId(2001, "DeniedAuditUnavailable"),
+                "Unable to record denied request audit event for {Path}. {ExceptionType}: {ExceptionMessage}",
+                context.Request.Path,
+                exception.GetType().Name,
+                exception.Message);
         }
     }
 }

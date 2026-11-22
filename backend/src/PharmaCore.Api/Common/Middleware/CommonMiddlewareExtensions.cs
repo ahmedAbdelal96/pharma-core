@@ -6,6 +6,7 @@ public static class CommonMiddlewareExtensions
     {
         app.UseExceptionHandler();
         app.UseMiddleware<CorrelationIdMiddleware>();
+        app.UseMiddleware<RequestLoggingMiddleware>();
         return app;
     }
 }

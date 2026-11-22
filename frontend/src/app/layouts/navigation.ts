@@ -46,6 +46,13 @@ export const PHARMACY_NAVIGATION_GROUPS: readonly NavGroup[] = [
         icon: Activity,
       },
       {
+        id: 'platform-logs',
+        title: 'سجل تشغيل المنصة',
+        path: '/platform/logs',
+        icon: Activity,
+        permission: 'identity.audit.view',
+      },
+      {
         id: 'template',
         title: 'معاينة المكونات الأساسية',
         path: '/template',
