@@ -1,6 +1,6 @@
 # Inventory Backend API and Frontend Handoff
 
-Status: backend foundation delivered; operational stock posting is intentionally gated.
+Status: modern approved operational path delivered; legacy cutover and unresolved policy paths remain gated.
 
 This is the authoritative handoff for the current backend contract. The frontend may consume these contracts in a later task, but this change does not modify frontend code.
 
@@ -22,19 +22,22 @@ This is the authoritative handoff for the current backend contract. The frontend
 |---|---|---|---|
 | GET | `/api/inventory/stores` | `inventory.stores.view` | Paginated store evidence/lifecycle |
 | POST | `/api/inventory/stores` | `inventory.stores.manage` | Creates a `Draft` store only |
-| POST | `/api/inventory/stores/{id}/activate` | `inventory.stores.manage` | Returns `422` with `INV-D09`; does not mutate |
+| POST | `/api/inventory/stores/{id}/activate` | `inventory.stores.manage` | Activates a modern draft store; Legacy source stores remain `422` with `INV-D09` |
 | GET | `/api/inventory/stock-identities` | `inventory.stock.view` | Paginated positions and explicit status |
 | POST | `/api/inventory/stock-identities` | `inventory.reconcile` | Creates an identity/evidence row; no quantity |
 | GET | `/api/inventory/opening-balances` | `inventory.reconcile` | Lists baseline drafts and evidence |
 | POST | `/api/inventory/opening-balances` | `inventory.opening.prepare` | Creates an idempotent `Draft` baseline |
-| POST | `/api/inventory/opening-balances/{id}/approve` | `inventory.opening.approve` | Returns `422` until owner decisions close |
+| POST | `/api/inventory/opening-balances/{id}/approve` | `inventory.opening.approve` | Approves a `ManualModern` baseline with `xmin` concurrency; legacy sources remain gated |
+| POST | `/api/inventory/opening-balances/{id}/activate` | `inventory.opening.approve` | Creates the first exact balance from an approved modern baseline |
 | GET | `/api/inventory/movements` | `inventory.history.view` | Lists immutable posted/intended movement records |
-| POST | `/api/inventory/movements` | `inventory.stock.adjust` | Returns `422`; creates no movement or balance |
+| POST | `/api/inventory/movements` | `inventory.stock.adjust` | Posts Receipt/Sale/Adjustment/returns through the shared converter and locked balance boundary |
+| POST | `/api/inventory/movements/{id}/reverse` | `inventory.stock.adjust` | Posts one immutable compensating movement |
+| POST | `/api/inventory/transfers` | `inventory.transfer.create` | Posts paired TransferOut/TransferIn movements atomically |
 | POST | `/api/inventory/count-sessions` | `inventory.count.perform` | Creates a count draft |
 | POST | `/api/inventory/count-sessions/{id}/lines` | `inventory.count.perform` | Records exact count evidence; does not post |
 | GET | `/api/inventory/count-sessions` | `inventory.count.view` | Paged count sessions, optionally filtered by store/status |
 | GET | `/api/inventory/count-sessions/{id}` | `inventory.count.view` | Retrieves the session with bounded lines using `?page=1&pageSize=25` |
-| POST | `/api/inventory/count-sessions/{id}/approve` | `inventory.reconcile` | Returns `422`; does not post a variance |
+| POST | `/api/inventory/count-sessions/{id}/approve` | `inventory.reconcile` | Validates the captured expected snapshot and posts count variance atomically |
 | GET | `/api/inventory/reconciliation` | `inventory.reconcile` | Reports pending evidence and decision gates |
 
 All mutation routes require the existing trusted Origin/Referer boundary and server-side session authorization. Direct permission DENY overrides role grants.
@@ -64,16 +67,16 @@ POST /api/inventory/opening-balances
 }
 ```
 
-The response preserves both `rawQuantityText: "0.333"` and `normalizedQuantity: "0.333"`; it is still a `Draft` and cannot change stock. A repeated identical request returns the same committed record. A changed quantity, source, mapping version, or reason with the same key returns `409`.
+The response preserves both `rawQuantityText: "0.333"` and `normalizedQuantity: "0.333"`; it is still a `Draft` and cannot change stock. A repeated/concurrent same-key request returns `409` without creating a second baseline. A changed quantity, source, mapping version, or reason with the same key also returns `409`.
 
-`GET /api/inventory/count-sessions` returns session metadata with `lineCount` and an empty `lines` array. `GET /api/inventory/count-sessions/{id}?page=2&pageSize=25` returns only that page plus `lineCount`, `linesPage`, `linesPageSize`, and `linesTotalPages`. Each returned line keeps `countedQuantityText`, `countedQuantity`, `expectedQuantity`, and `varianceQuantity` as strings where present. Count retrieval is evidence only; approval remains blocked by the open policy gates.
+`GET /api/inventory/count-sessions` returns session metadata with `lineCount` and an empty `lines` array. `GET /api/inventory/count-sessions/{id}?page=2&pageSize=25` returns only that page plus `lineCount`, `linesPage`, `linesPageSize`, and `linesTotalPages`. Each returned line keeps source text plus exact rational numerator/denominator fields; count approval posts only when the expected locked balance has not changed.
 
 ## Decision gates
 
-Opening activation is gated by `INV-D03`, `INV-D04`, `INV-D06`, `INV-D09`, and `INV-D12`.
+Opening activation is available for `ManualModern` identities in active modern stores with approved packaging. Legacy snapshot/reconstructed-history activation remains gated by `INV-D03`, `INV-D09`, and `INV-D12`.
 
-Operational posting is gated by `INV-D03`, `INV-D04`, `INV-D06`, `INV-D07`, `INV-D08`, `INV-D09`, `INV-D11`, and `INV-D12`. These are unresolved legacy/owner decisions documented in `08_RISKS_DECISIONS_AND_ACCEPTANCE.md`; the API intentionally preserves drafts and evidence while refusing balance changes.
+Operational posting enforces the closed modern rules (approved product packaging, exact rational quantities, active modern store, no negative result, source/idempotency, locked balance, audit). Legacy identities, unsafe returns, expired sale/receipt, and unresolved cutover semantics return `422` with decision codes and leave balances unchanged.
 
 ## Verification boundary
 
-Real PostgreSQL integration covers migration application, exact decimal preservation, idempotent baseline retry, blocked approval/posting, count evidence, direct deny, concurrent blocked approvals, empty movement/balance invariants, and absence of physical `xmin`. A legacy SQL Server restore/import rehearsal remains a separate gate because the required isolated legacy tooling/evidence is not available in this environment.
+Real PostgreSQL integration covers migration application, exact decimal/rational preservation, modern opening activation, box/strip/tablet posting direction, no-negative stock, idempotency, count evidence/posting, direct deny, concurrent approvals/inserts, empty movement/balance invariants, and absence of physical `xmin`. A legacy SQL Server restore/import rehearsal remains a separate gate; no legacy import or original backup was modified.

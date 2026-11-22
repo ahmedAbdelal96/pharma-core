@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED |
+| Status | MODERN POSTING ACCEPTED — LEGACY/CUTOVER GATES REMAIN |
 | Review lenses | Pharmacy operations, product, inventory, SQL Server migration, PostgreSQL/backend, frontend/UX, security, QA/reconciliation |
 | Evidence limitation | Guarded inventory/unit SQL and 20 CSV result sets verified on 2026-11-22; semantic operation, batch, movement-completeness, and owner-policy decisions remain bounded/open |
 
@@ -12,7 +12,7 @@
 
 The proposed workflows support الرصيد, النواقص, الجرد, التحويل, المرتجعات, and الصلاحية without claiming that the legacy system behaved the same way. The design intentionally avoids automatic FEFO, expiry blocking, negative stock, or unit conversion until owner decisions exist.
 
-Owner behavioral evidence confirms the expected reference-unit presentation concept. That evidence supports a display/reference decomposition only; it does not approve raw-quantity rewriting, rounding, operational conversion, or stock posting.
+Owner behavioral evidence confirms the expected reference-unit presentation concept. The modern target now uses the explicitly approved one/two/three-level factor contract with exact rational arithmetic; this does not authorize rewriting legacy raw quantities or activating legacy cutover rows.
 
 ### Inventory architecture
 
@@ -24,7 +24,7 @@ The highest data risk is double-counting a snapshot and incomplete old/new histo
 
 ### Backend/security
 
-Future posting contracts are typed in-process and backend-authoritative. Idempotency, concurrency, authorization, audit, and safe ProblemDetails are required. Frontend visibility cannot authorize adjustments or transfers.
+Posting contracts are typed in-process and backend-authoritative. The modern path enforces idempotency, concurrency, authorization, audit, exactness, and safe ProblemDetails. Frontend visibility cannot authorize adjustments or transfers.
 
 ### Frontend/UX
 
@@ -71,11 +71,11 @@ Central register entries D-016 through D-018 mirror the product-wide decisions t
 
 ## Readiness statement
 
-`SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED` means the PostgreSQL schema, explicit draft/count evidence workflows, API contracts, permissions, idempotency, concurrency handling, and regression coverage exist. It does not mean production Inventory posting is authorized: INV-D03, INV-D04, INV-D06, INV-D07, INV-D08, INV-D09, INV-D11, and INV-D12 remain owner/migration gates.
+`MODERN POSTING ACCEPTED — LEGACY/CUTOVER GATES REMAIN` means the PostgreSQL schema and modern approved-packaging posting boundary have passed the focused backend acceptance journey. It does not authorize legacy import, legacy replay, or production cutover: INV-D01, INV-D02, INV-D03, INV-D07, INV-D09, INV-D10, INV-D11, and INV-D12 remain migration/owner gates.
 
 ## 2026-11-22 technical integrity corrections
 
 - `StockIdentity` now separates the modern operational uniqueness key from `SourceIdentityKey`; distinct legacy `Product_Amount` source rows cannot overwrite one another merely because their current dimensions match. `counter_id` remains opaque evidence.
 - Inventory AsNoTracking reads retrieve `xmin` through explicit projections, and count-session detail retrieval is server-paged. These are implementation safeguards, not approvals of posting policy.
-- Same-payload opening-baseline retries are canonical-payload checked; concurrent unique-key races produce one committed draft and a safe `409` for the competing request. A changed payload remains `409`. No balance-changing behavior is enabled.
+- Opening-baseline idempotency uses the database key as the duplicate boundary; existing or concurrent same-key requests produce a safe `409`, with one committed draft, no duplicate audit, and no balance effect. A changed payload remains `409`.
 - Legacy SQL Server aggregate validation is `EXECUTED` against `PharmaCoreLegacyAnalysis_20261117`; row-level migration, operation semantics, and owner policy remain separate gates.

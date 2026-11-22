@@ -35,7 +35,9 @@ public sealed record StockIdentityResponse(
     string? Quantity,
     string EvidenceSource,
     DateTimeOffset? AsOfUtc,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    string? ExactQuantityNumerator = null,
+    string? ExactQuantityDenominator = null);
 
 public sealed record OpeningBaselineResponse(
     Guid Id,
@@ -58,7 +60,9 @@ public sealed record OpeningBaselineResponse(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
     DateTimeOffset? ApprovedAtUtc,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    string? ExactQuantityNumerator = null,
+    string? ExactQuantityDenominator = null);
 
 public sealed record StockMovementResponse(
     Guid Id,
@@ -78,7 +82,13 @@ public sealed record StockMovementResponse(
     string? CorrelationId,
     DateTimeOffset EffectiveAtUtc,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? PostedAtUtc);
+    DateTimeOffset? PostedAtUtc,
+    string? ExactQuantityNumerator = null,
+    string? ExactQuantityDenominator = null,
+    Guid? PackagingDefinitionId = null,
+    int? PackagingVersionNumber = null,
+    string? ConversionOutcome = null,
+    Guid? ReversalOfMovementId = null);
 
 public sealed record StockCountLineResponse(
     Guid Id,
@@ -87,7 +97,13 @@ public sealed record StockCountLineResponse(
     string? CountedQuantity,
     string? ExpectedQuantity,
     string? VarianceQuantity,
-    string? ReviewState);
+    string? ReviewState,
+    string? ExactCountedQuantityNumerator = null,
+    string? ExactCountedQuantityDenominator = null,
+    string? ExactExpectedQuantityNumerator = null,
+    string? ExactExpectedQuantityDenominator = null,
+    string? ExactVarianceQuantityNumerator = null,
+    string? ExactVarianceQuantityDenominator = null);
 
 public sealed record StockCountSessionResponse(
     Guid Id,

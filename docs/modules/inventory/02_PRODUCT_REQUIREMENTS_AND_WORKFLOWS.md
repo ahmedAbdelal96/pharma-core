@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Status | PROPOSED — READY FOR OWNER REVIEW |
+| Status | IMPLEMENTED MODERN PATH — LEGACY POLICY GATES REMAIN |
 | Owner | Inventory |
 | Evidence | [`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md), [cross-module workflows](../../architecture/CROSS_MODULE_WORKFLOWS.md), [product study](../products-catalog/README.md) |
-| Implementation status | No operational posting workflow is authorized; backend evidence-only drafts/counts are implemented under the cross-module contract |
+| Implementation status | Modern synthetic/approved workflows are implemented end-to-end; LegacySnapshot/ReconstructedHistory and unresolved legacy policy paths remain fail-closed |
 
 ## Product outcome
 

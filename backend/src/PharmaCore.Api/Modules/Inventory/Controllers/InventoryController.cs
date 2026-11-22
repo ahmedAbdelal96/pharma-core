@@ -65,6 +65,11 @@ public sealed class InventoryCoreController(IInventoryCoreService service) : Con
     public async Task<ActionResult<OpeningBaselineResponse>> ApproveOpeningBaseline(Guid baselineId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
         => Ok(await service.ApproveOpeningBaselineAsync(baselineId, request.ConcurrencyToken, request.Reason, cancellationToken));
 
+    [HttpPost("opening-balances/{baselineId:guid}/activate")]
+    [RequirePermission("inventory.opening.approve")]
+    public async Task<ActionResult<OpeningBaselineResponse>> ActivateOpeningBaseline(Guid baselineId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ActivateOpeningBaselineAsync(baselineId, request.ConcurrencyToken, request.Reason, cancellationToken));
+
     [HttpGet("movements")]
     [RequirePermission("inventory.history.view")]
     public async Task<ActionResult<PagedResult<StockMovementResponse>>> QueryMovements([FromQuery] QueryStockMovementsRequest request, CancellationToken cancellationToken)
@@ -74,6 +79,16 @@ public sealed class InventoryCoreController(IInventoryCoreService service) : Con
     [RequirePermission("inventory.stock.adjust")]
     public async Task<ActionResult<StockMovementResponse>> PostMovement(PostStockMovementRequest request, CancellationToken cancellationToken)
         => Ok(await service.PostMovementAsync(request, cancellationToken));
+
+    [HttpPost("movements/{movementId:guid}/reverse")]
+    [RequirePermission("inventory.stock.adjust")]
+    public async Task<ActionResult<StockMovementResponse>> ReverseMovement(Guid movementId, ReverseStockMovementRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ReverseMovementAsync(movementId, request, cancellationToken));
+
+    [HttpPost("transfers")]
+    [RequirePermission("inventory.transfer.create")]
+    public async Task<ActionResult<StockMovementResponse>> PostTransfer(PostInventoryTransferRequest request, CancellationToken cancellationToken)
+        => Ok(await service.PostTransferAsync(request, cancellationToken));
 
     [HttpGet("count-sessions")]
     [RequirePermission("inventory.count.view")]

@@ -10,6 +10,8 @@ public sealed class OpeningStockBaseline
     public ReconciliationStatus ReconciliationStatus { get; set; } = ReconciliationStatus.NotReviewed;
     public string RawQuantityText { get; set; } = string.Empty;
     public decimal? NormalizedQuantity { get; set; }
+    public string? ExactQuantityNumerator { get; set; }
+    public string? ExactQuantityDenominator { get; set; }
     public string? SourceSystem { get; set; }
     public string? SourceTable { get; set; }
     public string? SourceRecordId { get; set; }

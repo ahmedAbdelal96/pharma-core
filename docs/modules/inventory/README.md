@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for pharmacy stock, quantities, expiry, movements, shortages, and reconciliation |
-| Status | SAFE FOUNDATION DELIVERED — STOCK POSTING BLOCKED |
+| Status | MODERN POSTING PATH IMPLEMENTED — LEGACY CUTOVER GATED |
 | Owner | Inventory |
 | Evidence date | 2026-11-18 |
 | Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md) |
@@ -31,7 +31,7 @@ Products owns product identity and approved packaging definitions. Purchases and
 
 The design is internally coherent enough for owner review. The delivered foundation provides permission-protected product search, approved ProductsCatalog packaging snapshots, store/identity/baseline/count evidence, and stock-detail status. It deliberately returns `NOT_ESTABLISHED` with nullable quantity when no approved opening balance/store scope exists. It does not replay legacy movement rows or fabricate zero.
 
-Stock posting and authoritative balances remain blocked pending owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
+The modern approved-packaging path now supports opening activation, receipt/sale/adjustment/count/transfer/return/reversal posting with PostgreSQL locking, exact rational quantities, idempotency, audit, and no-negative-stock enforcement. Legacy snapshots, unresolved batch/store semantics, and production cutover remain blocked pending their mapping and owner gates.
 
 The reusable evidence script is [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql). It emits aggregate-only quantity transitions, expiry shape, reference coverage, and workflow populations; it does not decode legacy operation codes or authorize migration behavior.
 

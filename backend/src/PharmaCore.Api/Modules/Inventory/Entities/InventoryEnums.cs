@@ -56,6 +56,14 @@ public enum StockMovementType
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ReturnStockDisposition
+{
+    Available,
+    Quarantine,
+    Rejected
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum OpeningBaselineStatus
 {
     Draft,

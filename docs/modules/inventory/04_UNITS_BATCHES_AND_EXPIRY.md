@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | PROPOSED — IMPLEMENTATION BLOCKED BY SOURCE PROFILING AND OWNER DECISIONS |
+| Status | MODERN PACKAGING CONVERSION IMPLEMENTED — LEGACY BATCH POLICY GATED |
 | Evidence | [`01_LEGACY_DISCOVERY.md`](01_LEGACY_DISCOVERY.md), [Products study](../products-catalog/01_LEGACY_DISCOVERY.md), [pharmacy safety reference](../../../.agents/skills/pharma-frontend-architect/references/pharmacy-domain-safety.md) |
-| Implementation status | No conversion, batch rule, expiry rule, or UI is implemented |
+| Implementation status | Product-specific one/two/three-level factors, exact rational conversion, approved-version snapshots, and expired-sale/receipt blocking are implemented in backend; batch/FEFO/legacy null-expiry policy remains explicit and conservative |
 
 ## Separate concepts
 
@@ -41,12 +41,18 @@ Unresolved source values are represented as `UnresolvedUnitMapping`/reject evide
 | B. Explicit batch tracking for new/verified records | Strong traceability and future returns/recall | Legacy historical rows remain unbatched; migration needs an unknown-batch state | Recommended target direction if pharmacy owner confirms need |
 | C. Treat `counter_id` as batch | Uses an existing column | No evidence proves meaning; can corrupt identity and reconciliation | Prohibited until independently verified |
 
+## Approved modern conversion contract
+
+- `units_per_reference_unit` means the number of units at a level per one level-1 reference unit. For factors `fromFactor` and `toFactor`, the shared converter returns `quantity × toFactor ÷ fromFactor`.
+- A three-level example is 1 box = 3 strips = 30 tablets: 1 box → 3 strips, 1 box → 30 tablets, 1 strip → 10 tablets, 10 tablets → 1 strip, 1 strip → 1/3 box, and 1 tablet → 1/30 box.
+- Numerator/denominator is authoritative. `0.333` remains the source decimal `333/1000`; it is not rewritten to `1/3`. PostgreSQL `numeric(38,18)` is nullable operational/display scale, never an implicit rounding authority.
+
 The design should support a nullable expiry and an explicit `batch_identity_status` such as verified, absent, unknown, or not supplied. It must not infer a batch number from `counter_id` or create a synthetic batch that looks real.
 
 ## Expiry policy options
 
 - **Visibility only:** show expiry and near-expiry reports; Sales policy decides whether dispensing is blocked.
-- **Backend blocking:** Inventory returns an availability decision that prevents expired stock only after legal/product approval.
+- **Backend blocking:** The modern path blocks expired sale/receipt movements with `INV-D08`; legacy/null-expiry policy remains explicit and conservative.
 - **FEFO allocation:** Inventory selects the earliest eligible expiry only after batch/quantity semantics and operational requirements are verified.
 
 No option is approved by this document. Month/year versus date-only semantics must be preserved rather than converting month/year to the first day of a month. Null or invalid dates remain explicit and are excluded from unsafe assumptions.
@@ -55,6 +61,6 @@ No option is approved by this document. Month/year versus date-only semantics mu
 
 Purchase and sales returns must carry the original product identity, unit, quantity, and available expiry/batch evidence. A return-to-stock decision cannot be made from product identity alone. If the source return has no reliable batch linkage, preserve it as unlinked/unknown and require an approved exception path.
 
-## Implementation blockers
+## Remaining implementation gates
 
-Before Inventory posting is implemented, obtain aggregate profiles for unit values, fractional quantities, expiry precision/sentinels, product/counter combinations, and return links. Then approve base unit, conversion, rounding, batch, expiry, near-expiry, expired-stock, FEFO, and return policies.
+Before legacy Inventory cutover, obtain row-level mapping evidence for unit values, expiry precision/sentinels, product/counter combinations, and return links. Do not replay legacy history or activate LegacySnapshot/ReconstructedHistory baselines until the cutover, batch, FEFO, and return exception decisions are signed off.

@@ -10,7 +10,9 @@ public sealed class StockMovement
     public Guid? PackagingDefinitionId { get; set; }
     public int? PackagingVersionNumber { get; set; }
     public string? ConversionOutcome { get; set; }
-    public decimal Quantity { get; set; }
+    public decimal? Quantity { get; set; }
+    public string? ExactQuantityNumerator { get; set; }
+    public string? ExactQuantityDenominator { get; set; }
     public StockMovementType MovementType { get; set; }
     public StockMovementState State { get; set; } = StockMovementState.Intent;
     public string SourceModule { get; set; } = string.Empty;

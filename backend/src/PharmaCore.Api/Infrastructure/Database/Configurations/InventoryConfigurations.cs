@@ -81,7 +81,9 @@ public sealed class StockBalanceConfiguration : IEntityTypeConfiguration<StockBa
         builder.HasKey(item => item.Id);
         builder.Property(item => item.Id).HasColumnName("id");
         builder.Property(item => item.StockIdentityId).HasColumnName("stock_identity_id").IsRequired();
-        builder.Property(item => item.Quantity).HasColumnName("quantity").HasPrecision(38, 18).IsRequired();
+        builder.Property(item => item.Quantity).HasColumnName("quantity").HasPrecision(38, 18);
+        builder.Property(item => item.ExactQuantityNumerator).HasColumnName("exact_quantity_numerator").HasMaxLength(200);
+        builder.Property(item => item.ExactQuantityDenominator).HasColumnName("exact_quantity_denominator").HasMaxLength(200);
         builder.Property(item => item.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(item => item.EvidenceSource).HasColumnName("evidence_source").HasMaxLength(80).IsRequired();
         builder.Property(item => item.AsOfUtc).HasColumnName("as_of_utc");
@@ -112,7 +114,9 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
         builder.Property(item => item.PackagingDefinitionId).HasColumnName("packaging_definition_id");
         builder.Property(item => item.PackagingVersionNumber).HasColumnName("packaging_version_number");
         builder.Property(item => item.ConversionOutcome).HasColumnName("conversion_outcome").HasMaxLength(30);
-        builder.Property(item => item.Quantity).HasColumnName("quantity").HasPrecision(38, 18).IsRequired();
+        builder.Property(item => item.Quantity).HasColumnName("quantity").HasPrecision(38, 18);
+        builder.Property(item => item.ExactQuantityNumerator).HasColumnName("exact_quantity_numerator").HasMaxLength(200);
+        builder.Property(item => item.ExactQuantityDenominator).HasColumnName("exact_quantity_denominator").HasMaxLength(200);
         builder.Property(item => item.MovementType).HasColumnName("movement_type").HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(item => item.State).HasColumnName("state").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(item => item.SourceModule).HasColumnName("source_module").HasMaxLength(50).IsRequired();
@@ -156,6 +160,8 @@ public sealed class OpeningStockBaselineConfiguration : IEntityTypeConfiguration
         builder.Property(item => item.ReconciliationStatus).HasColumnName("reconciliation_status").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(item => item.RawQuantityText).HasColumnName("raw_quantity_text").HasMaxLength(120).IsRequired();
         builder.Property(item => item.NormalizedQuantity).HasColumnName("normalized_quantity").HasPrecision(38, 18);
+        builder.Property(item => item.ExactQuantityNumerator).HasColumnName("exact_quantity_numerator").HasMaxLength(200);
+        builder.Property(item => item.ExactQuantityDenominator).HasColumnName("exact_quantity_denominator").HasMaxLength(200);
         builder.Property(item => item.SourceSystem).HasColumnName("source_system").HasMaxLength(100);
         builder.Property(item => item.SourceTable).HasColumnName("source_table").HasMaxLength(100);
         builder.Property(item => item.SourceRecordId).HasColumnName("source_record_id").HasMaxLength(120);
@@ -213,8 +219,14 @@ public sealed class StockCountLineConfiguration : IEntityTypeConfiguration<Stock
         builder.Property(item => item.StockIdentityId).HasColumnName("stock_identity_id").IsRequired();
         builder.Property(item => item.CountedQuantityText).HasColumnName("counted_quantity_text").HasMaxLength(120).IsRequired();
         builder.Property(item => item.CountedQuantity).HasColumnName("counted_quantity").HasPrecision(38, 18);
+        builder.Property(item => item.ExactCountedQuantityNumerator).HasColumnName("exact_counted_quantity_numerator").HasMaxLength(200);
+        builder.Property(item => item.ExactCountedQuantityDenominator).HasColumnName("exact_counted_quantity_denominator").HasMaxLength(200);
         builder.Property(item => item.ExpectedQuantity).HasColumnName("expected_quantity").HasPrecision(38, 18);
+        builder.Property(item => item.ExactExpectedQuantityNumerator).HasColumnName("exact_expected_quantity_numerator").HasMaxLength(200);
+        builder.Property(item => item.ExactExpectedQuantityDenominator).HasColumnName("exact_expected_quantity_denominator").HasMaxLength(200);
         builder.Property(item => item.VarianceQuantity).HasColumnName("variance_quantity").HasPrecision(38, 18);
+        builder.Property(item => item.ExactVarianceQuantityNumerator).HasColumnName("exact_variance_quantity_numerator").HasMaxLength(200);
+        builder.Property(item => item.ExactVarianceQuantityDenominator).HasColumnName("exact_variance_quantity_denominator").HasMaxLength(200);
         builder.Property(item => item.ReviewState).HasColumnName("review_state").HasMaxLength(30);
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();

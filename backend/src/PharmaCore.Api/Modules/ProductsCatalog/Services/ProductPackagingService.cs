@@ -1,11 +1,11 @@
 using System.Data;
 using System.Globalization;
-using System.Numerics;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Common.Quantities;
 using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.Interfaces;
@@ -196,13 +196,14 @@ public sealed class ProductPackagingService(
         var from = definition.Levels.SingleOrDefault(item => item.LevelOrder == request.FromLevel);
         var to = definition.Levels.SingleOrDefault(item => item.LevelOrder == request.ToLevel);
         if (from is null || to is null) return InvalidConversion(definition, request, "المستوى المطلوب غير موجود في تعريف العبوة.");
-        var result = Rational.FromDecimal(request.Quantity).Multiply(Rational.FromDecimal(to.UnitsPerReferenceUnit)).Divide(Rational.FromDecimal(from.UnitsPerReferenceUnit));
+        if (!ExactRational.TryParseDecimal(request.Quantity, out var inputQuantity) || inputQuantity.IsZero || inputQuantity.IsNegative) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["quantity"] = ["الكمية يجب أن تكون رقمًا عشريًا نصيًا أكبر من صفر وبدون تقريب."] });
+        var result = PackagingQuantityConverter.Convert(inputQuantity, ExactRational.FromDecimal(from.UnitsPerReferenceUnit), ExactRational.FromDecimal(to.UnitsPerReferenceUnit));
         var exactDecimal = result.TryToDecimal(out var value);
-        return new PackagingConversionResponse(exactDecimal ? "EXACT" : "EXACT_RATIONAL", FormatDecimal(request.Quantity), request.FromLevel, request.ToLevel, result.Numerator.ToString(), result.Denominator.ToString(), exactDecimal ? FormatDecimal(value) : null, !exactDecimal, exactDecimal ? "النتيجة محسوبة بدقة من تعريف العبوة." : "النتيجة محفوظة ككسر دقيق؛ لا يتم التقريب تلقائيًا.", definition.Id, definition.VersionNumber);
+        return new PackagingConversionResponse(exactDecimal ? "EXACT" : "EXACT_RATIONAL", request.Quantity.Trim(), request.FromLevel, request.ToLevel, result.Numerator.ToString(), result.Denominator.ToString(), exactDecimal ? FormatDecimal(value) : null, !exactDecimal, exactDecimal ? "النتيجة محسوبة بدقة من تعريف العبوة." : "النتيجة محفوظة ككسر دقيق؛ لا يتم التقريب تلقائيًا.", definition.Id, definition.VersionNumber);
     }
 
     private static PackagingConversionResponse InvalidConversion(ProductPackagingDefinition definition, PackagingConversionRequest request, string message)
-        => new("UNRESOLVED", FormatDecimal(request.Quantity), request.FromLevel, request.ToLevel, null, null, null, false, message, definition.Id, definition.VersionNumber);
+        => new("UNRESOLVED", request.Quantity.Trim(), request.FromLevel, request.ToLevel, null, null, null, false, message, definition.Id, definition.VersionNumber);
 
     private ProductPackagingDefinitionResponse MapDefinition(ProductPackagingDefinition definition, PackagingValidationResponse validation, uint? concurrencyToken = null)
         => new(definition.Id, definition.CatalogProductId, definition.VersionNumber, definition.Status, definition.ValidationStatus, definition.Provenance, definition.EffectiveFromUtc, definition.EffectiveToUtc, definition.Levels.OrderBy(item => item.LevelOrder).Select(MapLevel).ToList(), validation, definition.CreatedByUserId, definition.ApprovedByUserId, definition.CreatedAtUtc, definition.UpdatedAtUtc, concurrencyToken ?? GetConcurrencyToken(definition));
@@ -254,39 +255,4 @@ public sealed class ProductPackagingService(
 
     private static string FormatDecimal(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 
-    private readonly record struct Rational(BigInteger Numerator, BigInteger Denominator)
-    {
-        public static Rational FromDecimal(decimal value)
-        {
-            var bits = decimal.GetBits(value);
-            var unscaled = new BigInteger((uint)bits[0]) | (new BigInteger((uint)bits[1]) << 32) | (new BigInteger((uint)bits[2]) << 64);
-            if ((bits[3] & int.MinValue) != 0) unscaled = -unscaled;
-            var scale = (bits[3] >> 16) & 0x7F;
-            return Reduce(new Rational(unscaled, BigInteger.Pow(10, scale)));
-        }
-
-        public Rational Multiply(Rational other) => Reduce(new Rational(Numerator * other.Numerator, Denominator * other.Denominator));
-
-        public Rational Divide(Rational other) => other.Numerator == 0 ? throw new DivideByZeroException() : Reduce(new Rational(Numerator * other.Denominator, Denominator * other.Numerator));
-
-        public bool TryToDecimal(out decimal value)
-        {
-            var denominator = Denominator;
-            var twos = 0;
-            var fives = 0;
-            while (denominator % 2 == 0) { denominator /= 2; twos++; }
-            while (denominator % 5 == 0) { denominator /= 5; fives++; }
-            if (denominator != 1 || Math.Max(twos, fives) > 28) { value = default; return false; }
-            try { value = decimal.Divide((decimal)Numerator, (decimal)Denominator); return true; }
-            catch (Exception) { value = default; return false; }
-        }
-
-        private static Rational Reduce(Rational value)
-        {
-            var gcd = BigInteger.GreatestCommonDivisor(BigInteger.Abs(value.Numerator), BigInteger.Abs(value.Denominator));
-            var denominator = value.Denominator / gcd;
-            var numerator = value.Numerator / gcd;
-            return denominator < 0 ? new Rational(-numerator, -denominator) : new Rational(numerator, denominator);
-        }
-    }
 }

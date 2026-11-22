@@ -127,6 +127,7 @@ public sealed class CreateOpeningBaselineRequest
 
     [StringLength(500)]
     public string? Reason { get; set; }
+
 }
 
 public sealed class PostStockMovementRequest
@@ -159,6 +160,44 @@ public sealed class PostStockMovementRequest
 
     [StringLength(500)]
     public string? Reason { get; set; }
+
+    public ReturnStockDisposition ReturnDisposition { get; set; } = ReturnStockDisposition.Available;
+}
+
+public sealed class ReverseStockMovementRequest
+{
+    [Required, StringLength(500)]
+    public string Reason { get; set; } = string.Empty;
+
+    [Required, StringLength(500)]
+    public string IdempotencyKey { get; set; } = string.Empty;
+}
+
+public sealed class PostInventoryTransferRequest
+{
+    [Required]
+    public Guid SourceStockIdentityId { get; set; }
+
+    [Required]
+    public Guid DestinationStockIdentityId { get; set; }
+
+    [Required]
+    public Guid UnitDefinitionId { get; set; }
+
+    [Required, StringLength(120)]
+    public string QuantityText { get; set; } = string.Empty;
+
+    [Required, StringLength(50)]
+    public string SourceModule { get; set; } = string.Empty;
+
+    [Required, StringLength(120)]
+    public string SourceDocumentId { get; set; } = string.Empty;
+
+    [StringLength(500)]
+    public string? Reason { get; set; }
+
+    [Required, StringLength(500)]
+    public string IdempotencyKey { get; set; } = string.Empty;
 }
 
 public sealed class QueryStockMovementsRequest

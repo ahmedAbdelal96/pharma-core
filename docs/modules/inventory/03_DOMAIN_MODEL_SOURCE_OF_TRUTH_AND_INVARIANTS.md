@@ -2,16 +2,16 @@
 
 | Field | Value |
 |---|---|
-| Status | SAFE FOUNDATION IMPLEMENTED — OPERATIONAL POSTING GATED |
+| Status | MODERN OPERATIONAL POSTING IMPLEMENTED — LEGACY CUTOVER GATED |
 | Owner | Inventory |
 | Authority | [business invariants](../../architecture/BUSINESS_INVARIANTS_AND_DATA_OWNERSHIP.md), [legacy discovery](01_LEGACY_DISCOVERY.md) |
-| Implementation status | Inventory entities, PostgreSQL migration, draft/count APIs, source preservation, exact decimal text contracts, and blocked posting gates are implemented; no balance-changing workflow is enabled |
+| Implementation status | Inventory entities, exact rational persistence, opening activation, immutable movements, balances, counts, transfers, returns, reversals, source preservation, audit, idempotency, and PostgreSQL concurrency controls are implemented for the modern approved path |
 
 ## Source-of-truth decision
 
 The legacy evidence does not prove that `Product_amount_Change`, `Product_amount_update`, or `Product_amount_reg_update` is a complete movement ledger. It also does not prove that `Product_Amount` is a batch-level balance or that `counter_id` is a batch. Therefore, subtracting historical sales from purchases or replaying all old/new rows would risk double-counting and false balances.
 
-**Proposed PharmaCore rule:** Inventory owns an immutable, signed stock-movement history for new approved postings. A transactionally maintained balance projection is derived from those movements. A migrated legacy current quantity is imported through an explicitly marked opening snapshot/baseline path, not reconstructed as movements unless coverage and lineage are proven. The original legacy rows and mapping evidence remain preserved separately for reconciliation.
+**PharmaCore rule:** Inventory owns an immutable, signed stock-movement history for approved modern postings. A transactionally maintained exact balance projection is derived from one activated modern opening baseline plus movements. A migrated legacy current quantity is imported only through an explicitly marked opening snapshot/baseline path after coverage and lineage are proven. The original legacy rows and mapping evidence remain preserved separately for reconciliation.
 
 This provides one runtime stock truth without pretending that unavailable legacy history is complete.
 

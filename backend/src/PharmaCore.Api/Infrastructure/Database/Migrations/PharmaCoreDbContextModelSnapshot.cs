@@ -997,6 +997,16 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("decision_codes");
 
+                    b.Property<string>("ExactQuantityDenominator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_quantity_denominator");
+
+                    b.Property<string>("ExactQuantityNumerator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_quantity_numerator");
+
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1130,7 +1140,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("evidence_source");
 
-                    b.Property<decimal>("Quantity")
+                    b.Property<string>("ExactQuantityDenominator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_quantity_denominator");
+
+                    b.Property<string>("ExactQuantityNumerator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_quantity_numerator");
+
+                    b.Property<decimal?>("Quantity")
                         .HasPrecision(38, 18)
                         .HasColumnType("numeric(38,18)")
                         .HasColumnName("quantity");
@@ -1191,6 +1211,36 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("ExactCountedQuantityDenominator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_counted_quantity_denominator");
+
+                    b.Property<string>("ExactCountedQuantityNumerator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_counted_quantity_numerator");
+
+                    b.Property<string>("ExactExpectedQuantityDenominator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_expected_quantity_denominator");
+
+                    b.Property<string>("ExactExpectedQuantityNumerator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_expected_quantity_numerator");
+
+                    b.Property<string>("ExactVarianceQuantityDenominator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_variance_quantity_denominator");
+
+                    b.Property<string>("ExactVarianceQuantityNumerator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_variance_quantity_numerator");
 
                     b.Property<decimal?>("ExpectedQuantity")
                         .HasPrecision(38, 18)
@@ -1454,6 +1504,16 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("effective_at_utc");
 
+                    b.Property<string>("ExactQuantityDenominator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_quantity_denominator");
+
+                    b.Property<string>("ExactQuantityNumerator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("exact_quantity_numerator");
+
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1482,7 +1542,7 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("posting_version");
 
-                    b.Property<decimal>("Quantity")
+                    b.Property<decimal?>("Quantity")
                         .HasPrecision(38, 18)
                         .HasColumnType("numeric(38,18)")
                         .HasColumnName("quantity");

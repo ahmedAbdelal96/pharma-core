@@ -1,5 +1,5 @@
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using System.ComponentModel.DataAnnotations;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 
 namespace PharmaCore.Api.Modules.ProductsCatalog.DTOs;
@@ -76,7 +76,7 @@ public sealed class PackagingConversionRequest
     [Range(1, 3)]
     public int ToLevel { get; set; }
 
-    [Range(typeof(decimal), "0.000000000001", "9999999999999999999999999999")]
-    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
-    public decimal Quantity { get; set; }
+    [Required, StringLength(120)]
+    [JsonPropertyName("quantity")]
+    public string Quantity { get; set; } = string.Empty;
 }
