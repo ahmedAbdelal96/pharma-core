@@ -112,7 +112,7 @@ test('admin can confirm a password reset and see the temporary credential once',
   await expect(page.getByText('إصدار كلمة مرور جديدة؟')).toBeVisible()
   await page.getByRole('button', { name: 'إصدار كلمة المرور' }).click()
 
-  const temporaryPasswordDialog = page.locator('[role="dialog"]').filter({ has: page.getByRole('heading', { name: 'كلمة مرور مؤقتة' }) })
+  const temporaryPasswordDialog = page.getByRole('dialog').filter({ hasText: 'كلمة المرور المؤقتة' })
   await expect(temporaryPasswordDialog).toContainText('PC-E2E-Only-9')
   expect(resetCalls).toBe(1)
   await expect(page).not.toHaveURL(/PC-E2E-Only-9/)
@@ -121,7 +121,7 @@ test('admin can confirm a password reset and see the temporary credential once',
 test('permission editor renders the canonical blocked scope state', async ({ page }) => {
   await page.goto('/identity/users')
   await page.getByText('كاشير الاختبار').click()
-  await page.getByRole('button', { name: 'فتح مصفوفة الصلاحيات' }).click()
+  await page.getByRole('button', { name: 'مصفوفة الصلاحيات المباشرة' }).click()
 
   await expect(page.getByText('نطاق المخزن غير مفعل')).toBeVisible()
   await expect(page.getByRole('button', { name: 'سماح مباشر' })).toBeDisabled()

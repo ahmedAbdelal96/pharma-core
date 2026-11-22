@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '@/common/api/api-error'
 import { Alert, AlertDescription, AlertTitle, Card, CardContent, CardHeader, CardTitle, ErrorState, PageHeader, Skeleton } from '@/common/components'
@@ -30,11 +30,26 @@ export function SystemSettingsPage() {
   const canEditProfile = permissions.has('settings.profile.edit')
   const canEditPrinting = permissions.has('settings.printing.edit')
   const canEditBarcode = permissions.has('settings.barcode.edit')
+  const [dirtySection, setDirtySection] = useState<string>()
+
+  useEffect(() => {
+    if (!dirtySection) return undefined
+    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => window.removeEventListener('beforeunload', beforeUnload)
+  }, [dirtySection])
+
+  const navigateToSection = (event: MouseEvent<HTMLAnchorElement>, nextSection: string) => {
+    if (dirtySection && dirtySection !== nextSection) {
+      if (!window.confirm('عندك تعديلات لسه متحفظتش. هل تريد الانتقال بدون حفظ؟')) event.preventDefault()
+      else setDirtySection(undefined)
+    }
+  }
 
   if (isInitialLoading) return <div className="space-y-4"><Skeleton className="h-28 w-full" /><Skeleton className="h-96 w-full" /></div>
   if (fatalQuery) return <ErrorState title="تعذر تحميل إعدادات النظام" message="حصلت مشكلة في قراءة الإعدادات. جرّب التحميل مرة تانية." onRetry={() => void fatalQuery.refetch()} />
 
-  return <div className="space-y-5"><PageHeader title="إعدادات النظام" subtitle="اضبط بيانات الصيدلية والطباعة والباركود من مكان واحد، مع توضيح حدود المتصفح والأجهزة." status={<span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">إعدادات آمنة للمتصفح</span>} /><div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]"><aside className="h-fit rounded-xl border border-slate-200 bg-white p-2 shadow-xs" aria-label="أقسام إعدادات النظام"><p className="px-3 py-2 text-xs font-bold text-slate-500">أقسام الإعدادات</p>{tabs.map((tab) => { const Icon = tab.icon; return <Link key={tab.id} to={`/settings/${tab.id}`} className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${current === tab.id ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}><Icon className="size-4" />{tab.label}</Link> })}</aside><section className="min-w-0">{current === 'profile' && <PharmacyProfileForm data={profile.data} canEdit={canEditProfile} />}{current === 'printing' && <ReceiptPrintForm data={receipt.data} canEdit={canEditPrinting} />}{current === 'barcode' && <BarcodeLabelForm data={barcode.data} canEdit={canEditBarcode} />}{current === 'devices' && <DevicesPanel />}{current === 'scanner' && <ScannerTestPanel />}</section></div></div>
+  return <div className="space-y-5"><PageHeader title="إعدادات النظام" subtitle="اضبط بيانات الصيدلية والطباعة والباركود من مكان واحد، مع توضيح حدود المتصفح والأجهزة." status={<span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">إعدادات آمنة للمتصفح</span>} /><div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]"><aside className="h-fit rounded-xl border border-slate-200 bg-white p-2 shadow-xs" aria-label="أقسام إعدادات النظام"><p className="px-3 py-2 text-xs font-bold text-slate-500">أقسام الإعدادات</p>{tabs.map((tab) => { const Icon = tab.icon; return <Link key={tab.id} to={`/settings/${tab.id}`} onClick={(event) => navigateToSection(event, tab.id)} className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${current === tab.id ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}><Icon className="size-4" />{tab.label}</Link> })}</aside><section className="min-w-0">{current === 'profile' && <PharmacyProfileForm data={profile.data} canEdit={canEditProfile} onDirtyChange={(dirty) => setDirtySection(dirty ? 'profile' : undefined)} />}{current === 'printing' && <ReceiptPrintForm data={receipt.data} canEdit={canEditPrinting} onDirtyChange={(dirty) => setDirtySection(dirty ? 'printing' : undefined)} />}{current === 'barcode' && <BarcodeLabelForm data={barcode.data} canEdit={canEditBarcode} onDirtyChange={(dirty) => setDirtySection(dirty ? 'barcode' : undefined)} />}{current === 'devices' && <DevicesPanel />}{current === 'scanner' && <ScannerTestPanel />}</section></div></div>
 }
 
 function DevicesPanel() {

@@ -70,3 +70,17 @@ The integration and migration rehearsal checks used an isolated temporary Postgr
 - The current Identity foundation and the bounded System Settings slice are implemented; first-install still requires the explicit bootstrap command.
 - The Platform endpoint is anonymous only in Development through the centralized authorization policy; settings writes require the server-side session and canonical permissions.
 - The temporary PostgreSQL test server is local-only and is stopped after verification.
+
+## System Settings correction acceptance (2026-11-22)
+
+- Backend build: PASS; `dotnet build backend/PharmaCore.slnx --no-restore`, 0 warnings and 0 errors.
+- Backend unit tests: PASS; 2 passed.
+- Backend integration tests: PASS; 21 passed, 0 failed, 0 skipped against an isolated PostgreSQL 18 cluster on port 55432. Coverage includes fresh migrations, validation, authorization, audit assertions, stale-token `409`, and the absence of a physical `xmin` column.
+- Fresh migration rehearsal: PASS; all migrations, including `20261122090612_SystemSettingsConfiguration`, applied to the disposable PostgreSQL database.
+- Frontend typecheck/lint/build: PASS.
+- Frontend unit/component tests: PASS; 9 files, 54 tests.
+- Mocked Playwright E2E: PASS; 8 passed, including both corrected Identity selectors and print isolation.
+- Real Chromium→API→PostgreSQL System Settings acceptance: PASS; 1 passed, covering bootstrap/login, forced password change, settings saves/reloads, receipt and label preview/print isolation, scanner input, stale `409`, direct-deny `403`, and audit-visible mutations.
+- Architecture checks and violation fixtures: PASS.
+- Python architecture audit scripts: NOT RUN; the Windows `python` command is only a Microsoft Store alias in this environment.
+- Physical printer/scanner acceptance and legacy `bar_type`/format decoding: DEFERRED by design; no hardware or legacy semantics were claimed.

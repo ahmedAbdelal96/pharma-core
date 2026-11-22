@@ -164,6 +164,9 @@ public sealed class DatabaseFoundationTests
             await using (var scope = factory.Services.CreateAsyncScope())
             {
                 var dbContext = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+                await dbContext.ReceiptPrintConfigs.ExecuteDeleteAsync();
+                await dbContext.BarcodeLabelConfigs.ExecuteDeleteAsync();
+                await dbContext.PharmacyProfiles.ExecuteDeleteAsync();
                 dbContext.PharmacyProfiles.Add(new PharmacyProfile
                 {
                     Id = profileId,

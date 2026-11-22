@@ -226,7 +226,7 @@ The following decisions gate only the corresponding optional fields, named enums
 | `Products.product_print_barcode` | Owned by Products module, not Settings |
 | `Products.no_print_name` | Owned by Products module, not Settings |
 | Barcode scanner infrastructure | Current shared input supports focused text entry plus Enter submission; no scanner identification or universal timing heuristic is promised |
-| Receipt printing Phase 1 | `window.print()` + server-rendered HTML/CSS templates |
+| Receipt printing Phase 1 | Shared isolated print iframe + escaped HTML/CSS templates; the iframe requests `window.print()` and contains only the approved printable document |
 | Printer raw-command companion agent | DEFERRED to Phase 2; only if actual printer requires ZPL/EPL |
 | Printer selection persistence | Browser-only mode has no actionable printer assignment; a companion capability may define local persistence later |
 | Concurrency control | A generated `uint` concurrency property mapped by Npgsql 10.0.2 to PostgreSQL system `xmin`; use supported EF metadata such as `.IsRowVersion()`, never `UseXminAsConcurrencyToken()` |
@@ -282,7 +282,7 @@ The following decisions gate only the corresponding optional fields, named enums
 | Test | Evidence Required |
 |---|---|
 | Browser receipt flow | Evidence that preview/dialog was requested; actual output is a separate hardware gate |
-| Barcode label output | Photo of printed label with readable barcode only after actual hardware/driver acceptance |
+| Barcode label output | Browser test proves a valid CODE128 demo SVG and isolated print document; photo of a readable physical label remains required for hardware/driver acceptance |
 | Scanner test panel | Recorded manual and supported keyboard-wedge Enter-submission tests; no claim of automatic scanner identification |
 | Settings page renders correctly in RTL layout | Browser screenshot in Arabic locale |
 | Settings page works on 1024×768 (pharmacy workstation resolution) | Browser screenshot at 1024×768 |

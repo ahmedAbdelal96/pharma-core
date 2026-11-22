@@ -129,7 +129,7 @@ For database work, set `PHARMACORE_TEST_CONNECTION_STRING` to a dedicated UTF-8 
 
 ## Reusable System Settings contracts
 
-The implemented browser-safe System Settings slice owns `pharmacy_profiles`, `receipt_print_configs`, and `barcode_label_configs`. It exposes `IPharmacyIdentityReader` and `IReceiptTemplateReader` as narrow in-process contracts for future modules. Receipt snapshots are the responsibility of Sales when that module is approved; no module may query System Settings private entities directly. The module uses `IAuditService`, canonical `settings.*` permissions, and provider-backed `xmin` concurrency. Legacy `co_inf` print/barcode/operational flags remain evidence only until separately verified.
+The implemented browser-safe System Settings slice owns `pharmacy_profiles`, `receipt_print_configs`, and `barcode_label_configs`. It exposes `IPharmacyIdentityReader` and `IReceiptTemplateReader` as narrow in-process contracts for future modules. Receipt snapshots are the responsibility of Sales when that module is approved; no module may query System Settings private entities directly. The module uses `IAuditService`, canonical `settings.*` permissions, and provider-backed `xmin` concurrency. Real PostgreSQL integration covers migration application, validation, authorization, audit behavior, stale-token conflicts, preservation, and absence of a physical `xmin` column. Legacy `co_inf` print/barcode/operational flags remain evidence only until separately verified.
 
 ## Relevant references
 

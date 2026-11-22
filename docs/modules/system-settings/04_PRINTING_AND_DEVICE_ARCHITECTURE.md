@@ -91,7 +91,7 @@ This section analyzes each feasible approach and recommends the right architectu
 
 ### 2.2 Recommended Receipt Printing Architecture
 
-**Phase 1: Browser `window.print()` with HTML/CSS receipt templates.**
+**Phase 1: Browser `window.print()` with HTML/CSS receipt templates.** The current frontend keeps this request isolated in a reusable hidden iframe. The preview and print path share the same escaped markup builder, and the iframe contains only the approved receipt or label document—not the settings shell, sidebar, or form controls.
 
 Receipt Template contract:
 - Stored as a Razor/HTML template on the backend at `Modules/SystemSettings/Templates/Receipt.cshtml` (or equivalent).
@@ -160,8 +160,8 @@ The agent sends the raw command to the label printer port.
 ### 3.3 Recommended Barcode Label Architecture
 
 **Phase 1:**
-- Render barcode labels as print-ready HTML using a JS barcode library (JsBarcode or bwip-js) on the frontend.
-- Use `window.print()` with label-sized `@page` CSS.
+- Render barcode labels as print-ready HTML using a maintained JS barcode library (JsBarcode) on the frontend. The current demo is explicitly CODE128 and does not interpret legacy `bar_type`.
+- Use the shared isolated print iframe, which requests `window.print()` on the iframe document with label-sized `@page` CSS.
 - Provide label size selection only from dimensions approved for the actual target printer; do not guess from legacy `bar_size`.
 - Display a live label preview in the barcode settings tab.
 - Document that this may not work correctly with raw-command-only label printers.

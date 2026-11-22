@@ -27,3 +27,28 @@ test('authorized operator can configure the browser-safe settings sections', asy
   await page.getByRole('link', { name: 'اختبار قارئ الباركود' }).click()
   await expect(page.getByRole('heading', { name: 'اختبار قارئ الباركود' })).toBeVisible()
 })
+
+test('receipt and label print documents contain only their intended content', async ({ page }) => {
+  await page.route('**/api/auth/me', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ userId: 'owner', username: 'owner', displayName: 'مالك الصيدلية', status: 'Active', mustChangePassword: false, permissions: ['settings.profile.view', 'settings.printing.edit', 'settings.barcode.edit'], roles: [] }) })
+  })
+  for (const path of ['profile', 'receipt-print', 'barcode-label']) {
+    await page.route(`**/api/system-settings/${path}`, async (route) => {
+      await route.fulfill({ status: 404, contentType: 'application/problem+json', body: JSON.stringify({ status: 404, title: 'Not found' }) })
+    })
+  }
+
+  await page.goto('/settings/printing')
+  await page.getByRole('button', { name: 'طلب طباعة تجريبية' }).click()
+  const receipt = page.frameLocator('iframe[data-print-document]')
+  await expect(receipt.locator('[data-printable-kind="receipt"]')).toBeVisible()
+  await expect(receipt.locator('[data-printable-kind="barcode-label"]')).toHaveCount(0)
+  await expect(receipt.locator('[aria-label="أقسام إعدادات النظام"]')).toHaveCount(0)
+
+  await page.goto('/settings/barcode')
+  await page.getByRole('button', { name: 'طلب طباعة الليبل' }).click()
+  const label = page.frameLocator('iframe[data-print-document]')
+  await expect(label.locator('[data-printable-kind="barcode-label"]')).toBeVisible()
+  await expect(label.locator('[data-printable-kind="receipt"]')).toHaveCount(0)
+  await expect(label.locator('[aria-label="أقسام إعدادات النظام"]')).toHaveCount(0)
+})

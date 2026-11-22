@@ -4,7 +4,7 @@
 **Verdict from `07_RISKS_DECISIONS_AND_ACCEPTANCE.md`:** `DESIGN READY FOR BOUNDED IMPLEMENTATION`
 **Preceding documents:** All previous `01` through `07` documents.
 
-**Delivery note:** Phase 1A browser-safe profile, receipt, barcode-label, device-guidance, and scanner-test contracts are implemented. PostgreSQL integration and real-stack browser acceptance remain environment-gated verification steps, not claims made by a frontend build.
+**Delivery note:** Phase 1A browser-safe profile, receipt, barcode-label, device-guidance, and scanner-test contracts are implemented. The correction pass verified the slice against an isolated PostgreSQL 18 cluster (fresh migrations and 21 integration tests) and a real Chromium→API→PostgreSQL Settings acceptance flow. Browser print remains a dialog request only; physical printer, scanner, and legacy-format compatibility remain separate evidence gates.
 
 ---
 
@@ -230,8 +230,8 @@ All checks must pass before marking Phase 1A complete.
 | Submit pharmacy profile form with stale token | 409 conflict dialog shown |
 | Submit form with invalid data | Validation errors shown per field |
 | Test scanner panel with manual input and supported Enter-suffix keyboard wedge | Raw submitted value and character count displayed; no scanner-identification claim |
-| Request receipt preview/print using `window.print()` | Browser print flow is requested; physical output is a separate hardware gate |
-| Request barcode label preview/print | Label renders in browser; readable physical output requires actual device acceptance |
+| Request receipt preview/print | The same receipt markup is sent to an isolated print iframe; browser print flow is requested; physical output is a separate hardware gate |
+| Request barcode label preview/print | CODE128 demo label renders and the same markup is sent to an isolated print iframe; readable physical output requires actual device acceptance |
 | Verify 1024×768 layout (pharmacy workstation) | No horizontal scroll; all fields visible |
 
 ---
@@ -305,7 +305,7 @@ These features are deferred until their specific source evidence, target decisio
 
 ### Manual
 
-- [ ] Browser receipt flow requests the print dialog; actual output accepted only on verified hardware.
+- [ ] Browser receipt flow requests the print dialog from an isolated receipt-only document; actual output accepted only on verified hardware.
 - [ ] Barcode label physical output accepted only on verified hardware/driver or approved agent.
 - [ ] Supported keyboard-wedge Enter submission displays the raw value; no automatic device detection claim.
 - [ ] 1024×768 layout confirmed.

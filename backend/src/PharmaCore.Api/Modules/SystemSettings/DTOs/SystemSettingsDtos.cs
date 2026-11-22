@@ -14,12 +14,12 @@ public sealed record PharmacyProfileResponse(
     uint ConcurrencyToken);
 
 public sealed record UpdatePharmacyProfileRequest(
-    [property: Required, StringLength(200)] string NameAr,
-    [property: StringLength(200)] string? NameEn,
-    [property: StringLength(200)] string? OwnerName,
-    [property: StringLength(200)] string? ManagerName,
-    [property: StringLength(50)] string? Phone,
-    [property: StringLength(500)] string? Address,
+    [param: Required, StringLength(200)] string NameAr,
+    [param: StringLength(200)] string? NameEn,
+    [param: StringLength(200)] string? OwnerName,
+    [param: StringLength(200)] string? ManagerName,
+    [param: StringLength(50)] string? Phone,
+    [param: StringLength(500)] string? Address,
     uint? ConcurrencyToken);
 
 public sealed record ReceiptPrintConfigResponse(
@@ -33,11 +33,11 @@ public sealed record ReceiptPrintConfigResponse(
     uint ConcurrencyToken);
 
 public sealed record UpdateReceiptPrintConfigRequest(
-    [property: StringLength(200)] string? ReceiptPharmacyName,
-    [property: StringLength(50)] string? ReceiptPharmacyPhone,
-    [property: StringLength(200)] string? HeaderText,
-    [property: StringLength(200)] string? FooterText,
-    [property: Range(1, 5)] int CopiesPerTransaction,
+    [param: StringLength(200)] string? ReceiptPharmacyName,
+    [param: StringLength(50)] string? ReceiptPharmacyPhone,
+    [param: StringLength(200)] string? HeaderText,
+    [param: StringLength(200)] string? FooterText,
+    [param: Range(1, 5)] int CopiesPerTransaction,
     uint? ConcurrencyToken);
 
 public sealed record BarcodeLabelConfigResponse(
@@ -48,8 +48,8 @@ public sealed record BarcodeLabelConfigResponse(
     uint ConcurrencyToken);
 
 public sealed record UpdateBarcodeLabelConfigRequest(
-    [property: StringLength(200)] string? LabelPharmacyName,
-    [property: StringLength(50)] string? LabelPharmacyPhone,
+    [param: StringLength(200)] string? LabelPharmacyName,
+    [param: StringLength(50)] string? LabelPharmacyPhone,
     uint? ConcurrencyToken);
 
 public sealed record SystemSettingsSummaryResponse(

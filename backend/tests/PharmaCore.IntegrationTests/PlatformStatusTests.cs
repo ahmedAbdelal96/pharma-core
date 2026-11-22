@@ -91,6 +91,7 @@ public sealed class PlatformStatusTests
         {
             var dbContext = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
             await dbContext.Database.MigrateAsync();
+            await DeleteSettingsRowsAsync(dbContext);
             await dbContext.PlatformInstallations.ExecuteDeleteAsync();
         }
 
@@ -115,6 +116,7 @@ public sealed class PlatformStatusTests
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        await DeleteSettingsRowsAsync(dbContext);
         await dbContext.PlatformInstallations.ExecuteDeleteAsync();
         dbContext.PlatformInstallations.Add(new PlatformInstallation
         {
@@ -124,6 +126,13 @@ public sealed class PlatformStatusTests
             CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
         });
         await dbContext.SaveChangesAsync();
+    }
+
+    private static async Task DeleteSettingsRowsAsync(PharmaCoreDbContext dbContext)
+    {
+        await dbContext.ReceiptPrintConfigs.ExecuteDeleteAsync();
+        await dbContext.BarcodeLabelConfigs.ExecuteDeleteAsync();
+        await dbContext.PharmacyProfiles.ExecuteDeleteAsync();
     }
 
     private static async Task<HttpClient> CreateAuthenticatedClientAsync(PharmaCoreWebApplicationFactory factory)

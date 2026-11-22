@@ -69,16 +69,40 @@ public sealed class SystemSettingsAcceptanceTests
     public async Task Settings_are_not_available_to_anonymous_requests_and_xmin_is_not_created_as_a_physical_column()
     {
         await using var factory = new PharmaCoreWebApplicationFactory();
-        var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/system-settings/profile")).StatusCode);
+        try
+        {
+            var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/system-settings/profile")).StatusCode);
 
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            await db.Database.MigrateAsync();
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM information_schema.columns WHERE table_name IN ('pharmacy_profiles', 'receipt_print_configs', 'barcode_label_configs') AND column_name = 'xmin'";
+            await db.Database.OpenConnectionAsync();
+            Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+        }
+        finally
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE receipt_print_configs, barcode_label_configs, pharmacy_profiles");
+        }
+    }
+
+    [Fact]
+    public async Task Invalid_values_are_rejected_without_a_success_audit()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+
+        var response = await client.PutAsJsonAsync("/api/system-settings/receipt-print", new UpdateReceiptPrintConfigRequest(null, null, null, null, 0, null));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
-        await db.Database.MigrateAsync();
-        await using var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "SELECT COUNT(*) FROM information_schema.columns WHERE table_name IN ('pharmacy_profiles', 'receipt_print_configs', 'barcode_label_configs') AND column_name = 'xmin'";
-        await db.Database.OpenConnectionAsync();
-        Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+        Assert.False(await db.SecurityAuditLogs.AnyAsync(item => item.Module == "system-settings" && item.Action == "receipt_print_edit" && item.Result == "SUCCESS"));
     }
 
     private static async Task<PharmaCoreWebApplicationFactory> CreateFactoryWithOwnerAsync()

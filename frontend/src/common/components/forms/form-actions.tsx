@@ -10,6 +10,7 @@ export interface FormActionsProps {
   readonly isSubmitting?: boolean
   readonly submitHotkey?: string
   readonly secondaryActions?: ReactNode
+  readonly canSubmit?: boolean
   readonly sticky?: boolean
   readonly className?: string
 }
@@ -26,6 +27,7 @@ export function FormActions({
   isSubmitting = false,
   submitHotkey = 'F9',
   secondaryActions,
+  canSubmit = true,
   sticky = false,
   className,
 }: FormActionsProps) {
@@ -51,19 +53,21 @@ export function FormActions({
           </Button>
         )}
 
-        <Button
-          type={onSubmit ? 'button' : 'submit'}
-          onClick={onSubmit}
-          disabled={isSubmitting}
-          className="font-semibold gap-2 shadow-xs"
-        >
-          <span>{isSubmitting ? 'جاري الحفظ...' : submitLabel}</span>
-          {submitHotkey && (
-            <kbd className="hidden sm:inline-flex items-center rounded bg-primary-hover/70 px-1.5 py-0.5 text-[10px] font-mono font-normal text-primary-foreground">
-              {submitHotkey}
-            </kbd>
-          )}
-        </Button>
+        {canSubmit && (
+          <Button
+            type={onSubmit ? 'button' : 'submit'}
+            onClick={onSubmit}
+            disabled={isSubmitting}
+            className="font-semibold gap-2 shadow-xs"
+          >
+            <span>{isSubmitting ? 'جاري الحفظ...' : submitLabel}</span>
+            {submitHotkey && (
+              <kbd className="hidden sm:inline-flex items-center rounded bg-primary-hover/70 px-1.5 py-0.5 text-[10px] font-mono font-normal text-primary-foreground">
+                {submitHotkey}
+              </kbd>
+            )}
+          </Button>
+        )}
       </div>
     </div>
   )
