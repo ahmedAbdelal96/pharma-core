@@ -190,6 +190,9 @@ The ProductsCatalog UI is an Arabic-first RTL catalog at `/products` with a full
 - Product detail must distinguish identity, source evidence, identifier conflict status, lifecycle, loading/error/empty/read-only states, and audit history. Source evidence is not a promise of approved packaging, price, expiry, stock, or therapeutic equivalence.
 - Latin names, codes, dates, and barcode values use `BidiText`; all copy uses natural Egyptian/Arab pharmacy terms such as `أصناف`, `المعرّفات`, `الباركود`, `دليل العبوة`, and `توقف الصنف`.
 - Product edit/create flows must honor backend permission and `409` concurrency states. Identifier mutation controls are independently gated by `products.barcode.manage`; browser acceptance must cover create, reload, edit, duplicate review, ambiguity, audit visibility, and a real forbidden mutation.
+- Product packaging lives at the dedicated full-page route `/products/:id/packaging`, not in a drawer. It uses `Combobox` for unit selection, `FormSection`/`FormField` for level editing, `DataTable` for version history, and centered `Dialog` overlays for adding units and approval reasons.
+- Show packaging status as `مسودة`, `معتمدة`, `نسخة سابقة`, or `مرفوضة`; distinguish validation warnings from errors; expose the exact fraction when the backend returns `EXACT_RATIONAL`; never format a null numeric value with `toFixed` or imply that a conversion proves stock exists.
+- The frontend gates edit/approve actions with `products.packaging.edit`/`products.packaging.approve`, but the backend remains authoritative. Inventory may render the approved packaging snapshot as reference only while its stock state remains `NOT_ESTABLISHED`.
 
 ## How to approach common task shapes
 

@@ -65,6 +65,8 @@ public sealed class CatalogProduct
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
     public ICollection<ProductIdentifier> Identifiers { get; set; } = [];
+
+    public ICollection<ProductPackagingDefinition> PackagingDefinitions { get; set; } = [];
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]

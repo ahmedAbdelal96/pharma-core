@@ -1,4 +1,5 @@
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
+using PharmaCore.Api.Modules.ProductsCatalog.DTOs;
 
 namespace PharmaCore.Api.Modules.Inventory.DTOs;
 
@@ -30,4 +31,5 @@ public sealed record InventoryStockItemResponse(
 public sealed record InventoryStockDetailResponse(
     InventoryStockItemResponse Item,
     string HistoryStatus,
-    string HistoryMessage);
+    string HistoryMessage,
+    ProductPackagingSnapshotResponse? ApprovedPackaging);

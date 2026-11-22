@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, History, Pencil, RotateCcw, ShieldAlert, Tag, Trash2 } from 'lucide-react'
+import { ArrowRight, History, PackageOpen, Pencil, RotateCcw, ShieldAlert, Tag, Trash2 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '@/common/api/api-error'
 import { Badge, BidiText, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, ErrorState, FormField, PageHeader, Textarea } from '@/common/components'
@@ -18,6 +18,7 @@ export function ProductDetailPage() {
   const canEdit = user.data?.permissions.includes('products.edit') ?? false
   const canDelete = user.data?.permissions.includes('products.delete') ?? false
   const canViewAudit = user.data?.permissions.includes('identity.audit.view') ?? false
+  const canViewPackaging = user.data?.permissions.includes('products.packaging.view') ?? false
   const [activeTab, setActiveTab] = useState<'details' | 'identifiers' | 'audit'>('details')
   const [lifecycleDialogOpen, setLifecycleDialogOpen] = useState(false)
   const [reason, setReason] = useState('')
@@ -41,6 +42,7 @@ export function ProductDetailPage() {
   return <div className="mx-auto max-w-6xl space-y-5">
     <Button variant="ghost" size="sm" className="gap-2" onClick={() => navigate('/products')}><ArrowRight className="size-4" />العودة لقائمة الأصناف</Button>
     <PageHeader title={product.nameAr} subtitle={product.nameEn ? <BidiText>{product.nameEn}</BidiText> : 'بدون اسم إنجليزي'} status={<Badge variant={lifecycleVariants[product.lifecycle]} dot>{lifecycleLabels[product.lifecycle]}</Badge>} primaryAction={canEdit ? { label: 'تعديل بيانات الصنف', icon: <Pencil className="size-4" />, onClick: () => navigate(`/products/${product.id}/edit`) } : undefined} />
+    {canViewPackaging && <div className="flex justify-end"><Button variant="outline" className="gap-2" onClick={() => navigate(`/products/${product.id}/packaging`)}><PackageOpen className="size-4" />تعريف العبوة والوحدات</Button></div>}
     {!canEdit && <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><ShieldAlert className="size-4" />أنت في وضع العرض فقط. لا تملك صلاحية تعديل الصنف.</div>}
     {(retire.isError || restore.isError) && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{lifecycleError instanceof ApiError && lifecycleError.status === 409 ? 'الصنف اتعدل من مستخدم آخر. أعد تحميل الصفحة قبل تغيير حالته.' : 'تعذر تغيير حالة الصنف.'}</div>}
     <div className="flex gap-2 overflow-x-auto border-b border-slate-200" role="tablist" aria-label="أقسام بيانات الصنف">

@@ -63,7 +63,15 @@ The approved Identity & Access foundation is now implemented and is a shared pla
 - Identity owns users, credentials, sessions, roles, permissions, overrides, and security audit. Employees owns the optional `Employee.UserAccountId` link; employee jobs never grant roles automatically.
 - The legacy identity mapping decision log and reconciliation evidence are mandatory inputs before changing Identity, Employees, or any future actor-attribution contract. Do not bypass an unresolved legacy field by dropping it or inventing a default.
 
-The current implemented product slice is Platform, Identity & Access, and Employees. Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other pharmacy workflows still require their own approved requirements and legacy mapping evidence.
+The current implemented product slice is Platform, Identity & Access, Employees, ProductsCatalog packaging/unit definitions, and Inventory read-only status. Stock posting, pricing, expiry, batch, Sales, Purchases, Reports, and LegacyImport still require their own approved requirements and legacy mapping evidence.
+
+### Implemented packaging/unit safety contract
+
+- ProductsCatalog owns `UnitDefinition`, versioned `ProductPackagingDefinition`, and `ProductPackagingLevel` under `backend/src/PharmaCore.Api/Modules/ProductsCatalog/`; EF configurations and the forward migration remain under `Infrastructure/Database/`.
+- Legacy unit IDs and labels are evidence only until the isolated LocalDB validation script is actually run. Never merge duplicate legacy labels by name, never enable automatic legacy conversion from the aggregate report alone, and never connect runtime code to SQL Server.
+- `units_per_reference_unit` is the explicit per-product factor from the reference level. Conversion uses exact decimal/rational arithmetic; an `EXACT_RATIONAL` result must remain a fraction until an approved rounding policy exists.
+- Only one approved packaging version may exist per product. Approval supersedes the prior version, preserves history, records allowlisted audit evidence, and uses PostgreSQL `xmin` only as a model-only concurrency token (never as a physical column).
+- Inventory consumes only the public `IProductPackagingReader` snapshot contract. It must not copy packaging entities, calculate stock, or display a zero/quantity when the opening balance and store scope are not established.
 
 System Settings now provides the bounded browser-safe profile, receipt display, barcode-label display, device guidance, and scanner-test slice. Future Sales consumes its public receipt-template reader and snapshots the template for posted transactions; it must not query private settings entities. Legacy print/barcode/operational flags remain unmapped evidence until verified.
 

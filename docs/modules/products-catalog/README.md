@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led discovery and future ownership boundary for pharmacy الأصناف and catalog identity |
-| Status | IMPLEMENTED OPERATIONAL SLICE — OWNER REVIEW REQUIRED FOR DEFERRED SEMANTICS |
+| Status | IMPLEMENTED IDENTITY + VERSIONED PACKAGING SLICE — OWNER REVIEW REQUIRED FOR LEGACY CONVERSION |
 | Owner | ProductsCatalog |
 | Evidence date | 2026-11-17 |
 | Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
@@ -23,7 +23,7 @@ It does not own stock balances, batches, expiry decisions, purchase/sale posting
 
 - [`02_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md`](02_PRODUCT_REQUIREMENTS_AND_WORKFLOWS.md) defines the future catalog workflows and acceptance behavior.
 - [`03_DOMAIN_MODEL_AND_DATA_OWNERSHIP.md`](03_DOMAIN_MODEL_AND_DATA_OWNERSHIP.md) defines the proposed canonical identity, packaging boundary, ownership, and cross-module read contracts.
-- [`05_BACKEND_DATABASE_CONTRACTS.md`](05_BACKEND_DATABASE_CONTRACTS.md) defines a justified target design without creating tables, migrations, APIs, or code in this assignment.
+- [`05_BACKEND_DATABASE_CONTRACTS.md`](05_BACKEND_DATABASE_CONTRACTS.md) records the implemented API/database contract and the remaining legacy conversion boundary.
 
 ## UX and migration
 
@@ -40,4 +40,4 @@ The module's full future scope remains subject to owner review of the design and
 
 The approved safe slice is now implemented under the canonical backend/frontend module boundaries. It covers identity, names, source tuple preservation, candidate identifiers with leading-zero preservation, paged search, exact identifier resolution with explicit ambiguity, duplicate review candidates, draft/active/retired lifecycle, PostgreSQL `xmin` optimistic concurrency, permission gates, and allowlisted mutation audit evidence. It deliberately does not approve or calculate stock, prices, pack conversion, expiry, batches, company/vendor roles, or transaction snapshots.
 
-The implementation is not a substitute for the unresolved owner decisions in studies 02–07. Those decisions remain gates for the next ProductsCatalog phase.
+The implementation is not a substitute for the unresolved owner decisions in studies 02–07. Packaging editing, versioning, exact preview, approval, and read-only Inventory integration are delivered; legacy automatic conversion and stock posting remain blocked pending isolated SQL validation and owner approval.

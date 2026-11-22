@@ -11,6 +11,9 @@ public static class DependencyInjection
         services.AddScoped<ProductsCatalogService>();
         services.AddScoped<IProductsCatalogService>(sp => sp.GetRequiredService<ProductsCatalogService>());
         services.AddScoped<IProductsCatalogReader>(sp => sp.GetRequiredService<ProductsCatalogService>());
+        services.AddScoped<ProductPackagingService>();
+        services.AddScoped<IProductPackagingService>(sp => sp.GetRequiredService<ProductPackagingService>());
+        services.AddScoped<IProductPackagingReader>(sp => sp.GetRequiredService<ProductPackagingService>());
         return services;
     }
 }

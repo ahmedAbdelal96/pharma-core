@@ -45,6 +45,12 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
 
     public DbSet<ProductIdentifier> ProductIdentifiers => Set<ProductIdentifier>();
 
+    public DbSet<UnitDefinition> UnitDefinitions => Set<UnitDefinition>();
+
+    public DbSet<ProductPackagingDefinition> ProductPackagingDefinitions => Set<ProductPackagingDefinition>();
+
+    public DbSet<ProductPackagingLevel> ProductPackagingLevels => Set<ProductPackagingLevel>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PharmaCoreDbContext).Assembly);

@@ -7,7 +7,7 @@ using PharmaCore.Api.Modules.ProductsCatalog.Interfaces;
 
 namespace PharmaCore.Api.Modules.Inventory.Services;
 
-public sealed class InventoryReadService(IProductsCatalogReader productsReader) : IInventoryReadService
+public sealed class InventoryReadService(IProductsCatalogReader productsReader, IProductPackagingReader packagingReader) : IInventoryReadService
 {
     public async Task<PagedResult<InventoryStockItemResponse>> QueryStockAsync(QueryInventoryStockRequest request, CancellationToken cancellationToken = default)
     {
@@ -24,7 +24,8 @@ public sealed class InventoryReadService(IProductsCatalogReader productsReader) 
     public async Task<InventoryStockDetailResponse> GetStockAsync(Guid productId, CancellationToken cancellationToken = default)
     {
         var product = await productsReader.GetAsync(productId, cancellationToken);
-        return new InventoryStockDetailResponse(Map(product), "NOT_ESTABLISHED", "لا يوجد تاريخ حركة معتمد قبل اعتماد مصدر الرصيد وسياسة الوحدات.");
+        var packaging = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken);
+        return new InventoryStockDetailResponse(Map(product), "NOT_ESTABLISHED", "لا يوجد تاريخ حركة معتمد قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging);
     }
 
     private static InventoryStockItemResponse Map(ProductCatalogReferenceResponse product)

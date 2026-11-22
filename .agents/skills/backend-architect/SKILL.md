@@ -133,7 +133,7 @@ The implemented browser-safe System Settings slice owns `pharmacy_profiles`, `re
 
 ## Reusable Products & Catalog contracts
 
-The implemented ProductsCatalog operational slice owns product identity, Arabic/English names, candidate scientific-name text, source identity `(legacy_source_system, legacy_source_table, legacy_source_id)`, candidate identifiers, exact identifier resolution, duplicate review candidates, lifecycle, and mutation audit evidence. It does not own stock, prices, pack conversion, expiry, batch, supplier, company, or transaction snapshots.
+The implemented ProductsCatalog operational slice owns product identity, Arabic/English names, candidate scientific-name text, source identity `(legacy_source_system, legacy_source_table, legacy_source_id)`, candidate identifiers, exact identifier resolution, duplicate review candidates, lifecycle, versioned packaging/unit definitions, and mutation audit evidence. It does not own stock, prices, expiry, batch, supplier, company, or transaction snapshots.
 
 - Preserve identifier raw values and leading zeroes. Normalize only for exact lookup and keep normalized values non-unique so `NO_MATCH`, `SINGLE_MATCH`, and `AMBIGUOUS_MATCHES` remain explicit outcomes; never auto-select an ambiguous product.
 - Preserve legacy flags, unit-like values, and numeric references as evidence only. Expose migration evidence only to an authorized `legacy.staging.view` or `products.import` operator; do not map evidence to lifecycle, stock, pricing, or conversion behavior.
@@ -141,6 +141,9 @@ The implemented ProductsCatalog operational slice owns product identity, Arabic/
 - Product row optimistic concurrency uses PostgreSQL provider `xmin` as a model-only shadow property. Never create a physical `xmin` column in a migration; add a real PostgreSQL assertion that the target table has no such column.
 - Replacement of identifier rows must use explicit `DbSet<ProductIdentifier>` state changes so an old tracked identifier is not accidentally marked `Modified`. Cover this path with real PostgreSQL tests.
 - Product mutation audit evidence is allowlisted and append-only through `IAuditService`; do not serialize passwords, tokens, raw secrets, or unbounded legacy payloads.
+- Packaging is an explicit ProductsCatalog boundary: `UnitDefinition` is a source-aware dictionary row, while `ProductPackagingDefinition` and `ProductPackagingLevel` are versioned per-product evidence-backed levels. Do not infer a unit from its Arabic label, do not use an unapproved version for posting, and do not overwrite a previous approved definition.
+- Conversion factors use `decimal` plus exact rational fallback (`EXACT_RATIONAL`) and never silently round. Preserve source unit/factor snapshots in future transaction owners; Inventory reads the narrow `IProductPackagingReader` contract and never imports ProductsCatalog entities.
+- The legacy packaging validation report is not a SQL Server execution receipt. Until `docs/database/PHARMACORE_LEGACY_UNIT_VALIDATION_READONLY.sql` runs on an isolated read-only LocalDB restore, legacy conversion remains `UNKNOWN`/`INFERRED` evidence and automatic conversion is blocked.
 
 ## Relevant references
 

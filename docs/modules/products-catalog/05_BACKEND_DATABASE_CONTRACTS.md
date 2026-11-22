@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Status | PROPOSED — READY FOR OWNER REVIEW |
+| Status | IMPLEMENTED PACKAGING CONTRACT — LEGACY CONVERSION STILL GATED |
 | Architecture | One ASP.NET Core runtime, module-owned entities, one DbContext, centralized EF configuration/migrations |
-| Implementation status | No code, entity, migration, API, or table is created by this assignment |
+| Implementation status | Products identity plus packaging/unit entities, API, PostgreSQL migration, permissions, audit, exact preview, and public Inventory reader are implemented |
 | Dependencies | Inventory, Purchases, Sales consume narrow public in-process read contracts |
 
 ## Design constraints
@@ -76,6 +76,19 @@ Use public in-process interfaces owned by ProductsCatalog. They return immutable
 | Transaction snapshot | Purchases, Sales | Catalog values copied into the owning line snapshot at document time |
 
 ProductsCatalog exposes no stock mutation, sale posting, purchase posting, payment, batch allocation, or price-calculation command to these consumers.
+
+## Implemented packaging contract
+
+The implemented files are under `backend/src/PharmaCore.Api/Modules/ProductsCatalog/` and `frontend/src/modules/products-catalog/`.
+
+- `GET /api/products/units` and `POST /api/products/units` manage the source-aware unit dictionary.
+- `GET /api/products/{productId}/packaging` returns the latest approved definition (or the requested version); history is paged at `/packaging/history`.
+- `POST /api/products/{productId}/packaging` creates a new draft version. Levels are ordered 1–3, level 1 must have factor `1`, and active units are explicit IDs rather than name matches.
+- `POST /api/products/{productId}/packaging/{definitionId}/approve` requires a PostgreSQL `xmin` concurrency token and a reason. It supersedes the old approved version and records `PRODUCT_PACKAGING_APPROVED` audit evidence.
+- `POST /api/products/{productId}/packaging/preview` returns `EXACT` when a decimal is exact and `EXACT_RATIONAL` with numerator/denominator when it is not. No silent rounding is allowed.
+- Inventory reads only `IProductPackagingReader.GetApprovedSnapshotAsync`; it does not write or infer stock. Approved packaging is a reference snapshot and does not change `NOT_ESTABLISHED` stock status.
+
+Legacy rows remain `VERIFIED` only as reported aggregate observations, `INFERRED` where the report supports a factor interpretation, and `UNKNOWN` until the guarded SQL script runs on an isolated read-only LocalDB restore. No automatic legacy import is enabled by this contract.
 
 ## Security, audit, and observability
 

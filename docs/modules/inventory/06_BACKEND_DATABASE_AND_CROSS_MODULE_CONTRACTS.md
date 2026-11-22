@@ -4,7 +4,7 @@
 |---|---|
 | Status | PROPOSED — READY FOR OWNER REVIEW |
 | Architecture | Single ASP.NET Core modular monolith, one DbContext, PostgreSQL source of truth, typed in-process contracts |
-| Implementation status | No entities, tables, migrations, services, APIs, or code created |
+| Implementation status | Read-only stock/status API plus ProductsCatalog approved-packaging snapshot reader implemented; stock entities and writes remain blocked |
 
 ## Candidate target design
 
@@ -38,7 +38,9 @@ Use a new PostgreSQL application identity plus `(source_system, source_table, so
 
 ### ProductsCatalog → Inventory
 
-Inventory may call public in-process readers to resolve product identity, retrieve approved unit options/packaging conversions, and validate sellability/lifecycle. ProductsCatalog does not write stock, balance, batch, or expiry. An unresolved product/unit returns an explicit validation result, not a default.
+Inventory may call public in-process readers to resolve product identity and retrieve the immutable approved-packaging snapshot. ProductsCatalog does not write stock, balance, batch, or expiry. An unresolved product/unit returns an explicit validation result, not a default. Packaging conversion is exact and remains a reference calculation; it is not a stock posting operation.
+
+The current implementation uses `IProductPackagingReader.GetApprovedSnapshotAsync` and exposes `approvedPackaging` only on stock detail. It never copies ProductsCatalog packaging entities and keeps `stockStatus=NOT_ESTABLISHED`, `quantity=null`, and `evidenceSource=NO_APPROVED_OPENING_BALANCE` until Inventory's own source evidence is approved.
 
 ### Purchases → Inventory
 

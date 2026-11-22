@@ -28,7 +28,7 @@ Products owns product identity and approved packaging definitions. Purchases and
 
 ## Readiness statement
 
-The design is internally coherent enough for owner review. The aggregate-only Inventory profiler completed against the isolated read-only restore on 2026-11-18. The delivered read-only slice provides permission-protected product search and stock-detail status, but deliberately returns `NOT_ESTABLISHED` with nullable quantity when no approved opening balance/store scope exists. It does not create a stock table, replay legacy movement rows, or fabricate zero.
+The design is internally coherent enough for owner review. The delivered read-only slice provides permission-protected product search, approved ProductsCatalog packaging snapshots, and stock-detail status, but deliberately returns `NOT_ESTABLISHED` with nullable quantity when no approved opening balance/store scope exists. It does not create a stock table, replay legacy movement rows, or fabricate zero.
 
 Stock posting and authoritative balances remain blocked pending owner approval of quantity precision, unit conversion, batch/expiry policy, negative-stock behavior, opening snapshot handling, and posting consistency boundaries.
 

@@ -1,4 +1,5 @@
 import type { BackendPagedResult } from '@/common/types/grid.types'
+import type { PackagingSnapshot } from '@/modules/products-catalog'
 
 export type ProductLifecycle = 'Draft' | 'Active' | 'Retired'
 export type UnitEvidenceStatus = 'Unresolved' | 'Approved'
@@ -25,6 +26,7 @@ export interface InventoryStockDetail {
   item: InventoryStockItem
   historyStatus: 'NOT_ESTABLISHED'
   historyMessage: string
+  approvedPackaging?: PackagingSnapshot
 }
 
 export type InventoryStockPage = BackendPagedResult<InventoryStockItem>

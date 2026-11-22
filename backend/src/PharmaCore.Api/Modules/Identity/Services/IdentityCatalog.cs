@@ -44,6 +44,10 @@ public static class IdentityCatalog
         new("products.delete", "حذف صنف", PermissionSensitivity.High),
         new("products.import", "استيراد الأصناف", PermissionSensitivity.High),
         new("products.barcode.manage", "إدارة الباركود", PermissionSensitivity.Medium),
+        new("products.packaging.view", "عرض عبوة الصنف", PermissionSensitivity.Low),
+        new("products.packaging.edit", "تعديل عبوة الصنف", PermissionSensitivity.Medium),
+        new("products.packaging.approve", "اعتماد عبوة الصنف", PermissionSensitivity.High),
+        new("products.packaging.history.view", "عرض تاريخ عبوة الصنف", PermissionSensitivity.Medium),
         new("inventory.stock.view", "عرض المخزون", PermissionSensitivity.Low),
         new("inventory.stock.adjust", "تعديل الكميات", PermissionSensitivity.High),
         new("inventory.count.view", "عرض جرد المخزون", PermissionSensitivity.Medium),
@@ -109,12 +113,12 @@ public static class IdentityCatalog
         {
             ["OWNER"] = all.Where(item => item != "legacy.cutover.authorize").ToHashSet(StringComparer.Ordinal),
             ["MANAGER"] = all.Except(["identity.permissions.assign", "settings.admin.manage", "legacy.import.initiate", "legacy.mappings.approve", "legacy.cutover.authorize", "reports.export.sensitive"]).ToHashSet(StringComparer.Ordinal),
-            ["PHARMACIST"] = Set("products.catalog.view", "inventory.stock.view", "inventory.history.view", "sales.pos.access", "sales.create", "sales.confirm", "sales.discount.standard", "sales.receipt.reprint", "customers.view", "reports.operational.view", "platform.status.view", "employees.list.view"),
+            ["PHARMACIST"] = Set("products.catalog.view", "products.packaging.view", "products.packaging.history.view", "inventory.stock.view", "inventory.history.view", "sales.pos.access", "sales.create", "sales.confirm", "sales.discount.standard", "sales.receipt.reprint", "customers.view", "reports.operational.view", "platform.status.view", "employees.list.view"),
             ["CASHIER"] = Set("sales.pos.access", "sales.create", "sales.confirm", "sales.discount.standard", "sales.receipt.reprint", "customers.view", "platform.status.view"),
-            ["PURCHASING"] = Set("purchases.view", "purchases.create", "purchases.edit", "purchases.post", "purchases.return", "purchases.financial.view", "products.catalog.view", "inventory.stock.view", "reports.operational.view", "platform.status.view"),
-            ["INVENTORY_CTRL"] = Set("inventory.stock.view", "inventory.stock.adjust", "inventory.count.view", "inventory.count.perform", "inventory.transfer.create", "inventory.history.view", "inventory.reconcile", "products.catalog.view", "reports.operational.view", "platform.status.view"),
+            ["PURCHASING"] = Set("purchases.view", "purchases.create", "purchases.edit", "purchases.post", "purchases.return", "purchases.financial.view", "products.catalog.view", "products.packaging.view", "products.packaging.history.view", "inventory.stock.view", "reports.operational.view", "platform.status.view"),
+            ["INVENTORY_CTRL"] = Set("inventory.stock.view", "inventory.stock.adjust", "inventory.count.view", "inventory.count.perform", "inventory.transfer.create", "inventory.history.view", "inventory.reconcile", "products.catalog.view", "products.packaging.view", "products.packaging.history.view", "reports.operational.view", "platform.status.view"),
             ["FINANCE"] = Set("cash.summary.view", "cash.payment.record", "cash.payment.confirm", "cash.refund", "cash.movement.record", "cash.adjustment.approve", "cash.balances.view", "cash.reconcile", "cash.shift.close", "reports.financial.view", "reports.export.standard", "customers.financial.view", "purchases.financial.view", "platform.status.view"),
-            ["AUDITOR"] = Set("platform.status.view", "settings.profile.view", "identity.users.view", "identity.roles.view", "identity.permissions.view", "identity.sessions.view", "identity.audit.view", "employees.list.view", "employees.detail.view", "employees.sensitive.view", "products.catalog.view", "inventory.stock.view", "inventory.count.view", "inventory.history.view", "purchases.view", "purchases.financial.view", "sales.receipt.reprint", "customers.view", "customers.contact.view", "customers.financial.view", "cash.summary.view", "cash.balances.view", "reports.operational.view", "reports.financial.view", "reports.employee.view", "reports.export.standard", "reports.migration.view", "legacy.staging.view", "legacy.rejects.review")
+            ["AUDITOR"] = Set("platform.status.view", "settings.profile.view", "identity.users.view", "identity.roles.view", "identity.permissions.view", "identity.sessions.view", "identity.audit.view", "employees.list.view", "employees.detail.view", "employees.sensitive.view", "products.catalog.view", "products.packaging.view", "products.packaging.history.view", "inventory.stock.view", "inventory.count.view", "inventory.history.view", "purchases.view", "purchases.financial.view", "sales.receipt.reprint", "customers.view", "customers.contact.view", "customers.financial.view", "cash.summary.view", "cash.balances.view", "reports.operational.view", "reports.financial.view", "reports.employee.view", "reports.export.standard", "reports.migration.view", "legacy.staging.view", "legacy.rejects.review")
         };
         static IReadOnlySet<string> Set(params string[] values) => values.ToHashSet(StringComparer.Ordinal);
         return roles;
