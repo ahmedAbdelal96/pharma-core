@@ -10,7 +10,7 @@ logs/pharmacore-YYYY-MM-DD.jsonl
 
 Each completed HTTP request records the method, path, status code, elapsed time, correlation ID, and authenticated user ID when available. Application and framework events retain their category, level, event ID, message, and safe exception summary. Request bodies, headers, cookies, passwords, session tokens, connection strings, and API keys are not recorded.
 
-The console keeps the structured JSON shape and colors the complete line by severity: cyan for information, yellow for warnings, and red/purple tones for errors. File writing is asynchronous and bounded so a slow disk cannot block an API request. If the bounded buffer is full, new file entries may be dropped; the API remains available.
+The console is an operator-friendly single-line view: message text stays white, categories and request paths use blue/cyan, and severity/status values use distinct colors. Daily files remain structured JSONL for searching and machine processing. Full stack traces are not printed by default. File writing is asynchronous and bounded so a slow disk cannot block an API request. If the bounded buffer is full, new file entries may be dropped; the API remains available.
 
 ## Platform view
 
