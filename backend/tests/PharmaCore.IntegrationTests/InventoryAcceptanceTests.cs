@@ -219,7 +219,7 @@ public sealed class InventoryAcceptanceTests
         var partialReversal = await client.PostAsJsonAsync($"/api/inventory/movements/{partialSaleBody.GetProperty("id").GetGuid()}/reverse", new { reason = "إلغاء الشريط الاختباري", idempotencyKey = "sale-conversion-partial-reversal" });
         Assert.Equal(HttpStatusCode.OK, partialReversal.StatusCode);
 
-        var receipt = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = strip, movementType = "Receipt", quantityText = "3", sourceModule = "Purchases", sourceDocumentId = "PUR-1", postingVersion = 1, idempotencyKey = "receipt-conversion-1", reason = "ثلاثة أشرطة = علبة" });
+        var receipt = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = strip, movementType = "Receipt", quantityText = "3", sourceModule = "Inventory", sourceDocumentId = "PUR-1", postingVersion = 1, idempotencyKey = "receipt-conversion-1", reason = "ثلاثة أشرطة = علبة" });
         Assert.Equal(HttpStatusCode.OK, receipt.StatusCode);
         var receiptBody = await receipt.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("1", receiptBody.GetProperty("exactQuantityNumerator").GetString());
@@ -1046,6 +1046,7 @@ public sealed class InventoryAcceptanceTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
+        await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
         await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE stock_count_lines, legacy_stock_snapshots, opening_stock_baselines, stock_balances, stock_movements, stock_identities, stock_count_sessions, store_locations, product_identifiers, catalog_products, employees, employee_jobs, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("owner", "مالك اختبار المخزون", "Owner1234!"));
         return factory;

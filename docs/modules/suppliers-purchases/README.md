@@ -43,6 +43,19 @@ Purchases owns supplier master records, supplier-product commercial relationship
 - `Supplier` and legacy `Vendor`/`Companys` are not merged. Legacy source fields are preserved as evidence fields only; no legacy row creates stock or financial effects.
 - API money is calculated server-side with decimal precision. Exact decimal quantity text is validated with `ExactRational`; values that cannot be represented under the approved operational decimal scale are rejected instead of rounded. Financial status stays `FinancialPostingPending`.
 
+## Frontend handoff contract
+
+The backend exposes bounded contracts for the first frontend slice:
+
+- `GET /api/suppliers`, `GET /api/suppliers/{id}`, and `GET /api/suppliers/{id}/products` are server-paged reads. Supplier and association updates require the returned `concurrencyToken`; stale tokens are conflicts.
+- `GET /api/purchases` is a bounded header list without eager-loaded lines. `GET /api/purchases/{id}` returns detail, line received/outstanding/returnable quantities, the approved packaging snapshot, receipt/return counts, and a purchase `concurrencyToken`.
+- `PUT /api/purchases/{id}` edits Draft only and resolves the current approved ProductsCatalog packaging again; client packaging IDs, versions, and JSON snapshots are never authoritative. `POST /api/purchases/{id}/cancel` is allowed only before receiving/posting and uses the concurrency token.
+- Receipt and return collections are paged, with detail routes and receipt recovery at `POST /api/purchases/{id}/receipts/{receiptId}/recover`.
+
+Trusted receipt/return posting uses the typed Inventory boundary and narrow `inventory.purchase.receive` / `inventory.purchase.return` permissions. The generic Inventory movement endpoint still requires `inventory.stock.adjust`; an arbitrary caller cannot spoof `sourceModule=Purchases`. A first trusted receipt may establish an Inventory-owned exact zero balance for a modern stock identity without fabricating an opening baseline. It cannot establish a Legacy identity or bypass approved packaging/unit validation.
+
+Quantity request/response values are decimal strings. `ExactRational` is authoritative and React must not calculate them through JavaScript `number` arithmetic. Money is server-calculated. `PostingFailed` is recoverable with the same canonical idempotency payload; permission denial returns 403 after the failed state is persisted. Receipts and returns remain `FinancialPostingPending` because CashFinancial is not implemented.
+
 ## Evidence and safety rules
 
 - Preserve `(source_system, source_table, source_id)` for every migrated source object.

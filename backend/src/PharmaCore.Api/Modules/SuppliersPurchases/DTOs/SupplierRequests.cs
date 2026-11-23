@@ -13,6 +13,14 @@ public sealed class QuerySuppliersRequest
     public PageRequest ToPageRequest() => new(Page, PageSize);
 }
 
+public sealed class QuerySupplierAssociationsRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+    public bool? IsActive { get; set; }
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
 public class CreateSupplierRequest
 {
     [Required, StringLength(50)] public string Code { get; set; } = string.Empty;
@@ -25,6 +33,7 @@ public class CreateSupplierRequest
 public sealed class UpdateSupplierRequest : CreateSupplierRequest
 {
     public SupplierLifecycle Lifecycle { get; set; } = SupplierLifecycle.Active;
+    public uint ConcurrencyToken { get; set; }
 }
 
 public sealed class CreateSupplierAssociationRequest
@@ -33,4 +42,13 @@ public sealed class CreateSupplierAssociationRequest
     [StringLength(120)] public string? SupplierProductCode { get; set; }
     [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal? LastBuyPrice { get; set; }
     [StringLength(500)] public string? Notes { get; set; }
+}
+
+public sealed class UpdateSupplierAssociationRequest
+{
+    [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal? LastBuyPrice { get; set; }
+    [StringLength(120)] public string? SupplierProductCode { get; set; }
+    [StringLength(500)] public string? Notes { get; set; }
+    public bool IsActive { get; set; } = true;
+    public uint ConcurrencyToken { get; set; }
 }

@@ -278,9 +278,55 @@ public sealed class InventoryCoreService(
         return new PagedResult<StockMovementResponse>(items.Select(MapMovement).ToList(), page.Page, page.PageSize, total);
     }
 
-    public async Task<StockMovementResponse> PostMovementAsync(PostStockMovementRequest request, CancellationToken cancellationToken = default)
+    public Task<StockMovementResponse> PostMovementAsync(PostStockMovementRequest request, CancellationToken cancellationToken = default)
     {
         Require("inventory.stock.adjust");
+        if (string.Equals(request.SourceModule?.Trim(), "Purchases", StringComparison.OrdinalIgnoreCase))
+            throw new ApplicationForbiddenException("مصدر Purchases لا يمكن تزويره من واجهة حركة المخزون العامة.");
+        return PostMovementCoreAsync(request, allowFirstPurchaseReceipt: false, cancellationToken);
+    }
+
+    public Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.purchase.receive");
+        return PostMovementCoreAsync(new PostStockMovementRequest
+        {
+            StockIdentityId = request.StockIdentityId,
+            UnitDefinitionId = request.UnitDefinitionId,
+            MovementType = StockMovementType.Receipt,
+            QuantityText = request.QuantityText,
+            SourceModule = "Purchases",
+            SourceDocumentId = request.PurchaseDocumentId.ToString(),
+            SourceLineId = request.ReceiptLineId.ToString(),
+            PostingVersion = request.PostingVersion,
+            IdempotencyKey = request.IdempotencyKey,
+            Reason = request.Reason
+        }, allowFirstPurchaseReceipt: true, cancellationToken);
+    }
+
+    public Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.purchase.return");
+        return PostMovementCoreAsync(new PostStockMovementRequest
+        {
+            StockIdentityId = request.StockIdentityId,
+            UnitDefinitionId = request.UnitDefinitionId,
+            MovementType = StockMovementType.PurchaseReturn,
+            QuantityText = request.QuantityText,
+            SourceModule = "Purchases",
+            SourceDocumentId = request.PurchaseReturnDocumentId.ToString(),
+            SourceLineId = request.ReturnLineId.ToString(),
+            OriginalSourceLineId = request.OriginalReceiptLineId.ToString(),
+            OriginalMovementId = request.OriginalMovementId,
+            PostingVersion = request.PostingVersion,
+            IdempotencyKey = request.IdempotencyKey,
+            Reason = request.Reason,
+            ReturnDisposition = ReturnStockDisposition.Available
+        }, allowFirstPurchaseReceipt: false, cancellationToken);
+    }
+
+    private async Task<StockMovementResponse> PostMovementCoreAsync(PostStockMovementRequest request, bool allowFirstPurchaseReceipt, CancellationToken cancellationToken)
+    {
         if (!ExactRational.TryParseDecimal(request.QuantityText, out var quantity) || quantity.IsZero) throw Validation("quantityText", "كمية الحركة يجب أن تكون رقمًا عشريًا نصيًا غير صفري.");
         if (string.IsNullOrWhiteSpace(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceDocumentId) || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("source", "مصدر الحركة ومفتاح إعادة المحاولة مطلوبان.");
         if (request.MovementType == StockMovementType.Opening) throw Validation("movementType", "رصيد البداية يمر من مسار الاعتماد والتفعيل.");
@@ -337,6 +383,23 @@ public sealed class InventoryCoreService(
         }
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_balances WHERE stock_identity_id = {identity.Id} FOR UPDATE", cancellationToken);
         var balance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == identity.Id, cancellationToken);
+        if (balance is null && allowFirstPurchaseReceipt && request.MovementType == StockMovementType.Receipt)
+        {
+            balance = new StockBalance
+            {
+                Id = Guid.NewGuid(),
+                StockIdentityId = identity.Id,
+                Quantity = 0,
+                ExactQuantityNumerator = "0",
+                ExactQuantityDenominator = "1",
+                Status = InventoryStockStatus.EstablishedZero,
+                EvidenceSource = "PURCHASE_FIRST_RECEIPT_ESTABLISHMENT",
+                AsOfUtc = clock.UtcNow,
+                UpdatedAtUtc = clock.UtcNow
+            };
+            dbContext.StockBalances.Add(balance);
+            auditService.Record(new AuditEventData("INVENTORY_PURCHASE_POSITION_ESTABLISHED", "inventory", "purchase_position_establish", "SUCCESS", ResourceType: "stock_balance", ResourceId: balance.Id.ToString(), SourceReference: $"Purchases:{request.SourceDocumentId}:{request.SourceLineId}", After: Evidence(("stockIdentityId", identity.Id), ("exactNumerator", "0"), ("exactDenominator", "1"), ("evidenceSource", balance.EvidenceSource))));
+        }
         if (balance is null) throw new ApplicationConflictException("لا يوجد رصيد أساس معتمد لهوية المخزون.");
         var current = ReadExact(balance.ExactQuantityNumerator, balance.ExactQuantityDenominator, balance.Quantity);
         var next = current.Add(effect);

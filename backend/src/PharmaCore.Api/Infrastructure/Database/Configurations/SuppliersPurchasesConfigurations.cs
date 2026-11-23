@@ -20,6 +20,7 @@ public sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         b.HasIndex(x => x.Code).IsUnique();
         b.HasIndex(x => new { x.NameAr, x.Id });
         b.HasIndex(x => new { x.LegacySourceSystem, x.LegacySourceTable, x.LegacySourceId }).IsUnique().HasFilter("\"LegacySourceSystem\" IS NOT NULL AND \"LegacySourceTable\" IS NOT NULL AND \"LegacySourceId\" IS NOT NULL");
+        b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
 
@@ -36,6 +37,7 @@ public sealed class SupplierProductAssociationConfiguration : IEntityTypeConfigu
         b.HasOne(x => x.Supplier).WithMany(x => x.ProductAssociations).HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.SupplierId, x.CatalogProductId }).IsUnique();
         b.HasIndex(x => x.CatalogProductId);
+        b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
 
@@ -57,6 +59,7 @@ public sealed class PurchaseDocumentConfiguration : IEntityTypeConfiguration<Pur
         b.HasIndex(x => new { x.SupplierId, x.StoreLocationId, x.InvoiceNumber }).IsUnique();
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.Status, x.UpdatedAtUtc });
+        b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
 
@@ -90,6 +93,7 @@ public sealed class GoodsReceiptConfiguration : IEntityTypeConfiguration<GoodsRe
         b.HasOne(x => x.PurchaseDocument).WithMany(x => x.Receipts).HasForeignKey(x => x.PurchaseDocumentId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.PurchaseDocumentId, x.Status });
+        b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
 
@@ -122,6 +126,7 @@ public sealed class PurchaseReturnDocumentConfiguration : IEntityTypeConfigurati
         b.HasOne(x => x.PurchaseDocument).WithMany(x => x.Returns).HasForeignKey(x => x.PurchaseDocumentId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.PurchaseDocumentId, x.Status });
+        b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
 

@@ -14,6 +14,10 @@ public sealed class SuppliersController(ISuppliersPurchasesService service) : Co
     [RequirePermission("suppliers.view")]
     public async Task<ActionResult<PagedResult<SupplierResponse>>> Query([FromQuery] QuerySuppliersRequest request, CancellationToken cancellationToken) => Ok(await service.QuerySuppliersAsync(request, cancellationToken));
 
+    [HttpGet("{supplierId:guid}")]
+    [RequirePermission("suppliers.view")]
+    public async Task<ActionResult<SupplierResponse>> Get(Guid supplierId, CancellationToken cancellationToken) => Ok(await service.GetSupplierAsync(supplierId, cancellationToken));
+
     [HttpPost]
     [RequirePermission("suppliers.create")]
     public async Task<ActionResult<SupplierResponse>> Create(CreateSupplierRequest request, CancellationToken cancellationToken) => StatusCode(StatusCodes.Status201Created, await service.CreateSupplierAsync(request, cancellationToken));
@@ -25,6 +29,14 @@ public sealed class SuppliersController(ISuppliersPurchasesService service) : Co
     [HttpPost("{supplierId:guid}/products")]
     [RequirePermission("suppliers.associations.edit")]
     public async Task<ActionResult<SupplierAssociationResponse>> AddAssociation(Guid supplierId, CreateSupplierAssociationRequest request, CancellationToken cancellationToken) => StatusCode(StatusCodes.Status201Created, await service.AddAssociationAsync(supplierId, request, cancellationToken));
+
+    [HttpGet("{supplierId:guid}/products")]
+    [RequirePermission("suppliers.associations.view")]
+    public async Task<ActionResult<PagedResult<SupplierAssociationResponse>>> QueryAssociations(Guid supplierId, [FromQuery] QuerySupplierAssociationsRequest request, CancellationToken cancellationToken) => Ok(await service.QueryAssociationsAsync(supplierId, request, cancellationToken));
+
+    [HttpPut("{supplierId:guid}/products/{associationId:guid}")]
+    [RequirePermission("suppliers.associations.edit")]
+    public async Task<ActionResult<SupplierAssociationResponse>> UpdateAssociation(Guid supplierId, Guid associationId, UpdateSupplierAssociationRequest request, CancellationToken cancellationToken) => Ok(await service.UpdateAssociationAsync(supplierId, associationId, request, cancellationToken));
 }
 
 [ApiController]
@@ -35,9 +47,21 @@ public sealed class PurchasesController(ISuppliersPurchasesService service) : Co
     [RequirePermission("purchases.view")]
     public async Task<ActionResult<PagedResult<PurchaseResponse>>> Query([FromQuery] QueryPurchasesRequest request, CancellationToken cancellationToken) => Ok(await service.QueryPurchasesAsync(request, cancellationToken));
 
+    [HttpGet("{purchaseId:guid}")]
+    [RequirePermission("purchases.view")]
+    public async Task<ActionResult<PurchaseResponse>> Get(Guid purchaseId, CancellationToken cancellationToken) => Ok(await service.GetPurchaseAsync(purchaseId, cancellationToken));
+
     [HttpPost]
     [RequirePermission("purchases.create")]
     public async Task<ActionResult<PurchaseResponse>> Create(CreatePurchaseRequest request, CancellationToken cancellationToken) => StatusCode(StatusCodes.Status201Created, await service.CreatePurchaseAsync(request, cancellationToken));
+
+    [HttpPut("{purchaseId:guid}")]
+    [RequirePermission("purchases.edit")]
+    public async Task<ActionResult<PurchaseResponse>> Update(Guid purchaseId, UpdatePurchaseRequest request, CancellationToken cancellationToken) => Ok(await service.UpdateDraftAsync(purchaseId, request, cancellationToken));
+
+    [HttpPost("{purchaseId:guid}/cancel")]
+    [RequirePermission("purchases.cancel")]
+    public async Task<ActionResult<PurchaseResponse>> Cancel(Guid purchaseId, CancelPurchaseRequest request, CancellationToken cancellationToken) => Ok(await service.CancelAsync(purchaseId, request, cancellationToken));
 
     [HttpPost("{purchaseId:guid}/submit")]
     [RequirePermission("purchases.review")]
@@ -51,7 +75,27 @@ public sealed class PurchasesController(ISuppliersPurchasesService service) : Co
     [RequirePermission("purchases.receive")]
     public async Task<ActionResult<ReceiptResponse>> Receive(Guid purchaseId, CreateReceiptRequest request, CancellationToken cancellationToken) => Ok(await service.ReceiveAsync(purchaseId, request, cancellationToken));
 
+    [HttpGet("{purchaseId:guid}/receipts")]
+    [RequirePermission("purchases.view")]
+    public async Task<ActionResult<PagedResult<ReceiptResponse>>> QueryReceipts(Guid purchaseId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => Ok(await service.QueryReceiptsAsync(purchaseId, page, pageSize, cancellationToken));
+
+    [HttpGet("{purchaseId:guid}/receipts/{receiptId:guid}")]
+    [RequirePermission("purchases.view")]
+    public async Task<ActionResult<ReceiptResponse>> GetReceipt(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken) => Ok(await service.GetReceiptAsync(purchaseId, receiptId, cancellationToken));
+
+    [HttpPost("{purchaseId:guid}/receipts/{receiptId:guid}/recover")]
+    [RequirePermission("purchases.recovery")]
+    public async Task<ActionResult<ReceiptResponse>> RecoverReceipt(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken) => Ok(await service.RecoverReceiptAsync(purchaseId, receiptId, cancellationToken));
+
     [HttpPost("{purchaseId:guid}/returns")]
     [RequirePermission("purchases.return")]
     public async Task<ActionResult<PurchaseReturnResponse>> Return(Guid purchaseId, CreateReturnRequest request, CancellationToken cancellationToken) => Ok(await service.ReturnAsync(purchaseId, request, cancellationToken));
+
+    [HttpGet("{purchaseId:guid}/returns")]
+    [RequirePermission("purchases.view")]
+    public async Task<ActionResult<PagedResult<PurchaseReturnResponse>>> QueryReturns(Guid purchaseId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => Ok(await service.QueryReturnsAsync(purchaseId, page, pageSize, cancellationToken));
+
+    [HttpGet("{purchaseId:guid}/returns/{returnId:guid}")]
+    [RequirePermission("purchases.view")]
+    public async Task<ActionResult<PurchaseReturnResponse>> GetReturn(Guid purchaseId, Guid returnId, CancellationToken cancellationToken) => Ok(await service.GetReturnAsync(purchaseId, returnId, cancellationToken));
 }

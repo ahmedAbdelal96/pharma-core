@@ -11,6 +11,7 @@ public class PharmaCoreWebApplicationFactory(string environment = "Development")
     {
         var connectionString = Environment.GetEnvironmentVariable("PHARMACORE_TEST_CONNECTION_STRING")
             ?? throw new InvalidOperationException("PHARMACORE_TEST_CONNECTION_STRING is required for integration tests.");
+        connectionString = connectionString.TrimEnd(';') + ";Application Name=PharmaCoreIntegrationTests";
 
         builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:PharmaCore", connectionString);

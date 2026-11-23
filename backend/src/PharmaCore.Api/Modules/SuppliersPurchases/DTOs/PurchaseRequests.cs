@@ -12,7 +12,7 @@ public sealed class QueryPurchasesRequest
     public PageRequest ToPageRequest() => new(Page, PageSize);
 }
 
-public sealed class CreatePurchaseRequest
+public class CreatePurchaseRequest
 {
     [Required] public Guid SupplierId { get; set; }
     [Required] public Guid StoreLocationId { get; set; }
@@ -21,6 +21,17 @@ public sealed class CreatePurchaseRequest
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
     [StringLength(1000)] public string? Notes { get; set; }
     [MinLength(1)] public List<CreatePurchaseLineRequest> Lines { get; set; } = [];
+}
+
+public sealed class UpdatePurchaseRequest : CreatePurchaseRequest
+{
+    public uint ConcurrencyToken { get; set; }
+}
+
+public sealed class CancelPurchaseRequest
+{
+    [Required, StringLength(1000)] public string Reason { get; set; } = string.Empty;
+    public uint ConcurrencyToken { get; set; }
 }
 
 public sealed class CreatePurchaseLineRequest

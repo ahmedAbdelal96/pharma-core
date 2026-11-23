@@ -237,6 +237,7 @@ public sealed class IdentitySecureAccessTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
+        await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
         await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
     }
 

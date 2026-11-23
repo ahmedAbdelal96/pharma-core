@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PharmaCore.Api.Common.Auditing;
@@ -15,12 +16,14 @@ using PharmaCore.Api.Modules.Inventory.Interfaces;
 using PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 using PharmaCore.Api.Modules.SuppliersPurchases.Interfaces;
+using PharmaCore.Api.Modules.ProductsCatalog.Interfaces;
 
 namespace PharmaCore.Api.Modules.SuppliersPurchases.Services;
 
 public sealed class SuppliersPurchasesService(
     PharmaCoreDbContext dbContext,
     IInventoryCoreService inventory,
+    IProductPackagingReader packagingReader,
     ICurrentUserContext currentUser,
     IAuditService auditService,
     IClock clock) : ISuppliersPurchasesService
@@ -38,7 +41,18 @@ public sealed class SuppliersPurchasesService(
         }
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(x => x.NameAr).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<SupplierResponse>(items.Select(MapSupplier).ToList(), page.Page, page.PageSize, total);
+        var tokens = await dbContext.Suppliers.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.Id)).Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken);
+        var associationCounts = await dbContext.SupplierProductAssociations.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.SupplierId)).GroupBy(x => x.SupplierId).Select(x => new { SupplierId = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.SupplierId, x => x.Count, cancellationToken);
+        return new PagedResult<SupplierResponse>(items.Select(x => MapSupplier(x, tokens[x.Id], associationCounts.GetValueOrDefault(x.Id))).ToList(), page.Page, page.PageSize, total);
+    }
+
+    public async Task<SupplierResponse> GetSupplierAsync(Guid supplierId, CancellationToken cancellationToken = default)
+    {
+        Require("suppliers.view");
+        var supplier = await dbContext.Suppliers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == supplierId, cancellationToken) ?? throw new ApplicationNotFoundException("المورد غير موجود.");
+        var token = await dbContext.Suppliers.AsNoTracking().Where(x => x.Id == supplierId).Select(x => EF.Property<uint>(x, "xmin")).SingleAsync(cancellationToken);
+        var count = await dbContext.SupplierProductAssociations.AsNoTracking().CountAsync(x => x.SupplierId == supplierId, cancellationToken);
+        return MapSupplier(supplier, token, count);
     }
 
     public async Task<SupplierResponse> CreateSupplierAsync(CreateSupplierRequest request, CancellationToken cancellationToken = default)
@@ -52,7 +66,7 @@ public sealed class SuppliersPurchasesService(
         dbContext.Suppliers.Add(supplier);
         auditService.Record(new AuditEventData("SUPPLIER_CREATED", "suppliers", "supplier_create", "SUCCESS", ResourceType: "supplier", ResourceId: supplier.Id.ToString(), After: Evidence(("code", supplier.Code), ("nameAr", supplier.NameAr))));
         await dbContext.SaveChangesAsync(cancellationToken);
-        return MapSupplier(supplier);
+        return MapSupplier(supplier, GetConcurrencyToken(supplier), 0);
     }
 
     public async Task<SupplierResponse> UpdateSupplierAsync(Guid supplierId, UpdateSupplierRequest request, CancellationToken cancellationToken = default)
@@ -60,11 +74,13 @@ public sealed class SuppliersPurchasesService(
         Require("suppliers.edit");
         var supplier = await dbContext.Suppliers.SingleOrDefaultAsync(x => x.Id == supplierId, cancellationToken) ?? throw new ApplicationNotFoundException("المورد غير موجود.");
         var code = Required(request.Code, "code");
+        if (request.ConcurrencyToken == 0) throw Validation("concurrencyToken", "رمز التزامن مطلوب.");
         if (await dbContext.Suppliers.AnyAsync(x => x.Id != supplierId && x.Code == code, cancellationToken)) throw new ApplicationConflictException("كود المورد مستخدم بالفعل.");
+        dbContext.Entry(supplier).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
         supplier.Code = code; supplier.NameAr = Required(request.NameAr, "nameAr"); supplier.NameEn = Clean(request.NameEn); supplier.Phone = Clean(request.Phone); supplier.Address = Clean(request.Address); supplier.Lifecycle = request.Lifecycle; supplier.UpdatedByUserId = currentUser.UserId; supplier.UpdatedAtUtc = clock.UtcNow;
         auditService.Record(new AuditEventData("SUPPLIER_UPDATED", "suppliers", "supplier_edit", "SUCCESS", ResourceType: "supplier", ResourceId: supplier.Id.ToString(), After: Evidence(("code", supplier.Code), ("lifecycle", supplier.Lifecycle.ToString()))));
         await dbContext.SaveChangesAsync(cancellationToken);
-        return MapSupplier(supplier);
+        return MapSupplier(supplier, GetConcurrencyToken(supplier), await dbContext.SupplierProductAssociations.CountAsync(x => x.SupplierId == supplierId, cancellationToken));
     }
 
     public async Task<SupplierAssociationResponse> AddAssociationAsync(Guid supplierId, CreateSupplierAssociationRequest request, CancellationToken cancellationToken = default)
@@ -78,19 +94,108 @@ public sealed class SuppliersPurchasesService(
         dbContext.SupplierProductAssociations.Add(item);
         auditService.Record(new AuditEventData("SUPPLIER_PRODUCT_ASSOCIATED", "suppliers", "supplier_product_add", "SUCCESS", ResourceType: "supplier_product_association", ResourceId: item.Id.ToString(), After: Evidence(("supplierId", supplierId), ("catalogProductId", request.CatalogProductId))));
         await dbContext.SaveChangesAsync(cancellationToken);
-        return MapAssociation(item);
+        return MapAssociation(item, GetConcurrencyToken(item));
+    }
+
+    public async Task<PagedResult<SupplierAssociationResponse>> QueryAssociationsAsync(Guid supplierId, QuerySupplierAssociationsRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("suppliers.associations.view");
+        _ = await dbContext.Suppliers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == supplierId, cancellationToken) ?? throw new ApplicationNotFoundException("المورد غير موجود.");
+        var page = request.ToPageRequest();
+        var query = dbContext.SupplierProductAssociations.AsNoTracking().Where(x => x.SupplierId == supplierId);
+        if (request.IsActive.HasValue) query = query.Where(x => x.IsActive == request.IsActive.Value);
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.OrderBy(x => x.CatalogProductId).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        var tokens = await dbContext.SupplierProductAssociations.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.Id)).Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken);
+        return new PagedResult<SupplierAssociationResponse>(items.Select(x => MapAssociation(x, tokens[x.Id])).ToList(), page.Page, page.PageSize, total);
+    }
+
+    public async Task<SupplierAssociationResponse> UpdateAssociationAsync(Guid supplierId, Guid associationId, UpdateSupplierAssociationRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("suppliers.associations.edit");
+        var item = await dbContext.SupplierProductAssociations.SingleOrDefaultAsync(x => x.Id == associationId && x.SupplierId == supplierId, cancellationToken) ?? throw new ApplicationNotFoundException("ربط المورد والصنف غير موجود.");
+        if (request.ConcurrencyToken == 0) throw Validation("concurrencyToken", "رمز التزامن مطلوب.");
+        dbContext.Entry(item).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+        item.SupplierProductCode = Clean(request.SupplierProductCode); item.LastBuyPrice = request.LastBuyPrice; item.Notes = Clean(request.Notes); item.IsActive = request.IsActive; item.UpdatedAtUtc = clock.UtcNow;
+        auditService.Record(new AuditEventData("SUPPLIER_PRODUCT_UPDATED", "suppliers", "supplier_product_edit", "SUCCESS", ResourceType: "supplier_product_association", ResourceId: item.Id.ToString(), After: Evidence(("isActive", item.IsActive), ("lastBuyPrice", item.LastBuyPrice))));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return MapAssociation(item, GetConcurrencyToken(item));
     }
 
     public async Task<PagedResult<PurchaseResponse>> QueryPurchasesAsync(QueryPurchasesRequest request, CancellationToken cancellationToken = default)
     {
         Require("purchases.view");
         var page = request.ToPageRequest();
-        var query = dbContext.PurchaseDocuments.AsNoTracking().Include(x => x.Lines).AsQueryable();
+        var query = dbContext.PurchaseDocuments.AsNoTracking().AsQueryable();
         if (request.SupplierId.HasValue) query = query.Where(x => x.SupplierId == request.SupplierId.Value);
         if (!string.IsNullOrWhiteSpace(request.Status) && Enum.TryParse<PurchaseDocumentStatus>(request.Status, true, out var status)) query = query.Where(x => x.Status == status);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(x => x.UpdatedAtUtc).ThenByDescending(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<PurchaseResponse>(items.Select(MapPurchase).ToList(), page.Page, page.PageSize, total);
+        var tokens = await dbContext.PurchaseDocuments.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.Id)).Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken);
+        var lineCounts = await dbContext.PurchaseLines.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.PurchaseDocumentId)).GroupBy(x => x.PurchaseDocumentId).Select(x => new { PurchaseId = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.PurchaseId, x => x.Count, cancellationToken);
+        return new PagedResult<PurchaseResponse>(items.Select(x => MapPurchase(x, [], tokens[x.Id], lineCounts.GetValueOrDefault(x.Id))).ToList(), page.Page, page.PageSize, total);
+    }
+
+    public async Task<PurchaseResponse> GetPurchaseAsync(Guid purchaseId, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.view");
+        var item = await dbContext.PurchaseDocuments.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+        var token = await dbContext.PurchaseDocuments.AsNoTracking().Where(x => x.Id == purchaseId).Select(x => EF.Property<uint>(x, "xmin")).SingleAsync(cancellationToken);
+        return await MapPurchaseDetailAsync(item, token, cancellationToken);
+    }
+
+    public async Task<PurchaseResponse> UpdateDraftAsync(Guid purchaseId, UpdatePurchaseRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.edit");
+        var item = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+        if (item.Status != PurchaseDocumentStatus.Draft) throw new ApplicationConflictException("لا يمكن تعديل فاتورة بعد إرسالها للمراجعة.");
+        if (request.ConcurrencyToken == 0) throw Validation("concurrencyToken", "رمز التزامن مطلوب.");
+        dbContext.Entry(item).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+        var supplier = await dbContext.Suppliers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.SupplierId && x.Lifecycle == SupplierLifecycle.Active, cancellationToken) ?? throw new ApplicationNotFoundException("المورد غير موجود أو غير نشط.");
+        var store = await dbContext.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
+        if (store.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("لا يمكن تعديل مشتريات على مخزن غير نشط.", ["INV-D09"]);
+        if (request.Lines.Count == 0) throw Validation("lines", "فاتورة الشراء تحتاج سطرًا واحدًا على الأقل.");
+        var newLines = await BuildLinesAsync(request.Lines, cancellationToken);
+        item.SupplierId = supplier.Id; item.StoreLocationId = store.Id; item.InvoiceNumber = Required(request.InvoiceNumber, "invoiceNumber"); item.InvoiceDate = request.InvoiceDate; item.Notes = Clean(request.Notes);
+        var existingLines = item.Lines.OrderBy(line => line.LineNumber).ToList();
+        var retainedLines = new List<PurchaseLine>(newLines.Count);
+        for (var index = 0; index < newLines.Count; index++)
+        {
+            if (index < existingLines.Count)
+            {
+                CopyPurchaseLine(existingLines[index], newLines[index]);
+                retainedLines.Add(existingLines[index]);
+            }
+            else
+            {
+                var addedLine = newLines[index];
+                addedLine.PurchaseDocumentId = item.Id;
+                addedLine.PurchaseDocument = item;
+                dbContext.PurchaseLines.Add(addedLine);
+                retainedLines.Add(addedLine);
+            }
+        }
+        if (existingLines.Count > newLines.Count) dbContext.PurchaseLines.RemoveRange(existingLines.Skip(newLines.Count));
+        item.Lines = retainedLines;
+        item.Subtotal = newLines.Sum(x => x.LineTotal); item.DiscountTotal = 0; item.ChargesTotal = 0; item.GrandTotal = item.Subtotal; item.UpdatedAtUtc = clock.UtcNow;
+        auditService.Record(new AuditEventData("PURCHASE_DRAFT_UPDATED", "purchases", "purchase_edit", "SUCCESS", ResourceType: "purchase_document", ResourceId: item.Id.ToString(), After: Evidence(("supplierId", item.SupplierId), ("invoiceNumber", item.InvoiceNumber), ("grandTotal", item.GrandTotal))));
+        try { await dbContext.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("الفاتورة اتعدلت من مستخدم آخر. أعد تحميلها وحاول مرة أخرى."); }
+        var updatedToken = await dbContext.PurchaseDocuments.AsNoTracking().Where(document => document.Id == item.Id).Select(document => EF.Property<uint>(document, "xmin")).SingleAsync(cancellationToken);
+        return MapPurchase(item, item.Lines.OrderBy(line => line.LineNumber).Select(line => new PurchaseLineResponse(line.Id, line.LineNumber, line.CatalogProductId, line.UnitDefinitionId, line.QuantityText, line.BonusQuantityText, line.UnitCost, line.LineTotal, line.ExpiryDate, line.BatchReference, line.PackagingDefinitionId, line.PackagingVersionNumber, PackagingSnapshotJson: line.PackagingSnapshotJson)).ToList(), updatedToken, item.Lines.Count);
+    }
+
+    public async Task<PurchaseResponse> CancelAsync(Guid purchaseId, CancelPurchaseRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.cancel");
+        var item = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+        if (request.ConcurrencyToken == 0) throw Validation("concurrencyToken", "رمز التزامن مطلوب.");
+        dbContext.Entry(item).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+        if (item.Status is PurchaseDocumentStatus.Posted or PurchaseDocumentStatus.Receiving or PurchaseDocumentStatus.PostingFailed or PurchaseDocumentStatus.Cancelled) throw new ApplicationConflictException("لا يمكن إلغاء فاتورة لها أثر استلام أو ترحيل.");
+        item.Status = PurchaseDocumentStatus.Cancelled; item.LastPostingError = Clean(request.Reason); item.UpdatedAtUtc = clock.UtcNow;
+        auditService.Record(new AuditEventData("PURCHASE_CANCELLED", "purchases", "purchase_cancel", "SUCCESS", ResourceType: "purchase_document", ResourceId: item.Id.ToString(), Reason: request.Reason.Trim()));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return MapPurchase(item, [], GetConcurrencyToken(item), item.Lines.Count);
     }
 
     public async Task<PurchaseResponse> CreatePurchaseAsync(CreatePurchaseRequest request, CancellationToken cancellationToken = default)
@@ -116,19 +221,23 @@ public sealed class SuppliersPurchasesService(
         {
             _ = await dbContext.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.CatalogProductId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف في سطر الشراء غير موجود.");
             _ = await dbContext.UnitDefinitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.UnitDefinitionId, cancellationToken) ?? throw new ApplicationNotFoundException("وحدة سطر الشراء غير موجودة.");
+            var approvedPackaging = await packagingReader.GetApprovedSnapshotAsync(input.CatalogProductId, cancellationToken) ?? throw new ApplicationBlockedException("الصنف لا يملك تعريف عبوة معتمدًا للشراء.", ["PUR-D04"]);
+            var approvedLevel = approvedPackaging.Levels.SingleOrDefault(level => level.Unit.Id == input.UnitDefinitionId);
+            if (approvedLevel is null || !approvedLevel.Purchasable) throw new ApplicationBlockedException("الوحدة المختارة غير مسموح بها للشراء في تعريف العبوة المعتمد.", ["PUR-D04"]);
             var quantity = ParsePositive(input.QuantityText, "quantityText");
             if (!quantity.TryToPostgresDecimal(out var quantityDecimal)) throw new ApplicationBlockedException("الكمية لا يمكن تمثيلها ككمية تشغيلية بدون تقريب.", ["PUR-D04"]);
             var lineTotal = quantityDecimal * input.UnitCost;
             if (lineTotal < 0) throw Validation("unitCost", "سعر الشراء لا يمكن أن يكون سالبًا.");
             subtotal += lineTotal;
-            lines.Add(new PurchaseLine { Id = Guid.NewGuid(), LineNumber = lineNumber++, CatalogProductId = input.CatalogProductId, UnitDefinitionId = input.UnitDefinitionId, PackagingDefinitionId = input.PackagingDefinitionId, PackagingVersionNumber = input.PackagingVersionNumber, PackagingSnapshotJson = Clean(input.PackagingSnapshotJson), QuantityText = input.QuantityText.Trim(), BonusQuantityText = Clean(input.BonusQuantityText), UnitCost = input.UnitCost, LineTotal = lineTotal, ExpiryDate = input.ExpiryDate, BatchReference = Clean(input.BatchReference), LegacyCounterId = input.LegacyCounterId, LegacyQuantityRaw = input.QuantityText.Trim(), LegacyUnitRaw = input.UnitDefinitionId.ToString(), Notes = Clean(input.Notes) });
+            lines.Add(new PurchaseLine { Id = Guid.NewGuid(), LineNumber = lineNumber++, CatalogProductId = input.CatalogProductId, UnitDefinitionId = input.UnitDefinitionId, PackagingDefinitionId = approvedPackaging.DefinitionId, PackagingVersionNumber = approvedPackaging.VersionNumber, PackagingSnapshotJson = JsonSerializer.Serialize(approvedPackaging), QuantityText = input.QuantityText.Trim(), BonusQuantityText = Clean(input.BonusQuantityText), UnitCost = input.UnitCost, LineTotal = lineTotal, ExpiryDate = input.ExpiryDate, BatchReference = Clean(input.BatchReference), LegacyCounterId = input.LegacyCounterId, LegacyQuantityRaw = input.QuantityText.Trim(), LegacyUnitRaw = input.UnitDefinitionId.ToString(), Notes = Clean(input.Notes) });
         }
         var now = clock.UtcNow;
         var document = new PurchaseDocument { Id = Guid.NewGuid(), SupplierId = supplier.Id, StoreLocationId = request.StoreLocationId, InvoiceNumber = request.InvoiceNumber.Trim(), InvoiceDate = request.InvoiceDate, Status = PurchaseDocumentStatus.Draft, Subtotal = subtotal, DiscountTotal = 0, ChargesTotal = 0, GrandTotal = subtotal, Notes = Clean(request.Notes), IdempotencyKey = idempotency, CreatedByUserId = currentUser.UserId, CreatedAtUtc = now, UpdatedAtUtc = now, Lines = lines };
         dbContext.PurchaseDocuments.Add(document);
         auditService.Record(new AuditEventData("PURCHASE_DRAFT_CREATED", "purchases", "purchase_create", "SUCCESS", ResourceType: "purchase_document", ResourceId: document.Id.ToString(), After: Evidence(("supplierId", document.SupplierId), ("invoiceNumber", document.InvoiceNumber), ("grandTotal", document.GrandTotal))));
         await dbContext.SaveChangesAsync(cancellationToken);
-        return MapPurchase(document);
+        var createdToken = await dbContext.PurchaseDocuments.AsNoTracking().Where(item => item.Id == document.Id).Select(item => EF.Property<uint>(item, "xmin")).SingleAsync(cancellationToken);
+        return MapPurchase(document, document.Lines.OrderBy(line => line.LineNumber).Select(line => new PurchaseLineResponse(line.Id, line.LineNumber, line.CatalogProductId, line.UnitDefinitionId, line.QuantityText, line.BonusQuantityText, line.UnitCost, line.LineTotal, line.ExpiryDate, line.BatchReference, line.PackagingDefinitionId, line.PackagingVersionNumber, PackagingSnapshotJson: line.PackagingSnapshotJson)).ToList(), createdToken, document.Lines.Count);
     }
 
     public async Task<PurchaseResponse> SubmitPurchaseAsync(Guid purchaseId, CancellationToken cancellationToken = default)
@@ -155,7 +264,6 @@ public sealed class SuppliersPurchasesService(
     public async Task<ReceiptResponse> ReceiveAsync(Guid purchaseId, CreateReceiptRequest request, CancellationToken cancellationToken = default)
     {
         Require("purchases.receive");
-        Require("inventory.stock.adjust");
         var key = Required(request.IdempotencyKey, "idempotencyKey");
         await using var lockHandle = await AcquirePurchaseLockAsync(purchaseId, cancellationToken);
         var purchase = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
@@ -176,7 +284,7 @@ public sealed class SuppliersPurchasesService(
                 var line = purchase.Lines.SingleOrDefault(x => x.Id == input.PurchaseLineId) ?? throw new ApplicationNotFoundException("سطر الشراء غير موجود.");
                 if (line.UnitDefinitionId != input.UnitDefinitionId) throw new ApplicationBlockedException("لا يمكن تغيير وحدة الشراء أثناء الاستلام بدون تحويل عبوة معتمد.", ["PUR-D04"]);
                 var quantity = ParsePositive(input.QuantityText, "quantityText");
-                var alreadyReceived = await SumReceiptQuantityAsync(line.Id, cancellationToken);
+                var alreadyReceived = await SumReceiptQuantityAsync(line.Id, null, cancellationToken);
                 var requestedTotal = alreadyReceived.Add(quantity);
                 var ordered = ParsePositive(line.QuantityText, "quantityText");
                 if (requestedTotal.Subtract(ordered).IsNegative is false && !requestedTotal.Subtract(ordered).IsZero) throw new ApplicationConflictException("كمية الاستلام تتجاوز كمية الشراء.");
@@ -192,8 +300,18 @@ public sealed class SuppliersPurchasesService(
             if (line.InventoryMovementId.HasValue) continue;
             try
             {
-                var movement = await inventory.PostMovementAsync(new PostStockMovementRequest { StockIdentityId = line.StockIdentityId, UnitDefinitionId = line.UnitDefinitionId, MovementType = StockMovementType.Receipt, QuantityText = line.QuantityText, SourceModule = "Purchases", SourceDocumentId = purchase.Id.ToString(), SourceLineId = line.Id.ToString(), PostingVersion = 1, IdempotencyKey = $"purchase-receipt:{receipt.Id}:{line.Id}", Reason = $"استلام فاتورة {purchase.InvoiceNumber}" }, cancellationToken);
+                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, purchase.Id, line.PurchaseLineId, receipt.Id, line.Id, 1, $"purchase-receipt:{receipt.Id}:{line.Id}", $"استلام فاتورة {purchase.InvoiceNumber}"), cancellationToken);
                 line.InventoryMovementId = movement.Id;
+            }
+            catch (ApplicationForbiddenException)
+            {
+                receipt.LastPostingError = "ليس لديك صلاحية ترحيل حركة استلام المشتريات.";
+                receipt.Status = GoodsReceiptStatus.PostingFailed;
+                purchase.Status = PurchaseDocumentStatus.PostingFailed;
+                purchase.LastPostingError = receipt.LastPostingError;
+                receipt.UpdatedAtUtc = clock.UtcNow; purchase.UpdatedAtUtc = clock.UtcNow;
+                await dbContext.SaveChangesAsync(cancellationToken);
+                throw;
             }
             catch (Exception ex)
             {
@@ -212,7 +330,7 @@ public sealed class SuppliersPurchasesService(
         var allPosted = true;
         foreach (var purchaseLine in purchase.Lines)
         {
-            var received = await SumReceiptQuantityAsync(purchaseLine.Id, cancellationToken);
+                var received = await SumReceiptQuantityAsync(purchaseLine.Id, receipt.Id, cancellationToken);
             var ordered = ParsePositive(purchaseLine.QuantityText, "quantityText");
             if (!received.Equals(ordered)) { allPosted = false; break; }
         }
@@ -223,10 +341,35 @@ public sealed class SuppliersPurchasesService(
         return MapReceipt(receipt);
     }
 
+    public async Task<ReceiptResponse> GetReceiptAsync(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.view");
+        var receipt = await dbContext.GoodsReceipts.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == receiptId && x.PurchaseDocumentId == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("محضر الاستلام غير موجود.");
+        return MapReceipt(receipt);
+    }
+
+    public async Task<PagedResult<ReceiptResponse>> QueryReceiptsAsync(Guid purchaseId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.view");
+        _ = await dbContext.PurchaseDocuments.AsNoTracking().SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+        var page = new PageRequest(pageNumber, pageSize);
+        var query = dbContext.GoodsReceipts.AsNoTracking().Where(x => x.PurchaseDocumentId == purchaseId);
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.Include(x => x.Lines).OrderByDescending(x => x.CreatedAtUtc).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<ReceiptResponse>(items.Select(MapReceipt).ToList(), page.Page, page.PageSize, total);
+    }
+
+    public async Task<ReceiptResponse> RecoverReceiptAsync(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.recovery");
+        var receipt = await dbContext.GoodsReceipts.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == receiptId && x.PurchaseDocumentId == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("محضر الاستلام غير موجود.");
+        if (receipt.Status != GoodsReceiptStatus.PostingFailed) throw new ApplicationConflictException("محضر الاستلام ليس في حالة فشل قابلة لإعادة المحاولة.");
+        return await ReceiveAsync(purchaseId, new CreateReceiptRequest { IdempotencyKey = receipt.IdempotencyKey, Lines = receipt.Lines.Select(x => new CreateReceiptLineRequest { PurchaseLineId = x.PurchaseLineId, StockIdentityId = x.StockIdentityId, UnitDefinitionId = x.UnitDefinitionId, QuantityText = x.QuantityText }).ToList() }, cancellationToken);
+    }
+
     public async Task<PurchaseReturnResponse> ReturnAsync(Guid purchaseId, CreateReturnRequest request, CancellationToken cancellationToken = default)
     {
         Require("purchases.return");
-        Require("inventory.stock.adjust");
         var key = Required(request.IdempotencyKey, "idempotencyKey");
         var reason = Required(request.Reason, "reason");
         await using var lockHandle = await AcquirePurchaseLockAsync(purchaseId, cancellationToken);
@@ -263,8 +406,16 @@ public sealed class SuppliersPurchasesService(
             if (line.InventoryMovementId.HasValue) continue;
             try
             {
-                var movement = await inventory.PostMovementAsync(new PostStockMovementRequest { StockIdentityId = line.StockIdentityId, UnitDefinitionId = line.UnitDefinitionId, MovementType = StockMovementType.PurchaseReturn, QuantityText = line.QuantityText, SourceModule = "Purchases", SourceDocumentId = document.Id.ToString(), SourceLineId = line.Id.ToString(), OriginalSourceLineId = line.OriginalReceiptLineId.ToString(), OriginalMovementId = line.OriginalInventoryMovementId, PostingVersion = 1, IdempotencyKey = $"purchase-return:{document.Id}:{line.Id}", Reason = reason, ReturnDisposition = ReturnStockDisposition.Available }, cancellationToken);
+                var movement = await inventory.PostPurchaseReturnAsync(new InventoryPurchaseReturnPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, document.Id, line.Id, line.OriginalInventoryMovementId!.Value, line.OriginalReceiptLineId, 1, $"purchase-return:{document.Id}:{line.Id}", reason), cancellationToken);
                 line.InventoryMovementId = movement.Id;
+            }
+            catch (ApplicationForbiddenException)
+            {
+                document.LastPostingError = "ليس لديك صلاحية ترحيل حركة مرتجع المشتريات.";
+                document.Status = PurchaseReturnStatus.PostingFailed;
+                document.UpdatedAtUtc = clock.UtcNow;
+                await dbContext.SaveChangesAsync(cancellationToken);
+                throw;
             }
             catch (Exception ex)
             {
@@ -277,9 +428,27 @@ public sealed class SuppliersPurchasesService(
         return MapReturn(document);
     }
 
-    private async Task<ExactRational> SumReceiptQuantityAsync(Guid purchaseLineId, CancellationToken cancellationToken)
+    public async Task<PurchaseReturnResponse> GetReturnAsync(Guid purchaseId, Guid returnId, CancellationToken cancellationToken = default)
     {
-        var values = await dbContext.GoodsReceiptLines.AsNoTracking().Where(x => x.PurchaseLineId == purchaseLineId && x.GoodsReceipt.Status == GoodsReceiptStatus.Posted).Select(x => x.QuantityText).ToListAsync(cancellationToken);
+        Require("purchases.view");
+        var item = await dbContext.PurchaseReturnDocuments.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == returnId && x.PurchaseDocumentId == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("مرتجع المشتريات غير موجود.");
+        return MapReturn(item);
+    }
+
+    public async Task<PagedResult<PurchaseReturnResponse>> QueryReturnsAsync(Guid purchaseId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.view");
+        _ = await dbContext.PurchaseDocuments.AsNoTracking().SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+        var page = new PageRequest(pageNumber, pageSize);
+        var query = dbContext.PurchaseReturnDocuments.AsNoTracking().Where(x => x.PurchaseDocumentId == purchaseId);
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.Include(x => x.Lines).OrderByDescending(x => x.CreatedAtUtc).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<PurchaseReturnResponse>(items.Select(MapReturn).ToList(), page.Page, page.PageSize, total);
+    }
+
+    private async Task<ExactRational> SumReceiptQuantityAsync(Guid purchaseLineId, Guid? currentReceiptId, CancellationToken cancellationToken)
+    {
+        var values = await dbContext.GoodsReceiptLines.AsNoTracking().Where(x => x.PurchaseLineId == purchaseLineId && (x.GoodsReceipt.Status == GoodsReceiptStatus.Posted || (currentReceiptId.HasValue && x.GoodsReceiptId == currentReceiptId.Value))).Select(x => x.QuantityText).ToListAsync(cancellationToken);
         return values.Aggregate(ExactRational.Zero, (sum, text) => sum.Add(ParsePositive(text, "quantityText")));
     }
 
@@ -287,6 +456,46 @@ public sealed class SuppliersPurchasesService(
     {
         var values = await dbContext.PurchaseReturnLines.AsNoTracking().Where(x => x.OriginalReceiptLineId == receiptLineId && x.PurchaseReturnDocument.Status == PurchaseReturnStatus.Posted).Select(x => x.QuantityText).ToListAsync(cancellationToken);
         return values.Aggregate(ExactRational.Zero, (sum, text) => sum.Add(ParsePositive(text, "quantityText")));
+    }
+
+    private async Task<List<PurchaseLine>> BuildLinesAsync(IReadOnlyList<CreatePurchaseLineRequest> inputs, CancellationToken cancellationToken)
+    {
+        var lines = new List<PurchaseLine>();
+        var lineNumber = 1;
+        foreach (var input in inputs)
+        {
+            _ = await dbContext.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.CatalogProductId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف في سطر الشراء غير موجود.");
+            _ = await dbContext.UnitDefinitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.UnitDefinitionId, cancellationToken) ?? throw new ApplicationNotFoundException("وحدة سطر الشراء غير موجودة.");
+            var approvedPackaging = await packagingReader.GetApprovedSnapshotAsync(input.CatalogProductId, cancellationToken) ?? throw new ApplicationBlockedException("الصنف لا يملك تعريف عبوة معتمدًا للشراء.", ["PUR-D04"]);
+            var approvedLevel = approvedPackaging.Levels.SingleOrDefault(level => level.Unit.Id == input.UnitDefinitionId);
+            if (approvedLevel is null || !approvedLevel.Purchasable) throw new ApplicationBlockedException("الوحدة المختارة غير مسموح بها للشراء في تعريف العبوة المعتمد.", ["PUR-D04"]);
+            var quantity = ParsePositive(input.QuantityText, "quantityText");
+            if (!quantity.TryToPostgresDecimal(out var quantityDecimal)) throw new ApplicationBlockedException("الكمية لا يمكن تمثيلها ككمية تشغيلية بدون تقريب.", ["PUR-D04"]);
+            var lineTotal = quantityDecimal * input.UnitCost;
+            if (lineTotal < 0) throw Validation("unitCost", "سعر الشراء لا يمكن أن يكون سالبًا.");
+            lines.Add(new PurchaseLine { Id = Guid.NewGuid(), LineNumber = lineNumber++, CatalogProductId = input.CatalogProductId, UnitDefinitionId = input.UnitDefinitionId, PackagingDefinitionId = approvedPackaging.DefinitionId, PackagingVersionNumber = approvedPackaging.VersionNumber, PackagingSnapshotJson = JsonSerializer.Serialize(approvedPackaging), QuantityText = input.QuantityText.Trim(), BonusQuantityText = Clean(input.BonusQuantityText), UnitCost = input.UnitCost, LineTotal = lineTotal, ExpiryDate = input.ExpiryDate, BatchReference = Clean(input.BatchReference), LegacyCounterId = input.LegacyCounterId, LegacyQuantityRaw = input.QuantityText.Trim(), LegacyUnitRaw = input.UnitDefinitionId.ToString(), Notes = Clean(input.Notes) });
+        }
+        return lines;
+    }
+
+    private static void CopyPurchaseLine(PurchaseLine target, PurchaseLine source)
+    {
+        target.LineNumber = source.LineNumber;
+        target.CatalogProductId = source.CatalogProductId;
+        target.UnitDefinitionId = source.UnitDefinitionId;
+        target.PackagingDefinitionId = source.PackagingDefinitionId;
+        target.PackagingVersionNumber = source.PackagingVersionNumber;
+        target.PackagingSnapshotJson = source.PackagingSnapshotJson;
+        target.QuantityText = source.QuantityText;
+        target.BonusQuantityText = source.BonusQuantityText;
+        target.UnitCost = source.UnitCost;
+        target.LineTotal = source.LineTotal;
+        target.ExpiryDate = source.ExpiryDate;
+        target.BatchReference = source.BatchReference;
+        target.LegacyCounterId = source.LegacyCounterId;
+        target.LegacyQuantityRaw = source.LegacyQuantityRaw;
+        target.LegacyUnitRaw = source.LegacyUnitRaw;
+        target.Notes = source.Notes;
     }
 
     private async Task<IAsyncDisposable> AcquirePurchaseLockAsync(Guid purchaseId, CancellationToken cancellationToken)
@@ -326,10 +535,29 @@ public sealed class SuppliersPurchasesService(
         => existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.PurchaseLineId).Zip(request.Lines.OrderBy(x => x.PurchaseLineId), (stored, incoming) => stored.PurchaseLineId == incoming.PurchaseLineId && stored.StockIdentityId == incoming.StockIdentityId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim()).All(x => x);
     private static bool MatchesReturn(PurchaseReturnDocument existing, CreateReturnRequest request, string reason)
         => string.Equals(existing.Reason, reason, StringComparison.Ordinal) && existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.OriginalPurchaseLineId).Zip(request.Lines.OrderBy(x => x.OriginalPurchaseLineId), (stored, incoming) => stored.OriginalPurchaseLineId == incoming.OriginalPurchaseLineId && stored.OriginalReceiptLineId == incoming.OriginalReceiptLineId && stored.StockIdentityId == incoming.StockIdentityId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim()).All(x => x);
-    private static SupplierResponse MapSupplier(Supplier x) => new(x.Id, x.Code, x.NameAr, x.NameEn, x.Phone, x.Address, x.Lifecycle, x.CreatedAtUtc, x.UpdatedAtUtc);
-    private static SupplierAssociationResponse MapAssociation(SupplierProductAssociation x) => new(x.Id, x.SupplierId, x.CatalogProductId, x.SupplierProductCode, x.LastBuyPrice, x.Notes, x.IsActive);
-    private static PurchaseResponse MapPurchase(PurchaseDocument x) => new(x.Id, x.SupplierId, x.StoreLocationId, x.InvoiceNumber, x.InvoiceDate, x.Status, x.Subtotal, x.DiscountTotal, x.ChargesTotal, x.GrandTotal, x.Notes, x.Lines.OrderBy(l => l.LineNumber).Select(l => new PurchaseLineResponse(l.Id, l.LineNumber, l.CatalogProductId, l.UnitDefinitionId, l.QuantityText, l.BonusQuantityText, l.UnitCost, l.LineTotal, l.ExpiryDate, l.BatchReference, l.PackagingDefinitionId, l.PackagingVersionNumber)).ToList(), x.CreatedAtUtc, x.UpdatedAtUtc);
+    private async Task<PurchaseResponse> MapPurchaseDetailAsync(PurchaseDocument item, uint token, CancellationToken cancellationToken)
+    {
+        var receiptRows = await dbContext.GoodsReceiptLines.AsNoTracking().Where(x => x.PurchaseLine.PurchaseDocumentId == item.Id && x.GoodsReceipt.Status == GoodsReceiptStatus.Posted).Select(x => new { x.PurchaseLineId, x.QuantityText }).ToListAsync(cancellationToken);
+        var returnRows = await dbContext.PurchaseReturnLines.AsNoTracking().Where(x => x.OriginalPurchaseLine.PurchaseDocumentId == item.Id && x.PurchaseReturnDocument.Status == PurchaseReturnStatus.Posted).Select(x => new { x.OriginalPurchaseLineId, x.QuantityText }).ToListAsync(cancellationToken);
+        var lines = item.Lines.OrderBy(x => x.LineNumber).Select(line =>
+        {
+            var received = receiptRows.Where(x => x.PurchaseLineId == line.Id).Select(x => ParsePositive(x.QuantityText, "quantityText")).Aggregate(ExactRational.Zero, (sum, value) => sum.Add(value));
+            var returned = returnRows.Where(x => x.OriginalPurchaseLineId == line.Id).Select(x => ParsePositive(x.QuantityText, "quantityText")).Aggregate(ExactRational.Zero, (sum, value) => sum.Add(value));
+            var ordered = ParsePositive(line.QuantityText, "quantityText");
+            return new PurchaseLineResponse(line.Id, line.LineNumber, line.CatalogProductId, line.UnitDefinitionId, line.QuantityText, line.BonusQuantityText, line.UnitCost, line.LineTotal, line.ExpiryDate, line.BatchReference, line.PackagingDefinitionId, line.PackagingVersionNumber, FormatExact(received), FormatExact(ordered.Subtract(received)), FormatExact(received.Subtract(returned)), line.PackagingSnapshotJson);
+        }).ToList();
+        var receiptCount = await dbContext.GoodsReceipts.AsNoTracking().CountAsync(x => x.PurchaseDocumentId == item.Id, cancellationToken);
+        var returnCount = await dbContext.PurchaseReturnDocuments.AsNoTracking().CountAsync(x => x.PurchaseDocumentId == item.Id, cancellationToken);
+        return MapPurchase(item, lines, token, item.Lines.Count, receiptCount, returnCount);
+    }
+
+    private static SupplierResponse MapSupplier(Supplier x, uint token = 0, int associationCount = 0) => new(x.Id, x.Code, x.NameAr, x.NameEn, x.Phone, x.Address, x.Lifecycle, x.CreatedAtUtc, x.UpdatedAtUtc, token, associationCount);
+    private static SupplierAssociationResponse MapAssociation(SupplierProductAssociation x, uint token = 0) => new(x.Id, x.SupplierId, x.CatalogProductId, x.SupplierProductCode, x.LastBuyPrice, x.Notes, x.IsActive, x.UpdatedAtUtc, token);
+    private static PurchaseResponse MapPurchase(PurchaseDocument x) => MapPurchase(x, x.Lines.OrderBy(l => l.LineNumber).Select(l => new PurchaseLineResponse(l.Id, l.LineNumber, l.CatalogProductId, l.UnitDefinitionId, l.QuantityText, l.BonusQuantityText, l.UnitCost, l.LineTotal, l.ExpiryDate, l.BatchReference, l.PackagingDefinitionId, l.PackagingVersionNumber, PackagingSnapshotJson: l.PackagingSnapshotJson)).ToList(), 0, x.Lines.Count);
+    private static PurchaseResponse MapPurchase(PurchaseDocument x, IReadOnlyList<PurchaseLineResponse> lines, uint token, int lineCount, int receiptCount = 0, int returnCount = 0) => new(x.Id, x.SupplierId, x.StoreLocationId, x.InvoiceNumber, x.InvoiceDate, x.Status, x.Subtotal, x.DiscountTotal, x.ChargesTotal, x.GrandTotal, x.Notes, lines, x.CreatedAtUtc, x.UpdatedAtUtc, token, receiptCount, returnCount, x.LastPostingError);
     private static ReceiptResponse MapReceipt(GoodsReceipt x) => new(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError)).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
     private static PurchaseReturnResponse MapReturn(PurchaseReturnDocument x) => new(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReturnLineResponse(l.Id, l.OriginalPurchaseLineId, l.OriginalReceiptLineId, l.QuantityText, l.InventoryMovementId, l.PostingError)).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
+    private static string FormatExact(ExactRational value) => value.Denominator == System.Numerics.BigInteger.One ? value.Numerator.ToString(CultureInfo.InvariantCulture) : value.ToString();
+    private uint GetConcurrencyToken<TEntity>(TEntity entity) where TEntity : class => dbContext.Entry(entity).Property<uint>("xmin").CurrentValue;
     private static AuditEvidence Evidence(params (string Name, object? Value)[] fields) => AuditEvidence.Fields(fields);
 }
