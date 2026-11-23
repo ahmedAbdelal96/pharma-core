@@ -50,7 +50,9 @@ public sealed class PlatformService(
         var provider = dbContext.Database.ProviderName ?? "PostgreSQL";
 
         var isDisposable = !string.IsNullOrWhiteSpace(databaseName)
-            && (databaseName.Equals("pharmacore_test", StringComparison.OrdinalIgnoreCase) || databaseName.EndsWith("_test", StringComparison.OrdinalIgnoreCase))
+            && (databaseName.Equals("pharmacore_test", StringComparison.OrdinalIgnoreCase)
+                || databaseName.StartsWith("pharmacore_test_", StringComparison.OrdinalIgnoreCase)
+                || databaseName.EndsWith("_test", StringComparison.OrdinalIgnoreCase))
             && !databaseName.Contains("dev", StringComparison.OrdinalIgnoreCase)
             && !databaseName.Contains("prod", StringComparison.OrdinalIgnoreCase)
             && !databaseName.Contains("staging", StringComparison.OrdinalIgnoreCase)

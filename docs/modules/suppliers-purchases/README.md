@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led discovery for الموردين وشركات التوزيع وفواتير المشتريات ومرتجع المشتريات |
-| Status | READY FOR OWNER REVIEW — EVIDENCE-LIMITED IMPLEMENTATION BLOCKED |
+| Status | MODERN SYNTHETIC BACKEND IMPLEMENTED — LEGACY IMPORT AND FINANCIAL POSTING BLOCKED |
 | Owning domain | Suppliers/Purchases |
 | Evidence date | 2026-11-18 |
 | Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
@@ -12,11 +12,11 @@
 
 ## Scope and readiness
 
-This study defines the future purchasing and supplier design without implementing application code, PostgreSQL tables, migrations, APIs, services, or frontend pages. It separates verified legacy structure and aggregate observations from inferred business meaning and proposed PharmaCore workflows.
+The modern synthetic backend slice is now implemented under `Modules/SuppliersPurchases/`, with PostgreSQL tables/migration and permission-protected APIs. The legacy evidence package remains the source of truth for migration decisions; it is not replayed or imported by this implementation. Frontend pages and CashFinancial integration are intentionally outside this task.
 
 The approved dated backup was inspected through `RESTORE HEADERONLY` and `RESTORE FILELISTONLY`. Backup set `FILE=2` was restored once to the isolated analysis database above, and the database was set read-only. No source records, invoice text, supplier contacts, credentials, or production connection strings were committed.
 
-The study is ready for owner review, but implementation is blocked until quantity/unit semantics, document posting, financial meaning, supplier/company roles, return linkage, and migration exceptions are approved. A row in `Purchase_header` is not treated as proof of stock receipt or payment.
+Legacy import remains blocked until D-019 through D-025 are resolved. A row in `Purchase_header` is not treated as proof of stock receipt or payment. The modern path requires explicit supplier/product/store/unit identity, preserves decimal quantity text and packaging snapshot fields, and marks every successful receipt/return `FinancialPostingPending` because CashFinancial is not implemented.
 
 ## Study package
 
@@ -33,6 +33,15 @@ The study is ready for owner review, but implementation is blocked until quantit
 ## Ownership boundary
 
 Purchases owns supplier master records, supplier-product commercial relationships, purchase documents, purchase-line historical snapshots, return documents, and the explicit intent to post. Products owns canonical الصنف identity and approved packaging definitions. Inventory owns stock identity, movements, current balances, expiry/batch availability, and stock reconciliation. CashFinancial owns approved payable/cash effects. Reports consumes reconciled facts and never recalculates stock or money independently.
+
+### Implemented modern contract
+
+- `Draft → Review → Approved → Receiving → Posted` is the purchase lifecycle; posting a draft, review, or approval does not touch Inventory.
+- Receipt posting calls the existing Inventory service only. The purchase module never writes stock balances or implements a second converter. Receipt and return lines retain the selected unit, exact quantity text, stock identity, and source-line attribution.
+- PostgreSQL advisory locking serializes receipt/return eligibility and cumulative quantity checks per purchase document. Inventory idempotency keys remain the database-authoritative movement boundary; a failed effect leaves an explicit `PostingFailed` record for recovery rather than a false `Posted` state.
+- Return lines require a posted original receipt line and matching stock identity/unit/original Inventory movement. Cumulative returns cannot exceed the original posted receipt quantity.
+- `Supplier` and legacy `Vendor`/`Companys` are not merged. Legacy source fields are preserved as evidence fields only; no legacy row creates stock or financial effects.
+- API money is calculated server-side with decimal precision. Exact decimal quantity text is validated with `ExactRational`; values that cannot be represented under the approved operational decimal scale are rejected instead of rounded. Financial status stays `FinancialPostingPending`.
 
 ## Evidence and safety rules
 

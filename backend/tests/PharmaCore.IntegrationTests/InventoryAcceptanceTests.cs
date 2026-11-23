@@ -991,6 +991,10 @@ public sealed class InventoryAcceptanceTests
         await using var factory = await CreateFactoryWithOwnerAsync();
         using var client = CreateClient(factory);
 
+        var anonymous = await client.GetAsync("/api/platform/database-identity");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        await LoginAndChangePasswordAsync(client);
         var response = await client.GetAsync("/api/platform/database-identity");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 

@@ -1,0 +1,71 @@
+using System.ComponentModel.DataAnnotations;
+using PharmaCore.Api.Common.Pagination;
+
+namespace PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
+
+public sealed class QueryPurchasesRequest
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+    public Guid? SupplierId { get; set; }
+    public string? Status { get; set; }
+    public PageRequest ToPageRequest() => new(Page, PageSize);
+}
+
+public sealed class CreatePurchaseRequest
+{
+    [Required] public Guid SupplierId { get; set; }
+    [Required] public Guid StoreLocationId { get; set; }
+    [Required, StringLength(120)] public string InvoiceNumber { get; set; } = string.Empty;
+    [Required] public DateOnly InvoiceDate { get; set; }
+    [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
+    [StringLength(1000)] public string? Notes { get; set; }
+    [MinLength(1)] public List<CreatePurchaseLineRequest> Lines { get; set; } = [];
+}
+
+public sealed class CreatePurchaseLineRequest
+{
+    [Required] public Guid CatalogProductId { get; set; }
+    [Required] public Guid UnitDefinitionId { get; set; }
+    public Guid? PackagingDefinitionId { get; set; }
+    public int? PackagingVersionNumber { get; set; }
+    [Required, StringLength(120)] public string QuantityText { get; set; } = string.Empty;
+    [StringLength(120)] public string? BonusQuantityText { get; set; }
+    [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal UnitCost { get; set; }
+    [StringLength(500)] public string? PackagingSnapshotJson { get; set; }
+    public DateOnly? ExpiryDate { get; set; }
+    [StringLength(120)] public string? BatchReference { get; set; }
+    public long? LegacyCounterId { get; set; }
+    [StringLength(500)] public string? Notes { get; set; }
+}
+
+public sealed class CreateReceiptRequest
+{
+    [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
+    [MinLength(1)] public List<CreateReceiptLineRequest> Lines { get; set; } = [];
+}
+
+public sealed class CreateReceiptLineRequest
+{
+    [Required] public Guid PurchaseLineId { get; set; }
+    [Required] public Guid StockIdentityId { get; set; }
+    [Required] public Guid UnitDefinitionId { get; set; }
+    [Required, StringLength(120)] public string QuantityText { get; set; } = string.Empty;
+}
+
+public sealed class CreateReturnRequest
+{
+    [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
+    [Required, StringLength(1000)] public string Reason { get; set; } = string.Empty;
+    [MinLength(1)] public List<CreateReturnLineRequest> Lines { get; set; } = [];
+}
+
+public sealed class CreateReturnLineRequest
+{
+    [Required] public Guid OriginalPurchaseLineId { get; set; }
+    [Required] public Guid OriginalReceiptLineId { get; set; }
+    [Required] public Guid StockIdentityId { get; set; }
+    [Required] public Guid UnitDefinitionId { get; set; }
+    [Required, StringLength(120)] public string QuantityText { get; set; } = string.Empty;
+    public Guid? OriginalInventoryMovementId { get; set; }
+}

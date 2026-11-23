@@ -1,0 +1,13 @@
+using PharmaCore.Api.Modules.SuppliersPurchases.Interfaces;
+using PharmaCore.Api.Modules.SuppliersPurchases.Services;
+
+namespace PharmaCore.Api.Modules.SuppliersPurchases;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddSuppliersPurchasesModule(this IServiceCollection services)
+    {
+        services.AddScoped<ISuppliersPurchasesService, SuppliersPurchasesService>();
+        return services;
+    }
+}

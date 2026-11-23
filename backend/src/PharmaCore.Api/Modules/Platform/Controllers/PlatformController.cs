@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Net;
 using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Modules.Platform.DTOs;
 using PharmaCore.Api.Modules.Platform.Interfaces;
@@ -9,7 +10,7 @@ namespace PharmaCore.Api.Modules.Platform.Controllers;
 [ApiController]
 [Authorize(Policy = AuthPolicies.ProtectedApi)]
 [Route("api/platform")]
-public sealed class PlatformController(IPlatformService platformService) : ControllerBase
+public sealed class PlatformController(IPlatformService platformService, IHostEnvironment hostEnvironment) : ControllerBase
 {
     [HttpGet("status")]
     [ProducesResponseType<PlatformStatusResponse>(StatusCodes.Status200OK)]
@@ -20,11 +21,17 @@ public sealed class PlatformController(IPlatformService platformService) : Contr
         return response.DatabaseConnected ? Ok(response) : StatusCode(StatusCodes.Status503ServiceUnavailable, response);
     }
 
-    [AllowAnonymous]
     [HttpGet("database-identity")]
+    [RequirePermission("platform.database-identity.view")]
     [ProducesResponseType<DatabaseIdentityResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<DatabaseIdentityResponse>> GetDatabaseIdentity(CancellationToken cancellationToken)
-        => Ok(await platformService.GetDatabaseIdentityAsync(cancellationToken));
+    {
+        var remote = HttpContext.Connection.RemoteIpAddress;
+        if ((!hostEnvironment.IsDevelopment() && !hostEnvironment.IsEnvironment("Testing"))
+            || (remote is not null && !IPAddress.IsLoopback(remote)))
+            return NotFound();
+        return Ok(await platformService.GetDatabaseIdentityAsync(cancellationToken));
+    }
 
     [HttpGet("logs")]
     [RequirePermission("identity.audit.view")]

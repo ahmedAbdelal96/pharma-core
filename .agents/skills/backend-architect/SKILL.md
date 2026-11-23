@@ -177,6 +177,19 @@ The implemented Inventory foundation owns `store_locations`, `stock_identities`,
 - Any AsNoTracking `xmin` projection must include the entity key with the token (`new { item.Id, Token = EF.Property<uint>(item, "xmin") }` or equivalent). Scalar-only provider projections have produced intermittent materialization failures and are not an accepted pattern.
 - The opening-baseline idempotency path uses a keyed scalar lookup before insert and maps concurrent unique-key races to `409`; it avoids the observed Npgsql materialization failure under concurrent read/insert while still using model-only `xmin` and never creating a physical column.
 
+## Suppliers & Purchases permanent contracts
+
+The modern Suppliers/Purchases slice owns supplier master data, supplier-product associations, purchase documents and line snapshots, goods receipts, and purchase returns. It does not merge legacy `Vendor` with `Companys`, does not reinterpret `Purchase_details.amount`/`bouns`, and does not import or replay unresolved legacy rows. Legacy source tuples and raw evidence remain available for the later isolated reconciliation gate.
+
+- Purchase state is `Draft → Review → Approved → Receiving → Posted`; rejected/cancelled/posting-failed states are explicit. Draft, review, and approval have no stock or financial effect.
+- Products owns canonical product and approved packaging definitions. Purchases stores the selected unit, original decimal quantity text, approved packaging definition/version/snapshot, expiry/batch evidence, and line source identity. It never normalizes every purchase to tablets and never duplicates packaging conversion.
+- Receipt/return posting calls the public Inventory contract. Inventory alone owns stock identities, balances, movements, exact rational conversion, expiry/batch gates, source attribution, and movement idempotency. Purchases must never mutate Inventory tables directly.
+- Receipt and return eligibility plus cumulative quantity checks are serialized with a deterministic PostgreSQL advisory lock for the purchase document before the check and before invoking the idempotent Inventory effect. Return lines must point to a posted original receipt line and its original Inventory movement; wrong store, unit, identity, missing source attribution, double return, and over-return fail closed.
+- Receipt/return effects are recoverable: an Inventory failure persists `PostingFailed` and an error, never `Posted`; retrying the same canonical request key resumes only missing lines and reuses the same source-specific Inventory movement idempotency key. A successful stock effect is immutable and is never duplicated by a repeated HTTP request.
+- Money is server-calculated with explicit PostgreSQL numeric precision. Quantity request/response values are decimal strings; `ExactRational` is authoritative. A non-terminating exact result cannot be silently rounded into a money or stock value; it is rejected until an approved operational scale exists.
+- CashFinancial is not implemented in this slice. Successful receipts and returns remain `FinancialPostingPending`; no payable, cash, vendor balance, or fake financial journal is created.
+- Required regression coverage is real PostgreSQL: supplier uniqueness/association, draft no-effect, server totals, unit/packaging snapshot, partial receipt, same-key idempotency and changed-payload conflict, concurrent receipt/return serialization, original-line attribution, recovery, direct DENY, expiry/batch gates, no physical `xmin`, and no unauthorized stock change. A mocked browser test is not real E2E.
+
 ## Relevant references
 
 - `references/architecture.md`: module ownership and layer decisions.
