@@ -4,4 +4,6 @@ export type ProblemDetails = {
   status?: number
   traceId?: string
   errors?: Record<string, string[]>
+  decisionCodes?: string[]
+  [key: string]: unknown
 }

@@ -1,8 +1,21 @@
 # Inventory Backend API and Frontend Handoff
 
-Status: modern approved operational path delivered; legacy cutover and unresolved policy paths remain gated.
+Status: Modern approved operational path delivered; frontend complete operational experience delivered; legacy cutover and unresolved policy paths remain gated.
 
-This is the authoritative handoff for the current backend contract. The frontend may consume these contracts in a later task, but this change does not modify frontend code.
+This is the authoritative handoff for the current backend contract and the delivered frontend implementation in `frontend/src/modules/inventory/`.
+
+## Delivered frontend modules and routes
+
+1. **الرصيد والمخزون (`/inventory/stock`):** Real-time stock overview with server-side search, store filter, lifecycle filter, and pagination. Renders approved packaging decomposition (`2/3 علبة` = 2 شريط, `1/3 علبة` = 1 شريط, `1 علبة`) and honest unestablished states without converting `null` to `0`.
+2. **تفاصيل رصيد الصنف (`/inventory/stock/:id`):** Full-page inspection displaying medicine identity, approved packaging snapshot v1 hierarchy, multi-store stock positions, batch/expiry status, and audit context.
+3. **المخازن (`/inventory/stores`):** Store lifecycle administration, draft store creation dialog, and store activation with concurrency control. Blocks legacy store activation with explicit `INV-D09` ProblemDetails display.
+4. **رصيد البداية (`/inventory/opening-balances`):** Draft baseline preparation, review, approval, and activation into operational stock for `ManualModern` baselines. Preserves raw invariant decimal strings and displays decision codes for legacy baselines.
+5. **حركة المخزون (`/inventory/movements`):** Filterable timeline of immutable posted movements with signed exact quantities, source document attribution, and atomic reversal dialog supporting paired store transfers.
+6. **تعديل الرصيد (`/inventory/adjustments`):** Multi-section form for authorized quantity adjustments (scrap, breakage, reconciliation) with before/after balance previews and 409 conflict handling.
+7. **التحويل بين المخازن (`/inventory/transfers`):** Atomic paired transfer between distinct active modern stores, showing linked movements and paired transfer identity.
+8. **جرد الصيدلية (`/inventory/counts` & `/inventory/counts/:id`):** Count session workflow with line recording, server-paginated variance calculation, and atomic variance approval/posting with conflict recovery.
+9. **الصلاحية والتشغيلات (`/inventory/expiry`):** Honest display of verified expiration dates, batch status, and stock availability without client-side fake FEFO rules.
+10. **مطابقة المخزون والترحيل (`/inventory/reconciliation`):** Executive KPI dashboard distinguishing active modern stock positions from legacy evidence cutover blockers (`INV-D03`, `INV-D04`, `INV-D06`, `INV-D09`, `INV-D12`).
 
 ## Source of truth and numeric contract
 

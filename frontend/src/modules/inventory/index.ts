@@ -1,3 +1,7 @@
 export { inventoryRoutes } from './routes'
 export { INVENTORY_NAVIGATION } from './navigation'
-export type * from './types/inventory.types'
+export { inventoryApi } from './services/inventory.api'
+export * from './hooks/use-inventory'
+export * from './types/inventory.types'
+export * from './utils/packaging-quantity'
+export * from './utils/inventory-error'

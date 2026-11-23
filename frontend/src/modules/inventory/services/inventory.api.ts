@@ -1,9 +1,135 @@
 import { apiClient } from '@/common/api/api-client'
-import type { InventoryStockDetail, InventoryStockPage } from '../types/inventory.types'
+import type {
+  AddStockCountLineRequest,
+  ApproveWorkflowRequest,
+  CreateOpeningBaselineRequest,
+  CreateStockCountSessionRequest,
+  CreateStockIdentityRequest,
+  CreateStoreLocationDraftRequest,
+  InventoryReconciliation,
+  InventoryStockDetail,
+  InventoryStockPage,
+  OpeningBaseline,
+  OpeningBaselinePage,
+  PostInventoryTransferRequest,
+  PostStockMovementRequest,
+  QueryInventoryStockParams,
+  QueryOpeningBaselinesParams,
+  QueryStockCountLinesParams,
+  QueryStockCountSessionsParams,
+  QueryStockIdentitiesParams,
+  QueryStockMovementsParams,
+  QueryStoreLocationsParams,
+  ReverseStockMovementRequest,
+  StockCountSession,
+  StockCountSessionPage,
+  StockIdentity,
+  StockIdentityPage,
+  StockMovement,
+  StockMovementPage,
+  StoreLocation,
+  StoreLocationPage,
+} from '../types/inventory.types'
 
-const queryString = (params: Record<string, string | number | undefined>) => new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => [key, String(value)])).toString()
+const queryString = (params: Record<string, string | number | undefined | null>) =>
+  new URLSearchParams(
+    Object.entries(params)
+      .filter(([, value]) => value !== undefined && value !== null && value !== '')
+      .map(([key, value]) => [key, String(value)])
+  ).toString()
 
 export const inventoryApi = {
-  stock: (params: { page: number; pageSize: number; search?: string; lifecycle?: string }) => apiClient.get<InventoryStockPage>(`/inventory/stock?${queryString(params)}`, { activity: 'background' }),
-  stockDetail: (productId: string) => apiClient.get<InventoryStockDetail>(`/inventory/stock/${productId}`, { activity: 'background' }),
+  // Stock overview & details
+  stock: (params: QueryInventoryStockParams) =>
+    apiClient.get<InventoryStockPage>(`/inventory/stock?${queryString(params as Record<string, string | number | undefined>)}`, {
+      activity: 'background',
+    }),
+
+  stockDetail: (productId: string) =>
+    apiClient.get<InventoryStockDetail>(`/inventory/stock/${productId}`, {
+      activity: 'background',
+    }),
+
+  // Stores
+  stores: (params: QueryStoreLocationsParams) =>
+    apiClient.get<StoreLocationPage>(`/inventory/stores?${queryString(params as Record<string, string | number | undefined>)}`, {
+      activity: 'background',
+    }),
+
+  createStore: (request: CreateStoreLocationDraftRequest) =>
+    apiClient.post<StoreLocation>('/inventory/stores', request),
+
+  activateStore: (storeId: string, request: ApproveWorkflowRequest) =>
+    apiClient.post<StoreLocation>(`/inventory/stores/${storeId}/activate`, request),
+
+  // Stock identities (positions & evidence)
+  stockIdentities: (params: QueryStockIdentitiesParams) =>
+    apiClient.get<StockIdentityPage>(
+      `/inventory/stock-identities?${queryString(params as Record<string, string | number | undefined>)}`,
+      { activity: 'background' }
+    ),
+
+  createStockIdentity: (request: CreateStockIdentityRequest) =>
+    apiClient.post<StockIdentity>('/inventory/stock-identities', request),
+
+  // Opening balances
+  openingBaselines: (params: QueryOpeningBaselinesParams) =>
+    apiClient.get<OpeningBaselinePage>(
+      `/inventory/opening-balances?${queryString(params as Record<string, string | number | undefined>)}`,
+      { activity: 'background' }
+    ),
+
+  createOpeningBaseline: (request: CreateOpeningBaselineRequest) =>
+    apiClient.post<OpeningBaseline>('/inventory/opening-balances', request),
+
+  approveOpeningBaseline: (baselineId: string, request: ApproveWorkflowRequest) =>
+    apiClient.post<OpeningBaseline>(`/inventory/opening-balances/${baselineId}/approve`, request),
+
+  activateOpeningBaseline: (baselineId: string, request: ApproveWorkflowRequest) =>
+    apiClient.post<OpeningBaseline>(`/inventory/opening-balances/${baselineId}/activate`, request),
+
+  // Stock movements
+  movements: (params: QueryStockMovementsParams) =>
+    apiClient.get<StockMovementPage>(
+      `/inventory/movements?${queryString(params as Record<string, string | number | undefined>)}`,
+      { activity: 'background' }
+    ),
+
+  postMovement: (request: PostStockMovementRequest) =>
+    apiClient.post<StockMovement>('/inventory/movements', request),
+
+  reverseMovement: (movementId: string, request: ReverseStockMovementRequest) =>
+    apiClient.post<StockMovement>(`/inventory/movements/${movementId}/reverse`, request),
+
+  // Store transfers
+  postTransfer: (request: PostInventoryTransferRequest) =>
+    apiClient.post<StockMovement>('/inventory/transfers', request),
+
+  // Physical counts
+  countSessions: (params: QueryStockCountSessionsParams) =>
+    apiClient.get<StockCountSessionPage>(
+      `/inventory/count-sessions?${queryString(params as Record<string, string | number | undefined>)}`,
+      { activity: 'background' }
+    ),
+
+  countSession: (sessionId: string, params?: QueryStockCountLinesParams) =>
+    apiClient.get<StockCountSession>(
+      `/inventory/count-sessions/${sessionId}?${queryString((params ?? {}) as Record<string, string | number | undefined>)}`,
+      { activity: 'background' }
+    ),
+
+  createCountSession: (request: CreateStockCountSessionRequest) =>
+    apiClient.post<StockCountSession>('/inventory/count-sessions', request),
+
+  addCountLine: (sessionId: string, request: AddStockCountLineRequest) =>
+    apiClient.post<StockCountSession>(`/inventory/count-sessions/${sessionId}/lines`, request),
+
+  approveCountSession: (sessionId: string, request: ApproveWorkflowRequest) =>
+    apiClient.post<StockCountSession>(`/inventory/count-sessions/${sessionId}/approve`, request),
+
+  // Reconciliation
+  reconciliation: () =>
+    apiClient.get<InventoryReconciliation>('/inventory/reconciliation', {
+      activity: 'background',
+    }),
 }

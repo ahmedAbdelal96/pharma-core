@@ -1,3 +1,77 @@
-import { Boxes } from 'lucide-react'
+import {
+  ArrowLeftRight,
+  Boxes,
+  CalendarClock,
+  ClipboardCheck,
+  FileSpreadsheet,
+  Scale,
+  SlidersHorizontal,
+  Truck,
+  Warehouse,
+} from 'lucide-react'
 
-export const INVENTORY_NAVIGATION = [{ id: 'inventory-stock', title: 'الرصيد والمخزون', path: '/inventory/stock', icon: Boxes, permission: 'inventory.stock.view' }] as const
+export const INVENTORY_NAVIGATION = [
+  {
+    id: 'inventory-stock',
+    title: 'الرصيد والمخزون',
+    path: '/inventory/stock',
+    icon: Boxes,
+    permission: 'inventory.stock.view',
+  },
+  {
+    id: 'inventory-movements',
+    title: 'حركة المخزون',
+    path: '/inventory/movements',
+    icon: ArrowLeftRight,
+    permission: 'inventory.history.view',
+  },
+  {
+    id: 'inventory-adjustments',
+    title: 'تعديل الرصيد',
+    path: '/inventory/adjustments',
+    icon: SlidersHorizontal,
+    permission: 'inventory.stock.adjust',
+  },
+  {
+    id: 'inventory-transfers',
+    title: 'التحويل بين المخازن',
+    path: '/inventory/transfers',
+    icon: Truck,
+    permission: 'inventory.transfer.create',
+  },
+  {
+    id: 'inventory-counts',
+    title: 'جرد الصيدلية',
+    path: '/inventory/counts',
+    icon: ClipboardCheck,
+    permission: 'inventory.count.view',
+  },
+  {
+    id: 'inventory-opening',
+    title: 'رصيد البداية',
+    path: '/inventory/opening-balances',
+    icon: FileSpreadsheet,
+    permission: 'inventory.reconcile',
+  },
+  {
+    id: 'inventory-stores',
+    title: 'المخازن',
+    path: '/inventory/stores',
+    icon: Warehouse,
+    permission: 'inventory.stores.view',
+  },
+  {
+    id: 'inventory-expiry',
+    title: 'الصلاحية والتشغيلات',
+    path: '/inventory/expiry',
+    icon: CalendarClock,
+    permission: 'inventory.stock.view',
+  },
+  {
+    id: 'inventory-reconciliation',
+    title: 'مطابقة المخزون',
+    path: '/inventory/reconciliation',
+    icon: Scale,
+    permission: 'inventory.reconcile',
+  },
+] as const

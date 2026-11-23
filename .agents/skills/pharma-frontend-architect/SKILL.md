@@ -197,6 +197,20 @@ The ProductsCatalog UI is an Arabic-first RTL catalog at `/products` with a full
 - The conversion direction is `quantity × toFactor ÷ fromFactor`; the UI must show independent examples consistently (علبة→شريط 3, علبة→قرص 30, شريط→قرص 10, and reverse fractions) without implying that a mathematical preview posts stock.
 - After saving a draft, select the returned draft ID and show its `مسودة` status. History rows select their definition ID, approval submits that selected definition's concurrency token, and pagination changes must refetch the requested server page. Keep the approved definition visible in history and handle `409` approval conflicts with a reload/review message.
 
+## Reusable Inventory UX contracts
+
+The Inventory UI is an Arabic-first RTL operational workspace under `modules/inventory/` with dedicated full-page routes and centered modal overlays:
+- **الرصيد والمخزون (`/inventory/stock` & `/inventory/stock/:id`):** Displays authoritative balances, store scope, batch/expiry context, and packaging decomposition. A missing opening balance is rendered honestly as `الرصيد غير مُثبت`, never as `0` or `نفد من المخزن`.
+- **Packaging and Rational Quantities:** Preserves the pharmacy packaging hierarchy (علبة مرجعية، شريط، قرص). Never presents all medicine stock as tablets by default. Uses `PackQuantityDisplay` and `decomposePackaging` to break down exact rational fractions (e.g., `2/3 علبة` = 2 شريط للعبوة ذات 3 أشرطة، `1/3 علبة` = 1 شريط، `3 أشرطة` = 1 علبة). Authoritative quantities must never pass through JavaScript floating-point arithmetic.
+- **المخازن (`/inventory/stores`):** Allows creating and activating modern draft stores. Legacy stores awaiting mapping remain draft evidence; activation returns `422` with `INV-D09` and is rendered as a policy gate, not a generic failure.
+- **رصيد البداية (`/inventory/opening-balances`):** Supports manual modern baseline draft creation, approval, and activation into operational stock. Legacy snapshots remain preserved evidence with blocked activation (`INV-D03`/`INV-D12`).
+- **حركة المخزون (`/inventory/movements`):** Filterable timeline of immutable posted movements with signed exact quantities. Reversals require an explicit reason and unique idempotency key; paired store transfers are identified and reversed atomically across both stores.
+- **تعديل الرصيد (`/inventory/adjustments`):** Multi-section form for authorized adjustments and scrap/breakage entries. Displays current balance before mutation, requires approved units, and handles `409` (insufficient stock) cleanly.
+- **التحويل بين المخازن (`/inventory/transfers`):** Enforces paired atomic transfer between two distinct active modern stores. Renders both movements and linked transfer identity.
+- **جرد الصيدلية (`/inventory/counts` & `/inventory/counts/:id`):** Full count session workflow (creation, line recording with server pagination, expected vs counted vs variance review, and atomic variance posting). Handles concurrent stock conflicts (`409`) without losing recorded count lines.
+- **الصلاحية والتشغيلات (`/inventory/expiry`):** Honest display of verified expiration dates and batch status (`Verified`, `Absent`, `Unknown`, `NotSupplied`) without fabricating automated FEFO thresholds or fake dates.
+- **مطابقة المخزون والترحيل (`/inventory/reconciliation`):** Executive KPI dashboard distinguishing modern active stock from legacy evidence cutover blockers (`INV-D03`, `INV-D04`, `INV-D06`, `INV-D09`, `INV-D12`).
+
 ## How to approach common task shapes
 
 ### Backend-only module task

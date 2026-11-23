@@ -1,46 +1,289 @@
-import { useState } from 'react'
-import { AlertTriangle, PackageOpen, PackageSearch } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { ApiError } from '@/common/api/api-error'
-import { Badge, BidiText, Card, CardContent, CardHeader, CardTitle, DataTable, FilterBar, PageHeader, Pagination, SearchField } from '@/common/components'
+import { useMemo, useState } from 'react'
+import { ArrowLeftRight, ClipboardCheck, SlidersHorizontal, Truck } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Badge,
+  BidiText,
+  Button,
+  Card,
+  Combobox,
+  DataTable,
+  ExpiryBadge,
+  FilterBar,
+  PackQuantityDisplay,
+  PageHeader,
+  Pagination,
+  SearchField,
+} from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
-import { useInventoryStock, useInventoryStockDetail } from '../hooks/use-inventory'
+import { useCurrentUser } from '@/modules/identity'
+import { useInventoryStock, useInventoryStores } from '../hooks/use-inventory'
 import type { InventoryStockItem, ProductLifecycle } from '../types/inventory.types'
+import { parseInventoryError } from '../utils/inventory-error'
 
-const lifecycleLabels: Record<ProductLifecycle, string> = { Draft: 'مسودة', Active: 'نشط', Retired: 'متوقف' }
+const lifecycleOptions = [
+  { value: '', label: 'كل الحالات' },
+  { value: 'Active', label: 'نشط' },
+  { value: 'Draft', label: 'مسودة' },
+  { value: 'Retired', label: 'متوقف' },
+]
 
 export function InventoryStockPage() {
   const navigate = useNavigate()
+  const { data: currentUser } = useCurrentUser()
+  const permissions = useMemo(() => new Set(currentUser?.permissions ?? []), [currentUser?.permissions])
+
   const [search, setSearch] = useState('')
+  const [storeLocationId, setStoreLocationId] = useState('')
+  const [lifecycle, setLifecycle] = useState<ProductLifecycle | ''>('')
   const [page, setPage] = useState(1)
-  const query = useInventoryStock({ page, pageSize: 25, search })
-  const reset = () => { setSearch(''); setPage(1) }
+
+  const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
+  const stockQuery = useInventoryStock({
+    page,
+    pageSize: 25,
+    search: search || undefined,
+    storeLocationId: storeLocationId || undefined,
+    lifecycle: lifecycle ? (lifecycle as ProductLifecycle) : undefined,
+  })
+
+  const storeOptions = useMemo(() => {
+    const list = (storesQuery.data?.items ?? []).map((store) => ({
+      value: store.id,
+      label: `${store.nameAr} (${store.code})`,
+    }))
+    return [{ value: '', label: 'كل المخازن' }, ...list]
+  }, [storesQuery.data?.items])
+
+  const resetFilters = () => {
+    setSearch('')
+    setStoreLocationId('')
+    setLifecycle('')
+    setPage(1)
+  }
+
+  const activeFilterCount = (search ? 1 : 0) + (storeLocationId ? 1 : 0) + (lifecycle ? 1 : 0)
+
   const columns: ColumnDef<InventoryStockItem>[] = [
-    { id: 'product', header: 'الصنف', cell: ({ row }) => <div><p className="font-bold text-slate-900">{row.nameAr}</p><p className="text-xs text-slate-500">{row.nameEn ? <BidiText>{row.nameEn}</BidiText> : 'بدون اسم إنجليزي'}</p></div>, sortable: true },
-    { id: 'identifier', header: 'الكود / الباركود', cell: ({ row }) => row.primaryIdentifier ? <BidiText>{row.primaryIdentifier}</BidiText> : <span className="text-xs text-slate-400">بدون معرّف</span> },
-    { id: 'stock', header: 'حالة الرصيد', cell: () => <Badge variant="warning" dot>الرصيد غير مُثبت</Badge> },
-    { id: 'unit', header: 'الوحدة', cell: ({ row }) => <Badge variant={row.unitEvidenceStatus === 'Approved' ? 'info' : 'secondary'}>{row.unitEvidenceStatus === 'Approved' ? 'معتمدة للاستخدام المحدد' : 'غير محسومة'}</Badge> },
-    { id: 'lifecycle', header: 'حالة الصنف', cell: ({ row }) => <Badge variant={row.lifecycle === 'Active' ? 'success' : 'secondary'}>{lifecycleLabels[row.lifecycle]}</Badge> },
-    { id: 'actions', header: 'إجراءات', align: 'end', cell: ({ row }) => <button type="button" className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-emerald-50" onClick={(event) => { event.stopPropagation(); navigate(`/inventory/stock/${row.productId}`) }}>عرض التفاصيل</button> },
+    {
+      id: 'product',
+      header: 'الصنف',
+      cell: ({ row }) => (
+        <div>
+          <p className="font-bold text-slate-900">{row.nameAr}</p>
+          <p className="text-xs text-slate-500">
+            {row.nameEn ? <BidiText>{row.nameEn}</BidiText> : <span className="text-slate-400">بدون اسم إنجليزي</span>}
+          </p>
+        </div>
+      ),
+      sortable: true,
+    },
+    {
+      id: 'identifier',
+      header: 'الكود / الباركود',
+      cell: ({ row }) =>
+        row.primaryIdentifier ? (
+          <BidiText className="font-mono text-xs">{row.primaryIdentifier}</BidiText>
+        ) : (
+          <span className="text-xs text-slate-400">بدون معرّف</span>
+        ),
+    },
+    {
+      id: 'store',
+      header: 'المخزن',
+      cell: ({ row }) =>
+        row.storeNameAr ? (
+          <span className="text-xs font-semibold text-slate-800">{row.storeNameAr}</span>
+        ) : (
+          <span className="text-xs text-slate-500">
+            {row.storeScopeStatus === 'ALL_STORES' ? 'كل المخازن' : 'غير محدد'}
+          </span>
+        ),
+    },
+    {
+      id: 'stock',
+      header: 'الرصيد الفعلي',
+      cell: ({ row }) => {
+        const isNotEstablished = row.stockStatus === 'NOT_ESTABLISHED' || row.quantity === null
+        return (
+          <PackQuantityDisplay
+            display={row.quantityDisplay}
+            quantity={row.quantity}
+            exactNumerator={row.exactQuantityNumerator}
+            exactDenominator={row.exactQuantityDenominator}
+            isUnestablished={isNotEstablished}
+            unestablishedMessage="الرصيد غير مُثبت"
+          />
+        )
+      },
+    },
+    {
+      id: 'expiry',
+      header: 'الصلاحية والتشغيلة',
+      cell: ({ row }) => {
+        if (!row.expiryDate && row.batchIdentityStatus === 'NotSupplied') {
+          return <span className="text-xs text-slate-400">غير مسجلة</span>
+        }
+        return (
+          <div className="flex flex-col gap-1">
+            {row.expiryDate && <ExpiryBadge expiryDate={row.expiryDate} />}
+            {row.batchIdentityStatus === 'Verified' ? (
+              <span className="text-[11px] font-medium text-emerald-700">تشغيلة موثقة</span>
+            ) : row.batchIdentityStatus === 'Absent' ? (
+              <span className="text-[11px] text-slate-400">بدون تشغيلة</span>
+            ) : null}
+          </div>
+        )
+      },
+    },
+    {
+      id: 'lifecycle',
+      header: 'حالة الصنف',
+      cell: ({ row }) => {
+        const variant = row.lifecycle === 'Active' ? 'success' : row.lifecycle === 'Draft' ? 'warning' : 'secondary'
+        const label = row.lifecycle === 'Active' ? 'نشط' : row.lifecycle === 'Draft' ? 'مسودة' : 'متوقف'
+        return <Badge variant={variant}>{label}</Badge>
+      },
+    },
+    {
+      id: 'actions',
+      header: 'إجراءات',
+      align: 'end',
+      cell: ({ row }) => (
+        <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => navigate(`/inventory/stock/${row.productId}`)}
+          >
+            عرض التفاصيل
+          </Button>
+          {permissions.has('inventory.stock.adjust') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs text-slate-600 hover:text-emerald-700"
+              onClick={() => navigate(`/inventory/adjustments?productId=${row.productId}`)}
+            >
+              تعديل
+            </Button>
+          )}
+          {permissions.has('inventory.transfer.create') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs text-slate-600 hover:text-blue-700"
+              onClick={() => navigate(`/inventory/transfers?productId=${row.productId}`)}
+            >
+              تحويل
+            </Button>
+          )}
+        </div>
+      ),
+    },
   ]
-  const errorMessage = query.error instanceof ApiError && query.error.status === 403 ? 'لا تملك صلاحية عرض المخزون.' : 'تعذر تحميل حالة الرصيد. جرّب إعادة المحاولة.'
 
-  return <div className="space-y-5">
-    <PageHeader title="الرصيد والمخزون" subtitle="بحث آمن في هوية الأصناف مع توضيح حالة الرصيد ومصدر الدليل. لا يتم عرض صفر عند غياب رصيد افتتاحي معتمد." />
-    <Card className="border border-slate-200 bg-white p-4 shadow-xs">
-      <FilterBar searchInput={<SearchField value={search} onChange={(value) => { setSearch(value); setPage(1) }} placeholder="ابحث باسم الصنف أو المادة الفعالة أو الباركود... [F2]" />} activeFilterCount={search ? 1 : 0} onResetFilters={reset}>
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"><AlertTriangle className="me-1 inline size-3.5" />لا يوجد مخزن أو رصيد افتتاحي معتمد للعرض حتى الآن.</div>
-      </FilterBar>
-    </Card>
-    <DataTable columns={columns} data={query.data?.items ?? []} isLoading={query.isLoading} error={query.isError ? errorMessage : null} onRetry={() => void query.refetch()} isFiltered={Boolean(search)} onResetFilters={reset} emptyTitle="لا توجد أرصدة مسجلة" emptyDescription="لم يتم اعتماد رصيد افتتاحي أو حركة مخزون لهذا النطاق." filteredEmptyTitle="لا توجد نتائج مطابقة للبحث" filteredEmptyDescription="جرّب تعديل البحث أو مسح الفلتر." onRowClick={(row) => navigate(`/inventory/stock/${row.productId}`)} />
-    <Pagination pageIndex={page - 1} pageSize={25} totalCount={query.data?.totalCount ?? 0} onPageChange={(next) => setPage(next + 1)} />
-  </div>
-}
+  const parsedError = stockQuery.error ? parseInventoryError(stockQuery.error) : null
 
-export function InventoryStockDetailPage() {
-  const { id } = useParams<{ id: string }>()
-  const query = useInventoryStockDetail(id)
-  if (query.isLoading) return <div className="py-16 text-center text-sm text-slate-500">جاري تحميل تفاصيل الرصيد...</div>
-  if (query.isError || !query.data) return <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">تعذر تحميل تفاصيل الرصيد. ارجع للقائمة وحاول مرة تانية.</div>
-  return <div className="space-y-5"><PageHeader title={`تفاصيل رصيد ${query.data.item.nameAr}`} subtitle="البيانات المعروضة توضّح ما تم إثباته وما يحتاج قرارًا قبل اعتماد الرصيد." /><div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm leading-7 text-amber-900"><PackageSearch className="me-2 inline size-5" />لم يتم اعتماد رصيد أو تاريخ حركة لهذا الصنف بعد. راجع هوية الصنف والوحدة ومصدر الرصيد قبل أي تشغيل.</div><div className="grid gap-4 md:grid-cols-3"><div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"><p className="text-xs text-slate-500">حالة الرصيد</p><Badge variant="warning" dot>الرصيد غير مُثبت</Badge></div><div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"><p className="text-xs text-slate-500">الوحدة</p><p className="mt-2 font-semibold">{query.data.item.unitEvidenceStatus === 'Approved' ? 'معتمدة للاستخدام المحدد' : 'غير محسومة'}</p></div><div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"><p className="text-xs text-slate-500">مصدر الدليل</p><p className="mt-2 font-semibold">لا يوجد رصيد افتتاحي معتمد</p></div></div>{query.data.approvedPackaging ? <Card><CardHeader><CardTitle className="flex items-center gap-2"><PackageOpen className="size-4" />لقطة تعريف العبوة المعتمدة</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm text-slate-600">الإصدار المعتمد: <BidiText className="font-bold">v{query.data.approvedPackaging.versionNumber}</BidiText></p><div className="grid gap-3 sm:grid-cols-3">{query.data.approvedPackaging.levels.map((level) => <div key={level.id} className="rounded-lg border border-slate-200 p-3"><p className="text-xs text-slate-500">المستوى {level.levelOrder}</p><p className="font-bold">{level.unit.nameAr}</p><p className="text-xs text-slate-600">المعامل: <BidiText>{String(level.unitsPerReferenceUnit)}</BidiText></p></div>)}</div><p className="text-xs text-slate-500">هذه اللقطة مرجع للتحويل فقط، ولا تثبت وجود رصيد أو حركة مخزون.</p></CardContent></Card> : <Card><CardContent className="p-5 text-sm text-slate-600">لا يوجد تعريف عبوة معتمد لهذا الصنف حتى الآن.</CardContent></Card>}</div>
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <PageHeader
+          title="الرصيد والمخزون"
+          subtitle="الأرصدة التشغيلية المعتمدة للأدوية مع تجزئة العبوة، التشغيلات، وحالات الإثبات."
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          {permissions.has('inventory.history.view') && (
+            <Button variant="outline" size="sm" onClick={() => navigate('/inventory/movements')}>
+              <ArrowLeftRight className="me-1.5 size-4" />
+              حركة المخزون
+            </Button>
+          )}
+          {permissions.has('inventory.count.view') && (
+            <Button variant="outline" size="sm" onClick={() => navigate('/inventory/counts')}>
+              <ClipboardCheck className="me-1.5 size-4" />
+              جرد الصيدلية
+            </Button>
+          )}
+          {permissions.has('inventory.stock.adjust') && (
+            <Button variant="outline" size="sm" onClick={() => navigate('/inventory/adjustments')}>
+              <SlidersHorizontal className="me-1.5 size-4" />
+              تعديل الرصيد
+            </Button>
+          )}
+          {permissions.has('inventory.transfer.create') && (
+            <Button variant="outline" size="sm" onClick={() => navigate('/inventory/transfers')}>
+              <Truck className="me-1.5 size-4" />
+              التحويل بين المخازن
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <Card className="border border-slate-200 bg-white p-4 shadow-xs">
+        <FilterBar
+          searchInput={
+            <SearchField
+              value={search}
+              onChange={(value) => {
+                setSearch(value)
+                setPage(1)
+              }}
+              placeholder="ابحث باسم الصنف أو الكود أو الباركود... [F2]"
+            />
+          }
+          activeFilterCount={activeFilterCount}
+          onResetFilters={resetFilters}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="w-56">
+              <Combobox
+                options={storeOptions}
+                value={storeLocationId}
+                onChange={(val) => {
+                  setStoreLocationId(val)
+                  setPage(1)
+                }}
+                placeholder="اختر المخزن..."
+              />
+            </div>
+            <div className="w-40">
+              <Combobox
+                options={lifecycleOptions}
+                value={lifecycle}
+                onChange={(val) => {
+                  setLifecycle(val as ProductLifecycle | '')
+                  setPage(1)
+                }}
+                placeholder="حالة الصنف..."
+              />
+            </div>
+          </div>
+        </FilterBar>
+      </Card>
+
+      <DataTable
+        columns={columns}
+        data={stockQuery.data?.items ?? []}
+        isLoading={stockQuery.isLoading}
+        error={parsedError ? parsedError.message : null}
+        onRetry={() => void stockQuery.refetch()}
+        isFiltered={activeFilterCount > 0}
+        onResetFilters={resetFilters}
+        emptyTitle="لا توجد أرصدة مسجلة"
+        emptyDescription="لم يتم تسجيل رصيد افتتاحي أو حركة مخزون معتمدة لهذا النطاق."
+        filteredEmptyTitle="لا توجد نتائج مطابقة للبحث"
+        filteredEmptyDescription="جرّب تعديل معايير البحث أو اختيار مخزن آخر."
+        onRowClick={(row) => navigate(`/inventory/stock/${row.productId}`)}
+      />
+
+      <Pagination
+        pageIndex={page - 1}
+        pageSize={25}
+        totalCount={stockQuery.data?.totalCount ?? 0}
+        onPageChange={(next) => setPage(next + 1)}
+      />
+    </div>
+  )
 }
