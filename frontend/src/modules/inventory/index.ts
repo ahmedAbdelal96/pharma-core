@@ -1,6 +1,7 @@
 export { inventoryRoutes } from './routes'
 export { INVENTORY_NAVIGATION } from './navigation'
 export { inventoryApi } from './services/inventory.api'
+export * from './components'
 export * from './hooks/use-inventory'
 export * from './types/inventory.types'
 export * from './utils/packaging-quantity'

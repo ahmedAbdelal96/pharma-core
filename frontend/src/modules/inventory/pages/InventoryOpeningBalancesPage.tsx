@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, FileSpreadsheet, Lock, Play, Plus } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Badge,
   BidiText,
@@ -21,6 +22,7 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
+import { StockPositionSelector } from '../components/StockPositionSelector'
 import {
   useActivateOpeningBaseline,
   useApproveOpeningBaseline,
@@ -33,30 +35,50 @@ import { parseInventoryError } from '../utils/inventory-error'
 
 const statusOptions = [
   { value: '', label: 'كل الحالات' },
-  { value: 'Draft', label: 'مسودة' },
+  { value: 'Draft', label: 'قيد المراجعة' },
   { value: 'Approved', label: 'معتمد' },
-  { value: 'Activated', label: 'مفعّل' },
+  { value: 'Activated', label: 'نشط في المخزن' },
   { value: 'Blocked', label: 'محجوب' },
   { value: 'Rejected', label: 'مرفوض' },
 ]
 
 export function InventoryOpeningBalancesPage() {
+  const [searchParams] = useSearchParams()
   const { data: currentUser } = useCurrentUser()
   const permissions = useMemo(() => new Set(currentUser?.permissions ?? []), [currentUser?.permissions])
   const canPrepare = permissions.has('inventory.opening.prepare')
   const canApprove = permissions.has('inventory.opening.approve')
+
+  const initialStockIdentityId = searchParams.get('stockIdentityId') ?? ''
+  const initialProductId = searchParams.get('productId') ?? ''
 
   const [status, setStatus] = useState<OpeningBaselineStatus | ''>('')
   const [reconciliationStatus, setReconciliationStatus] = useState<ReconciliationStatus | ''>('')
   const [page, setPage] = useState(1)
 
   // Create baseline dialog state
-  const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [selectedStockIdentityId, setSelectedStockIdentityId] = useState('')
+  const [isCreateOpen, setIsCreateOpen] = useState(Boolean(initialStockIdentityId))
+  const [selectedStockIdentityId, setSelectedStockIdentityId] = useState(initialStockIdentityId)
+  const [selectedIdentityDetails, setSelectedIdentityDetails] = useState<{
+    productId: string
+    storeId: string
+    unitId: string
+    unitName?: string
+  } | null>(null)
   const [rawQuantityText, setRawQuantityText] = useState('')
-  const [mappingVersion, setMappingVersion] = useState('manual-modern-v1')
+  const mappingVersion = 'manual-modern-v1'
   const [reason, setReason] = useState('')
   const [createError, setCreateError] = useState<string | null>(null)
+  const [idempotencyKey, setIdempotencyKey] = useState(
+    () => `opening-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  )
+
+  useEffect(() => {
+    if (initialStockIdentityId) {
+      setSelectedStockIdentityId(initialStockIdentityId)
+      setIsCreateOpen(true)
+    }
+  }, [initialStockIdentityId])
 
   // Approve / Activate baseline modal state
   const [actionBaseline, setActionBaseline] = useState<OpeningBaseline | null>(null)
@@ -71,34 +93,36 @@ export function InventoryOpeningBalancesPage() {
     reconciliationStatus: reconciliationStatus ? (reconciliationStatus as ReconciliationStatus) : undefined,
   })
 
-  const identitiesQuery = useStockIdentities({ page: 1, pageSize: 100 })
+  // Fallback identity query if details not passed through selector
+  const fallbackIdentityQuery = useStockIdentities(
+    selectedStockIdentityId ? { page: 1, pageSize: 1 } : undefined
+  )
 
   const createMutation = useCreateOpeningBaseline()
   const approveMutation = useApproveOpeningBaseline()
   const activateMutation = useActivateOpeningBaseline()
 
-  const identityOptions = useMemo(() => {
-    return (identitiesQuery.data?.items ?? []).map((id) => ({
-      value: id.id,
-      label: `موضع: ${id.id.slice(0, 8)}... (${id.provenance === 'MODERN' ? 'حديث' : 'سابق'})`,
-    }))
-  }, [identitiesQuery.data?.items])
-
-  const selectedIdentity = useMemo(() => {
-    return (identitiesQuery.data?.items ?? []).find((id) => id.id === selectedStockIdentityId)
-  }, [identitiesQuery.data?.items, selectedStockIdentityId])
+  const handleOpenCreate = () => {
+    setIdempotencyKey(`opening-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`)
+    setCreateError(null)
+    setIsCreateOpen(true)
+  }
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setCreateError(null)
 
     if (!selectedStockIdentityId) {
-      setCreateError('يرجى اختيار هوية / موضع المخزون.')
+      setCreateError('يرجى اختيار موضع المخزون أو الصنف.')
       return
     }
 
-    if (!selectedIdentity) {
-      setCreateError('هوية المخزون غير صالحة.')
+    const unitId =
+      selectedIdentityDetails?.unitId ??
+      (fallbackIdentityQuery.data?.items ?? []).find((id) => id.id === selectedStockIdentityId)?.unitDefinitionId
+
+    if (!unitId) {
+      setCreateError('تعذر تحديد وحدة المخزون للموضع المختار.')
       return
     }
 
@@ -107,12 +131,10 @@ export function InventoryOpeningBalancesPage() {
       return
     }
 
-    const idempotencyKey = `opening-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-
     try {
       await createMutation.mutateAsync({
         stockIdentityId: selectedStockIdentityId,
-        unitDefinitionId: selectedIdentity.unitDefinitionId,
+        unitDefinitionId: unitId,
         sourceType: 'ManualModern',
         rawQuantityText: rawQuantityText.trim(),
         mappingVersion: mappingVersion.trim() || 'manual-modern-v1',
@@ -121,8 +143,10 @@ export function InventoryOpeningBalancesPage() {
       })
       setIsCreateOpen(false)
       setSelectedStockIdentityId('')
+      setSelectedIdentityDetails(null)
       setRawQuantityText('')
       setReason('')
+      setIdempotencyKey(`opening-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`)
     } catch (err) {
       const parsed = parseInventoryError(err, 'تعذر إنشاء رصيد البداية.')
       setCreateError(parsed.message)
@@ -198,11 +222,11 @@ export function InventoryOpeningBalancesPage() {
             : 'secondary'
         const label =
           row.status === 'Activated'
-            ? 'مفعّل'
+            ? 'نشط بالمخزن'
             : row.status === 'Approved'
             ? 'معتمد'
             : row.status === 'Draft'
-            ? 'مسودة'
+            ? 'قيد المراجعة'
             : row.status === 'Blocked'
             ? 'محجوب'
             : 'مرفوض'
@@ -315,24 +339,19 @@ export function InventoryOpeningBalancesPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <PageHeader
-          title="أرصدة البداية"
-          subtitle="تجهيز ومراجعة واعتماد أرصدة البداية التشغيلية؛ الأرصدة السابقة محفوظة كدليل فقط."
-        />
-        {canPrepare && (
-          <Button
-            size="sm"
-            onClick={() => {
-              setIsCreateOpen(true)
-              setCreateError(null)
-            }}
-          >
-            <Plus className="me-1.5 size-4" />
-            تسجيل رصيد بداية يدوي (مسودة)
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="أرصدة البداية"
+        subtitle="تسجيل واعتماد رصيد بداية المخزن للأصناف مع إثبات التشغيلة وتاريخ الصلاحية."
+        primaryAction={
+          canPrepare
+            ? {
+                label: 'إضافة رصيد بداية',
+                icon: <Plus className="size-4 shrink-0" />,
+                onClick: handleOpenCreate,
+              }
+            : undefined
+        }
+      />
 
       <Card className="border border-slate-200 bg-white p-4 shadow-xs">
         <FilterBar activeFilterCount={activeFilterCount} onResetFilters={() => { setStatus(''); setReconciliationStatus(''); setPage(1) }}>
@@ -373,47 +392,42 @@ export function InventoryOpeningBalancesPage() {
 
       {/* Create Opening Baseline Dialog */}
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-xl" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <FileSpreadsheet className="size-5 text-emerald-600" />
-              تسجيل رصيد بداية يدوي جديد
+              إضافة رصيد بداية لصنف
             </DialogTitle>
             <DialogDescription>
-              يتم إنشاء رصيد البداية كـ «مسودة». يتطلب اعتماداً ثم تفعيلاً ليصبح رصيداً تشغيلياً فعالاً.
+              سجل الكمية الفعلية للصنف في المخزن تمهيداً لمراجعتها واعتمادها كرصيد متاح.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreateSubmit} className="space-y-4 py-2">
+          <form onSubmit={handleCreateSubmit} noValidate className="space-y-4 py-2">
             {createError && (
               <div className="rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
                 {createError}
               </div>
             )}
 
-            <FormField label="موضع / هوية المخزون" required hint="اختر موضع المخزون الذي سيتم ربط الرصيد به">
-              <Combobox
-                options={identityOptions}
-                value={selectedStockIdentityId}
-                onChange={setSelectedStockIdentityId}
-                placeholder="اختر موضع المخزون..."
-              />
-            </FormField>
+            <StockPositionSelector
+              value={selectedStockIdentityId}
+              initialProductId={initialProductId || undefined}
+              onChange={(id, details) => {
+                setSelectedStockIdentityId(id)
+                if (details) setSelectedIdentityDetails(details)
+                setCreateError(null)
+              }}
+              required
+              hint="اختر موضع المخزون الذي سيتم ربط الرصيد الافتتاحي به"
+            />
 
-            <FormField label="الكمية الأولية (كنص عشري)" required hint="مثال: 10 أو 0.5 (الكمية لا تقرب أبداً)">
+            <FormField label="الكمية الافتتاحية" required hint="أدخل الكمية بالعبوة المعتمدة، مثال: 10 أو 5">
               <Input
                 value={rawQuantityText}
                 onChange={(e) => setRawQuantityText(e.target.value)}
-                placeholder="أدخل الكمية بدقة، مثال: 15.0..."
-                required
-              />
-            </FormField>
-
-            <FormField label="إصدار التعيين" required>
-              <Input
-                value={mappingVersion}
-                onChange={(e) => setMappingVersion(e.target.value)}
-                placeholder="manual-modern-v1"
+                placeholder="أدخل الكمية، مثال: 10..."
+                className="font-bold text-base"
                 required
               />
             </FormField>
@@ -431,7 +445,7 @@ export function InventoryOpeningBalancesPage() {
                 إلغاء
               </Button>
               <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'جاري الحفظ...' : 'حفظ كمسودة'}
+                {createMutation.isPending ? 'جاري الحفظ...' : 'حفظ الرصيد'}
               </Button>
             </DialogFooter>
           </form>

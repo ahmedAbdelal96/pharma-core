@@ -118,7 +118,7 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
           }),
         })
       } else {
-        await route.continue()
+        await route.fallback()
       }
     })
 
@@ -170,6 +170,64 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
           totalPages: 1,
           hasPreviousPage: false,
           hasNextPage: false,
+        }),
+      })
+    })
+
+    // Default mock stock detail
+    await page.route(`**/api/inventory/stock/${productId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          item: {
+            id: productId,
+            productId,
+            nameAr: 'بانادول إكسترا',
+            nameEn: 'Panadol Extra',
+            primaryIdentifier: 'PAN-001',
+            lifecycle: 'Active',
+            unitEvidenceStatus: 'Approved',
+          },
+          stockStatus: 'Available',
+          approvedPackaging: mockPackaging,
+          positions: [
+            {
+              id: identityId,
+              catalogProductId: productId,
+              storeLocationId: storeId,
+              unitDefinitionId: unitBoxId,
+              expiryDate: '2027-05-01',
+              batchIdentityStatus: 'Verified',
+              batchReference: 'BATCH-2026-A',
+              provenance: 'MODERN',
+              stockStatus: 'Available',
+              quantity: '2/3',
+              quantityDisplay: '2 شريط',
+              exactQuantityNumerator: '2',
+              exactQuantityDenominator: '3',
+              evidenceSource: 'POSTED_MOVEMENTS',
+              concurrencyToken: 5,
+            },
+            {
+              id: destIdentityId,
+              catalogProductId: productId,
+              storeLocationId: destStoreId,
+              unitDefinitionId: unitBoxId,
+              expiryDate: '2027-05-01',
+              batchIdentityStatus: 'Verified',
+              batchReference: 'BATCH-2026-A',
+              provenance: 'MODERN',
+              stockStatus: 'Available',
+              quantity: '1',
+              quantityDisplay: '1 علبة',
+              exactQuantityNumerator: '1',
+              exactQuantityDenominator: '1',
+              evidenceSource: 'POSTED_MOVEMENTS',
+              concurrencyToken: 2,
+            },
+          ],
+          decisionGates: [],
         }),
       })
     })
@@ -228,6 +286,64 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
           totalPages: 1,
           hasPreviousPage: false,
           hasNextPage: false,
+        }),
+      })
+    })
+
+    // Default mock stock detail
+    await page.route(`**/api/inventory/stock/${productId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          item: {
+            id: productId,
+            productId,
+            nameAr: 'بانادول إكسترا',
+            nameEn: 'Panadol Extra',
+            primaryIdentifier: 'PAN-001',
+            lifecycle: 'Active',
+            unitEvidenceStatus: 'Approved',
+          },
+          stockStatus: 'Available',
+          approvedPackaging: mockPackaging,
+          positions: [
+            {
+              id: identityId,
+              catalogProductId: productId,
+              storeLocationId: storeId,
+              unitDefinitionId: unitBoxId,
+              expiryDate: '2027-05-01',
+              batchIdentityStatus: 'Verified',
+              batchReference: 'BATCH-2026-A',
+              provenance: 'MODERN',
+              stockStatus: 'Available',
+              quantity: '2/3',
+              quantityDisplay: '2 شريط',
+              exactQuantityNumerator: '2',
+              exactQuantityDenominator: '3',
+              evidenceSource: 'POSTED_MOVEMENTS',
+              concurrencyToken: 5,
+            },
+            {
+              id: destIdentityId,
+              catalogProductId: productId,
+              storeLocationId: destStoreId,
+              unitDefinitionId: unitBoxId,
+              expiryDate: '2027-05-01',
+              batchIdentityStatus: 'Verified',
+              batchReference: 'BATCH-2026-A',
+              provenance: 'MODERN',
+              stockStatus: 'Available',
+              quantity: '1',
+              quantityDisplay: '1 علبة',
+              exactQuantityNumerator: '1',
+              exactQuantityDenominator: '1',
+              evidenceSource: 'POSTED_MOVEMENTS',
+              concurrencyToken: 2,
+            },
+          ],
+          decisionGates: [],
         }),
       })
     })
@@ -330,7 +446,7 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
           }),
         })
       } else {
-        await route.continue()
+        await route.fallback()
       }
     })
 
@@ -367,10 +483,10 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
     await expect(page.getByRole('heading', { name: 'المخازن والمواقع' })).toBeVisible()
 
     // Open create dialog
-    await page.getByRole('button', { name: 'إضافة مخزن جديد (مسودة)' }).click()
+    await page.getByRole('button', { name: /إضافة مخزن جديد/ }).click()
     await page.getByPlaceholder('أدخل كود المخزن الفريد...').fill('QUARANTINE-01')
     await page.getByPlaceholder('مثال: المخزن الرئيسي أو رف الثلاجة...').fill('مخزن الحجر الصحي')
-    await page.getByRole('button', { name: 'حفظ كمسودة' }).click()
+    await page.getByRole('button', { name: /حفظ المخزن|حفظ كمسودة/ }).click()
 
     // Test activating legacy store shows 422 decision code
     await page.getByRole('button', { name: 'تفعيل المخزن' }).first().click()
@@ -435,7 +551,7 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
           }),
         })
       } else {
-        await route.continue()
+        await route.fallback()
       }
     })
 
@@ -501,7 +617,7 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
           }),
         })
       } else {
-        await route.continue()
+        await route.fallback()
       }
     })
 
@@ -530,16 +646,15 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
           }),
         })
       } else {
-        await route.continue()
+        await route.fallback()
       }
     })
 
-    await page.goto(`/inventory/adjustments?stockIdentityId=${identityId}`)
-    await expect(page.getByRole('heading', { name: 'تعديل الرصيد (تسوية مخزنية)' })).toBeVisible()
+    await page.goto(`/inventory/adjustments?stockIdentityId=${identityId}&productId=${productId}`)
+    await expect(page.getByRole('heading', { name: /تعديل رصيد صنف/ })).toBeVisible()
 
-    await page.getByPlaceholder('مثال: +1 أو -1...').fill('-100')
-    await page.getByPlaceholder('مثال: تسوية عجز جردي / كسر في العبوة أثناء الرص...').fill('عجز كبير غير مسموح')
-    await page.getByRole('button', { name: 'تأكيد وترحيل التسوية' }).click()
+    await page.getByPlaceholder(/مثال: 1 أو 2/).fill('100')
+    await page.getByRole('button', { name: /تأكيد خصم الكمية/ }).click()
 
     await expect(page.getByText(/الرصيد غير كافٍ/)).toBeVisible()
   })
@@ -558,19 +673,18 @@ test.describe('PharmaCore Complete Inventory Frontend Workflows', () => {
       })
     })
 
-    await page.goto(`/inventory/transfers?sourceStockIdentityId=${identityId}`)
-    await expect(page.getByRole('heading', { name: 'التحويل بين المخازن' })).toBeVisible()
+    await page.goto(`/inventory/transfers?productId=${productId}`)
+    await expect(page.getByRole('heading', { name: /التحويل بين المخازن/ })).toBeVisible()
 
-    // Select destination
-    const comboboxes = page.getByRole('combobox')
-    await comboboxes.nth(1).click()
-    await page.getByText(/وجهة:/).first().click()
+    // Select destination store
+    const storeCombobox = page.getByRole('combobox').nth(1)
+    await storeCombobox.click()
+    await page.getByRole('option').first().click()
 
-    await page.getByPlaceholder('مثال: 2...').fill('1')
-    await page.getByPlaceholder('مثال: تغذية رف البيع السريع من المخزن الرئيسي...').fill('تغذية رف البيع')
-    await page.getByRole('button', { name: 'تأكيد التحويل المزدوج' }).click()
+    await page.getByPlaceholder(/مثال: 1 أو 5/).fill('1')
+    await page.getByRole('button', { name: /تأكيد نقل الكمية/ }).click()
 
-    await expect(page.getByText('تم التحويل المزدوج بنجاح وترحيل حركتي الصرف والإيداع.')).toBeVisible()
+    await expect(page.getByText(/تم التحويل بنجاح/)).toBeVisible()
   })
 
   test('Physical count session creation, recording lines, and approving variances', async ({ page }) => {

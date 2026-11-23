@@ -25,7 +25,7 @@ export default defineConfig({
     {
       command: `npm run dev -- --host localhost --port ${frontendPort}`,
       url: `http://localhost:${frontendPort}`,
-      reuseExistingServer: false,
+      reuseExistingServer: true,
       timeout: 120_000,
     },
   ],

@@ -16,7 +16,6 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  Combobox,
   DataTable,
   Dialog,
   DialogContent,
@@ -31,11 +30,11 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
+import { StockPositionSelector } from '../components/StockPositionSelector'
 import {
   useAddCountLine,
   useApproveCountSession,
   useCountSession,
-  useStockIdentities,
 } from '../hooks/use-inventory'
 import type { StockCountLine } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
@@ -64,21 +63,8 @@ export function InventoryCountDetailPage() {
   const sessionQuery = useCountSession(id, { page, pageSize: 25 })
   const session = sessionQuery.data
 
-  const identitiesQuery = useStockIdentities({
-    storeLocationId: session?.storeLocationId,
-    page: 1,
-    pageSize: 100,
-  })
-
   const addLineMutation = useAddCountLine()
   const approveMutation = useApproveCountSession()
-
-  const storeIdentityOptions = useMemo(() => {
-    return (identitiesQuery.data?.items ?? []).map((item) => ({
-      value: item.id,
-      label: `موضع: ${item.id.slice(0, 8)}... (${item.stockStatus}) - رصيد حالي: ${item.quantityDisplay || item.quantity || '0'}`,
-    }))
-  }, [identitiesQuery.data?.items])
 
   const handleAddLineSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -296,27 +282,26 @@ export function InventoryCountDetailPage() {
                 </div>
               )}
 
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <FormField label="الصنف وموضع المخزون" required>
-                    <Combobox
-                      options={storeIdentityOptions}
-                      value={selectedStockIdentityId}
-                      onChange={setSelectedStockIdentityId}
-                      placeholder="اختر الصنف في هذا المخزن..."
-                    />
-                  </FormField>
-                </div>
-                <div>
-                  <FormField label="الكمية المعدودة فعلياً" required hint="كنص عشري، مثال: 12 أو 0.5">
-                    <Input
-                      value={countedQuantityText}
-                      onChange={(e) => setCountedQuantityText(e.target.value)}
-                      placeholder="الكمية..."
-                      required
-                    />
-                  </FormField>
-                </div>
+              <div className="space-y-3">
+                <StockPositionSelector
+                  label="الصنف وموضع المخزون"
+                  value={selectedStockIdentityId}
+                  onChange={(id) => {
+                    setSelectedStockIdentityId(id)
+                    setAddLineError(null)
+                  }}
+                  required
+                  hint="اختر موضع المخزون الذي تم جرده فعلياً"
+                />
+
+                <FormField label="الكمية المعدودة فعلياً" required hint="كنص عشري، مثال: 12 أو 0.5">
+                  <Input
+                    value={countedQuantityText}
+                    onChange={(e) => setCountedQuantityText(e.target.value)}
+                    placeholder="أدخل الكمية الفعلية المعدودة..."
+                    required
+                  />
+                </FormField>
               </div>
 
               <div className="flex justify-end pt-2">

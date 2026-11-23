@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -7,6 +7,7 @@ import {
   Layers,
   PackageOpen,
   PackageSearch,
+  Plus,
   ShieldAlert,
   SlidersHorizontal,
   Truck,
@@ -28,7 +29,8 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
-import { useInventoryStockDetail } from '../hooks/use-inventory'
+import { CreateStockPositionDialog } from '../components/CreateStockPositionDialog'
+import { useInventoryStockDetail, useInventoryStores } from '../hooks/use-inventory'
 import type { StockIdentity } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
 
@@ -37,15 +39,29 @@ export function InventoryStockDetailPage() {
   const navigate = useNavigate()
   const { data: currentUser } = useCurrentUser()
   const permissions = useMemo(() => new Set(currentUser?.permissions ?? []), [currentUser?.permissions])
+  const [isCreatePositionOpen, setIsCreatePositionOpen] = useState(false)
 
   const detailQuery = useInventoryStockDetail(id)
   const detail = detailQuery.data
+
+  const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
+  const storeMap = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const store of storesQuery.data?.items ?? []) {
+      map.set(store.id, `${store.nameAr} (${store.code})`)
+    }
+    return map
+  }, [storesQuery.data?.items])
 
   const positionColumns: ColumnDef<StockIdentity>[] = [
     {
       id: 'store',
       header: 'المخزن',
-      cell: ({ row }) => <span className="font-semibold text-slate-800">{row.storeLocationId}</span>,
+      cell: ({ row }) => (
+        <span className="font-semibold text-slate-800">
+          {storeMap.get(row.storeLocationId) ?? 'المخزن'}
+        </span>
+      ),
     },
     {
       id: 'unit',
@@ -280,9 +296,9 @@ export function InventoryStockDetailPage() {
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 size-5 text-amber-700" />
             <div className="space-y-1">
-              <h4 className="font-bold text-amber-900 text-sm">بوابات القرار وحالة الإثبات المعلقة</h4>
+              <h4 className="font-bold text-amber-900 text-sm">بوابات القرار واستيراد البيانات التاريخية (Cutover)</h4>
               <p className="text-xs text-amber-800">
-                لا يمكن اعتبار الرصيد تشغيلياً أو ترحيل عمليات بيع عليه حتى يتم حسم بوابات القرار التالية:
+                بوابات القرار المفتوحة تخص استيراد ومطابقة البيانات التاريخية السابقة (Legacy Data). بالنسبة للأصناف المعرفة حديثاً في الكتالوج مع عبوة معتمدة، يمكن إنشاء موضع مخزون وتسجيل رصيد بداية تشغيلي معتمد فورياً.
               </p>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {detail.decisionGates.map((gate) => (
@@ -343,11 +359,22 @@ export function InventoryStockDetailPage() {
 
       {/* Stock Positions */}
       <Card className="border-slate-200 bg-white shadow-xs">
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <Layers className="size-5 text-emerald-600" />
             مواضع وأرصدة المخزون حسب المخزن والتشغيلة
           </CardTitle>
+          {permissions.has('inventory.reconcile') && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-xs text-emerald-700 hover:text-emerald-800"
+              onClick={() => setIsCreatePositionOpen(true)}
+            >
+              <Plus className="size-3.5" />
+              إضافة موضع مخزون
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           <DataTable
@@ -358,6 +385,12 @@ export function InventoryStockDetailPage() {
           />
         </CardContent>
       </Card>
+
+      <CreateStockPositionDialog
+        open={isCreatePositionOpen}
+        onOpenChange={setIsCreatePositionOpen}
+        initialProductId={id}
+      />
     </div>
   )
 }

@@ -199,24 +199,22 @@ export function InventoryStoresPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <PageHeader
-          title="المخازن والمواقع"
-          subtitle="إدارة مواقع التخزين في الصيدلية، حالات التفعيل، ومطابقة المخازن السابقة."
-        />
-        {canManage && (
-          <Button
-            size="sm"
-            onClick={() => {
-              setIsCreateOpen(true)
-              setCreateError(null)
-            }}
-          >
-            <Plus className="me-1.5 size-4" />
-            إضافة مخزن جديد (مسودة)
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="المخازن والمواقع"
+        subtitle="إدارة مواقع التخزين في الصيدلية، وحالات تنشيط المخزن لربط الأرصدة التشغيلية بها."
+        primaryAction={
+          canManage
+            ? {
+                label: 'إضافة مخزن جديد',
+                icon: <Plus className="size-4 shrink-0" />,
+                onClick: () => {
+                  setIsCreateOpen(true)
+                  setCreateError(null)
+                },
+              }
+            : undefined
+        }
+      />
 
       <Card className="border border-slate-200 bg-white p-4 shadow-xs">
         <FilterBar
@@ -277,7 +275,7 @@ export function InventoryStoresPage() {
               إضافة مخزن جديد
             </DialogTitle>
             <DialogDescription>
-              يتم إنشاء المخزن كـ «مسودة» ويجب تفعيله بعد التحقق لبدء إضافة أرصدة وتشغيله.
+              تسجيل مخزن جديد في الصيدلية لربط الأرصدة والمواقع به.
             </DialogDescription>
           </DialogHeader>
 
@@ -319,7 +317,7 @@ export function InventoryStoresPage() {
                 إلغاء
               </Button>
               <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'جاري الحفظ...' : 'حفظ كمسودة'}
+                {createMutation.isPending ? 'جاري الحفظ...' : 'حفظ المخزن'}
               </Button>
             </DialogFooter>
           </form>

@@ -1,147 +1,186 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, CheckCircle2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowLeft, CheckCircle2, Truck } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  BidiText,
   Button,
   Card,
   Combobox,
-  FormActions,
-  FormField,
-  FormSection,
+  ExpiryBadge,
   Input,
   PackQuantityDisplay,
   PageHeader,
 } from '@/common/components'
 import { useCurrentUser } from '@/modules/identity'
-import { useInventoryStockDetail, usePostTransfer, useStockIdentities } from '../hooks/use-inventory'
+import {
+  useCreateStockIdentity,
+  useInventoryStock,
+  useInventoryStockDetail,
+  useInventoryStores,
+  usePostTransfer,
+} from '../hooks/use-inventory'
 import { parseInventoryError } from '../utils/inventory-error'
 
 export function InventoryTransfersPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const preselectedSourceId = searchParams.get('sourceStockIdentityId')
-  const preselectedProductId = searchParams.get('productId')
+  const preselectedProductId = searchParams.get('productId') ?? ''
 
   const { data: currentUser } = useCurrentUser()
   const permissions = useMemo(() => new Set(currentUser?.permissions ?? []), [currentUser?.permissions])
   const canTransfer = permissions.has('inventory.transfer.create')
 
-  const identitiesQuery = useStockIdentities({ page: 1, pageSize: 100 })
-  const identities = identitiesQuery.data?.items ?? []
-
-  const [sourceId, setSourceId] = useState(preselectedSourceId || '')
-  const [destinationId, setDestinationId] = useState('')
-  const [quantityText, setQuantityText] = useState('')
-  const [reason, setReason] = useState('')
-  const [sourceDocumentId, setSourceDocumentId] = useState(`TR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`)
+  // Search & Selection states
+  const [selectedProductId, setSelectedProductId] = useState(preselectedProductId)
+  const [sourcePositionId, setSourcePositionId] = useState('')
+  const [targetStoreId, setTargetStoreId] = useState('')
+  const [quantity, setQuantity] = useState('1')
+  const [selectedUnitId, setSelectedUnitId] = useState('')
+  const [reason, setReason] = useState('تحويل بين الفروع')
   const [error, setError] = useState<string | null>(null)
-  const [successResult, setSuccessResult] = useState<{ transferId?: string; id?: string } | null>(null)
+  const [successResult, setSuccessResult] = useState<{ docId: string } | null>(null)
+  const [idempotencyKey, setIdempotencyKey] = useState(
+    () => `trf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  )
 
-  useEffect(() => {
-    if (preselectedSourceId && identities.some((i) => i.id === preselectedSourceId)) {
-      setSourceId(preselectedSourceId)
-    } else if (preselectedProductId && !sourceId) {
-      const match = identities.find((i) => i.catalogProductId === preselectedProductId)
-      if (match) setSourceId(match.id)
+  // Medicine Autocomplete
+  const stockSearchQuery = useInventoryStock({
+    page: 1,
+    pageSize: 50,
+  })
+
+  const medicineOptions = useMemo(() => {
+    return (stockSearchQuery.data?.items ?? []).map((item) => ({
+      value: item.productId,
+      label: item.nameAr,
+      description: item.primaryIdentifier ? `كود: ${item.primaryIdentifier}` : undefined,
+    }))
+  }, [stockSearchQuery.data?.items])
+
+  // Stores
+  const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
+  const activeStores = useMemo(() => {
+    return (storesQuery.data?.items ?? []).filter((s) => s.lifecycle === 'Active')
+  }, [storesQuery.data?.items])
+
+  const storeMap = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const s of activeStores) map.set(s.id, `${s.nameAr} (${s.code})`)
+    return map
+  }, [activeStores])
+
+  // Medicine Details & Packaging
+  const detailQuery = useInventoryStockDetail(selectedProductId || undefined)
+  const detail = detailQuery.data
+  const positions = detail?.positions ?? []
+  const packaging = detail?.approvedPackaging
+
+  // Auto-pick first available source position
+  const sourcePosition = useMemo(() => {
+    if (sourcePositionId) {
+      return positions.find((p) => p.id === sourcePositionId) ?? null
     }
-  }, [preselectedSourceId, preselectedProductId, identities, sourceId])
+    return positions[0] ?? null
+  }, [positions, sourcePositionId])
 
-  const sourceIdentity = useMemo(() => identities.find((i) => i.id === sourceId), [identities, sourceId])
-  const destinationIdentity = useMemo(() => identities.find((i) => i.id === destinationId), [identities, destinationId])
-
-  // Compatible destinations: same product, different store
-  const compatibleDestinations = useMemo(() => {
-    if (!sourceIdentity) return []
-    return identities.filter(
-      (item) =>
-        item.catalogProductId === sourceIdentity.catalogProductId &&
-        item.storeLocationId !== sourceIdentity.storeLocationId
-    )
-  }, [identities, sourceIdentity])
-
-  const productDetailQuery = useInventoryStockDetail(sourceIdentity?.catalogProductId)
-  const packaging = productDetailQuery.data?.approvedPackaging
-
-  const sourceOptions = useMemo(() => {
-    return identities.map((item) => ({
-      value: item.id,
-      label: `موضع: ${item.id.slice(0, 8)}... (${item.stockStatus}) - رصيد: ${item.quantityDisplay || item.quantity || '0'}`,
-    }))
-  }, [identities])
-
-  const destinationOptions = useMemo(() => {
-    return compatibleDestinations.map((item) => ({
-      value: item.id,
-      label: `وجهة: ${item.id.slice(0, 8)}... (${item.stockStatus}) - رصيد: ${item.quantityDisplay || item.quantity || '0'}`,
-    }))
-  }, [compatibleDestinations])
-
+  // Auto-pick unit
   const unitOptions = useMemo(() => {
-    if (!packaging?.levels) {
-      if (sourceIdentity) {
-        return [{ value: sourceIdentity.unitDefinitionId, label: 'الوحدة المعتمدة' }]
-      }
-      return []
+    if (!packaging?.levels || packaging.levels.length === 0) {
+      return sourcePosition ? [{ value: sourcePosition.unitDefinitionId, label: 'الوحدة المعتمدة' }] : []
     }
     return packaging.levels.map((level) => ({
       value: level.unit.id,
-      label: `${level.unit.nameAr} (معامل: ${level.unitsPerReferenceUnit})`,
+      label: `${level.unit.nameAr} ${
+        level.levelOrder === 1 ? '(العبوة الأساسية)' : `(${level.unitsPerReferenceUnit} لكل عبوة)`
+      }`,
     }))
-  }, [packaging, sourceIdentity])
+  }, [packaging, sourcePosition])
 
-  const [selectedUnitId, setSelectedUnitId] = useState(sourceIdentity?.unitDefinitionId || '')
+  // Destination store options: all active stores EXCEPT source store
+  const destinationStoreOptions = useMemo(() => {
+    if (!sourcePosition) return []
+    return activeStores
+      .filter((s) => s.id !== sourcePosition.storeLocationId)
+      .map((s) => ({
+        value: s.id,
+        label: `${s.nameAr} (${s.code})`,
+      }))
+  }, [activeStores, sourcePosition])
 
-  useEffect(() => {
-    if (sourceIdentity && !selectedUnitId) {
-      setSelectedUnitId(sourceIdentity.unitDefinitionId)
-    }
-  }, [sourceIdentity, selectedUnitId])
+  // Match destination position for the chosen target store
+  const matchingDestinationPos = useMemo(() => {
+    if (!targetStoreId || !sourcePosition) return null
+    return (
+      positions.find(
+        (p) =>
+          p.storeLocationId === targetStoreId &&
+          p.unitDefinitionId === sourcePosition.unitDefinitionId &&
+          p.expiryDate === sourcePosition.expiryDate &&
+          p.batchReference === sourcePosition.batchReference
+      ) ?? null
+    )
+  }, [positions, targetStoreId, sourcePosition])
 
   const transferMutation = usePostTransfer()
+  const createIdentityMutation = useCreateStockIdentity()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     setSuccessResult(null)
 
-    if (!sourceId || !sourceIdentity) {
-      setError('يرجى اختيار موضع المخزون المصدر.')
+    if (!sourcePosition) {
+      setError('يرجى اختيار الصنف ومخزن المصدر.')
       return
     }
 
-    if (!destinationId || !destinationIdentity) {
-      setError('يرجى اختيار موضع المخزون الوجهة.')
+    if (!targetStoreId) {
+      setError('يرجى اختيار المخزن المحول إليه.')
       return
     }
 
-    if (sourceIdentity.storeLocationId === destinationIdentity.storeLocationId) {
-      setError('مخزن المصدر والوجهة يجب أن يكونا مختلفين.')
+    const unitToUse = selectedUnitId || sourcePosition.unitDefinitionId || unitOptions[0]?.value
+    if (!unitToUse) {
+      setError('يرجى اختيار وحدة التحويل.')
       return
     }
 
-    if (!quantityText.trim()) {
-      setError('كمية التحويل مطلوبة.')
+    if (!quantity.trim() || isNaN(Number(quantity)) || Number(quantity) <= 0) {
+      setError('يرجى إدخال كمية تحويل صحيحة أكبر من الصفر.')
       return
     }
 
-    const idempotencyKey = `transfer-${sourceId}-${destinationId}-${Date.now()}`
+    const docId = `TRF-${Date.now().toString().slice(-6)}`
 
     try {
-      const result = await transferMutation.mutateAsync({
-        sourceStockIdentityId: sourceId,
-        destinationStockIdentityId: destinationId,
-        unitDefinitionId: selectedUnitId || sourceIdentity.unitDefinitionId,
-        quantityText: quantityText.trim(),
-        sourceModule: 'Inventory',
-        sourceDocumentId: sourceDocumentId.trim(),
-        reason: reason.trim() || 'تحويل بين المخازن',
+      let destIdentityId = matchingDestinationPos?.id
+      if (!destIdentityId) {
+        // Automatically create position in destination store seamlessly
+        const createdPos = await createIdentityMutation.mutateAsync({
+          catalogProductId: selectedProductId,
+          storeLocationId: targetStoreId,
+          unitDefinitionId: sourcePosition.unitDefinitionId,
+          provenance: 'MODERN',
+          expiryDate: sourcePosition.expiryDate ?? null,
+          batchIdentityStatus: sourcePosition.batchIdentityStatus,
+          batchReference: sourcePosition.batchReference ?? null,
+        })
+        destIdentityId = createdPos.id
+      }
+
+      await transferMutation.mutateAsync({
+        sourceStockIdentityId: sourcePosition.id,
+        destinationStockIdentityId: destIdentityId,
+        unitDefinitionId: unitToUse,
+        quantityText: quantity.trim(),
+        sourceModule: 'inventory',
+        sourceDocumentId: docId,
         idempotencyKey,
+        reason: reason.trim() || 'تحويل مخزني',
       })
 
-      setSuccessResult({ transferId: result.transferId ?? undefined, id: result.id })
-      setQuantityText('')
-      setReason('')
+      setSuccessResult({ docId })
+      setQuantity('1')
+      setIdempotencyKey(`trf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`)
     } catch (err) {
       const parsed = parseInventoryError(err, 'تعذر تنفيذ عملية التحويل.')
       setError(parsed.message)
@@ -153,149 +192,186 @@ export function InventoryTransfersPage() {
       <div className="flex items-center justify-between">
         <Button variant="ghost" size="sm" onClick={() => navigate('/inventory/stock')}>
           <ArrowLeft className="me-1.5 size-4" />
-          العودة لقائمة المخزون
+          العودة للمخزون
         </Button>
       </div>
 
       <PageHeader
-        title="التحويل بين المخازن"
-        subtitle="نقل أرصدة الأدوية بين مواقع التخزين كعملية مزدوجة ذرية تحافظ على توازن كلا المخزنين."
+        title="التحويل بين المخازن (نقل بضاعة)"
+        subtitle="نقل كمية معتمدة من صنف من مخزن لآخر مع خصمها وإضافتها وتوثيقها تلقائياً."
       />
 
       {successResult && (
-        <Card className="border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
-          <div className="flex items-center gap-2 font-semibold">
+        <Card className="border-emerald-200 bg-emerald-50 p-4 text-emerald-900 shadow-xs">
+          <div className="flex items-center gap-2 font-bold">
             <CheckCircle2 className="size-5 text-emerald-600" />
-            تم التحويل المزدوج بنجاح وترحيل حركتي الصرف والإيداع.
+            تم التحويل بنجاح ونقل الرصيد بين المخزنين! (إذن التحويل: {successResult.docId})
           </div>
-          <p className="mt-1 text-xs text-emerald-800">
-            معرّف التحويل المزدوج: <BidiText className="font-mono">{successResult.transferId || successResult.id}</BidiText>
-          </p>
           <div className="mt-3 flex gap-2">
-            <Button size="sm" onClick={() => navigate('/inventory/movements')}>
-              عرض الحركات في سجل المخزون
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setSuccessResult(null)}>
-              تحويل آخر
+            {selectedProductId && (
+              <Button size="sm" onClick={() => navigate(`/inventory/stock/${selectedProductId}`)}>
+                عرض أرصدة الصنف بالمخازن
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSuccessResult(null)
+                setQuantity('1')
+              }}
+            >
+              تحويل جديد
             </Button>
           </div>
         </Card>
       )}
 
       {error && (
-        <Card className="border-rose-200 bg-rose-50 p-4 text-rose-900">
-          <p className="font-semibold">{error}</p>
+        <Card className="border-rose-200 bg-rose-50 p-4 text-rose-900 font-semibold shadow-xs">
+          {error}
         </Card>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <FormSection
-          title="1. تحديد مخزن المصدر والوجهة"
-          description="اختر موضع المخزون المصدر (الذي سيتم الخصم منه) وموضع الوجهة (الذي سيتم الإيداع فيه)."
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <FormField label="موضع المصدر (خصم)" required>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Step 1: Select Medicine */}
+        <Card className="border-slate-200 bg-white p-5 shadow-xs space-y-4">
+          <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <span className="flex size-6 items-center justify-center rounded-full bg-emerald-100 text-xs text-emerald-800 font-extrabold">1</span>
+            اختر الصنف المراد نقله
+          </h2>
+
+          <Combobox
+            options={medicineOptions}
+            value={selectedProductId}
+            onChange={(val) => {
+              setSelectedProductId(val ?? '')
+              setSourcePositionId('')
+              setTargetStoreId('')
+              setError(null)
+            }}
+            placeholder="ابحث باسم الدواء أو الباركود..."
+          />
+
+          {/* Source Position Picker */}
+          {positions.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <label className="text-xs font-semibold text-slate-700">المخزن المحول منه (المصدر):</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {positions.map((pos) => {
+                  const isSelected = (sourcePosition?.id === pos.id)
+                  const storeName = storeMap.get(pos.storeLocationId) ?? 'المخزن'
+                  return (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => setSourcePositionId(pos.id)}
+                      className={`flex flex-col text-start p-3 rounded-xl border transition-all ${
+                        isSelected
+                          ? 'border-emerald-500 bg-emerald-50/70 shadow-xs ring-2 ring-emerald-500/20'
+                          : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-slate-900">{storeName}</span>
+                        {pos.expiryDate && <ExpiryBadge expiryDate={pos.expiryDate} />}
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-slate-600">
+                        <span>الرصيد المتاح:</span>
+                        <PackQuantityDisplay
+                          display={pos.quantityDisplay}
+                          quantity={pos.quantity}
+                          exactNumerator={pos.exactQuantityNumerator}
+                          exactDenominator={pos.exactQuantityDenominator}
+                          isUnestablished={pos.stockStatus === 'NotEstablished' || pos.quantity === null}
+                          unestablishedMessage="غير مثبت"
+                        />
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </Card>
+
+        {/* Step 2: Destination & Quantity */}
+        {sourcePosition && (
+          <Card className="border-slate-200 bg-white p-5 shadow-xs space-y-4">
+            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <span className="flex size-6 items-center justify-center rounded-full bg-emerald-100 text-xs text-emerald-800 font-extrabold">2</span>
+              المخزن المستلم والكمية
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Destination Store */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">المخزن المحول إليه:</label>
                 <Combobox
-                  options={sourceOptions}
-                  value={sourceId}
+                  options={destinationStoreOptions}
+                  value={targetStoreId}
                   onChange={(val) => {
-                    setSourceId(val)
-                    setDestinationId('')
+                    setTargetStoreId(val ?? '')
+                    setError(null)
                   }}
-                  placeholder="اختر موضع المصدر..."
+                  placeholder="اختر المخزن المستلم..."
                 />
-              </FormField>
+              </div>
 
-              {sourceIdentity && (
-                <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <p className="text-slate-500">رصيد المصدر المتاح:</p>
-                  <div className="mt-1 font-bold text-slate-900">
-                    <PackQuantityDisplay
-                      display={sourceIdentity.quantityDisplay}
-                      quantity={sourceIdentity.quantity}
-                      exactNumerator={sourceIdentity.exactQuantityNumerator}
-                      exactDenominator={sourceIdentity.exactQuantityDenominator}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <FormField label="موضع الوجهة (إيداع)" required hint="يجب أن يكون في مخزن مختلف">
+              {/* Unit */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">الوحدة:</label>
                 <Combobox
-                  options={destinationOptions}
-                  value={destinationId}
-                  onChange={setDestinationId}
-                  placeholder="اختر موضع الوجهة..."
-                  disabled={!sourceId || compatibleDestinations.length === 0}
+                  options={unitOptions}
+                  value={selectedUnitId || sourcePosition.unitDefinitionId}
+                  onChange={(val) => setSelectedUnitId(val ?? '')}
+                  placeholder="اختر الوحدة (علبة / شريط)..."
                 />
-              </FormField>
-
-              {destinationIdentity && (
-                <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <p className="text-slate-500">رصيد الوجهة الحالي:</p>
-                  <div className="mt-1 font-bold text-slate-900">
-                    <PackQuantityDisplay
-                      display={destinationIdentity.quantityDisplay}
-                      quantity={destinationIdentity.quantity}
-                      exactNumerator={destinationIdentity.exactQuantityNumerator}
-                      exactDenominator={destinationIdentity.exactQuantityDenominator}
-                    />
-                  </div>
-                </div>
-              )}
+              </div>
             </div>
-          </div>
-        </FormSection>
 
-        <FormSection
-          title="2. كمية ووحدة التحويل"
-          description="حدد الوحدة والكمية المنقولة بدقة، ورقم المستند المرجعي."
-        >
-          <FormField label="وحدة التحويل" required hint="اختر وحدة من دليل العبوة المعتمد">
-            <Combobox
-              options={unitOptions}
-              value={selectedUnitId}
-              onChange={setSelectedUnitId}
-              placeholder="اختر وحدة التحويل..."
-            />
-          </FormField>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Quantity */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">الكمية المنقولة:</label>
+                <Input
+                  type="text"
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value)}
+                  placeholder="مثال: 1 أو 5..."
+                  className="font-bold text-lg text-center"
+                  required
+                />
+              </div>
 
-          <FormField label="كمية التحويل (كنص عشري موجب)" required hint="مثال: 5 أو 2.5 (الكمية موجبة)">
-            <Input
-              value={quantityText}
-              onChange={(e) => setQuantityText(e.target.value)}
-              placeholder="مثال: 2..."
-              required
-            />
-          </FormField>
+              {/* Reason */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">ملاحظات / سبب النقل:</label>
+                <Input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="مثال: تغذية الرف أو طلبية فرع..."
+                />
+              </div>
+            </div>
+          </Card>
+        )}
 
-          <FormField label="رقم إذن التحويل" required>
-            <Input
-              value={sourceDocumentId}
-              onChange={(e) => setSourceDocumentId(e.target.value)}
-              placeholder="مثال: TR-20261123-01..."
-              required
-            />
-          </FormField>
+        {/* Submit */}
+        <div className="flex items-center justify-between border-t border-slate-200 pt-4">
+          <Button type="button" variant="outline" onClick={() => navigate('/inventory/stock')}>
+            إلغاء
+          </Button>
 
-          <FormField label="السبب أو الملاحظات">
-            <Input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="مثال: تغذية رف البيع السريع من المخزن الرئيسي..."
-            />
-          </FormField>
-        </FormSection>
-
-        <FormActions
-          canSubmit={canTransfer}
-          isSubmitting={transferMutation.isPending}
-          submitLabel="تأكيد التحويل المزدوج"
-          onCancel={() => navigate('/inventory/stock')}
-        />
+          <Button
+            type="submit"
+            disabled={!canTransfer || !sourcePosition || !targetStoreId || transferMutation.isPending}
+            className="px-6 py-2.5 font-bold shadow-xs bg-emerald-600 hover:bg-emerald-700"
+          >
+            <Truck className="me-2 size-4 shrink-0" />
+            {transferMutation.isPending ? 'جاري التحويل...' : 'تأكيد نقل الكمية'}
+          </Button>
+        </div>
       </form>
     </div>
   )

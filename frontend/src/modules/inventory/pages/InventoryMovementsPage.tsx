@@ -63,6 +63,14 @@ export function InventoryMovementsPage() {
   const [reversingMovement, setReversingMovement] = useState<StockMovement | null>(null)
   const [reversalReason, setReversalReason] = useState('')
   const [reversalError, setReversalError] = useState<string | null>(null)
+  const [reversalIdempotencyKey, setReversalIdempotencyKey] = useState('')
+
+  const handleOpenReversal = (movement: StockMovement) => {
+    setReversingMovement(movement)
+    setReversalReason('')
+    setReversalError(null)
+    setReversalIdempotencyKey(`reversal-${movement.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`)
+  }
 
   const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
   const movementsQuery = useInventoryMovements({
@@ -98,7 +106,9 @@ export function InventoryMovementsPage() {
       return
     }
 
-    const idempotencyKey = `reversal-${reversingMovement.id}-${Date.now()}`
+    const idempotencyKey =
+      reversalIdempotencyKey ||
+      `reversal-${reversingMovement.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 
     try {
       await reverseMutation.mutateAsync({
@@ -110,6 +120,7 @@ export function InventoryMovementsPage() {
       })
       setReversingMovement(null)
       setReversalReason('')
+      setReversalIdempotencyKey('')
     } catch (err) {
       const parsed = parseInventoryError(err, 'تعذر عكس الحركة.')
       setReversalError(parsed.message)
@@ -129,7 +140,10 @@ export function InventoryMovementsPage() {
       id: 'quantity',
       header: 'الكمية الدقيقة',
       cell: ({ row }) => {
-        const raw = row.quantityDisplay || row.quantity || '0'
+        const raw = row.quantityDisplay ?? row.quantity
+        if (!raw) {
+          return <span className="text-xs text-slate-400">غير مسجلة</span>
+        }
         const isPositive = !raw.startsWith('-')
         return (
           <span
@@ -215,11 +229,7 @@ export function InventoryMovementsPage() {
               variant="outline"
               size="sm"
               className="h-7 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-              onClick={() => {
-                setReversingMovement(row)
-                setReversalReason('')
-                setReversalError(null)
-              }}
+              onClick={() => handleOpenReversal(row)}
             >
               <RotateCcw className="me-1 size-3.5" />
               عكس الحركة

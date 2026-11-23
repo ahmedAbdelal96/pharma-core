@@ -55,7 +55,13 @@ public sealed class InventoryReadService(
             new InventoryDecisionGateResponse("INV-D04", "OPEN", "سياسة الدقة والتحويل التشغيلي لم تُعتمد بعد."),
             new InventoryDecisionGateResponse("INV-D06", "OPEN", "سياسة إثبات الوحدة والـbatch/expiry لم تُغلق بعد.")
         };
-        var positionTokens = await dbContext.StockIdentities.AsNoTracking().Where(position => positions.Select(item => item.Id).Contains(position.Id)).Select(position => new { position.Id, Token = EF.Property<uint>(position, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        var positionIds = positions.Select(item => item.Id).ToArray();
+        var positionTokens = positionIds.Length == 0
+            ? []
+            : await dbContext.StockIdentities.AsNoTracking()
+                .Where(position => positionIds.Contains(position.Id))
+                .Select(position => new { position.Id, Token = EF.Property<uint>(position, "xmin") })
+                .ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
         return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging, positions.Select(position => MapPosition(position, positionTokens[position.Id], packaging)).ToList(), decisionGates);
     }
 

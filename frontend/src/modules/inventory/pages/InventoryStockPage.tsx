@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeftRight, ClipboardCheck, SlidersHorizontal, Truck } from 'lucide-react'
+import { ArrowLeftRight, ClipboardCheck, Plus, SlidersHorizontal, Truck } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import {
   Badge,
@@ -17,6 +17,7 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
+import { CreateStockPositionDialog } from '../components/CreateStockPositionDialog'
 import { useInventoryStock, useInventoryStores } from '../hooks/use-inventory'
 import type { InventoryStockItem, ProductLifecycle } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
@@ -37,6 +38,7 @@ export function InventoryStockPage() {
   const [storeLocationId, setStoreLocationId] = useState('')
   const [lifecycle, setLifecycle] = useState<ProductLifecycle | ''>('')
   const [page, setPage] = useState(1)
+  const [isCreatePositionOpen, setIsCreatePositionOpen] = useState(false)
 
   const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
   const stockQuery = useInventoryStock({
@@ -194,6 +196,12 @@ export function InventoryStockPage() {
           subtitle="الأرصدة التشغيلية المعتمدة للأدوية مع تجزئة العبوة، التشغيلات، وحالات الإثبات."
         />
         <div className="flex flex-wrap items-center gap-2">
+          {permissions.has('inventory.reconcile') && (
+            <Button size="sm" onClick={() => setIsCreatePositionOpen(true)} className="gap-1.5">
+              <Plus className="size-4" />
+              إنشاء موضع مخزون
+            </Button>
+          )}
           {permissions.has('inventory.history.view') && (
             <Button variant="outline" size="sm" onClick={() => navigate('/inventory/movements')}>
               <ArrowLeftRight className="me-1.5 size-4" />
@@ -283,6 +291,11 @@ export function InventoryStockPage() {
         pageSize={25}
         totalCount={stockQuery.data?.totalCount ?? 0}
         onPageChange={(next) => setPage(next + 1)}
+      />
+
+      <CreateStockPositionDialog
+        open={isCreatePositionOpen}
+        onOpenChange={setIsCreatePositionOpen}
       />
     </div>
   )

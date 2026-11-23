@@ -42,10 +42,18 @@ export function InventoryExpiryPage() {
     batchIdentityStatus: batchStatus ? (batchStatus as BatchIdentityStatus) : undefined,
   })
 
+  const storeMap = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const store of storesQuery.data?.items ?? []) {
+      map.set(store.id, `${store.nameAr} (${store.code})`)
+    }
+    return map
+  }, [storesQuery.data?.items])
+
   const storeOptions = useMemo(() => {
     const list = (storesQuery.data?.items ?? []).map((store) => ({
       value: store.id,
-      label: store.nameAr,
+      label: `${store.nameAr} (${store.code})`,
     }))
     return [{ value: '', label: 'كل المخازن' }, ...list]
   }, [storesQuery.data?.items])
@@ -59,13 +67,15 @@ export function InventoryExpiryPage() {
   const columns: ColumnDef<StockIdentity>[] = [
     {
       id: 'identity',
-      header: 'هوية موضع المخزون',
+      header: 'المخزن والموضع',
       cell: ({ row }) => (
         <div>
-          <span className="font-mono text-xs font-semibold text-slate-800">
-            <BidiText>{row.id}</BidiText>
+          <span className="font-semibold text-xs text-slate-800">
+            {storeMap.get(row.storeLocationId) ?? 'المخزن'}
           </span>
-          <p className="text-[11px] text-slate-500">صنف: <BidiText>{row.catalogProductId.slice(0, 8)}...</BidiText></p>
+          <p className="text-[11px] text-slate-400 font-mono">
+            <BidiText>{row.id.slice(0, 12)}...</BidiText>
+          </p>
         </div>
       ),
     },
