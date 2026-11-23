@@ -117,6 +117,12 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
         builder.Property(item => item.Quantity).HasColumnName("quantity").HasPrecision(38, 18);
         builder.Property(item => item.ExactQuantityNumerator).HasColumnName("exact_quantity_numerator").HasMaxLength(200);
         builder.Property(item => item.ExactQuantityDenominator).HasColumnName("exact_quantity_denominator").HasMaxLength(200);
+        builder.Property(item => item.RequestedQuantityText).HasColumnName("requested_quantity_text").HasMaxLength(120);
+        builder.Property(item => item.ReturnDisposition).HasColumnName("return_disposition").HasConversion<string>().HasMaxLength(20);
+        builder.Property(item => item.ReturnOfMovementId).HasColumnName("return_of_movement_id");
+        builder.Property(item => item.TransferId).HasColumnName("transfer_id");
+        builder.Property(item => item.PairedMovementId).HasColumnName("paired_movement_id");
+        builder.Property(item => item.ReversalOfTransferId).HasColumnName("reversal_of_transfer_id");
         builder.Property(item => item.MovementType).HasColumnName("movement_type").HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(item => item.State).HasColumnName("state").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(item => item.SourceModule).HasColumnName("source_module").HasMaxLength(50).IsRequired();
@@ -132,6 +138,9 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.Property(item => item.PostedAtUtc).HasColumnName("posted_at_utc");
         builder.HasIndex(item => item.IdempotencyKey).IsUnique();
+        builder.HasIndex(item => item.TransferId);
+        builder.HasIndex(item => item.ReturnOfMovementId);
+        builder.HasIndex(item => item.PairedMovementId);
         builder.HasIndex(item => new { item.StockIdentityId, item.EffectiveAtUtc, item.Id });
         builder.HasIndex(item => new { item.StoreLocationId, item.CatalogProductId, item.EffectiveAtUtc });
         builder.HasOne(item => item.StockIdentity).WithMany(item => item.Movements).HasForeignKey(item => item.StockIdentityId).OnDelete(DeleteBehavior.Restrict);
@@ -139,6 +148,7 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
         builder.HasOne<PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitDefinition>().WithMany().HasForeignKey(item => item.UnitDefinitionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StoreLocation>().WithMany().HasForeignKey(item => item.StoreLocationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockMovement>().WithMany().HasForeignKey(item => item.ReversalOfMovementId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<StockMovement>().WithMany().HasForeignKey(item => item.ReturnOfMovementId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

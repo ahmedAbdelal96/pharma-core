@@ -35,7 +35,11 @@ public sealed record InventoryStockItemResponse(
     DateOnly? ExpiryDate = null,
     BatchIdentityStatus BatchIdentityStatus = BatchIdentityStatus.NotSupplied,
     Guid? UnitDefinitionId = null,
-    DateTimeOffset? AsOfUtc = null);
+    DateTimeOffset? AsOfUtc = null,
+    string? QuantityDecimal = null,
+    string? QuantityDisplay = null,
+    string? ExactQuantityNumerator = null,
+    string? ExactQuantityDenominator = null);
 
 public sealed record InventoryStockDetailResponse(
     InventoryStockItemResponse Item,

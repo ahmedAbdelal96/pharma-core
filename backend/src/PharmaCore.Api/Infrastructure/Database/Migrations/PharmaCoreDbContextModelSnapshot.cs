@@ -1534,6 +1534,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("packaging_version_number");
 
+                    b.Property<Guid?>("PairedMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("paired_movement_id");
+
                     b.Property<DateTimeOffset?>("PostedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("posted_at_utc");
@@ -1552,9 +1556,27 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("reason");
 
+                    b.Property<string>("RequestedQuantityText")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("requested_quantity_text");
+
+                    b.Property<string>("ReturnDisposition")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("return_disposition");
+
+                    b.Property<Guid?>("ReturnOfMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("return_of_movement_id");
+
                     b.Property<Guid?>("ReversalOfMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("reversal_of_movement_id");
+
+                    b.Property<Guid?>("ReversalOfTransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversal_of_transfer_id");
 
                     b.Property<string>("SourceDocumentId")
                         .IsRequired()
@@ -1587,6 +1609,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("store_location_id");
 
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
                     b.Property<Guid>("UnitDefinitionId")
                         .HasColumnType("uuid")
                         .HasColumnName("unit_definition_id");
@@ -1598,7 +1624,13 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
+                    b.HasIndex("PairedMovementId");
+
+                    b.HasIndex("ReturnOfMovementId");
+
                     b.HasIndex("ReversalOfMovementId");
+
+                    b.HasIndex("TransferId");
 
                     b.HasIndex("UnitDefinitionId");
 
@@ -2662,6 +2694,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasForeignKey("CatalogProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("ReturnOfMovementId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StockMovement", null)
                         .WithMany()

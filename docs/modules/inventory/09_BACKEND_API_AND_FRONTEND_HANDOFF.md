@@ -9,7 +9,7 @@ This is the authoritative handoff for the current backend contract. The frontend
 - Inventory owns `store_locations`, `stock_identities`, `stock_balances`, `stock_movements`, `opening_stock_baselines`, `stock_count_sessions`, and `stock_count_lines`.
 - `legacy_stock_snapshots` preserves raw source identity and raw quantity without replaying it as a movement.
 - ProductsCatalog remains the owner of product identity, unit definitions, and approved packaging. Inventory uses the public readers and never duplicates conversion logic.
-- Quantity input and output fields are invariant decimal strings (`rawQuantityText`, `normalizedQuantity`, `quantityText`, `countedQuantityText`). PostgreSQL uses explicit `numeric(38,18)` for normalized operational values. No endpoint silently rounds.
+- Quantity input fields are invariant decimal strings (`rawQuantityText`, `quantityText`, `countedQuantityText`). Authoritative output keeps exact numerator/denominator; finite values also expose a decimal string, while repeating values expose exact text such as `2/3` and `quantityDecimal: null`. PostgreSQL uses explicit `numeric(38,18)` only for the optional operational representation. No endpoint silently rounds.
 - A modern `stock_identity` is accepted only when its unit exists in the product's approved packaging snapshot. A legacy evidence identity preserves the complete source tuple and exposes `sourceIdentityKey`; rows with the same product/store/unit/counter shape remain distinct when their source IDs differ. `counter_id` remains opaque evidence, never a batch substitute.
 - Opening-baseline idempotency is keyed by `idempotencyKey`; an identical committed request is repeatable, while a changed canonical payload is a `409`. A concurrent insert is also a safe conflict, never a second baseline or a `500`.
 - The read model never sums positions across units, batches, expiries, or stores. Multiple positions require explicit scope and are returned as unresolved rather than as a fabricated total.
@@ -30,9 +30,9 @@ This is the authoritative handoff for the current backend contract. The frontend
 | POST | `/api/inventory/opening-balances/{id}/approve` | `inventory.opening.approve` | Approves a `ManualModern` baseline with `xmin` concurrency; legacy sources remain gated |
 | POST | `/api/inventory/opening-balances/{id}/activate` | `inventory.opening.approve` | Creates the first exact balance from an approved modern baseline |
 | GET | `/api/inventory/movements` | `inventory.history.view` | Lists immutable posted/intended movement records |
-| POST | `/api/inventory/movements` | `inventory.stock.adjust` | Posts Receipt/Sale/Adjustment/returns through the shared converter and locked balance boundary |
-| POST | `/api/inventory/movements/{id}/reverse` | `inventory.stock.adjust` | Posts one immutable compensating movement |
-| POST | `/api/inventory/transfers` | `inventory.transfer.create` | Posts paired TransferOut/TransferIn movements atomically |
+| POST | `/api/inventory/movements` | `inventory.stock.adjust` | Posts Receipt/Sale/Adjustment and typed eligible returns through the shared converter and locked balance boundary; direct TransferIn/TransferOut is rejected |
+| POST | `/api/inventory/movements/{id}/reverse` | `inventory.stock.adjust` | Reverses a normal posted movement; transfer legs delegate to the paired transfer reversal boundary |
+| POST | `/api/inventory/transfers` | `inventory.transfer.create` | Posts paired TransferOut/TransferIn movements atomically; retries compare the complete canonical request |
 | POST | `/api/inventory/count-sessions` | `inventory.count.perform` | Creates a count draft |
 | POST | `/api/inventory/count-sessions/{id}/lines` | `inventory.count.perform` | Records exact count evidence; does not post |
 | GET | `/api/inventory/count-sessions` | `inventory.count.view` | Paged count sessions, optionally filtered by store/status |
@@ -44,7 +44,7 @@ All mutation routes require the existing trusted Origin/Referer boundary and ser
 
 ## Response states and UX requirements
 
-- A position with no approved balance is not zero. Use `quantity: null`, `evidenceSource: NO_APPROVED_OPENING_BALANCE`, and `NOT_ESTABLISHED` or `UnresolvedStore` as returned by the contract.
+- A position with no approved balance is not zero. Use `quantity: null`, `evidenceSource: NO_APPROVED_OPENING_BALANCE`, and `NOT_ESTABLISHED` or `UnresolvedStore` as returned by the contract. An established repeating balance uses exact text (`2/3`) with `quantityDecimal: null`, exact numerator/denominator, and a packaging decomposition when an approved snapshot is available.
 - A draft or blocked workflow must be shown as evidence pending approval, never as operational stock.
 - A `422` response is a business decision gate. Read `decisionCodes` from ProblemDetails and show the blocked action plus the codes; do not retry it as a transient error.
 - `409` means stale concurrency/idempotency conflict. Reload the selected record and preserve the user’s unsaved input for review.
@@ -75,7 +75,7 @@ The response preserves both `rawQuantityText: "0.333"` and `normalizedQuantity: 
 
 Opening activation is available for `ManualModern` identities in active modern stores with approved packaging. Legacy snapshot/reconstructed-history activation remains gated by `INV-D03`, `INV-D09`, and `INV-D12`.
 
-Operational posting enforces the closed modern rules (approved product packaging, exact rational quantities, active modern store, no negative result, source/idempotency, locked balance, audit). Legacy identities, unsafe returns, expired sale/receipt, and unresolved cutover semantics return `422` with decision codes and leave balances unchanged.
+Operational posting enforces the closed modern rules (approved product packaging, exact rational quantities, active modern store, no negative result, source document/idempotency, locked balance, audit). Direct transfer legs are rejected; paired transfers and paired reversals conserve both stores. Returns require a posted original movement, matching source line, approved source module, and available disposition; quarantine/rejected returns remain fail-closed until their owning workflow exists. Legacy identities, unsafe returns, expired sale/receipt, and unresolved cutover semantics return `422` with decision codes and leave balances unchanged.
 
 ## Verification boundary
 

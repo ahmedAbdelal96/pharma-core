@@ -37,7 +37,9 @@ public sealed record StockIdentityResponse(
     DateTimeOffset? AsOfUtc,
     uint ConcurrencyToken,
     string? ExactQuantityNumerator = null,
-    string? ExactQuantityDenominator = null);
+    string? ExactQuantityDenominator = null,
+    string? QuantityDecimal = null,
+    string? QuantityDisplay = null);
 
 public sealed record OpeningBaselineResponse(
     Guid Id,
@@ -62,7 +64,8 @@ public sealed record OpeningBaselineResponse(
     DateTimeOffset? ApprovedAtUtc,
     uint ConcurrencyToken,
     string? ExactQuantityNumerator = null,
-    string? ExactQuantityDenominator = null);
+    string? ExactQuantityDenominator = null,
+    string? NormalizedQuantityDecimal = null);
 
 public sealed record StockMovementResponse(
     Guid Id,
@@ -70,7 +73,7 @@ public sealed record StockMovementResponse(
     Guid CatalogProductId,
     Guid StoreLocationId,
     Guid UnitDefinitionId,
-    string Quantity,
+    string? Quantity,
     StockMovementType MovementType,
     StockMovementState State,
     string SourceModule,
@@ -88,7 +91,14 @@ public sealed record StockMovementResponse(
     Guid? PackagingDefinitionId = null,
     int? PackagingVersionNumber = null,
     string? ConversionOutcome = null,
-    Guid? ReversalOfMovementId = null);
+    Guid? ReversalOfMovementId = null,
+    string? QuantityDecimal = null,
+    string? QuantityDisplay = null,
+    string? RequestedQuantityText = null,
+    Guid? ReturnOfMovementId = null,
+    Guid? TransferId = null,
+    Guid? PairedMovementId = null,
+    Guid? ReversalOfTransferId = null);
 
 public sealed record StockCountLineResponse(
     Guid Id,
@@ -103,7 +113,10 @@ public sealed record StockCountLineResponse(
     string? ExactExpectedQuantityNumerator = null,
     string? ExactExpectedQuantityDenominator = null,
     string? ExactVarianceQuantityNumerator = null,
-    string? ExactVarianceQuantityDenominator = null);
+    string? ExactVarianceQuantityDenominator = null,
+    string? CountedQuantityDecimal = null,
+    string? ExpectedQuantityDecimal = null,
+    string? VarianceQuantityDecimal = null);
 
 public sealed record StockCountSessionResponse(
     Guid Id,
@@ -129,7 +142,12 @@ public sealed record InventoryReconciliationResponse(
     int PendingCountSessions,
     IReadOnlyList<string> DecisionCodes,
     string Status,
-    string Message);
+    string Message,
+    int ActiveModernStockPositions = 0,
+    int PendingOpeningEvidence = 0,
+    int CountDiscrepancies = 0,
+    int UnresolvedLegacyEvidence = 0,
+    IReadOnlyList<string>? ProductionCutoverBlockers = null);
 
 public sealed record InventoryDecisionGateResponse(
     string Code,

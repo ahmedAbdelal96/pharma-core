@@ -162,6 +162,11 @@ public sealed class PostStockMovementRequest
     public string? Reason { get; set; }
 
     public ReturnStockDisposition ReturnDisposition { get; set; } = ReturnStockDisposition.Available;
+
+    public Guid? OriginalMovementId { get; set; }
+
+    [StringLength(120)]
+    public string? OriginalSourceLineId { get; set; }
 }
 
 public sealed class ReverseStockMovementRequest

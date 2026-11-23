@@ -50,6 +50,18 @@ public readonly record struct ExactRational(BigInteger Numerator, BigInteger Den
     public static ExactRational ParseDecimal(string text)
         => TryParseDecimal(text, out var value) ? value : throw new FormatException("The quantity must be an invariant decimal.");
 
+    public static bool TryCreate(BigInteger numerator, BigInteger denominator, out ExactRational value)
+    {
+        if (denominator == 0)
+        {
+            value = Zero;
+            return false;
+        }
+
+        value = Reduce(new ExactRational(numerator, denominator));
+        return true;
+    }
+
     public ExactRational Multiply(ExactRational other) => Reduce(new ExactRational(Numerator * other.Numerator, Denominator * other.Denominator));
 
     public ExactRational Divide(ExactRational other)
@@ -99,6 +111,22 @@ public readonly record struct ExactRational(BigInteger Numerator, BigInteger Den
     }
 
     public override string ToString() => $"{Numerator.ToString(CultureInfo.InvariantCulture)}/{Denominator.ToString(CultureInfo.InvariantCulture)}";
+
+    public static string FormatDecimal(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
+
+    public static string? FormatAuthoritative(string? numerator, string? denominator, decimal? operational)
+    {
+        if (operational.HasValue) return FormatDecimal(operational.Value);
+
+        if (BigInteger.TryParse(numerator, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsedNumerator)
+            && BigInteger.TryParse(denominator, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedDenominator)
+            && TryCreate(parsedNumerator, parsedDenominator, out var exact))
+        {
+            return exact.IsZero ? "0" : exact.Denominator == BigInteger.One ? exact.Numerator.ToString(CultureInfo.InvariantCulture) : exact.ToString();
+        }
+
+        return null;
+    }
 
     private static ExactRational Reduce(ExactRational value)
     {

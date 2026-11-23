@@ -150,6 +150,10 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal(1, await db.StockBalances.CountAsync());
         Assert.Equal(1, await db.OpeningStockBaselines.CountAsync(item => item.Status == PharmaCore.Api.Modules.Inventory.Entities.OpeningBaselineStatus.Activated));
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name IN ('store_locations', 'stock_identities', 'stock_balances', 'stock_movements', 'opening_stock_baselines', 'stock_count_sessions') AND column_name = 'xmin'").SingleAsync());
+        var reconciliation = await client.GetFromJsonAsync<JsonElement>("/api/inventory/reconciliation");
+        Assert.Equal("MODERN_OPERATIONAL", reconciliation.GetProperty("status").GetString());
+        Assert.Equal(1, reconciliation.GetProperty("activeModernStockPositions").GetInt32());
+        Assert.Empty(reconciliation.GetProperty("productionCutoverBlockers").EnumerateArray());
     }
 
     [Fact]
@@ -199,6 +203,21 @@ public sealed class InventoryAcceptanceTests
         var approvedBody = await approved.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/opening-balances/{openingBody.GetProperty("id").GetGuid()}/activate", new { concurrencyToken = approvedBody.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل رصيد الحركة" })).StatusCode);
 
+        var partialSale = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = strip, movementType = "Sale", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "SALE-PARTIAL", sourceLineId = "LINE-PARTIAL", postingVersion = 1, idempotencyKey = "sale-conversion-partial", reason = "شريط واحد = ثلث علبة" });
+        Assert.Equal(HttpStatusCode.OK, partialSale.StatusCode);
+        var partialSaleBody = await partialSale.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("-1/3", partialSaleBody.GetProperty("quantity").GetString());
+        var partialStock = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&page=1&pageSize=25");
+        var partialStockItem = Assert.Single(partialStock.GetProperty("items").EnumerateArray());
+        Assert.Equal("2/3", partialStockItem.GetProperty("quantity").GetString());
+        Assert.Equal(JsonValueKind.Null, partialStockItem.GetProperty("quantityDecimal").ValueKind);
+        Assert.Equal("2", partialStockItem.GetProperty("exactQuantityNumerator").GetString());
+        Assert.Equal("3", partialStockItem.GetProperty("exactQuantityDenominator").GetString());
+        var partialDetail = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock/{productId}");
+        Assert.Contains("2 شريط حركة", partialDetail.GetProperty("positions")[0].GetProperty("quantityDisplay").GetString());
+        var partialReversal = await client.PostAsJsonAsync($"/api/inventory/movements/{partialSaleBody.GetProperty("id").GetGuid()}/reverse", new { reason = "إلغاء الشريط الاختباري", idempotencyKey = "sale-conversion-partial-reversal" });
+        Assert.Equal(HttpStatusCode.OK, partialReversal.StatusCode);
+
         var receipt = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = strip, movementType = "Receipt", quantityText = "3", sourceModule = "Purchases", sourceDocumentId = "PUR-1", postingVersion = 1, idempotencyKey = "receipt-conversion-1", reason = "ثلاثة أشرطة = علبة" });
         Assert.Equal(HttpStatusCode.OK, receipt.StatusCode);
         var receiptBody = await receipt.Content.ReadFromJsonAsync<JsonElement>();
@@ -226,7 +245,7 @@ public sealed class InventoryAcceptanceTests
         await using (var verifyScope = factory.Services.CreateAsyncScope())
         {
             var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
-            Assert.Equal(3, await verifyDb.StockMovements.CountAsync());
+            Assert.Equal(5, await verifyDb.StockMovements.CountAsync());
         }
 
         var read = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&page=1&pageSize=25");
@@ -234,6 +253,139 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal("2", stock.GetProperty("exactQuantityNumerator").GetString());
         Assert.Equal("1", stock.GetProperty("exactQuantityDenominator").GetString());
         Assert.Equal("2", stock.GetProperty("quantity").GetString());
+    }
+
+    [Fact]
+    public async Task Transfers_are_paired_atomic_idempotent_and_reverse_both_stores()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تحويل ذري" });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitId = await CreateUnitAsync(client, "وحدة تحويل ذرية");
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+
+        var sourceStoreResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = "TRANSFER-SOURCE", nameAr = "مخزن مصدر التحويل" });
+        var sourceStore = await sourceStoreResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var sourceStoreId = sourceStore.GetProperty("id").GetGuid();
+        var destinationStoreResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = "TRANSFER-DEST", nameAr = "مخزن وجهة التحويل" });
+        var destinationStore = await destinationStoreResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var destinationStoreId = destinationStore.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{sourceStoreId}/activate", new { concurrencyToken = sourceStore.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مصدر التحويل" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{destinationStoreId}/activate", new { concurrencyToken = destinationStore.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل وجهة التحويل" })).StatusCode);
+
+        var sourceIdentityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = sourceStoreId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" });
+        var destinationIdentityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = destinationStoreId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" });
+        var sourceIdentity = await sourceIdentityResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var destinationIdentity = await destinationIdentityResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var sourceIdentityId = sourceIdentity.GetProperty("id").GetGuid();
+        var destinationIdentityId = destinationIdentity.GetProperty("id").GetGuid();
+        await ActivateOpeningAsync(client, sourceIdentityId, unitId, "5", "transfer-opening-source");
+        await ActivateOpeningAsync(client, destinationIdentityId, unitId, "1", "transfer-opening-destination");
+
+        var directOut = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = sourceIdentityId, unitDefinitionId = unitId, movementType = "TransferOut", quantityText = "1", sourceModule = "Inventory", sourceDocumentId = "DIRECT-TRANSFER", idempotencyKey = "direct-transfer-out" });
+        var directIn = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = destinationIdentityId, unitDefinitionId = unitId, movementType = "TransferIn", quantityText = "1", sourceModule = "Inventory", sourceDocumentId = "DIRECT-TRANSFER", idempotencyKey = "direct-transfer-in" });
+        Assert.Equal(HttpStatusCode.BadRequest, directOut.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, directIn.StatusCode);
+
+        var transferPayload = new { sourceStockIdentityId = sourceIdentityId, destinationStockIdentityId = destinationIdentityId, unitDefinitionId = unitId, quantityText = "2", sourceModule = "Inventory", sourceDocumentId = "TRANSFER-001", reason = "تحويل ذري", idempotencyKey = "transfer-001" };
+        var transfer = await client.PostAsJsonAsync("/api/inventory/transfers", transferPayload);
+        Assert.Equal(HttpStatusCode.OK, transfer.StatusCode);
+        var transferBody = await transfer.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("-2", transferBody.GetProperty("quantity").GetString());
+        Assert.NotEqual(Guid.Empty, transferBody.GetProperty("transferId").GetGuid());
+        Assert.NotEqual(Guid.Empty, transferBody.GetProperty("pairedMovementId").GetGuid());
+
+        var retry = await client.PostAsJsonAsync("/api/inventory/transfers", transferPayload);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(transferBody.GetProperty("id").GetGuid(), (await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        var changed = await client.PostAsJsonAsync("/api/inventory/transfers", new { sourceStockIdentityId = sourceIdentityId, destinationStockIdentityId = destinationIdentityId, unitDefinitionId = unitId, quantityText = "3", sourceModule = "Inventory", sourceDocumentId = "TRANSFER-001", reason = "تحويل ذري", idempotencyKey = "transfer-001" });
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+
+        var sourceAfterTransfer = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={sourceStoreId}&page=1&pageSize=25");
+        var destinationAfterTransfer = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={destinationStoreId}&page=1&pageSize=25");
+        Assert.Equal("3", Assert.Single(sourceAfterTransfer.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
+        Assert.Equal("3", Assert.Single(destinationAfterTransfer.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
+
+        var reversal = await client.PostAsJsonAsync($"/api/inventory/movements/{transferBody.GetProperty("id").GetGuid()}/reverse", new { reason = "عكس تحويل ذري", idempotencyKey = "transfer-001-reversal" });
+        Assert.Equal(HttpStatusCode.OK, reversal.StatusCode);
+        var reversalBody = await reversal.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("2", reversalBody.GetProperty("quantity").GetString());
+        Assert.Equal(transferBody.GetProperty("transferId").GetGuid(), reversalBody.GetProperty("transferId").GetGuid());
+        var reversalRetry = await client.PostAsJsonAsync($"/api/inventory/movements/{transferBody.GetProperty("id").GetGuid()}/reverse", new { reason = "إعادة محاولة عكس تحويل", idempotencyKey = "transfer-001-reversal" });
+        Assert.Equal(HttpStatusCode.OK, reversalRetry.StatusCode);
+        Assert.Equal(reversalBody.GetProperty("id").GetGuid(), (await reversalRetry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+
+        var sourceFinal = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={sourceStoreId}&page=1&pageSize=25");
+        var destinationFinal = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={destinationStoreId}&page=1&pageSize=25");
+        Assert.Equal("5", Assert.Single(sourceFinal.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
+        Assert.Equal("1", Assert.Single(destinationFinal.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(4, await db.StockMovements.CountAsync(item => item.TransferId == transferBody.GetProperty("transferId").GetGuid()));
+    }
+
+    [Fact]
+    public async Task Returns_require_original_posted_attribution_and_cannot_over_restock_or_bypass_quarantine()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-RETURN-001", "MAIN-RETURN-1", "Absent");
+        var returnStore = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stores?search=MAIN-RETURN-1&page=1&pageSize=25");
+        var returnStoreItem = Assert.Single(returnStore.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{identity.StoreId}/activate", new { concurrencyToken = returnStoreItem.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مخزن المرتجعات" })).StatusCode);
+        await ActivateOpeningAsync(client, identity.IdentityId, identity.UnitId, "5", "return-opening-001");
+
+        var sale = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "Sale", quantityText = "2", sourceModule = "Sales", sourceDocumentId = "SALE-RETURN-001", sourceLineId = "SALE-LINE-001", postingVersion = 1, idempotencyKey = "sale-return-001", reason = "بيع قابل للإرجاع" });
+        Assert.Equal(HttpStatusCode.OK, sale.StatusCode);
+        var saleBody = await sale.Content.ReadFromJsonAsync<JsonElement>();
+        var saleId = saleBody.GetProperty("id").GetGuid();
+
+        var missingAttribution = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "SalesReturn", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "RETURN-UNSAFE", sourceLineId = "SALE-LINE-001", postingVersion = 1, idempotencyKey = "return-missing-original", reason = "مرتجع بلا أصل" });
+        Assert.Equal(HttpStatusCode.BadRequest, missingAttribution.StatusCode);
+        var quarantine = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "SalesReturn", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "RETURN-QUARANTINE", sourceLineId = "SALE-LINE-001", originalMovementId = saleId, originalSourceLineId = "SALE-LINE-001", returnDisposition = "Quarantine", postingVersion = 1, idempotencyKey = "return-quarantine", reason = "مرتجع للفحص" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, quarantine.StatusCode);
+
+        var firstReturn = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "SalesReturn", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "RETURN-001", sourceLineId = "SALE-LINE-001", originalMovementId = saleId, originalSourceLineId = "SALE-LINE-001", returnDisposition = "Available", postingVersion = 1, idempotencyKey = "return-001", reason = "مرتجع مقبول بعد الفحص" });
+        Assert.Equal(HttpStatusCode.OK, firstReturn.StatusCode);
+        var secondReturn = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "SalesReturn", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "RETURN-002", sourceLineId = "SALE-LINE-001", originalMovementId = saleId, originalSourceLineId = "SALE-LINE-001", returnDisposition = "Available", postingVersion = 1, idempotencyKey = "return-002", reason = "مرتجع مقبول ثان" });
+        Assert.Equal(HttpStatusCode.OK, secondReturn.StatusCode);
+        var overReturn = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "SalesReturn", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "RETURN-003", sourceLineId = "SALE-LINE-001", originalMovementId = saleId, originalSourceLineId = "SALE-LINE-001", returnDisposition = "Available", postingVersion = 1, idempotencyKey = "return-003", reason = "مرتجع زائد" });
+        Assert.Equal(HttpStatusCode.Conflict, overReturn.StatusCode);
+
+        var stock = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={identity.ProductId}&storeLocationId={identity.StoreId}&page=1&pageSize=25");
+        Assert.Equal("5", Assert.Single(stock.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(3, await db.StockMovements.CountAsync(item => item.StockIdentityId == identity.IdentityId));
+    }
+
+    [Fact]
+    public async Task Concurrent_sales_competing_for_last_exact_stock_allow_one_posting_only()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-RACE-001", "MAIN-RACE-1");
+        var storePage = await client.GetFromJsonAsync<JsonElement>("/api/inventory/stores?search=MAIN-RACE-1&page=1&pageSize=25");
+        var store = Assert.Single(storePage.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{identity.StoreId}/activate", new { concurrencyToken = store.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مخزن سباق البيع" })).StatusCode);
+        await ActivateOpeningAsync(client, identity.IdentityId, identity.UnitId, "1", "race-opening-001");
+
+        var requests = await Task.WhenAll(
+            client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "Sale", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "RACE-SALE-A", sourceLineId = "RACE-LINE-A", postingVersion = 1, idempotencyKey = "race-sale-a", reason = "بيع متزامن أ" }),
+            client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "Sale", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "RACE-SALE-B", sourceLineId = "RACE-LINE-B", postingVersion = 1, idempotencyKey = "race-sale-b", reason = "بيع متزامن ب" }));
+        Assert.Contains(requests, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Contains(requests, response => response.StatusCode == HttpStatusCode.Conflict);
+        var stock = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={identity.ProductId}&storeLocationId={identity.StoreId}&page=1&pageSize=25");
+        var stockItem = Assert.Single(stock.GetProperty("items").EnumerateArray());
+        Assert.Equal("0", stockItem.GetProperty("quantity").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(1, await db.StockMovements.CountAsync(item => item.StockIdentityId == identity.IdentityId));
     }
 
     [Fact]
@@ -474,7 +626,7 @@ public sealed class InventoryAcceptanceTests
 
     private sealed record InventoryIdentity(Guid ProductId, Guid IdentityId, Guid UnitId, Guid StoreId);
 
-    private static async Task<InventoryIdentity> CreateInventoryIdentityAsync(HttpClient client, string productCode, string storeCode)
+    private static async Task<InventoryIdentity> CreateInventoryIdentityAsync(HttpClient client, string productCode, string storeCode, string batchIdentityStatus = "NotSupplied")
     {
         var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = $"صنف {productCode}", identifiers = new[] { new { kind = "ProductCode", rawValue = productCode } } });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -483,7 +635,7 @@ public sealed class InventoryAcceptanceTests
         await ApproveSingleLevelPackagingAsync(client, productId, unitId);
         var storeResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = storeCode, nameAr = $"مخزن {storeCode}" });
         var storeId = (await storeResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var identityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" });
+        var identityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus });
         return new InventoryIdentity(productId, (await identityResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(), unitId, storeId);
     }
 
@@ -508,6 +660,18 @@ public sealed class InventoryAcceptanceTests
             reason = "تعريف وحدة اختبار المخزون"
         });
         Assert.Equal(HttpStatusCode.OK, approvalResponse.StatusCode);
+    }
+
+    private static async Task ActivateOpeningAsync(HttpClient client, Guid identityId, Guid unitId, string quantity, string key)
+    {
+        var openingResponse = await client.PostAsJsonAsync("/api/inventory/opening-balances", new { stockIdentityId = identityId, unitDefinitionId = unitId, sourceType = "ManualModern", rawQuantityText = quantity, mappingVersion = "synthetic-v2", idempotencyKey = key, reason = "رصيد افتتاحي للتحويل" });
+        Assert.Equal(HttpStatusCode.Created, openingResponse.StatusCode);
+        var opening = await openingResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var approvalResponse = await client.PostAsJsonAsync($"/api/inventory/opening-balances/{opening.GetProperty("id").GetGuid()}/approve", new { concurrencyToken = opening.GetProperty("concurrencyToken").GetUInt32(), reason = "اعتماد رصيد التحويل" });
+        Assert.Equal(HttpStatusCode.OK, approvalResponse.StatusCode);
+        var approved = await approvalResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var activationResponse = await client.PostAsJsonAsync($"/api/inventory/opening-balances/{opening.GetProperty("id").GetGuid()}/activate", new { concurrencyToken = approved.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل رصيد التحويل" });
+        Assert.True(activationResponse.IsSuccessStatusCode, await activationResponse.Content.ReadAsStringAsync());
     }
 
     private static async Task<PharmaCoreWebApplicationFactory> CreateFactoryWithOwnerAsync()

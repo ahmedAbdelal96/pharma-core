@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Numerics;
 using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Common.Quantities;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Inventory.DTOs;
 using PharmaCore.Api.Modules.Inventory.Entities;
@@ -34,7 +36,9 @@ public sealed class InventoryReadService(
         var positions = productIds.Length == 0
             ? []
             : await LoadPositionsAsync(productIds, request.StoreLocationId, cancellationToken);
-        var items = products.Items.Select(product => MapProduct(product, positions.Where(position => position.CatalogProductId == product.Id).ToList(), request.StoreLocationId)).ToList();
+        var packaging = new Dictionary<Guid, ProductPackagingSnapshotResponse?>();
+        foreach (var productId in productIds) packaging[productId] = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken);
+        var items = products.Items.Select(product => MapProduct(product, positions.Where(position => position.CatalogProductId == product.Id).ToList(), request.StoreLocationId, packaging[product.Id])).ToList();
         return new PagedResult<InventoryStockItemResponse>(items, products.Page, products.PageSize, products.TotalCount);
     }
 
@@ -43,7 +47,7 @@ public sealed class InventoryReadService(
         var product = await productsReader.GetAsync(productId, cancellationToken);
         var packaging = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken);
         var positions = await LoadPositionsAsync([productId], null, cancellationToken);
-        var item = MapProduct(product, positions, null);
+        var item = MapProduct(product, positions, null, packaging);
         var hasBalance = positions.Any(position => position.Balance is not null);
         var decisionGates = new[]
         {
@@ -52,7 +56,7 @@ public sealed class InventoryReadService(
             new InventoryDecisionGateResponse("INV-D06", "OPEN", "سياسة إثبات الوحدة والـbatch/expiry لم تُغلق بعد.")
         };
         var positionTokens = await dbContext.StockIdentities.AsNoTracking().Where(position => positions.Select(item => item.Id).Contains(position.Id)).Select(position => new { position.Id, Token = EF.Property<uint>(position, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
-        return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging, positions.Select(position => MapPosition(position, positionTokens[position.Id])).ToList(), decisionGates);
+        return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging, positions.Select(position => MapPosition(position, positionTokens[position.Id], packaging)).ToList(), decisionGates);
     }
 
     private async Task<List<StockIdentity>> LoadPositionsAsync(Guid[] productIds, Guid? storeLocationId, CancellationToken cancellationToken)
@@ -62,7 +66,7 @@ public sealed class InventoryReadService(
         return await query.OrderBy(item => item.CatalogProductId).ThenBy(item => item.StoreLocationId).ThenBy(item => item.Id).ToListAsync(cancellationToken);
     }
 
-    private static InventoryStockItemResponse MapProduct(ProductCatalogReferenceResponse product, IReadOnlyList<StockIdentity> positions, Guid? requestedStoreId)
+    private static InventoryStockItemResponse MapProduct(ProductCatalogReferenceResponse product, IReadOnlyList<StockIdentity> positions, Guid? requestedStoreId, ProductPackagingSnapshotResponse? packaging)
     {
         var reasons = new List<string>();
         var storeScopeStatus = requestedStoreId.HasValue ? "FILTERED_STORE" : "ALL_STORES";
@@ -93,16 +97,51 @@ public sealed class InventoryReadService(
         var status = position.Provenance == "LEGACY_EVIDENCE" ? InventoryStockStatus.UnresolvedUnit : position.Balance?.Status ?? (position.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
         if (position.Balance is null) reasons.Add("INVENTORY_BASELINE_NOT_APPROVED");
         if (position.Provenance == "LEGACY_EVIDENCE") reasons.Add("LEGACY_UNIT_MAPPING_REQUIRES_RECONCILIATION");
-        return new InventoryStockItemResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.UnitEvidenceStatus, product.UnitEvidenceMessage, status.ToString().ToUpperInvariant(), position.Balance is null ? null : FormatQuantity(position.Balance.ExactQuantityNumerator, position.Balance.ExactQuantityDenominator, position.Balance.Quantity), position.Balance is null ? null : position.UnitDefinitionId.ToString(), requestedStoreId.HasValue ? "FILTERED_STORE" : "SINGLE_POSITION", position.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", reasons, position.StoreLocationId, position.StoreLocation.NameAr, position.Id, position.ExpiryDate, position.BatchIdentityStatus, position.UnitDefinitionId, position.Balance?.AsOfUtc);
+        var quantity = position.Balance is null ? null : FormatQuantity(position.Balance.ExactQuantityNumerator, position.Balance.ExactQuantityDenominator, position.Balance.Quantity);
+        return new InventoryStockItemResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.UnitEvidenceStatus, product.UnitEvidenceMessage, status.ToString().ToUpperInvariant(), quantity, position.Balance is null ? null : position.UnitDefinitionId.ToString(), requestedStoreId.HasValue ? "FILTERED_STORE" : "SINGLE_POSITION", position.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", reasons, position.StoreLocationId, position.StoreLocation.NameAr, position.Id, position.ExpiryDate, position.BatchIdentityStatus, position.UnitDefinitionId, position.Balance?.AsOfUtc, FormatOperational(position.Balance?.Quantity), FormatPackagingDisplay(position, packaging), position.Balance?.ExactQuantityNumerator, position.Balance?.ExactQuantityDenominator);
     }
 
-    private static StockIdentityResponse MapPosition(StockIdentity item, uint concurrencyToken)
+    private static StockIdentityResponse MapPosition(StockIdentity item, uint concurrencyToken, ProductPackagingSnapshotResponse? packaging)
     {
         var status = item.Provenance == "LEGACY_EVIDENCE" ? InventoryStockStatus.UnresolvedUnit : item.Balance?.Status ?? (item.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
-        return new StockIdentityResponse(item.Id, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, item.ExpiryDate, item.BatchIdentityStatus, item.BatchReference, item.LegacyCounterId, item.Provenance, item.SourceIdentityKey, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, status, item.Balance is null ? null : FormatQuantity(item.Balance.ExactQuantityNumerator, item.Balance.ExactQuantityDenominator, item.Balance.Quantity), item.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", item.Balance?.AsOfUtc, concurrencyToken, item.Balance?.ExactQuantityNumerator, item.Balance?.ExactQuantityDenominator);
+        var quantity = item.Balance is null ? null : FormatQuantity(item.Balance.ExactQuantityNumerator, item.Balance.ExactQuantityDenominator, item.Balance.Quantity);
+        return new StockIdentityResponse(item.Id, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, item.ExpiryDate, item.BatchIdentityStatus, item.BatchReference, item.LegacyCounterId, item.Provenance, item.SourceIdentityKey, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, status, quantity, item.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", item.Balance?.AsOfUtc, concurrencyToken, item.Balance?.ExactQuantityNumerator, item.Balance?.ExactQuantityDenominator, FormatOperational(item.Balance?.Quantity), FormatPackagingDisplay(item, packaging));
     }
 
-    private static string FormatDecimal(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
+    private static string FormatDecimal(decimal value) => ExactRational.FormatDecimal(value);
+    private static string? FormatOperational(decimal? value) => value.HasValue ? FormatDecimal(value.Value) : null;
     private static string? FormatQuantity(string? numerator, string? denominator, decimal? operational)
-        => operational.HasValue ? FormatDecimal(operational.Value) : (numerator is not null && denominator is not null ? null : null);
+        => ExactRational.FormatAuthoritative(numerator, denominator, operational);
+
+    private static string? FormatPackagingDisplay(StockIdentity identity, ProductPackagingSnapshotResponse? packaging)
+    {
+        if (identity.Balance is null || packaging is null || !TryReadExact(identity.Balance.ExactQuantityNumerator, identity.Balance.ExactQuantityDenominator, identity.Balance.Quantity, out var quantity)) return null;
+        var identityLevel = packaging.Levels.SingleOrDefault(level => level.Unit.Id == identity.UnitDefinitionId);
+        if (identityLevel is null || !ExactRational.TryParseDecimal(identityLevel.UnitsPerReferenceUnit, out var identityFactor)) return null;
+        var referenceQuantity = PackagingQuantityConverter.Convert(quantity, identityFactor, ExactRational.FromDecimal(1m));
+        var negative = referenceQuantity.IsNegative;
+        if (negative) referenceQuantity = referenceQuantity.Multiply(ExactRational.FromDecimal(-1m));
+        var remaining = referenceQuantity;
+        var parts = new List<string>();
+        foreach (var level in packaging.Levels.OrderBy(item => item.LevelOrder))
+        {
+            if (!ExactRational.TryParseDecimal(level.UnitsPerReferenceUnit, out var factor)) continue;
+            var scaled = remaining.Multiply(factor);
+            var whole = scaled.Numerator / scaled.Denominator;
+            parts.Add($"{whole.ToString(CultureInfo.InvariantCulture)} {level.Unit.NameAr}");
+            if (whole != 0) remaining = remaining.Subtract(PackagingQuantityConverter.Convert(new ExactRational(whole, 1), factor, ExactRational.FromDecimal(1m)));
+        }
+        if (!remaining.IsZero) parts.Add($"{remaining} من الوحدة المرجعية");
+        return (negative ? "-" : string.Empty) + string.Join("، ", parts);
+    }
+
+    private static bool TryReadExact(string? numerator, string? denominator, decimal? fallback, out ExactRational value)
+    {
+        if (BigInteger.TryParse(numerator, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
+            && BigInteger.TryParse(denominator, NumberStyles.None, CultureInfo.InvariantCulture, out var d)
+            && ExactRational.TryCreate(n, d, out value)) return true;
+        if (fallback.HasValue) { value = ExactRational.FromDecimal(fallback.Value); return true; }
+        value = ExactRational.Zero;
+        return false;
+    }
 }

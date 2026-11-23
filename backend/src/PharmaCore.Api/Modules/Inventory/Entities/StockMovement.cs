@@ -13,6 +13,12 @@ public sealed class StockMovement
     public decimal? Quantity { get; set; }
     public string? ExactQuantityNumerator { get; set; }
     public string? ExactQuantityDenominator { get; set; }
+    public string? RequestedQuantityText { get; set; }
+    public ReturnStockDisposition? ReturnDisposition { get; set; }
+    public Guid? ReturnOfMovementId { get; set; }
+    public Guid? TransferId { get; set; }
+    public Guid? PairedMovementId { get; set; }
+    public Guid? ReversalOfTransferId { get; set; }
     public StockMovementType MovementType { get; set; }
     public StockMovementState State { get; set; } = StockMovementState.Intent;
     public string SourceModule { get; set; } = string.Empty;
