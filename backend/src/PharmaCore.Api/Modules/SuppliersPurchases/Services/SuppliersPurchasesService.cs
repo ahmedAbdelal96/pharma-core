@@ -159,6 +159,7 @@ public sealed class SuppliersPurchasesService(
         var key = Required(request.IdempotencyKey, "idempotencyKey");
         await using var lockHandle = await AcquirePurchaseLockAsync(purchaseId, cancellationToken);
         var purchase = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+        if (purchase.Status == PurchaseDocumentStatus.PostingFailed) Require("purchases.recovery");
         if (purchase.Status is not (PurchaseDocumentStatus.Approved or PurchaseDocumentStatus.Receiving or PurchaseDocumentStatus.PostingFailed)) throw new ApplicationConflictException("الفاتورة ليست جاهزة للاستلام.");
         var existing = await dbContext.GoodsReceipts.Include(x => x.Lines).SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
         if (existing is not null)
