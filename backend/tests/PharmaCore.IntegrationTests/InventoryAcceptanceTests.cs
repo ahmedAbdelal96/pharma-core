@@ -800,6 +800,207 @@ public sealed class InventoryAcceptanceTests
         return new InventoryIdentity(productId, (await identityResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(), unitId, storeId);
     }
 
+    private static async Task<Guid> CreateAndActivateStoreAsync(HttpClient client, string code, string name)
+    {
+        var storeResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code, nameAr = name });
+        Assert.Equal(HttpStatusCode.Created, storeResponse.StatusCode);
+        var store = await storeResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var storeId = store.GetProperty("id").GetGuid();
+        var activate = await client.PostAsJsonAsync($"/api/inventory/stores/{storeId}/activate", new { concurrencyToken = store.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل المخزن" });
+        Assert.Equal(HttpStatusCode.OK, activate.StatusCode);
+        return storeId;
+    }
+
+    [Fact]
+    public async Task Concurrent_transfers_to_empty_destination_store_safely_establish_identity_and_conserve_stock()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client1 = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client1);
+
+        var productResponse = await client1.PostAsJsonAsync("/api/products", new { nameAr = "دواء تحويل متزامن", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-TR-001" } } });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitId = await CreateUnitAsync(client1, "علبة تحويل");
+        await ApproveSingleLevelPackagingAsync(client1, productId, unitId);
+
+        var srcStore1 = await CreateAndActivateStoreAsync(client1, "SRC-1", "المخزن المصدر 1");
+        var srcStore2 = await CreateAndActivateStoreAsync(client1, "SRC-2", "المخزن المصدر 2");
+        var destStore = await CreateAndActivateStoreAsync(client1, "DEST-EMPTY", "المخزن المستلم الفارغ");
+
+        var srcIdentity1 = (await (await client1.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = srcStore1, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var srcIdentity2 = (await (await client1.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = srcStore2, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        await ActivateOpeningAsync(client1, srcIdentity1, unitId, "50", "OPEN-SRC-1");
+        await ActivateOpeningAsync(client1, srcIdentity2, unitId, "50", "OPEN-SRC-2");
+
+        // Fire two concurrent transfers from different source stores targeting the empty destination store simultaneously
+        using var client2 = CreateClient(factory);
+        // client2 shares the same authenticated session cookie from client1 or we log in with owner's new password
+        var login2 = await client2.PostAsJsonAsync("/api/auth/login", new LoginRequest("owner", "Owner1234!New"));
+        Assert.Equal(HttpStatusCode.OK, login2.StatusCode);
+
+        var transfer1Task = client1.PostAsJsonAsync("/api/inventory/transfers", new
+        {
+            sourceStockIdentityId = srcIdentity1,
+            destinationStoreLocationId = destStore,
+            unitDefinitionId = unitId,
+            quantityText = "10",
+            sourceModule = "inventory",
+            sourceDocumentId = "TR-CONC-01",
+            idempotencyKey = "CONC-KEY-01",
+            reason = "تحويل متزامن من مصدر 1"
+        });
+
+        var transfer2Task = client2.PostAsJsonAsync("/api/inventory/transfers", new
+        {
+            sourceStockIdentityId = srcIdentity2,
+            destinationStoreLocationId = destStore,
+            unitDefinitionId = unitId,
+            quantityText = "15",
+            sourceModule = "inventory",
+            sourceDocumentId = "TR-CONC-02",
+            idempotencyKey = "CONC-KEY-02",
+            reason = "تحويل متزامن من مصدر 2"
+        });
+
+        var responses = await Task.WhenAll(transfer1Task, transfer2Task);
+        Assert.Equal(HttpStatusCode.OK, responses[0].StatusCode);
+        Assert.Equal(HttpStatusCode.OK, responses[1].StatusCode);
+
+        // Verify destination stock position and conservation
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+
+        var destIdentities = await db.StockIdentities.Where(item => item.CatalogProductId == productId && item.StoreLocationId == destStore).ToListAsync();
+        Assert.Single(destIdentities); // Exactly one stock identity established
+
+        var destBalance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == destIdentities[0].Id);
+        Assert.Equal(25m, destBalance.Quantity); // 10 + 15 = 25
+        Assert.Equal("25", destBalance.ExactQuantityNumerator);
+        Assert.Equal("1", destBalance.ExactQuantityDenominator);
+
+        var src1Balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == srcIdentity1);
+        Assert.Equal(40m, src1Balance.Quantity); // 50 - 10 = 40
+
+        var src2Balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == srcIdentity2);
+        Assert.Equal(35m, src2Balance.Quantity); // 50 - 15 = 35
+    }
+
+    [Fact]
+    public async Task Concurrent_identical_transfers_with_same_idempotency_key_succeed_idempotently_without_duplication()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تكرار التحويل", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-IDEM-001" } } });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitId = await CreateUnitAsync(client, "علبة تكرار");
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+
+        var srcStore = await CreateAndActivateStoreAsync(client, "SRC-IDEM", "مخزن المصدر تكرار");
+        var destStore = await CreateAndActivateStoreAsync(client, "DEST-IDEM", "مخزن الوجهة تكرار");
+
+        var srcIdentity = (await (await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = srcStore, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ActivateOpeningAsync(client, srcIdentity, unitId, "30", "OPEN-SRC-IDEM");
+
+        var payload = new
+        {
+            sourceStockIdentityId = srcIdentity,
+            destinationStoreLocationId = destStore,
+            unitDefinitionId = unitId,
+            quantityText = "7",
+            sourceModule = "inventory",
+            sourceDocumentId = "TR-IDEM-DOC",
+            idempotencyKey = "SHARED-IDEM-KEY-999",
+            reason = "تحويل متزامن بنفس المفتاح"
+        };
+
+        var task1 = client.PostAsJsonAsync("/api/inventory/transfers", payload);
+        var task2 = client.PostAsJsonAsync("/api/inventory/transfers", payload);
+
+        var responses = await Task.WhenAll(task1, task2);
+        Assert.Equal(HttpStatusCode.OK, responses[0].StatusCode);
+        Assert.Equal(HttpStatusCode.OK, responses[1].StatusCode);
+
+        // Assert movement and balance not duplicated
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+
+        var movements = await db.StockMovements.Where(item => item.CatalogProductId == productId).ToListAsync();
+        // 1 transfer out + 1 transfer in = 2 movements total (opening balance creates StockBalance record directly without movement)
+        Assert.Equal(2, movements.Count);
+
+        var destIdentity = await db.StockIdentities.SingleAsync(item => item.CatalogProductId == productId && item.StoreLocationId == destStore);
+        var destBalance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == destIdentity.Id);
+        Assert.Equal(7m, destBalance.Quantity);
+
+        var srcBalance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == srcIdentity);
+        Assert.Equal(23m, srcBalance.Quantity); // 30 - 7 = 23
+    }
+
+    [Fact]
+    public async Task Transfer_with_conflicting_payload_for_existing_idempotency_key_returns_conflict()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تعارض المفتاح", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-CONFLICT-001" } } });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitId = await CreateUnitAsync(client, "علبة تعارض");
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+
+        var srcStore = await CreateAndActivateStoreAsync(client, "SRC-CONF", "مخزن المصدر تعارض");
+        var destStore = await CreateAndActivateStoreAsync(client, "DEST-CONF", "مخزن الوجهة تعارض");
+
+        var srcIdentity = (await (await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = srcStore, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ActivateOpeningAsync(client, srcIdentity, unitId, "20", "OPEN-SRC-CONF");
+
+        var initial = await client.PostAsJsonAsync("/api/inventory/transfers", new
+        {
+            sourceStockIdentityId = srcIdentity,
+            destinationStoreLocationId = destStore,
+            unitDefinitionId = unitId,
+            quantityText = "5",
+            sourceModule = "inventory",
+            sourceDocumentId = "TR-FIRST",
+            idempotencyKey = "REUSED-KEY-111",
+            reason = "تحويل أولي"
+        });
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+
+        // Different quantity text with identical idempotency key
+        var conflicting = await client.PostAsJsonAsync("/api/inventory/transfers", new
+        {
+            sourceStockIdentityId = srcIdentity,
+            destinationStoreLocationId = destStore,
+            unitDefinitionId = unitId,
+            quantityText = "8",
+            sourceModule = "inventory",
+            sourceDocumentId = "TR-FIRST",
+            idempotencyKey = "REUSED-KEY-111",
+            reason = "تحويل متعارض بالكمية"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, conflicting.StatusCode);
+    }
+
+    [Fact]
+    public async Task Platform_database_identity_endpoint_reports_safe_disposable_contract()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+
+        var response = await client.GetAsync("/api/platform/database-identity");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var dbName = body.GetProperty("databaseName").GetString();
+        Assert.NotNull(dbName);
+        Assert.True(body.GetProperty("isDisposableTestDatabase").GetBoolean());
+        Assert.Contains("PostgreSQL", body.GetProperty("databaseProvider").GetString()!);
+    }
+
     private static async Task<Guid> CreateUnitAsync(HttpClient client, string name)
     {
         var response = await client.PostAsJsonAsync("/api/products/units", new { nameAr = name });

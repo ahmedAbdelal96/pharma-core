@@ -43,6 +43,22 @@ public sealed class PlatformService(
         return new PlatformStatusResponse(installations[0].ProductName, hostEnvironment.EnvironmentName, "PostgreSQL", connected, DateTimeOffset.UtcNow);
     }
 
+    public Task<DatabaseIdentityResponse> GetDatabaseIdentityAsync(CancellationToken cancellationToken)
+    {
+        var dbConnection = dbContext.Database.GetDbConnection();
+        var databaseName = dbConnection.Database ?? string.Empty;
+        var provider = dbContext.Database.ProviderName ?? "PostgreSQL";
+
+        var isDisposable = !string.IsNullOrWhiteSpace(databaseName)
+            && (databaseName.Equals("pharmacore_test", StringComparison.OrdinalIgnoreCase) || databaseName.EndsWith("_test", StringComparison.OrdinalIgnoreCase))
+            && !databaseName.Contains("dev", StringComparison.OrdinalIgnoreCase)
+            && !databaseName.Contains("prod", StringComparison.OrdinalIgnoreCase)
+            && !databaseName.Contains("staging", StringComparison.OrdinalIgnoreCase)
+            && !databaseName.Contains("legacy", StringComparison.OrdinalIgnoreCase);
+
+        return Task.FromResult(new DatabaseIdentityResponse(databaseName, provider, isDisposable, DateTimeOffset.UtcNow));
+    }
+
     public async Task<PlatformLogsResponse> QueryLogsAsync(QueryPlatformLogsRequest request, CancellationToken cancellationToken)
     {
         var allowedLevels = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Information", "Warning", "Error", "Critical", "Debug", "Trace" };

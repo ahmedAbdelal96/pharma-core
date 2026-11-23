@@ -5,10 +5,13 @@ This document outlines the fail-closed isolation architecture for real Chromium 
 To protect development, staging, legacy, and production databases from accidental state pollution or test data contamination, the test suite strictly enforces execution against an explicitly designated disposable test database.
 
 ## Fail-Closed Preflight Protection
-Before executing any browser operations or data seeding, `frontend/e2e-real/inventory-real.spec.ts` executes a preflight assertion:
-1. `PHARMACORE_DISPOSABLE_DATABASE="true"` or `PHARMACORE_ACCEPTANCE_DISPOSABLE_DB="true"` must be explicitly declared, or the connection string must target `pharmacore_test`.
-2. The platform status endpoint `/api/platform/status` must confirm that the environment is `Development` or `Testing` and connected to PostgreSQL.
-3. If an unrecognized or production environment is detected, the suite aborts immediately without modifying any data or sessions.
+Before executing any browser operations, permission mutations, or data seeding, `frontend/e2e-real/helpers/disposable-preflight.ts` executes a two-tier fail-closed check:
+1. **Environment Declaration**: `PHARMACORE_DISPOSABLE_DATABASE="true"` or `PHARMACORE_ACCEPTANCE_DISPOSABLE_DB="true"` must be explicitly declared in the test process, or the test connection string must target `pharmacore_test`.
+2. **Live Backend Database Identity Inspection**: The test preflight queries the anonymous `GET /api/platform/database-identity` endpoint on the running ASP.NET Core process. It extracts the actual database name from the active EF Core connection and validates:
+   - The database name cannot contain `dev`, `prod`, `staging`, or `legacy`.
+   - The database name must explicitly match `pharmacore_test` or end with `_test`, with `isDisposableTestDatabase: true`.
+   - If an unrelated running API process (e.g. pointing to `pharmacore_dev`) is detected, the suite aborts immediately with a clear error message, preventing any accidental mutation of development or production databases even if the local environment flag was accidentally set.
+   - Credentials, hosts, and raw connection strings are never exposed over the API boundary.
 
 ## Starting the Isolated Test Environment
 

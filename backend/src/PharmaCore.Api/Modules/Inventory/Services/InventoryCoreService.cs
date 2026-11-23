@@ -426,132 +426,173 @@ public sealed class InventoryCoreService(
         if (!ExactRational.TryParseDecimal(request.QuantityText, out var quantity) || quantity.IsZero || quantity.IsNegative) throw Validation("quantityText", "كمية التحويل يجب أن تكون موجبة ودقيقة.");
         if (request.DestinationStockIdentityId.HasValue && request.SourceStockIdentityId == request.DestinationStockIdentityId.Value) throw Validation("destinationStockIdentityId", "مخزن التحويل والوجهة يجب أن يكونا مختلفين.");
         if (string.IsNullOrWhiteSpace(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceDocumentId) || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("source", "مصدر التحويل ومفتاح إعادة المحاولة مطلوبان.");
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+
         var transferKey = request.IdempotencyKey.Trim();
-        var existing = await dbContext.StockMovements.SingleOrDefaultAsync(item => item.IdempotencyKey == $"{transferKey}:out", cancellationToken);
-        if (existing is not null)
-        {
-            var pairedExisting = existing.PairedMovementId.HasValue ? await dbContext.StockMovements.SingleOrDefaultAsync(item => item.Id == existing.PairedMovementId.Value, cancellationToken) : null;
-            if (pairedExisting is null || existing.TransferId is null || !MatchesTransfer(existing, pairedExisting, request)) throw new ApplicationConflictException("مفتاح التحويل مستخدم بطلب مختلف أو تحويل غير مكتمل.");
-            await transaction.CommitAsync(cancellationToken);
-            return MapMovement(existing);
-        }
-        var source = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.SourceStockIdentityId, cancellationToken)
-            ?? throw new ApplicationNotFoundException("هوية مصدر التحويل غير موجودة.");
-        if (source.Provenance != "MODERN" || source.StoreLocation.Lifecycle != StoreLocationLifecycle.Active)
-            throw new ApplicationBlockedException("مصدر التحويل يجب أن يكون هوية حديثة في مخزن نشط.", ["INV-D09"]);
 
-        StockIdentity? destination = null;
-        if (request.DestinationStockIdentityId.HasValue && request.DestinationStockIdentityId.Value != Guid.Empty)
+        for (var attempt = 1; attempt <= 3; attempt++)
         {
-            destination = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.DestinationStockIdentityId.Value, cancellationToken);
-        }
-
-        if (destination is null)
-        {
-            var targetStoreId = request.DestinationStoreLocationId
-                ?? throw new ApplicationNotFoundException("هوية وجهة التحويل أو مخزن الوجهة غير محدد.");
-            if (source.StoreLocationId == targetStoreId) throw Validation("destinationStoreLocationId", "التحويل يحتاج مخزنين مختلفين.");
-            var destStore = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == targetStoreId, cancellationToken)
-                ?? throw new ApplicationNotFoundException("مخزن الوجهة غير موجود.");
-            if (destStore.Lifecycle != StoreLocationLifecycle.Active)
-                throw new ApplicationBlockedException("مخزن الوجهة يجب أن يكون نشطًا.", ["INV-D09"]);
-
-            var key = BuildIdentityKey(source.CatalogProductId, destStore.Id, source.UnitDefinitionId, source.ExpiryDate, source.BatchIdentityStatus, source.BatchReference);
-            destination = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken);
-            if (destination is null)
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+            try
             {
-                var nowIdentity = clock.UtcNow;
-                destination = new StockIdentity
+                // 1. Advisory xact lock on transfer idempotency key to cleanly serialize duplicate submissions
+                await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({$"transfer:{transferKey}"}, 0))", cancellationToken);
+
+                var existing = await dbContext.StockMovements.SingleOrDefaultAsync(item => item.IdempotencyKey == $"{transferKey}:out", cancellationToken);
+                if (existing is not null)
                 {
-                    Id = Guid.NewGuid(),
-                    CatalogProductId = source.CatalogProductId,
-                    StoreLocationId = destStore.Id,
-                    UnitDefinitionId = source.UnitDefinitionId,
-                    ExpiryDate = source.ExpiryDate,
-                    BatchIdentityStatus = source.BatchIdentityStatus,
-                    BatchReference = source.BatchReference,
-                    LegacyCounterId = null,
-                    StockIdentityKey = key,
-                    SourceIdentityKey = null,
-                    Provenance = "MODERN",
-                    CreatedByUserId = currentUser.UserId,
-                    UpdatedByUserId = currentUser.UserId,
-                    CreatedAtUtc = nowIdentity,
-                    UpdatedAtUtc = nowIdentity,
-                    StoreLocation = destStore
-                };
-                dbContext.StockIdentities.Add(destination);
-                try
-                {
-                    await dbContext.SaveChangesAsync(cancellationToken);
+                    var pairedExisting = existing.PairedMovementId.HasValue ? await dbContext.StockMovements.SingleOrDefaultAsync(item => item.Id == existing.PairedMovementId.Value, cancellationToken) : null;
+                    if (pairedExisting is null || existing.TransferId is null || !MatchesTransfer(existing, pairedExisting, request)) throw new ApplicationConflictException("مفتاح التحويل مستخدم بطلب مختلف أو تحويل غير مكتمل.");
+                    await transaction.CommitAsync(cancellationToken);
+                    return MapMovement(existing);
                 }
-                catch (DbUpdateException)
+                var source = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.SourceStockIdentityId, cancellationToken)
+                    ?? throw new ApplicationNotFoundException("هوية مصدر التحويل غير موجودة.");
+                if (source.Provenance != "MODERN" || source.StoreLocation.Lifecycle != StoreLocationLifecycle.Active)
+                    throw new ApplicationBlockedException("مصدر التحويل يجب أن يكون هوية حديثة في مخزن نشط.", ["INV-D09"]);
+
+                StockIdentity? destination = null;
+                if (request.DestinationStockIdentityId.HasValue && request.DestinationStockIdentityId.Value != Guid.Empty)
                 {
-                    destination = await dbContext.StockIdentities.Include(item => item.StoreLocation)
-                        .SingleOrDefaultAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken);
-                    if (destination is null) throw;
+                    destination = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.DestinationStockIdentityId.Value, cancellationToken);
                 }
+
+                if (destination is null)
+                {
+                    var targetStoreId = request.DestinationStoreLocationId
+                        ?? throw new ApplicationNotFoundException("هوية وجهة التحويل أو مخزن الوجهة غير محدد.");
+                    if (source.StoreLocationId == targetStoreId) throw Validation("destinationStoreLocationId", "التحويل يحتاج مخزنين مختلفين.");
+                    var destStore = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == targetStoreId, cancellationToken)
+                        ?? throw new ApplicationNotFoundException("مخزن الوجهة غير موجود.");
+                    if (destStore.Lifecycle != StoreLocationLifecycle.Active)
+                        throw new ApplicationBlockedException("مخزن الوجهة يجب أن يكون نشطًا.", ["INV-D09"]);
+
+                    var key = BuildIdentityKey(source.CatalogProductId, destStore.Id, source.UnitDefinitionId, source.ExpiryDate, source.BatchIdentityStatus, source.BatchReference);
+
+                    // 2. Advisory xact lock on destination key to cleanly serialize concurrent identity/balance creation for this product & destination store
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({$"dest_identity:{key}"}, 0))", cancellationToken);
+
+                    destination = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken);
+                    if (destination is null)
+                    {
+                        var nowIdentity = clock.UtcNow;
+                        destination = new StockIdentity
+                        {
+                            Id = Guid.NewGuid(),
+                            CatalogProductId = source.CatalogProductId,
+                            StoreLocationId = destStore.Id,
+                            UnitDefinitionId = source.UnitDefinitionId,
+                            ExpiryDate = source.ExpiryDate,
+                            BatchIdentityStatus = source.BatchIdentityStatus,
+                            BatchReference = source.BatchReference,
+                            LegacyCounterId = null,
+                            StockIdentityKey = key,
+                            SourceIdentityKey = null,
+                            Provenance = "MODERN",
+                            CreatedByUserId = currentUser.UserId,
+                            UpdatedByUserId = currentUser.UserId,
+                            CreatedAtUtc = nowIdentity,
+                            UpdatedAtUtc = nowIdentity,
+                            StoreLocation = destStore
+                        };
+                        dbContext.StockIdentities.Add(destination);
+                        try
+                        {
+                            await dbContext.SaveChangesAsync(cancellationToken);
+                        }
+                        catch (DbUpdateException exception) when (FindPostgresException(exception) is { } pg && IsConcurrencyOrUniqueFailure(pg))
+                        {
+                            dbContext.ChangeTracker.Clear();
+                            destination = await dbContext.StockIdentities.Include(item => item.StoreLocation)
+                                .SingleOrDefaultAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken);
+                            if (destination is null) throw;
+                            // Re-fetch source after ChangeTracker.Clear()
+                            source = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.SourceStockIdentityId, cancellationToken)
+                                ?? throw new ApplicationNotFoundException("هوية مصدر التحويل غير موجودة.");
+                        }
+                    }
+                }
+
+                if (source.StoreLocationId == destination.StoreLocationId) throw Validation("destinationStockIdentityId", "التحويل يحتاج مخزنين مختلفين.");
+                if (source.CatalogProductId != destination.CatalogProductId || source.UnitDefinitionId != destination.UnitDefinitionId || source.ExpiryDate != destination.ExpiryDate || source.BatchIdentityStatus != destination.BatchIdentityStatus || !string.Equals(source.BatchReference, destination.BatchReference, StringComparison.Ordinal)) throw Validation("destinationStockIdentityId", "التحويل يحتاج أبعاد مخزون متوافقة للصنف والتشغيلة والصلاحية والوحدة.");
+                if (destination.Provenance != "MODERN" || destination.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("وجهة التحويل يجب أن تكون هوية حديثة في مخزن نشط.", ["INV-D09"]);
+
+                var converted = await ConvertToIdentityUnitAsync(source.CatalogProductId, request.UnitDefinitionId, source.UnitDefinitionId, quantity, cancellationToken);
+                var orderedIds = new[] { source.Id, destination.Id }.OrderBy(item => item).ToArray();
+                foreach (var id in orderedIds) await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_balances WHERE stock_identity_id = {id} FOR UPDATE", cancellationToken);
+                var sourceBalance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == source.Id, cancellationToken) ?? throw new ApplicationConflictException("لا يوجد رصيد أساس معتمد للمصدر.");
+                if (sourceBalance.Status == InventoryStockStatus.NotEstablished) throw new ApplicationConflictException("رصيد المصدر غير مثبت بعد.");
+                var sourceQuantity = ReadExact(sourceBalance.ExactQuantityNumerator, sourceBalance.ExactQuantityDenominator, sourceBalance.Quantity);
+                var nextSource = sourceQuantity.Subtract(converted.Value);
+                if (nextSource.IsNegative) throw new ApplicationConflictException("الرصيد غير كافٍ للتحويل.");
+
+                var destinationBalance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == destination.Id, cancellationToken);
+                var now = clock.UtcNow;
+                if (destinationBalance is null)
+                {
+                    destinationBalance = new StockBalance
+                    {
+                        Id = Guid.NewGuid(),
+                        StockIdentityId = destination.Id,
+                        Quantity = 0m,
+                        ExactQuantityNumerator = "0",
+                        ExactQuantityDenominator = "1",
+                        Status = InventoryStockStatus.EstablishedZero,
+                        EvidenceSource = "TRANSFER_INBOUND_ESTABLISHED",
+                        AsOfUtc = now,
+                        UpdatedAtUtc = now
+                    };
+                    dbContext.StockBalances.Add(destinationBalance);
+                    try
+                    {
+                        await dbContext.SaveChangesAsync(cancellationToken);
+                    }
+                    catch (DbUpdateException exception) when (FindPostgresException(exception) is { } pg && IsConcurrencyOrUniqueFailure(pg))
+                    {
+                        dbContext.ChangeTracker.Clear();
+                        destinationBalance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == destination.Id, cancellationToken);
+                        if (destinationBalance is null) throw;
+                        source = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.SourceStockIdentityId, cancellationToken)
+                            ?? throw new ApplicationNotFoundException("هوية مصدر التحويل غير موجودة.");
+                        sourceBalance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == source.Id, cancellationToken)
+                            ?? throw new ApplicationConflictException("لا يوجد رصيد أساس معتمد للمصدر.");
+                    }
+                }
+                else if (destinationBalance.Status == InventoryStockStatus.NotEstablished)
+                {
+                    destinationBalance.Quantity = 0m;
+                    destinationBalance.ExactQuantityNumerator = "0";
+                    destinationBalance.ExactQuantityDenominator = "1";
+                    destinationBalance.Status = InventoryStockStatus.EstablishedZero;
+                    destinationBalance.EvidenceSource = "TRANSFER_INBOUND_ESTABLISHED";
+                    destinationBalance.AsOfUtc = now;
+                    destinationBalance.UpdatedAtUtc = now;
+                }
+
+                var destinationQuantity = ReadExact(destinationBalance.ExactQuantityNumerator, destinationBalance.ExactQuantityDenominator, destinationBalance.Quantity);
+                var nextDestination = destinationQuantity.Add(converted.Value);
+
+                var transferId = Guid.NewGuid();
+                var outbound = NewMovement(source, request.UnitDefinitionId, converted, StockMovementType.TransferOut, converted.Value.Multiply(ExactRational.FromDecimal(-1m)), $"{transferKey}:out", request, currentUser.UserId, now, transferId);
+                var inbound = NewMovement(destination, request.UnitDefinitionId, converted, StockMovementType.TransferIn, converted.Value, $"{transferKey}:in", request, currentUser.UserId, now, transferId);
+                outbound.PairedMovementId = inbound.Id;
+                inbound.PairedMovementId = outbound.Id;
+                dbContext.StockMovements.AddRange(outbound, inbound);
+                ApplyBalance(sourceBalance, nextSource, now);
+                ApplyBalance(destinationBalance, nextDestination, now);
+                auditService.Record(new AuditEventData("INVENTORY_TRANSFER_POSTED", "inventory", "transfer_post", "SUCCESS", ResourceType: "stock_movement", ResourceId: outbound.Id.ToString(), Reason: Clean(request.Reason), SourceReference: $"{request.SourceModule}:{request.SourceDocumentId}", After: Evidence(("outboundMovementId", outbound.Id), ("inboundMovementId", inbound.Id), ("sourceStockIdentityId", source.Id), ("destinationStockIdentityId", destination.Id), ("quantityNumerator", converted.Value.Numerator.ToString()), ("quantityDenominator", converted.Value.Denominator.ToString()))));
+                await SaveAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return MapMovement(outbound);
+            }
+            catch (Exception exception) when (attempt < 3 && FindPostgresException(exception) is { } pg && (IsConcurrencyOrUniqueFailure(pg) || pg.SqlState is PostgresErrorCodes.DeadlockDetected))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                await Task.Delay(25 * attempt, cancellationToken);
             }
         }
 
-        if (source.StoreLocationId == destination.StoreLocationId) throw Validation("destinationStockIdentityId", "التحويل يحتاج مخزنين مختلفين.");
-        if (source.CatalogProductId != destination.CatalogProductId || source.UnitDefinitionId != destination.UnitDefinitionId || source.ExpiryDate != destination.ExpiryDate || source.BatchIdentityStatus != destination.BatchIdentityStatus || !string.Equals(source.BatchReference, destination.BatchReference, StringComparison.Ordinal)) throw Validation("destinationStockIdentityId", "التحويل يحتاج أبعاد مخزون متوافقة للصنف والتشغيلة والصلاحية والوحدة.");
-        if (destination.Provenance != "MODERN" || destination.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("وجهة التحويل يجب أن تكون هوية حديثة في مخزن نشط.", ["INV-D09"]);
-
-        var converted = await ConvertToIdentityUnitAsync(source.CatalogProductId, request.UnitDefinitionId, source.UnitDefinitionId, quantity, cancellationToken);
-        var orderedIds = new[] { source.Id, destination.Id }.OrderBy(item => item).ToArray();
-        foreach (var id in orderedIds) await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_balances WHERE stock_identity_id = {id} FOR UPDATE", cancellationToken);
-        var sourceBalance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == source.Id, cancellationToken) ?? throw new ApplicationConflictException("لا يوجد رصيد أساس معتمد للمصدر.");
-        if (sourceBalance.Status == InventoryStockStatus.NotEstablished) throw new ApplicationConflictException("رصيد المصدر غير مثبت بعد.");
-        var sourceQuantity = ReadExact(sourceBalance.ExactQuantityNumerator, sourceBalance.ExactQuantityDenominator, sourceBalance.Quantity);
-        var nextSource = sourceQuantity.Subtract(converted.Value);
-        if (nextSource.IsNegative) throw new ApplicationConflictException("الرصيد غير كافٍ للتحويل.");
-
-        var destinationBalance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == destination.Id, cancellationToken);
-        var now = clock.UtcNow;
-        if (destinationBalance is null)
-        {
-            destinationBalance = new StockBalance
-            {
-                Id = Guid.NewGuid(),
-                StockIdentityId = destination.Id,
-                Quantity = 0m,
-                ExactQuantityNumerator = "0",
-                ExactQuantityDenominator = "1",
-                Status = InventoryStockStatus.EstablishedZero,
-                EvidenceSource = "TRANSFER_INBOUND_ESTABLISHED",
-                AsOfUtc = now,
-                UpdatedAtUtc = now
-            };
-            dbContext.StockBalances.Add(destinationBalance);
-        }
-        else if (destinationBalance.Status == InventoryStockStatus.NotEstablished)
-        {
-            destinationBalance.Quantity = 0m;
-            destinationBalance.ExactQuantityNumerator = "0";
-            destinationBalance.ExactQuantityDenominator = "1";
-            destinationBalance.Status = InventoryStockStatus.EstablishedZero;
-            destinationBalance.EvidenceSource = "TRANSFER_INBOUND_ESTABLISHED";
-            destinationBalance.AsOfUtc = now;
-            destinationBalance.UpdatedAtUtc = now;
-        }
-
-        var destinationQuantity = ReadExact(destinationBalance.ExactQuantityNumerator, destinationBalance.ExactQuantityDenominator, destinationBalance.Quantity);
-        var nextDestination = destinationQuantity.Add(converted.Value);
-
-        var transferId = Guid.NewGuid();
-        var outbound = NewMovement(source, request.UnitDefinitionId, converted, StockMovementType.TransferOut, converted.Value.Multiply(ExactRational.FromDecimal(-1m)), $"{transferKey}:out", request, currentUser.UserId, now, transferId);
-        var inbound = NewMovement(destination, request.UnitDefinitionId, converted, StockMovementType.TransferIn, converted.Value, $"{transferKey}:in", request, currentUser.UserId, now, transferId);
-        outbound.PairedMovementId = inbound.Id;
-        inbound.PairedMovementId = outbound.Id;
-        dbContext.StockMovements.AddRange(outbound, inbound);
-        ApplyBalance(sourceBalance, nextSource, now);
-        ApplyBalance(destinationBalance, nextDestination, now);
-        auditService.Record(new AuditEventData("INVENTORY_TRANSFER_POSTED", "inventory", "transfer_post", "SUCCESS", ResourceType: "stock_movement", ResourceId: outbound.Id.ToString(), Reason: Clean(request.Reason), SourceReference: $"{request.SourceModule}:{request.SourceDocumentId}", After: Evidence(("outboundMovementId", outbound.Id), ("inboundMovementId", inbound.Id), ("sourceStockIdentityId", source.Id), ("destinationStockIdentityId", destination.Id), ("quantityNumerator", converted.Value.Numerator.ToString()), ("quantityDenominator", converted.Value.Denominator.ToString()))));
-        await SaveAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return MapMovement(outbound);
+        throw new ApplicationConflictException("حدث تعارض متزامن أثناء التحويل. يرجى إعادة المحاولة.");
     }
 
     private async Task<StockMovementResponse> ReverseTransferAsync(Guid transferId, ReverseStockMovementRequest request, CancellationToken cancellationToken)
