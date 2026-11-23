@@ -286,45 +286,24 @@ public sealed class InventoryCoreService(
         if (request.MovementType == StockMovementType.Opening) throw Validation("movementType", "رصيد البداية يمر من مسار الاعتماد والتفعيل.");
         if (request.MovementType is StockMovementType.TransferIn or StockMovementType.TransferOut) throw Validation("movementType", "التحويل لا يمر من مسار الحركة العامة؛ استخدم مسار التحويل الذري.");
         if (request.MovementType != StockMovementType.Adjustment && quantity.IsNegative) throw Validation("quantityText", "حركة المخزون التشغيلية تستقبل كمية موجبة؛ التعديل فقط يقبل delta موقعة.");
+        if ((request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn) && (string.IsNullOrWhiteSpace(request.SourceLineId) || !request.OriginalMovementId.HasValue))
+            throw Validation("originalMovementId", "المرتجع يحتاج مرجع حركة أصلية موثقة وسطرها.");
         var requested = await dbContext.StockIdentities.AsNoTracking().Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
         if (requested.Provenance != "MODERN") throw new ApplicationBlockedException("هوية Legacy محفوظة كدليل ولا يمكنها تغيير الرصيد.", ["INV-D03", "INV-D12"]);
         if (requested.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("المخزن غير نشط.", ["INV-D09"]);
         if (request.MovementType is (StockMovementType.Sale or StockMovementType.Receipt) && requested.ExpiryDate.HasValue && requested.ExpiryDate.Value < DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date))
             throw new ApplicationBlockedException("لا يمكن ترحيل حركة على هوية منتهية الصلاحية.", ["INV-D08"]);
-        if (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn)
-        {
-            if (request.ReturnDisposition != ReturnStockDisposition.Available) throw new ApplicationBlockedException("المرتجع يحتاج مسار فحص/حجر مستقل قبل أن يؤثر في الرصيد المتاح.", ["INV-D11"]);
-            if (string.IsNullOrWhiteSpace(request.SourceLineId) || !request.OriginalMovementId.HasValue) throw Validation("originalMovementId", "المرتجع يحتاج مرجع حركة أصلية موثقة وسطرها.");
-            if (!string.Equals(request.SourceModule, request.MovementType == StockMovementType.SalesReturn ? "Sales" : "Purchases", StringComparison.OrdinalIgnoreCase))
-                throw new ApplicationBlockedException("مصدر المرتجع لا يطابق حدود المستند المسموح بها.", ["INV-D11"]);
-            if (requested.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent))
-                throw new ApplicationBlockedException("إرجاع الصنف يحتاج حالة تشغيلة مثبتة أو غائبة صراحة.", ["INV-D07", "INV-D11"]);
-        }
         var converted = await ConvertToIdentityUnitAsync(requested.CatalogProductId, request.UnitDefinitionId, requested.UnitDefinitionId, quantity, cancellationToken);
         var effect = SignedEffect(request.MovementType, converted.Value);
         StockMovement? originalReturn = null;
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         if (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn)
         {
-            originalReturn = await dbContext.StockMovements.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.OriginalMovementId!.Value, cancellationToken) ?? throw new ApplicationNotFoundException("الحركة الأصلية للمرتجع غير موجودة.");
-            var expectedOriginalType = request.MovementType == StockMovementType.SalesReturn ? StockMovementType.Sale : StockMovementType.Receipt;
-            if (originalReturn.State != StockMovementState.Posted || originalReturn.MovementType != expectedOriginalType || originalReturn.StockIdentityId != request.StockIdentityId || !string.Equals(originalReturn.SourceModule, request.SourceModule, StringComparison.OrdinalIgnoreCase) || originalReturn.ReversalOfMovementId.HasValue)
-                throw new ApplicationBlockedException("الحركة الأصلية لا تنتمي إلى مسار مرتجع معتمد.", ["INV-D11"]);
-            if (originalReturn.SourceLineId is null || !string.Equals(originalReturn.SourceLineId, request.OriginalSourceLineId ?? request.SourceLineId, StringComparison.Ordinal))
-                throw new ApplicationBlockedException("سطر المرتجع لا يطابق السطر الأصلي الموثق.", ["INV-D11"]);
-            var returned = await dbContext.StockMovements.AsNoTracking().Where(item => item.ReturnOfMovementId == originalReturn.Id && item.State == StockMovementState.Posted).ToListAsync(cancellationToken);
-            var returnedQuantity = ExactRational.Zero;
-            foreach (var returnedMovement in returned)
-            {
-                var returnedEffect = ReadExact(returnedMovement.ExactQuantityNumerator, returnedMovement.ExactQuantityDenominator, returnedMovement.Quantity);
-                returnedQuantity = returnedQuantity.Add(returnedEffect.IsNegative ? returnedEffect.Multiply(ExactRational.FromDecimal(-1m)) : returnedEffect);
-            }
-            var originalMagnitude = ReadExact(originalReturn.ExactQuantityNumerator, originalReturn.ExactQuantityDenominator, originalReturn.Quantity);
-            if (originalMagnitude.IsNegative) originalMagnitude = originalMagnitude.Multiply(ExactRational.FromDecimal(-1m));
-            var remainingAfterReturn = returnedQuantity.Add(converted.Value).Subtract(originalMagnitude);
-            if (remainingAfterReturn.IsNegative is false && !remainingAfterReturn.IsZero)
-                throw new ApplicationConflictException("تم استهلاك كمية حركة المستند الأصلي بالكامل في مرتجعات سابقة.");
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_movements WHERE id = {request.OriginalMovementId!.Value} FOR UPDATE", cancellationToken);
+            originalReturn = await dbContext.StockMovements.SingleOrDefaultAsync(item => item.Id == request.OriginalMovementId.Value, cancellationToken) ?? throw new ApplicationNotFoundException("الحركة الأصلية للمرتجع غير موجودة.");
+            ValidateReturnAttribution(request, originalReturn);
         }
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+
         var existing = await dbContext.StockMovements.SingleOrDefaultAsync(item => item.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken);
         if (existing is not null)
         {
@@ -335,6 +314,27 @@ public sealed class InventoryCoreService(
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {request.StockIdentityId} FOR UPDATE", cancellationToken);
         var identity = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
         if (identity.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("المخزن غير نشط.", ["INV-D09"]);
+        if (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn)
+        {
+            if (request.ReturnDisposition != ReturnStockDisposition.Available) throw new ApplicationBlockedException("المرتجع يحتاج مسار فحص/حجر مستقل قبل أن يؤثر في الرصيد المتاح.", ["INV-D11"]);
+            if (!string.Equals(request.SourceModule, request.MovementType == StockMovementType.SalesReturn ? "Sales" : "Purchases", StringComparison.OrdinalIgnoreCase))
+                throw new ApplicationBlockedException("مصدر المرتجع لا يطابق حدود المستند المسموح بها.", ["INV-D11"]);
+            if (identity.Provenance != "MODERN" || identity.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent))
+                throw new ApplicationBlockedException("إرجاع الصنف يحتاج هوية حديثة وحالة تشغيلة مثبتة أو غائبة صراحة.", ["INV-D07", "INV-D11"]);
+            var returned = await dbContext.StockMovements.Where(item => item.ReturnOfMovementId == originalReturn!.Id && item.State == StockMovementState.Posted).ToListAsync(cancellationToken);
+            var returnedQuantity = ExactRational.Zero;
+            var returnSign = originalReturn!.MovementType == StockMovementType.Sale ? ExactRational.FromDecimal(1m) : ExactRational.FromDecimal(-1m);
+            foreach (var returnedMovement in returned)
+            {
+                var returnedEffect = ReadExact(returnedMovement.ExactQuantityNumerator, returnedMovement.ExactQuantityDenominator, returnedMovement.Quantity);
+                returnedQuantity = returnedQuantity.Add(returnedEffect.Multiply(returnSign));
+            }
+            var originalMagnitude = ReadExact(originalReturn.ExactQuantityNumerator, originalReturn.ExactQuantityDenominator, originalReturn.Quantity);
+            if (originalMagnitude.IsNegative) originalMagnitude = originalMagnitude.Multiply(ExactRational.FromDecimal(-1m));
+            var remainingAfterReturn = returnedQuantity.Add(converted.Value).Subtract(originalMagnitude);
+            if (remainingAfterReturn.IsNegative is false && !remainingAfterReturn.IsZero)
+                throw new ApplicationConflictException("تم استهلاك كمية حركة المستند الأصلي بالكامل في مرتجعات سابقة.");
+        }
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_balances WHERE stock_identity_id = {identity.Id} FOR UPDATE", cancellationToken);
         var balance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == identity.Id, cancellationToken);
         if (balance is null) throw new ApplicationConflictException("لا يوجد رصيد أساس معتمد لهوية المخزون.");
@@ -380,6 +380,8 @@ public sealed class InventoryCoreService(
         var original = await dbContext.StockMovements.SingleOrDefaultAsync(item => item.Id == movementId, cancellationToken) ?? throw new ApplicationNotFoundException("الحركة غير موجودة.");
         if (original.State != StockMovementState.Posted) throw new ApplicationConflictException("لا يمكن عكس حركة غير مرحلة.");
         if (original.ReversalOfMovementId.HasValue || await dbContext.StockMovements.AnyAsync(item => item.ReversalOfMovementId == movementId, cancellationToken)) throw new ApplicationConflictException("تم عكس الحركة من قبل.");
+        if ((original.MovementType is StockMovementType.Sale or StockMovementType.Receipt) && await dbContext.StockMovements.AnyAsync(item => item.ReturnOfMovementId == original.Id && item.State == StockMovementState.Posted && !item.ReversalOfMovementId.HasValue, cancellationToken))
+            throw new ApplicationConflictException("لا يمكن عكس حركة أصلية لها مرتجع قائم؛ اعكس المرتجع أولًا للحفاظ على إسناد المرتجع.");
         var identity = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == original.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
         if (identity.Provenance != "MODERN" || identity.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("لا يمكن عكس حركة لهوية Legacy أو مخزن غير نشط.", ["INV-D03", "INV-D09"]);
         var reverseType = original.MovementType switch
@@ -800,8 +802,17 @@ public sealed class InventoryCoreService(
 
     private static string FormatExact(ExactRational value) => value.Numerator.ToString(CultureInfo.InvariantCulture) + "/" + value.Denominator.ToString(CultureInfo.InvariantCulture);
 
+    private static void ValidateReturnAttribution(PostStockMovementRequest request, StockMovement original)
+    {
+        var expectedOriginalType = request.MovementType == StockMovementType.SalesReturn ? StockMovementType.Sale : StockMovementType.Receipt;
+        if (original.State != StockMovementState.Posted || original.MovementType != expectedOriginalType || original.StockIdentityId != request.StockIdentityId || !string.Equals(original.SourceModule, request.SourceModule, StringComparison.OrdinalIgnoreCase) || original.ReversalOfMovementId.HasValue)
+            throw new ApplicationBlockedException("الحركة الأصلية لا تنتمي إلى مسار مرتجع معتمد.", ["INV-D11"]);
+        if (original.SourceLineId is null || !string.Equals(original.SourceLineId, request.OriginalSourceLineId ?? request.SourceLineId, StringComparison.Ordinal))
+            throw new ApplicationBlockedException("سطر المرتجع لا يطابق السطر الأصلي الموثق.", ["INV-D11"]);
+    }
+
     private static bool MatchesMovement(StockMovement existing, PostStockMovementRequest request, ConvertedQuantity converted, StockIdentity identity)
-        => existing.StockIdentityId == request.StockIdentityId && existing.UnitDefinitionId == request.UnitDefinitionId && existing.MovementType == request.MovementType && existing.SourceModule == request.SourceModule.Trim() && existing.SourceDocumentId == request.SourceDocumentId.Trim() && existing.SourceLineId == Clean(request.SourceLineId) && existing.PostingVersion == request.PostingVersion && existing.ExactQuantityNumerator == SignedEffect(request.MovementType, converted.Value).Numerator.ToString(CultureInfo.InvariantCulture) && existing.ExactQuantityDenominator == SignedEffect(request.MovementType, converted.Value).Denominator.ToString(CultureInfo.InvariantCulture) && existing.CatalogProductId == identity.CatalogProductId;
+        => existing.StockIdentityId == request.StockIdentityId && existing.UnitDefinitionId == request.UnitDefinitionId && existing.MovementType == request.MovementType && existing.SourceModule == request.SourceModule.Trim() && existing.SourceDocumentId == request.SourceDocumentId.Trim() && existing.SourceLineId == Clean(request.SourceLineId) && existing.PostingVersion == request.PostingVersion && existing.ExactQuantityNumerator == SignedEffect(request.MovementType, converted.Value).Numerator.ToString(CultureInfo.InvariantCulture) && existing.ExactQuantityDenominator == SignedEffect(request.MovementType, converted.Value).Denominator.ToString(CultureInfo.InvariantCulture) && existing.CatalogProductId == identity.CatalogProductId && existing.ReturnOfMovementId == request.OriginalMovementId && existing.ReturnDisposition == (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn ? request.ReturnDisposition : null);
 
     private sealed record ConvertedQuantity(ExactRational Value, Guid DefinitionId, int VersionNumber, string Outcome);
 

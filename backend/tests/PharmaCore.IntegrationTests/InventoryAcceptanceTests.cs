@@ -8,6 +8,7 @@ using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.DTOs;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
+using PharmaCore.Api.Modules.Inventory.Entities;
 
 namespace PharmaCore.IntegrationTests;
 
@@ -361,6 +362,71 @@ public sealed class InventoryAcceptanceTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         Assert.Equal(3, await db.StockMovements.CountAsync(item => item.StockIdentityId == identity.IdentityId));
+    }
+
+    [Fact]
+    public async Task Concurrent_returns_serialize_on_original_and_preserve_return_attribution_and_totals()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "INV-RETURN-RACE-001", "MAIN-RETURN-RACE-1", "Absent");
+        var storePage = await client.GetFromJsonAsync<JsonElement>("/api/inventory/stores?search=MAIN-RETURN-RACE-1&page=1&pageSize=25");
+        var store = Assert.Single(storePage.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{identity.StoreId}/activate", new { concurrencyToken = store.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مخزن سباق المرتجعات" })).StatusCode);
+        await ActivateOpeningAsync(client, identity.IdentityId, identity.UnitId, "2", "return-race-opening-001");
+
+        var sale = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "Sale", quantityText = "2", sourceModule = "Sales", sourceDocumentId = "SALE-RETURN-RACE-001", sourceLineId = "SALE-LINE-RETURN-RACE-001", postingVersion = 1, idempotencyKey = "sale-return-race-001", reason = "بيع لاختبار سباق المرتجعات" });
+        Assert.Equal(HttpStatusCode.OK, sale.StatusCode);
+        var saleBody = await sale.Content.ReadFromJsonAsync<JsonElement>();
+        var saleId = saleBody.GetProperty("id").GetGuid();
+
+        var returnPayloads = new[]
+        {
+            new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "SalesReturn", quantityText = "1.5", sourceModule = "Sales", sourceDocumentId = "RETURN-RACE-A", sourceLineId = "SALE-LINE-RETURN-RACE-001", originalMovementId = saleId, originalSourceLineId = "SALE-LINE-RETURN-RACE-001", returnDisposition = "Available", postingVersion = 1, idempotencyKey = "return-race-a", reason = "مرتجع متزامن أ" },
+            new { stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "SalesReturn", quantityText = "1.5", sourceModule = "Sales", sourceDocumentId = "RETURN-RACE-B", sourceLineId = "SALE-LINE-RETURN-RACE-001", originalMovementId = saleId, originalSourceLineId = "SALE-LINE-RETURN-RACE-001", returnDisposition = "Available", postingVersion = 1, idempotencyKey = "return-race-b", reason = "مرتجع متزامن ب" }
+        };
+        var returnResponses = await Task.WhenAll(returnPayloads.Select(payload => client.PostAsJsonAsync("/api/inventory/movements", payload)));
+        Assert.Contains(returnResponses, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Contains(returnResponses, response => response.StatusCode == HttpStatusCode.Conflict);
+
+        var winnerIndex = Array.FindIndex(returnResponses, response => response.StatusCode == HttpStatusCode.OK);
+        var winnerBody = await returnResponses[winnerIndex].Content.ReadFromJsonAsync<JsonElement>();
+        var winnerId = winnerBody.GetProperty("id").GetGuid();
+        var repeated = await client.PostAsJsonAsync("/api/inventory/movements", returnPayloads[winnerIndex]);
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        Assert.Equal(winnerId, (await repeated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+
+        var changedPayload = new
+        {
+            stockIdentityId = identity.IdentityId,
+            unitDefinitionId = identity.UnitId,
+            movementType = "SalesReturn",
+            quantityText = "1.4",
+            sourceModule = "Sales",
+            sourceDocumentId = returnPayloads[winnerIndex].sourceDocumentId,
+            sourceLineId = "SALE-LINE-RETURN-RACE-001",
+            originalMovementId = saleId,
+            originalSourceLineId = "SALE-LINE-RETURN-RACE-001",
+            returnDisposition = "Available",
+            postingVersion = 1,
+            idempotencyKey = returnPayloads[winnerIndex].idempotencyKey,
+            reason = returnPayloads[winnerIndex].reason
+        };
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/inventory/movements", changedPayload)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/inventory/movements/{saleId}/reverse", new { reason = "محاولة عكس أصل له مرتجع قائم", idempotencyKey = "return-race-sale-reversal" })).StatusCode);
+
+        var stock = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={identity.ProductId}&storeLocationId={identity.StoreId}&page=1&pageSize=25");
+        Assert.Equal("1.5", Assert.Single(stock.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var returns = await db.StockMovements.Where(item => item.ReturnOfMovementId == saleId && item.State == StockMovementState.Posted).ToListAsync();
+        Assert.Single(returns);
+        Assert.Equal("3", returns[0].ExactQuantityNumerator);
+        Assert.Equal("2", returns[0].ExactQuantityDenominator);
+        Assert.Equal(1.5m, returns[0].Quantity);
+        Assert.True(returns[0].Quantity.GetValueOrDefault() <= 2m);
     }
 
     [Fact]
