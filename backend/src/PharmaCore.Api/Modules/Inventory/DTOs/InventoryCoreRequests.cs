@@ -183,8 +183,9 @@ public sealed class PostInventoryTransferRequest
     [Required]
     public Guid SourceStockIdentityId { get; set; }
 
-    [Required]
-    public Guid DestinationStockIdentityId { get; set; }
+    public Guid? DestinationStockIdentityId { get; set; }
+
+    public Guid? DestinationStoreLocationId { get; set; }
 
     [Required]
     public Guid UnitDefinitionId { get; set; }

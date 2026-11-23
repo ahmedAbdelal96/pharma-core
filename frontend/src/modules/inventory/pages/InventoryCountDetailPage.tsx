@@ -38,6 +38,7 @@ import {
 } from '../hooks/use-inventory'
 import type { StockCountLine } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
+import { isValidNonNegativeQuantity } from '../utils/packaging-quantity'
 
 export function InventoryCountDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -76,8 +77,8 @@ export function InventoryCountDetailPage() {
       return
     }
 
-    if (!countedQuantityText.trim()) {
-      setAddLineError('الكمية الفعلية المعدودة مطلوبة.')
+    if (!countedQuantityText.trim() || !isValidNonNegativeQuantity(countedQuantityText)) {
+      setAddLineError('الكمية الفعلية المعدودة مطلوبة ويجب أن تكون كمية صحيحة غير سالبة.')
       return
     }
 

@@ -13,6 +13,7 @@ import {
 import { useCurrentUser } from '@/modules/identity'
 import { useInventoryStock, useInventoryStockDetail, useInventoryStores, usePostMovement } from '../hooks/use-inventory'
 import { parseInventoryError } from '../utils/inventory-error'
+import { isValidPositiveQuantity } from '../utils/packaging-quantity'
 
 export function InventoryAdjustmentsPage() {
   const navigate = useNavigate()
@@ -120,7 +121,7 @@ export function InventoryAdjustmentsPage() {
       return
     }
 
-    if (!amount.trim() || isNaN(Number(amount)) || Number(amount) <= 0) {
+    if (!isValidPositiveQuantity(amount)) {
       setError('يرجى إدخال كمية صحيحة أكبر من الصفر.')
       return
     }

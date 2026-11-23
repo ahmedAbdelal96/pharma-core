@@ -12,13 +12,13 @@ import {
 } from '@/common/components'
 import { useCurrentUser } from '@/modules/identity'
 import {
-  useCreateStockIdentity,
   useInventoryStock,
   useInventoryStockDetail,
   useInventoryStores,
   usePostTransfer,
 } from '../hooks/use-inventory'
 import { parseInventoryError } from '../utils/inventory-error'
+import { isValidPositiveQuantity } from '../utils/packaging-quantity'
 
 export function InventoryTransfersPage() {
   const navigate = useNavigate()
@@ -121,7 +121,6 @@ export function InventoryTransfersPage() {
   }, [positions, targetStoreId, sourcePosition])
 
   const transferMutation = usePostTransfer()
-  const createIdentityMutation = useCreateStockIdentity()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -144,7 +143,7 @@ export function InventoryTransfersPage() {
       return
     }
 
-    if (!quantity.trim() || isNaN(Number(quantity)) || Number(quantity) <= 0) {
+    if (!isValidPositiveQuantity(quantity)) {
       setError('يرجى إدخال كمية تحويل صحيحة أكبر من الصفر.')
       return
     }
@@ -152,24 +151,10 @@ export function InventoryTransfersPage() {
     const docId = `TRF-${Date.now().toString().slice(-6)}`
 
     try {
-      let destIdentityId = matchingDestinationPos?.id
-      if (!destIdentityId) {
-        // Automatically create position in destination store seamlessly
-        const createdPos = await createIdentityMutation.mutateAsync({
-          catalogProductId: selectedProductId,
-          storeLocationId: targetStoreId,
-          unitDefinitionId: sourcePosition.unitDefinitionId,
-          provenance: 'MODERN',
-          expiryDate: sourcePosition.expiryDate ?? null,
-          batchIdentityStatus: sourcePosition.batchIdentityStatus,
-          batchReference: sourcePosition.batchReference ?? null,
-        })
-        destIdentityId = createdPos.id
-      }
-
       await transferMutation.mutateAsync({
         sourceStockIdentityId: sourcePosition.id,
-        destinationStockIdentityId: destIdentityId,
+        destinationStockIdentityId: matchingDestinationPos?.id,
+        destinationStoreLocationId: targetStoreId,
         unitDefinitionId: unitToUse,
         quantityText: quantity.trim(),
         sourceModule: 'inventory',

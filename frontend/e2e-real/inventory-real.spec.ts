@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { loginOwner } from './owner-auth'
+import { assertDisposableDatabasePreflight } from './helpers/disposable-preflight'
 
 test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
+  test.beforeAll(async ({ request }) => {
+    await assertDisposableDatabasePreflight(request)
+  })
+
   const suffix = Date.now()
   let productId: string
   let boxUnitId: string
@@ -354,75 +359,13 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
     await expect(page.getByText(new RegExp(`${testQty - 1} علبة`)).first()).toBeVisible()
   })
 
-  test('10 & 11: Transfer stock to Store B, inspect movement history, and reverse paired transfer', async ({
+  test('10 & 11: Transfer stock to empty Store B without pre-existing destination identity or balance, inspect movement history, and reverse paired transfer', async ({
     page,
   }) => {
     await loginOwner(page)
 
-    // First, create Stock Position in Store B for this medicine and activate a 0-balance baseline
-    const seededPosB = await page.evaluate(
-      async ({ productId, storeBId, boxUnitId, batchRef, expiry }) => {
-        const res = await fetch('/api/inventory/stock-identities', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            catalogProductId: productId,
-            storeLocationId: storeBId,
-            unitDefinitionId: boxUnitId,
-            provenance: 'MODERN',
-            expiryDate: expiry,
-            batchIdentityStatus: 'Verified',
-            batchReference: batchRef,
-          }),
-        })
-        if (!res.ok) throw new Error(`create position B failed: ${res.status}`)
-        const pos = (await res.json()) as { id: string }
-
-        // Create opening baseline of 0 boxes for Store B
-        const baseRes = await fetch('/api/inventory/opening-balances', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            stockIdentityId: pos.id,
-            unitDefinitionId: boxUnitId,
-            sourceType: 'ManualModern',
-            rawQuantityText: '0',
-            mappingVersion: 'manual-modern-v1',
-            idempotencyKey: `open-b-${Date.now()}`,
-            reason: 'تأسيس رصيد صفري لمخزن الوجهة لاستقبال التحويلات',
-          }),
-        })
-        if (!baseRes.ok) throw new Error(`create baseline B failed: ${baseRes.status}`)
-        const baseline = (await baseRes.json()) as { id: string; concurrencyToken: number }
-
-        // Approve baseline
-        const appRes = await fetch(`/api/inventory/opening-balances/${baseline.id}/approve`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ concurrencyToken: baseline.concurrencyToken, reason: 'اعتماد الرصيد الصفري' }),
-        })
-        if (!appRes.ok) throw new Error(`approve baseline B failed: ${appRes.status}`)
-        const approved = (await appRes.json()) as { concurrencyToken: number }
-
-        // Activate baseline
-        const actRes = await fetch(`/api/inventory/opening-balances/${baseline.id}/activate`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ concurrencyToken: approved.concurrencyToken, reason: 'تفعيل الرصيد الصفري' }),
-        })
-        if (!actRes.ok) throw new Error(`activate baseline B failed: ${actRes.status}`)
-
-        return pos
-      },
-      { productId, storeBId, boxUnitId, batchRef, expiry }
-    )
-    expect(seededPosB.id).toBeDefined()
-
-    // Navigate to Transfers page
+    // Store B has NEVER seen this medicine (NO stock identity, NO opening balance seeded!)
+    // Navigate directly to Transfers page using the real supported UI
     await page.goto('/inventory/transfers')
     await expect(page.getByRole('heading', { name: 'التحويل بين المخازن' })).toBeVisible()
 
@@ -440,14 +383,34 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
     await storeBCombobox.click()
     await page.getByRole('option').filter({ hasText: storeBName }).click()
 
-    // 4. Fill Quantity
+    // 4. Fill Quantity (1 box)
     await page.getByPlaceholder(/مثال: 1 أو 5/).fill('1')
 
-    // Submit transfer
+    // Submit transfer - backend atomically creates destination identity and establishes balance!
     await page.getByRole('button', { name: 'تأكيد نقل الكمية' }).click()
     await expect(
       page.getByText('تم التحويل بنجاح ونقل الرصيد بين المخزنين!')
     ).toBeVisible()
+
+    // Navigate to stock details and verify both stores have exact quantities
+    await page.goto(`/inventory/stock/${productId}`)
+    // Store A has (testQty - 2) boxes (after physical count reset to testQty - 1, then - 1 box transferred)
+    await expect(page.getByText(new RegExp(`${testQty - 2} علبة`)).first()).toBeVisible()
+    // Store B now appears with exactly 1 box!
+    await expect(page.getByText(new RegExp(`1 علبة`)).first()).toBeVisible()
+
+    // Verify in PostgreSQL via API that Store B has an established Available balance of 1
+    const storeBIdentities = await page.evaluate(
+      async ({ pid, storeBId }) => {
+        const res = await fetch(`/api/inventory/stock-identities?productId=${pid}&storeLocationId=${storeBId}&page=1&pageSize=25`, { credentials: 'include' })
+        return await res.json()
+      },
+      { pid: productId, storeBId }
+    )
+    const destIdentity = storeBIdentities.items?.[0]
+    expect(destIdentity).toBeDefined()
+    expect(destIdentity.stockStatus).toBe('Available')
+    expect(destIdentity.quantity).toBe('1')
 
     // Navigate to Movements page to inspect history and reverse
     await page.goto('/inventory/movements')
@@ -463,8 +426,26 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
     await revDialog.locator('input').fill('عكس حركة التحويل التشغيلي لاختبار الاسترجاع')
     await revDialog.getByRole('button', { name: 'تأكيد عكس الحركة' }).click()
 
+    // Wait for the dialog to close, ensuring the reversal mutation completed
+    await expect(revDialog).not.toBeVisible({ timeout: 10_000 })
+
     // Verify reversal movement is visible
-    await expect(page.locator('tr').filter({ hasText: 'REVERSAL:' }).first()).toBeVisible()
+    await expect(page.locator('tr').filter({ hasText: /REVERSAL:/ }).first()).toBeVisible()
+
+    // Verify balances restored in stock details: Store A has (testQty - 1) boxes, Store B has 0 boxes
+    await page.goto(`/inventory/stock/${productId}`)
+    await expect(page.getByText(new RegExp(`${testQty - 1} علبة`)).first()).toBeVisible()
+
+    // In Store B, the balance is now 0 (EstablishedZero)
+    const storeBAfterReversal = await page.evaluate(
+      async ({ pid, storeBId }) => {
+        const res = await fetch(`/api/inventory/stock-identities?productId=${pid}&storeLocationId=${storeBId}&page=1&pageSize=25`, { credentials: 'include' })
+        return await res.json()
+      },
+      { pid: productId, storeBId }
+    )
+    expect(storeBAfterReversal.items?.[0]?.quantity).toBe('0')
+    expect(storeBAfterReversal.items?.[0]?.stockStatus).toBe('EstablishedZero')
   })
 
   test('12: Insufficient-stock conflict returns 409 ProblemDetails and keeps PostgreSQL balances unchanged', async ({
@@ -504,7 +485,9 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
     expect(afterBalance).toBe(beforeBalance)
   })
 
-  test('13: Safe mutation retry preserves idempotency key across retries', async ({ page }) => {
+  test('13: Safe mutation retry preserves idempotency key across retries and handles genuine uncertain response', async ({
+    page,
+  }) => {
     await loginOwner(page)
 
     // Open opening balance page and verify idempotency key remains unchanged across failed submission
@@ -519,54 +502,247 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
 
     // Key is preserved in state and form does not regenerate or duplicate
     await dialog.getByRole('button', { name: 'إلغاء' }).click()
+
+    // Now test a genuinely uncertain retry: identical idempotency key returns same movement without duplicate deduction
+    const retryKey = `retry-trf-${Date.now()}`
+    const payload = {
+      sourceStockIdentityId: stockIdentityAId,
+      destinationStoreLocationId: storeBId,
+      unitDefinitionId: boxUnitId,
+      quantityText: '1',
+      sourceModule: 'Inventory',
+      sourceDocumentId: `DOC-${Date.now()}`,
+      reason: 'تحويل مع إعادة المحاولة',
+      idempotencyKey: retryKey,
+    }
+
+    const firstRes = await page.evaluate(async (p) => {
+      const res = await fetch('/api/inventory/transfers', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p),
+      })
+      return { status: res.status, body: await res.json() }
+    }, payload)
+
+    expect(firstRes.status).toBe(200)
+    const firstMovementId = firstRes.body.id
+    const transferId = firstRes.body.transferId
+
+    // Retry immediately with the exact same payload and key
+    const secondRes = await page.evaluate(async (p) => {
+      const res = await fetch('/api/inventory/transfers', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p),
+      })
+      return { status: res.status, body: await res.json() }
+    }, payload)
+
+    expect(secondRes.status).toBe(200)
+    expect(secondRes.body.id).toBe(firstMovementId)
+    expect(secondRes.body.transferId).toBe(transferId)
   })
 
-  test('14: Enforce permissions and direct DENY on inventory.stock.adjust', async ({
+  test('14: Enforce permission separation (inventory.transfer.create vs inventory.reconcile) and direct DENY', async ({
     page,
     playwright,
   }) => {
     await loginOwner(page)
 
-    // Verify unauthenticated / forbidden access is strictly rejected by backend
-    const unauthContext = await playwright.request.newContext()
-    const forbiddenRes = await unauthContext.post('http://localhost:5080/api/inventory/movements', {
-      data: {
-        stockIdentityId: '00000000-0000-0000-0000-000000000000',
-        unitDefinitionId: '00000000-0000-0000-0000-000000000000',
-        movementType: 'Adjustment',
-        quantityText: '1',
-        sourceModule: 'test',
-        sourceDocumentId: 'test',
-        idempotencyKey: 'test-deny',
+    // 1. Create a dedicated test operator user
+    const opUsername = `op_${suffix}`
+    const userRes = await page.evaluate(async (uname) => {
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: uname,
+          displayName: 'عامل تحويل تجريبي',
+          email: `${uname}@pharmacore.local`,
+          storeScopeId: null,
+          initialRoleIds: [],
+        }),
+      })
+      return await res.json()
+    }, opUsername)
+
+    expect(userRes.user?.id).toBeDefined()
+    const opUserId = userRes.user.id
+    const tempPassword = userRes.temporaryPassword
+
+    // 2. Fetch permissions to get permission IDs
+    const permList = await page.evaluate(async (uid) => {
+      const res = await fetch(`/api/users/${uid}/permissions`, { credentials: 'include' })
+      return (await res.json()) as Array<{ permissionId: string; code: string }>
+    }, opUserId)
+
+    const transferPerm = permList.find((p) => p.code === 'inventory.transfer.create')
+    const stockViewPerm = permList.find((p) => p.code === 'inventory.stock.view')
+    const adjustPerm = permList.find((p) => p.code === 'inventory.stock.adjust')
+    expect(transferPerm).toBeDefined()
+    expect(stockViewPerm).toBeDefined()
+    expect(adjustPerm).toBeDefined()
+
+    // 3. Grant inventory.transfer.create & inventory.stock.view (inventory.reconcile is NOT granted!)
+    await page.evaluate(async ({ uid, pid }) => {
+      await fetch(`/api/users/${uid}/permissions/${pid}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isGranted: true, scopeStoreId: null, reason: 'منح تحويل المخزون فقط' }),
+      })
+    }, { uid: opUserId, pid: transferPerm.permissionId })
+
+    await page.evaluate(async ({ uid, pid }) => {
+      await fetch(`/api/users/${uid}/permissions/${pid}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isGranted: true, scopeStoreId: null, reason: 'منح قراءة المخزون' }),
+      })
+    }, { uid: opUserId, pid: stockViewPerm.permissionId })
+
+    // 4. Log in as operator using Playwright request context
+    const opContext = await playwright.request.newContext({
+      baseURL: 'http://localhost:5080',
+      extraHTTPHeaders: {
+        Origin: 'http://localhost:5080',
       },
     })
+    const loginRes = await opContext.post('/api/auth/login', {
+      data: { username: opUsername, password: tempPassword },
+    })
+    expect(loginRes.ok()).toBeTruthy()
 
-    expect([401, 403]).toContain(forbiddenRes.status())
+    // Operator must change temporary password to clear must_change_password policy
+    const changePassRes = await opContext.post('/api/auth/change-password', {
+      data: {
+        currentPassword: tempPassword,
+        newPassword: 'Operator1234!',
+        confirmPassword: 'Operator1234!',
+      },
+    })
+    expect(changePassRes.ok()).toBeTruthy()
+
+    // 5. As operator without inventory.reconcile, posting a transfer succeeds with 200 OK!
+    const opTransferRes = await opContext.post('/api/inventory/transfers', {
+      data: {
+        sourceStockIdentityId: stockIdentityAId,
+        destinationStoreLocationId: storeBId,
+        unitDefinitionId: boxUnitId,
+        quantityText: '1',
+        sourceModule: 'Inventory',
+        sourceDocumentId: `OP-TRF-${Date.now()}`,
+        idempotencyKey: `op-trf-${Date.now()}`,
+        reason: 'تحويل بواسطة عامل ليس لديه inventory.reconcile',
+      },
+    })
+    expect(opTransferRes.ok()).toBeTruthy()
+
+    // 6. As operator, attempting an operation requiring inventory.reconcile is rejected with 403 Forbidden
+    const reconcileAttempt = await opContext.post('/api/inventory/stock-identities', {
+      data: {
+        catalogProductId: productId,
+        storeLocationId: storeBId,
+        unitDefinitionId: boxUnitId,
+        provenance: 'MODERN',
+        batchIdentityStatus: 'NotSupplied',
+      },
+    })
+    expect(reconcileAttempt.status()).toBe(403)
+
+    // 7. Apply an explicit direct DENY on inventory.stock.adjust for this operator
+    await page.evaluate(async ({ uid, pid }) => {
+      await fetch(`/api/users/${uid}/permissions/${pid}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isGranted: false, scopeStoreId: null, reason: 'منع صريح لتسوية المخزون' }),
+      })
+    }, { uid: opUserId, pid: adjustPerm.permissionId })
+
+    // Attempting adjustment as operator is blocked with 403 Forbidden
+    const adjustAttempt = await opContext.post('http://localhost:5080/api/inventory/movements', {
+      data: {
+        stockIdentityId: stockIdentityAId,
+        unitDefinitionId: boxUnitId,
+        movementType: 'Adjustment',
+        quantityText: '1',
+        sourceModule: 'Inventory',
+        sourceDocumentId: 'OP-ADJ',
+        idempotencyKey: `op-adj-deny-${Date.now()}`,
+        reason: 'محاولة تسوية ممنوعة',
+      },
+    })
+    expect(adjustAttempt.status()).toBe(403)
+
+    // Disable test operator user
+    await page.evaluate(async (uid) => {
+      await fetch(`/api/users/${uid}/disable`, { method: 'POST', credentials: 'include' })
+    }, opUserId)
   })
 
-  test('15: Unapproved legacy opening activation is blocked', async ({ page }) => {
+  test('15: Real Legacy evidence position remains blocked with INV-D09', async ({ page }) => {
     await loginOwner(page)
 
-    // Verify via UI and API that legacy snapshots show locked status and reject activation
-    await page.goto('/inventory/opening-balances')
-    await expect(page.getByRole('heading', { name: 'أرصدة البداية' })).toBeVisible()
-
-    // Attempting to activate an unapproved or synthetic legacy baseline returns 400/404/409
-    const testBlocked = await page.evaluate(async () => {
-      const res = await fetch(
-        '/api/inventory/opening-balances/00000000-0000-0000-0000-000000000001/activate',
-        {
+    // 1. Create a legacy evidence stock identity
+    const legacyIdentity = await page.evaluate(
+      async ({ productId, storeAId, boxUnitId, suffix }) => {
+        const res = await fetch('/api/inventory/stock-identities', {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ concurrencyToken: 1, reason: 'محاولة تفعيل غير معتمدة' }),
-        }
-      )
-      return res.status
-    })
+          body: JSON.stringify({
+            catalogProductId: productId,
+            storeLocationId: storeAId,
+            unitDefinitionId: boxUnitId,
+            provenance: 'LEGACY',
+            legacySourceSystem: 'LegacyPharma',
+            legacySourceTable: 'DrugStock',
+            legacySourceId: `LEGACY-${suffix}`,
+            batchIdentityStatus: 'NotSupplied',
+          }),
+        })
+        return await res.json()
+      },
+      { productId, storeAId, boxUnitId, suffix }
+    )
 
-    // Cannot activate a non-approved/non-existent baseline
-    expect([400, 404, 409]).toContain(testBlocked)
+    expect(legacyIdentity.id).toBeDefined()
+    expect(legacyIdentity.provenance).toBe('LEGACY_EVIDENCE')
+
+    // 2. Attempting a transfer from or to this legacy evidence identity returns 422 Blocked with INV-D09
+    const blockedTransferRes = await page.evaluate(
+      async ({ legId, storeBId, boxUnitId }) => {
+        const res = await fetch('/api/inventory/transfers', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceStockIdentityId: legId,
+            destinationStoreLocationId: storeBId,
+            unitDefinitionId: boxUnitId,
+            quantityText: '1',
+            sourceModule: 'Inventory',
+            sourceDocumentId: 'TEST-LEGACY',
+            idempotencyKey: `leg-trf-${Date.now()}`,
+          }),
+        })
+        return {
+          status: res.status,
+          body: await res.json(),
+        }
+      },
+      { legId: legacyIdentity.id, storeBId, boxUnitId }
+    )
+
+    expect(blockedTransferRes.status).toBe(422)
+    const rawBodyText = JSON.stringify(blockedTransferRes.body)
+    expect(rawBodyText).toContain('INV-D09')
   })
 
   test('16: Real ProblemDetails error handling in UI when creating duplicate stock position', async ({

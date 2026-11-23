@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { parseExactQuantity, decomposePackaging, formatPharmacyQuantity } from './packaging-quantity'
+import {
+  parseExactQuantity,
+  decomposePackaging,
+  formatPharmacyQuantity,
+  isValidPositiveQuantity,
+  isValidNonNegativeQuantity,
+} from './packaging-quantity'
 import type { PackagingSnapshot } from '@/modules/products-catalog'
 
 describe('packaging-quantity exact arithmetic', () => {
@@ -95,5 +101,26 @@ describe('packaging-quantity exact arithmetic', () => {
   it('formatPharmacyQuantity returns null for null or undefined quantity', () => {
     expect(formatPharmacyQuantity({ quantity: null })).toBeNull()
     expect(formatPharmacyQuantity({ quantity: undefined })).toBeNull()
+  })
+
+  it('validates exact positive quantities without JavaScript floating-point conversions', () => {
+    expect(isValidPositiveQuantity('1')).toBe(true)
+    expect(isValidPositiveQuantity('0.5')).toBe(true)
+    expect(isValidPositiveQuantity('2/3')).toBe(true)
+    expect(isValidPositiveQuantity('0.000000000000000001')).toBe(true) // 18 decimal places
+    expect(isValidPositiveQuantity('0')).toBe(false)
+    expect(isValidPositiveQuantity('-1')).toBe(false)
+    expect(isValidPositiveQuantity('-2/3')).toBe(false)
+    expect(isValidPositiveQuantity('abc')).toBe(false)
+    expect(isValidPositiveQuantity('')).toBe(false)
+    expect(isValidPositiveQuantity(null)).toBe(false)
+    expect(isValidPositiveQuantity('0.0000000000000000001')).toBe(false) // 19 decimals (> 18)
+  })
+
+  it('validates exact non-negative quantities', () => {
+    expect(isValidNonNegativeQuantity('0')).toBe(true)
+    expect(isValidNonNegativeQuantity('0.0')).toBe(true)
+    expect(isValidNonNegativeQuantity('1')).toBe(true)
+    expect(isValidNonNegativeQuantity('-0.1')).toBe(false)
   })
 })

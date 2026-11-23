@@ -32,6 +32,7 @@ import {
 } from '../hooks/use-inventory'
 import type { OpeningBaseline, OpeningBaselineStatus, ReconciliationStatus } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
+import { isValidPositiveQuantity } from '../utils/packaging-quantity'
 
 const statusOptions = [
   { value: '', label: 'كل الحالات' },
@@ -126,8 +127,8 @@ export function InventoryOpeningBalancesPage() {
       return
     }
 
-    if (!rawQuantityText.trim()) {
-      setCreateError('الكمية الأولية مطلوبة.')
+    if (!rawQuantityText.trim() || !isValidPositiveQuantity(rawQuantityText)) {
+      setCreateError('الكمية الافتتاحية مطلوبة ويجب أن تكون كمية صحيحة أكبر من الصفر.')
       return
     }
 

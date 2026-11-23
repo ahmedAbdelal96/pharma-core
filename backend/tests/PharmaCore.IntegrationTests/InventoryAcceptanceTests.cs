@@ -329,6 +329,101 @@ public sealed class InventoryAcceptanceTests
     }
 
     [Fact]
+    public async Task Transfer_to_empty_destination_store_atomically_creates_identity_and_establishes_balance()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تحويل لمخزن جديد" });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitId = await CreateUnitAsync(client, "علبة تحويل جديدة");
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+
+        var sourceStoreResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = "EMPTY-SRC", nameAr = "مخزن المصدر الممتلئ" });
+        var sourceStore = await sourceStoreResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var sourceStoreId = sourceStore.GetProperty("id").GetGuid();
+
+        var destinationStoreResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = "EMPTY-DST", nameAr = "مخزن الوجهة الفارغ" });
+        var destinationStore = await destinationStoreResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var destinationStoreId = destinationStore.GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{sourceStoreId}/activate", new { concurrencyToken = sourceStore.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مصدر" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{destinationStoreId}/activate", new { concurrencyToken = destinationStore.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل وجهة" })).StatusCode);
+
+        // Source has modern identity with opening balance of 10
+        var sourceIdentityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = sourceStoreId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" });
+        var sourceIdentity = await sourceIdentityResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var sourceIdentityId = sourceIdentity.GetProperty("id").GetGuid();
+        await ActivateOpeningAsync(client, sourceIdentityId, unitId, "10", "opening-source-10");
+
+        // Destination store has ZERO stock identities and ZERO stock balances for this product
+        var destIdentitiesBefore = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={destinationStoreId}&page=1&pageSize=25");
+        Assert.Empty(destIdentitiesBefore.GetProperty("items").EnumerateArray());
+
+        // Perform transfer to empty destination store using destinationStoreLocationId
+        var transferPayload = new
+        {
+            sourceStockIdentityId = sourceIdentityId,
+            destinationStoreLocationId = destinationStoreId,
+            unitDefinitionId = unitId,
+            quantityText = "4",
+            sourceModule = "Inventory",
+            sourceDocumentId = "TRANSFER-EMPTY-001",
+            reason = "تحويل إلى مخزن جديد بدون هوية أو رصيد سابق",
+            idempotencyKey = "transfer-to-empty-store-001"
+        };
+        var transferRes = await client.PostAsJsonAsync("/api/inventory/transfers", transferPayload);
+        Assert.Equal(HttpStatusCode.OK, transferRes.StatusCode);
+        var transferBody = await transferRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("-4", transferBody.GetProperty("quantity").GetString());
+        var transferId = transferBody.GetProperty("transferId").GetGuid();
+        Assert.NotEqual(Guid.Empty, transferId);
+
+        // Destination store now has an atomically created stock identity with balance of 4
+        var destIdentitiesAfter = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={destinationStoreId}&page=1&pageSize=25");
+        var destIdentityItem = Assert.Single(destIdentitiesAfter.GetProperty("items").EnumerateArray());
+        Assert.Equal("4", destIdentityItem.GetProperty("quantity").GetString());
+        Assert.Equal("Available", destIdentityItem.GetProperty("stockStatus").GetString());
+        var destIdentityId = destIdentityItem.GetProperty("id").GetGuid();
+
+        // Source store balance is now 10 - 4 = 6
+        var sourceIdentitiesAfter = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={sourceStoreId}&page=1&pageSize=25");
+        var sourceIdentityItem = Assert.Single(sourceIdentitiesAfter.GetProperty("items").EnumerateArray());
+        Assert.Equal("6", sourceIdentityItem.GetProperty("quantity").GetString());
+
+        // Idempotent retry returns exact same movement and does not duplicate
+        var retryRes = await client.PostAsJsonAsync("/api/inventory/transfers", transferPayload);
+        Assert.Equal(HttpStatusCode.OK, retryRes.StatusCode);
+        var retryBody = await retryRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(transferBody.GetProperty("id").GetGuid(), retryBody.GetProperty("id").GetGuid());
+
+        // Reverse transfer cleanly restores source to 10 and sets destination to 0 (EstablishedZero)
+        var reversalRes = await client.PostAsJsonAsync($"/api/inventory/movements/{transferBody.GetProperty("id").GetGuid()}/reverse", new
+        {
+            reason = "عكس تحويل المخزن الجديد",
+            idempotencyKey = "transfer-empty-reversal-001"
+        });
+        Assert.Equal(HttpStatusCode.OK, reversalRes.StatusCode);
+
+        var sourceFinal = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={sourceStoreId}&page=1&pageSize=25");
+        Assert.Equal("10", Assert.Single(sourceFinal.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
+
+        var destFinal = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={destinationStoreId}&page=1&pageSize=25");
+        var destFinalItem = Assert.Single(destFinal.GetProperty("items").EnumerateArray());
+        Assert.Equal("0", destFinalItem.GetProperty("quantity").GetString());
+        Assert.Equal("EstablishedZero", destFinalItem.GetProperty("stockStatus").GetString());
+
+        // Direct DB verification
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(4, await db.StockMovements.CountAsync(item => item.TransferId == transferId));
+        var destBal = await db.StockBalances.SingleAsync(item => item.StockIdentityId == destIdentityId);
+        Assert.Equal("0", destBal.ExactQuantityNumerator);
+        Assert.Equal("1", destBal.ExactQuantityDenominator);
+    }
+
+    [Fact]
     public async Task Returns_require_original_posted_attribution_and_cannot_over_restock_or_bypass_quarantine()
     {
         await using var factory = await CreateFactoryWithOwnerAsync();

@@ -69,6 +69,48 @@ export function parseExactQuantity(text: string | null | undefined): ExactFracti
   }
 }
 
+/**
+ * Validates that quantity text is a valid exact decimal or rational string,
+ * strictly positive (> 0), not exceeding maximum decimal scale (18 places).
+ * Does not use floating-point Number parsing.
+ */
+export function isValidPositiveQuantity(text: string | null | undefined): boolean {
+  if (!text) return false
+  const trimmed = text.trim()
+  if (!trimmed) return false
+
+  const dotIndex = trimmed.indexOf('.')
+  if (dotIndex !== -1) {
+    const decimals = trimmed.slice(dotIndex + 1)
+    if (decimals.length > 18) return false
+  }
+
+  const fraction = parseExactQuantity(trimmed)
+  if (!fraction) return false
+  return fraction.numerator > 0n && fraction.denominator > 0n
+}
+
+/**
+ * Validates that quantity text is a valid exact decimal or rational string,
+ * non-negative (>= 0), not exceeding maximum decimal scale (18 places).
+ * Does not use floating-point Number parsing.
+ */
+export function isValidNonNegativeQuantity(text: string | null | undefined): boolean {
+  if (!text) return false
+  const trimmed = text.trim()
+  if (!trimmed) return false
+
+  const dotIndex = trimmed.indexOf('.')
+  if (dotIndex !== -1) {
+    const decimals = trimmed.slice(dotIndex + 1)
+    if (decimals.length > 18) return false
+  }
+
+  const fraction = parseExactQuantity(trimmed)
+  if (!fraction) return false
+  return fraction.numerator >= 0n && fraction.denominator > 0n
+}
+
 export function decomposePackaging(
   quantityText: string | null | undefined,
   packaging: PackagingSnapshot | null | undefined

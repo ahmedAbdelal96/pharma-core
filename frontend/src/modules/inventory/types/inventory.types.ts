@@ -242,7 +242,8 @@ export interface ReverseStockMovementRequest {
 
 export interface PostInventoryTransferRequest {
   sourceStockIdentityId: string
-  destinationStockIdentityId: string
+  destinationStockIdentityId?: string
+  destinationStoreLocationId?: string
   unitDefinitionId: string
   quantityText: string
   sourceModule: string
