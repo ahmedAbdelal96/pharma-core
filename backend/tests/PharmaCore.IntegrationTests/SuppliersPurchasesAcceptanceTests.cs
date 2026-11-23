@@ -83,6 +83,14 @@ public sealed class SuppliersPurchasesAcceptanceTests
         Assert.Equal(HttpStatusCode.Conflict, changedReturn.StatusCode);
         var overReturn = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/returns", new { idempotencyKey = "return-002", reason = "مرتجع زائد", lines = new[] { new { originalPurchaseLineId = purchaseLineId, originalReceiptLineId = receiptLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "2" } } });
         Assert.Equal(HttpStatusCode.Conflict, overReturn.StatusCode);
+
+        using var concurrentClient = CreateClient(factory);
+        Assert.Equal(HttpStatusCode.OK, (await concurrentClient.PostAsJsonAsync("/api/auth/login", new LoginRequest("owner", "Owner1234!New"))).StatusCode);
+        var concurrentPayload1 = new { idempotencyKey = "return-concurrent-001", reason = "مرتجع متزامن 1", lines = new[] { new { originalPurchaseLineId = purchaseLineId, originalReceiptLineId = receiptLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } };
+        var concurrentPayload2 = new { idempotencyKey = "return-concurrent-002", reason = "مرتجع متزامن 2", lines = new[] { new { originalPurchaseLineId = purchaseLineId, originalReceiptLineId = receiptLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } };
+        var concurrentResults = await Task.WhenAll(client.PostAsJsonAsync($"/api/purchases/{purchaseId}/returns", concurrentPayload1), concurrentClient.PostAsJsonAsync($"/api/purchases/{purchaseId}/returns", concurrentPayload2));
+        Assert.Equal(1, concurrentResults.Count(response => response.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(1, concurrentResults.Count(response => response.StatusCode == HttpStatusCode.Conflict));
     }
 
     private static async Task<PharmaCoreWebApplicationFactory> CreateFactoryAsync()
