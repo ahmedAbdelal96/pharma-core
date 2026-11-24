@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.CashFinancial.Entities;
+using PharmaCore.Api.Modules.Customers.Entities;
 using PharmaCore.Api.Modules.Identity.Authentication;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
@@ -18,6 +19,109 @@ namespace PharmaCore.IntegrationTests;
 [Collection("SalesPosAcceptance")]
 public sealed class SalesPosAcceptanceTests
 {
+    [Fact]
+    public async Task Explicit_stock_identity_must_match_sale_product_and_store_without_partial_effects()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var productMismatch = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.DifferentProductStockId, quantityText = "1" } },
+            idempotencyKey = "cross-product-stock"
+        });
+        using var storeMismatch = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.OtherStoreStockId, quantityText = "1" } },
+            idempotencyKey = "cross-store-stock"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, productMismatch.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, storeMismatch.StatusCode);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(0, await db.SaleDocuments.CountAsync());
+        Assert.Equal(0, await db.StockMovements.CountAsync(x => x.MovementType == StockMovementType.Sale));
+        Assert.Equal(0, await db.AccountMovements.CountAsync(x => x.MovementType == FinancialMovementType.SaleTender));
+    }
+
+    [Fact]
+    public async Task Unknown_expired_and_unestablished_stock_identities_are_blocked()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var unknown = await AddIdentityAsync(fixture, BatchIdentityStatus.Unknown, null, true, "unknown");
+        var expired = await AddIdentityAsync(fixture, BatchIdentityStatus.Verified, DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-1)), true, "expired");
+        var unestablished = await AddIdentityAsync(fixture, BatchIdentityStatus.Absent, null, false, "unestablished");
+        foreach (var (identity, key) in new[] { (unknown, "unknown-batch"), (expired, "expired-batch"), (unestablished, "unestablished-balance") })
+        {
+            using var response = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+            {
+                storeLocationId = fixture.StoreId,
+                lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = identity, quantityText = "1" } },
+                idempotencyKey = key
+            });
+            Assert.True(response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity);
+        }
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(0, await db.SaleDocuments.CountAsync());
+        Assert.Equal(0, await db.AccountMovements.CountAsync());
+    }
+
+    [Fact]
+    public async Task Exaggerated_refund_is_rejected_before_any_return_effect()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var saleResponse = await CheckoutAsync(fixture.Client, fixture, fixture.StockForReturn, "refund-cap-sale");
+        var sale = await saleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        using var response = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
+        {
+            originalSaleId = sale.GetProperty("id").GetGuid(),
+            reason = "اختبار سقف الرد",
+            idempotencyKey = "refund-cap-return",
+            refundMethod = "CashDrawer",
+            lines = new[] { new { originalSaleLineId = sale.GetProperty("lines")[0].GetProperty("id").GetGuid(), quantityText = "1", disposition = "Available", refundAmountText = "10.01" } }
+        });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(0, await db.SaleReturns.CountAsync());
+        Assert.Equal(0, await db.StockMovements.CountAsync(x => x.MovementType == StockMovementType.SalesReturn));
+        Assert.Equal(0, await db.AccountMovements.CountAsync(x => x.MovementType == FinancialMovementType.SaleRefund));
+    }
+
+    [Fact]
+    public async Task Pure_credit_sale_is_financially_posted_by_receivable_effect()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var response = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId, customerId = fixture.CustomerId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } },
+            allocations = new[] { new { method = "Credit", amountText = "10" } }, idempotencyKey = "pure-credit-sale"
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("POSTED", payload.GetProperty("financialStatus").GetString());
+        Assert.Empty(payload.GetProperty("financialMovementIds").EnumerateArray());
+        Assert.NotEqual(Guid.Empty, payload.GetProperty("receivableId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Customer_collection_allocates_one_payment_across_multiple_invoices_idempotently()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var firstResponse = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new { storeLocationId = fixture.StoreId, customerId = fixture.CustomerId, lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } }, allocations = new[] { new { method = "Credit", amountText = "10" } }, idempotencyKey = "collection-sale-1" });
+        using var secondResponse = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new { storeLocationId = fixture.StoreId, customerId = fixture.CustomerId, lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForRace, quantityText = "1" } }, allocations = new[] { new { method = "Credit", amountText = "10" } }, idempotencyKey = "collection-sale-2" });
+        var first = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var second = await secondResponse.Content.ReadFromJsonAsync<JsonElement>();
+        using var collection = await fixture.Client.PostAsJsonAsync("/api/cash-financial/collections", new { customerId = fixture.CustomerId, storeLocationId = fixture.StoreId, amountText = "15", method = "CashDrawer", idempotencyKey = "collection-15", allocations = new[] { new { customerReceivableId = first.GetProperty("receivableId").GetGuid(), amountText = "5" }, new { customerReceivableId = second.GetProperty("receivableId").GetGuid(), amountText = "10" } } });
+        Assert.Equal(HttpStatusCode.OK, collection.StatusCode);
+        var collectionPayload = await collection.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, collectionPayload.GetProperty("allocations").GetArrayLength());
+        using var duplicate = await fixture.Client.PostAsJsonAsync("/api/cash-financial/collections", new { customerId = fixture.CustomerId, storeLocationId = fixture.StoreId, amountText = "15", method = "CashDrawer", idempotencyKey = "collection-15", allocations = new[] { new { customerReceivableId = first.GetProperty("receivableId").GetGuid(), amountText = "5" }, new { customerReceivableId = second.GetProperty("receivableId").GetGuid(), amountText = "10" } } });
+        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        Assert.Equal(collectionPayload.GetProperty("movementIds")[0].GetGuid(), (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("movementIds")[0].GetGuid());
+    }
     [Fact]
     public async Task Checkout_is_idempotent_and_last_stock_is_serialized_in_real_postgresql()
     {
@@ -153,7 +257,7 @@ public sealed class SalesPosAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE sale_print_attempts, sale_return_lines, sale_returns, sale_payment_allocations, sale_lines, sale_documents, account_movements, customer_receivable_adjustments, customer_receivables, financial_accounts, stock_movements, stock_balances, stock_identities, store_locations, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, customers, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE sale_print_attempts, sale_return_lines, sale_returns, sale_payment_allocations, sale_lines, sale_documents, customer_collection_allocations, account_movements, customer_receivable_adjustments, customer_receivables, financial_accounts, stock_movements, stock_balances, stock_identities, store_locations, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, customers, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IdentityCatalogSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("sales-owner", "مالك اختبار المبيعات", "Sales1234!"));
         var owner = await db.UserAccounts.SingleAsync(item => item.Username == "sales-owner");
@@ -169,8 +273,13 @@ public sealed class SalesPosAcceptanceTests
         var price = new ProductSalePrice { Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = unit.Id, Price = 10m, Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now, CreatedByUserId = owner.Id, CreatedAtUtc = now };
         var stockA = NewStock(store, product, unit, "sales-stock-a", owner.Id, now);
         var stockB = NewStock(store, product, unit, "sales-stock-b", owner.Id, now);
+        var otherStore = new StoreLocation { Id = Guid.NewGuid(), Code = "SALES-OTHER", NameAr = "مخزن اختبار آخر", Lifecycle = StoreLocationLifecycle.Active, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var otherStoreStock = NewStock(otherStore, product, unit, "sales-stock-other-store", owner.Id, now);
+        var differentProduct = new CatalogProduct { Id = Guid.NewGuid(), NameAr = "صنف آخر لاختبار حدود المخزون", Lifecycle = ProductLifecycle.Active, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var differentProductStock = NewStock(store, differentProduct, unit, "sales-stock-other-product", owner.Id, now);
         var account = new FinancialAccount { Id = Guid.NewGuid(), StoreLocationId = store.Id, Type = FinancialAccountType.CashDrawer, Name = "درج نقدية اختبار المبيعات", IsDefault = true, IsActive = true, Currency = "EGP", CreatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
-        db.AddRange(store, unit, product, packaging, price, stockA.Identity, stockA.Balance, stockB.Identity, stockB.Balance, account);
+        var customer = new Customer { Id = Guid.NewGuid(), Code = "C-SALES-001", NameAr = "عميل اختبار المبيعات", IsActive = true, CreditEligible = true, CreditLimit = 1000m, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+        db.AddRange(store, otherStore, unit, product, differentProduct, packaging, price, stockA.Identity, stockA.Balance, stockB.Identity, stockB.Balance, otherStoreStock.Identity, otherStoreStock.Balance, differentProductStock.Identity, differentProductStock.Balance, account, customer);
         await db.SaveChangesAsync();
 
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
@@ -179,7 +288,7 @@ public sealed class SalesPosAcceptanceTests
         var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = true });
         client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         client.DefaultRequestHeaders.Add("Cookie", $"pharmacore_session={token}");
-        return new Fixture(factory, client, store.Id, product.Id, unit.Id, stockA.Identity.Id, stockB.Identity.Id);
+        return new Fixture(factory, client, store.Id, product.Id, unit.Id, stockA.Identity.Id, stockB.Identity.Id, otherStoreStock.Identity.Id, differentProductStock.Identity.Id, customer.Id);
     }
 
     private static (StockIdentity Identity, StockBalance Balance) NewStock(StoreLocation store, CatalogProduct product, UnitDefinition unit, string key, Guid ownerId, DateTimeOffset now)
@@ -188,7 +297,19 @@ public sealed class SalesPosAcceptanceTests
         return (identity, new StockBalance { Id = Guid.NewGuid(), StockIdentityId = identity.Id, Quantity = 1m, ExactQuantityNumerator = "1", ExactQuantityDenominator = "1", Status = InventoryStockStatus.Available, EvidenceSource = "TEST_APPROVED_OPENING", AsOfUtc = now, UpdatedAtUtc = now });
     }
 
-    private sealed record Fixture(PharmaCoreWebApplicationFactory Factory, HttpClient Client, Guid StoreId, Guid ProductId, Guid UnitId, Guid StockForReturn, Guid StockForRace) : IAsyncDisposable
+    private static async Task<Guid> AddIdentityAsync(Fixture fixture, BatchIdentityStatus batchStatus, DateOnly? expiryDate, bool withBalance, string key)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var identity = new StockIdentity { Id = Guid.NewGuid(), CatalogProductId = fixture.ProductId, StoreLocationId = fixture.StoreId, UnitDefinitionId = fixture.UnitId, ExpiryDate = expiryDate, BatchIdentityStatus = batchStatus, BatchReference = batchStatus == BatchIdentityStatus.Verified ? key : null, StockIdentityKey = key, Provenance = "MODERN", CreatedAtUtc = now, UpdatedAtUtc = now };
+        db.StockIdentities.Add(identity);
+        if (withBalance) db.StockBalances.Add(new StockBalance { Id = Guid.NewGuid(), StockIdentityId = identity.Id, Quantity = 1m, ExactQuantityNumerator = "1", ExactQuantityDenominator = "1", Status = InventoryStockStatus.Available, EvidenceSource = "TEST_APPROVED_OPENING", AsOfUtc = now, UpdatedAtUtc = now });
+        await db.SaveChangesAsync();
+        return identity.Id;
+    }
+
+    private sealed record Fixture(PharmaCoreWebApplicationFactory Factory, HttpClient Client, Guid StoreId, Guid ProductId, Guid UnitId, Guid StockForReturn, Guid StockForRace, Guid OtherStoreStockId, Guid DifferentProductStockId, Guid CustomerId) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {

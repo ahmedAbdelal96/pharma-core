@@ -167,6 +167,13 @@ public sealed class PostStockMovementRequest
 
     [StringLength(120)]
     public string? OriginalSourceLineId { get; set; }
+
+    // Set only by typed module integrations. The public inventory movement API never
+    // accepts these trust-boundary fields from a cashier.
+    public Guid? ExpectedCatalogProductId { get; set; }
+    public Guid? ExpectedStoreLocationId { get; set; }
+    public Guid? ExpectedPackagingDefinitionId { get; set; }
+    public int? ExpectedPackagingVersionNumber { get; set; }
 }
 
 public sealed class ReverseStockMovementRequest

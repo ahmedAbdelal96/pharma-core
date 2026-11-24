@@ -53,3 +53,13 @@ public sealed class CustomerReceivableAdjustmentConfiguration : IEntityTypeConfi
         b.HasIndex(x => x.IdempotencyKey).IsUnique(); b.HasIndex(x => new { x.CustomerReceivableId, x.CreatedAtUtc }); b.HasOne(x => x.CustomerReceivable).WithMany().HasForeignKey(x => x.CustomerReceivableId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+public sealed class CustomerCollectionAllocationConfiguration : IEntityTypeConfiguration<CustomerCollectionAllocation>
+{
+    public void Configure(EntityTypeBuilder<CustomerCollectionAllocation> b)
+    {
+        b.ToTable("customer_collection_allocations", t => t.HasCheckConstraint("ck_customer_collection_allocations_amount_positive", "amount > 0"));
+        b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.AccountMovementId).HasColumnName("account_movement_id").IsRequired(); b.Property(x => x.CustomerReceivableId).HasColumnName("customer_receivable_id").IsRequired(); b.Property(x => x.Amount).HasColumnName("amount").HasPrecision(20, 4).IsRequired(); b.Property(x => x.AmountText).HasColumnName("amount_text").HasMaxLength(40).IsRequired(); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+        b.HasIndex(x => new { x.AccountMovementId, x.CustomerReceivableId }).IsUnique(); b.HasOne(x => x.AccountMovement).WithMany().HasForeignKey(x => x.AccountMovementId).OnDelete(DeleteBehavior.Cascade); b.HasOne(x => x.CustomerReceivable).WithMany().HasForeignKey(x => x.CustomerReceivableId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

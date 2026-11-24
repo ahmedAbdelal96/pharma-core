@@ -42,12 +42,12 @@ public sealed class InventoryReadService(
         return new PagedResult<InventoryStockItemResponse>(items, products.Page, products.PageSize, products.TotalCount);
     }
 
-    public async Task<InventoryStockDetailResponse> GetStockAsync(Guid productId, CancellationToken cancellationToken = default)
+    public async Task<InventoryStockDetailResponse> GetStockAsync(Guid productId, Guid? storeLocationId = null, CancellationToken cancellationToken = default)
     {
         var product = await productsReader.GetAsync(productId, cancellationToken);
         var packaging = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken);
-        var positions = await LoadPositionsAsync([productId], null, cancellationToken);
-        var item = MapProduct(product, positions, null, packaging);
+        var positions = await LoadPositionsAsync([productId], storeLocationId, cancellationToken);
+        var item = MapProduct(product, positions, storeLocationId, packaging);
         var hasBalance = positions.Any(position => position.Balance is not null);
         var decisionGates = new[]
         {

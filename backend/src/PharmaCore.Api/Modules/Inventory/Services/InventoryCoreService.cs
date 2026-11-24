@@ -428,9 +428,13 @@ public sealed class InventoryCoreService(
         => PostMovementCoreAsync(new PostStockMovementRequest
         {
             StockIdentityId = request.StockIdentityId,
+            ExpectedCatalogProductId = request.CatalogProductId,
+            ExpectedStoreLocationId = request.StoreLocationId,
             UnitDefinitionId = request.UnitDefinitionId,
             MovementType = StockMovementType.Sale,
             QuantityText = request.QuantityText,
+            ExpectedPackagingDefinitionId = request.PackagingDefinitionId,
+            ExpectedPackagingVersionNumber = request.PackagingVersionNumber,
             SourceModule = "Sales",
             SourceDocumentId = request.SaleId.ToString(),
             SourceLineId = request.SaleLineId.ToString(),
@@ -452,6 +456,10 @@ public sealed class InventoryCoreService(
             OriginalSourceLineId = request.OriginalSaleLineId.ToString(),
             OriginalMovementId = request.OriginalMovementId,
             ReturnDisposition = request.ReturnDisposition,
+            ExpectedCatalogProductId = request.ExpectedCatalogProductId,
+            ExpectedStoreLocationId = request.ExpectedStoreLocationId,
+            ExpectedPackagingDefinitionId = request.ExpectedPackagingDefinitionId,
+            ExpectedPackagingVersionNumber = request.ExpectedPackagingVersionNumber,
             PostingVersion = request.PostingVersion,
             IdempotencyKey = request.IdempotencyKey,
             Reason = request.Reason
@@ -466,17 +474,18 @@ public sealed class InventoryCoreService(
         if (request.MovementType != StockMovementType.Adjustment && quantity.IsNegative) throw Validation("quantityText", "حركة المخزون التشغيلية تستقبل كمية موجبة؛ التعديل فقط يقبل delta موقعة.");
         if ((request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn) && (string.IsNullOrWhiteSpace(request.SourceLineId) || !request.OriginalMovementId.HasValue))
             throw Validation("originalMovementId", "المرتجع يحتاج مرجع حركة أصلية موثقة وسطرها.");
-        var requested = await dbContext.StockIdentities.AsNoTracking().Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
-        if (requested.Provenance != "MODERN") throw new ApplicationBlockedException("هوية Legacy محفوظة كدليل ولا يمكنها تغيير الرصيد.", ["INV-D03", "INV-D12"]);
-        if (requested.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("المخزن غير نشط.", ["INV-D09"]);
-        if (request.MovementType is (StockMovementType.Sale or StockMovementType.Receipt) && requested.ExpiryDate.HasValue && requested.ExpiryDate.Value < DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date))
-            throw new ApplicationBlockedException("لا يمكن ترحيل حركة على هوية منتهية الصلاحية.", ["INV-D08"]);
-        var converted = await ConvertToIdentityUnitAsync(requested.CatalogProductId, request.UnitDefinitionId, requested.UnitDefinitionId, quantity, cancellationToken);
-        var effect = SignedEffect(request.MovementType, converted.Value);
+        // validated after the transaction acquires the identity lock
         StockMovement? originalReturn = null;
         IDbContextTransaction? transaction = useExistingTransaction ? null : await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         try
         {
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {request.StockIdentityId} FOR UPDATE", cancellationToken);
+        var identity = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
+        ValidatePostingIdentity(request, identity);
+        var converted = await ConvertToIdentityUnitAsync(identity.CatalogProductId, request.UnitDefinitionId, identity.UnitDefinitionId, quantity, cancellationToken);
+        if (request.ExpectedPackagingDefinitionId.HasValue && (converted.DefinitionId != request.ExpectedPackagingDefinitionId.Value || converted.VersionNumber != request.ExpectedPackagingVersionNumber))
+            throw new ApplicationConflictException("تعريف العبوة المعتمد اتغير قبل ترحيل البيع؛ أعد تحميل بيانات الصنف.");
+        var effect = SignedEffect(request.MovementType, converted.Value);
         if (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn)
         {
             await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_movements WHERE id = {request.OriginalMovementId!.Value} FOR UPDATE", cancellationToken);
@@ -487,13 +496,10 @@ public sealed class InventoryCoreService(
         var existing = await dbContext.StockMovements.SingleOrDefaultAsync(item => item.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken);
         if (existing is not null)
         {
-            if (!MatchesMovement(existing, request, converted, requested)) throw new ApplicationConflictException("مفتاح الحركة مستخدم بطلب مختلف.");
+            if (!MatchesMovement(existing, request, converted, identity)) throw new ApplicationConflictException("مفتاح الحركة مستخدم بطلب مختلف.");
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return MapMovement(existing);
         }
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {request.StockIdentityId} FOR UPDATE", cancellationToken);
-        var identity = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
-        if (identity.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("المخزن غير نشط.", ["INV-D09"]);
         if (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn)
         {
             if (request.ReturnDisposition is not (ReturnStockDisposition.Available or ReturnStockDisposition.Quarantine or ReturnStockDisposition.Rejected)) throw new ApplicationBlockedException("حالة المرتجع غير معروفة.", ["INV-D11"]);
@@ -1148,6 +1154,38 @@ public sealed class InventoryCoreService(
             throw new ApplicationBlockedException("الحركة الأصلية لا تنتمي إلى مسار مرتجع معتمد.", ["INV-D11"]);
         if (original.SourceLineId is null || !string.Equals(original.SourceLineId, request.OriginalSourceLineId ?? request.SourceLineId, StringComparison.Ordinal))
             throw new ApplicationBlockedException("سطر المرتجع لا يطابق السطر الأصلي الموثق.", ["INV-D11"]);
+    }
+
+    private void ValidatePostingIdentity(PostStockMovementRequest request, StockIdentity identity)
+    {
+        if (request.ExpectedCatalogProductId.HasValue && identity.CatalogProductId != request.ExpectedCatalogProductId.Value)
+            throw new ApplicationConflictException("هوية المخزون لا تخص الصنف الموجود في سطر البيع.");
+        if (request.ExpectedStoreLocationId.HasValue && identity.StoreLocationId != request.ExpectedStoreLocationId.Value)
+            throw new ApplicationConflictException("هوية المخزون لا تخص مخزن فاتورة البيع.");
+        if (identity.Provenance != "MODERN") throw new ApplicationBlockedException("هوية Legacy محفوظة كدليل ولا يمكنها تغيير الرصيد.", ["INV-D03", "INV-D12"]);
+        if (identity.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("المخزن غير نشط.", ["INV-D09"]);
+
+        // The generic inventory operator route predates the typed Sales boundary.
+        // Keep its existing trusted-operator behavior for compatibility; cashier
+        // sales always carry ExpectedCatalogProductId/ExpectedStoreLocationId and
+        // therefore take the strict batch/expiry gate below.
+        if (request.MovementType is (StockMovementType.Sale or StockMovementType.Receipt or StockMovementType.PurchaseReturn) && !request.ExpectedCatalogProductId.HasValue)
+        {
+            if (identity.ExpiryDate.HasValue && identity.ExpiryDate.Value < DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date))
+                throw new ApplicationBlockedException("لا يمكن ترحيل حركة على هوية منتهية الصلاحية.", ["INV-D08"]);
+            return;
+        }
+
+        var requiresSellableBatch = request.MovementType is StockMovementType.Sale or StockMovementType.Receipt or StockMovementType.SalesReturn or StockMovementType.PurchaseReturn;
+        if (!requiresSellableBatch) return;
+        if (identity.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent))
+            throw new ApplicationBlockedException("لا يمكن ترحيل الحركة قبل إثبات حالة التشغيلة أو التصريح بعدم وجودها.", ["INV-D07", "INV-D11"]);
+        if (identity.BatchIdentityStatus == BatchIdentityStatus.Verified && !identity.ExpiryDate.HasValue)
+            throw new ApplicationBlockedException("التشغيلة المثبتة تحتاج تاريخ صلاحية مثبتًا قبل البيع أو المرتجع.", ["INV-D08"]);
+        if (identity.BatchIdentityStatus == BatchIdentityStatus.Absent && identity.ExpiryDate.HasValue)
+            throw new ApplicationBlockedException("هوية التشغيلة الغائبة لا يمكن أن تحمل تاريخ صلاحية غير مثبت.", ["INV-D07"]);
+        if (identity.ExpiryDate.HasValue && identity.ExpiryDate.Value < DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date))
+            throw new ApplicationBlockedException("لا يمكن ترحيل حركة على هوية منتهية الصلاحية.", ["INV-D08"]);
     }
 
     private static bool MatchesMovement(StockMovement existing, PostStockMovementRequest request, ConvertedQuantity converted, StockIdentity identity)

@@ -13,6 +13,10 @@ public sealed class CashFinancialController(ICashFinancialService service) : Con
     public Task<CheckoutFinancialContext> CheckoutContext(Guid storeLocationId, CancellationToken cancellationToken) => service.GetCheckoutContextAsync(storeLocationId, cancellationToken);
     [HttpGet("accounts"), RequirePermission("cash.balances.view")]
     public Task<PagedResult<FinancialAccountResponse>> Accounts([FromQuery] Guid? storeLocationId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => service.QueryAccountsAsync(storeLocationId, page, pageSize, cancellationToken);
+    [HttpGet("movements"), RequirePermission("cash.summary.view")]
+    public Task<PagedResult<AccountMovementResponse>> Movements([FromQuery] Guid? accountId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => service.QueryMovementsAsync(accountId, page, pageSize, cancellationToken);
+    [HttpGet("customers/{customerId:guid}/receivables"), RequirePermission("customers.financial.view")]
+    public Task<PagedResult<CustomerReceivableResponse>> Receivables(Guid customerId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => service.QueryReceivablesAsync(customerId, page, pageSize, cancellationToken);
     [HttpPost("accounts"), RequirePermission("cash.movement.record")]
     public Task<FinancialAccountResponse> CreateAccount(CreateFinancialAccountRequest request, CancellationToken cancellationToken) => service.CreateAccountAsync(request, cancellationToken);
     [HttpPut("accounts/{accountId:guid}"), RequirePermission("cash.movement.record")]

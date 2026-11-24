@@ -88,6 +88,7 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<AccountMovement> AccountMovements => Set<AccountMovement>();
     public DbSet<CustomerReceivable> CustomerReceivables => Set<CustomerReceivable>();
     public DbSet<CustomerReceivableAdjustment> CustomerReceivableAdjustments => Set<CustomerReceivableAdjustment>();
+    public DbSet<CustomerCollectionAllocation> CustomerCollectionAllocations => Set<CustomerCollectionAllocation>();
     public DbSet<SaleDocument> SaleDocuments => Set<SaleDocument>();
     public DbSet<SaleLine> SaleLines => Set<SaleLine>();
     public DbSet<SalePaymentAllocation> SalePaymentAllocations => Set<SalePaymentAllocation>();

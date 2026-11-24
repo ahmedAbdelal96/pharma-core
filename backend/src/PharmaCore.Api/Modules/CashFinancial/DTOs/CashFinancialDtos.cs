@@ -28,6 +28,9 @@ public sealed class QueryAccountMovementsRequest { public Guid? AccountId { get;
 public sealed record FinancialAccountResponse(Guid Id, Guid StoreLocationId, FinancialAccountType Type, string Name, string? ExternalReferenceMasked, string Currency, bool IsActive, bool IsDefault, Guid? AssignedUserId, string BalanceText, DateTimeOffset UpdatedAtUtc, uint ConcurrencyToken);
 public sealed record CheckoutAccountOption(Guid Id, FinancialAccountType Type, string Name, string? ExternalReferenceMasked, bool IsDefault);
 public sealed record CheckoutFinancialContext(IReadOnlyList<CheckoutAccountOption> Accounts, string Currency, string Policy);
+public sealed record AccountMovementResponse(Guid Id, Guid AccountId, FinancialMovementType MovementType, string AmountText, string SourceModule, string SourceDocumentId, string? SourceLineId, ExternalReconciliationStatus ExternalReconciliationStatus, DateTimeOffset CreatedAtUtc);
+public sealed record CustomerReceivableResponse(Guid Id, Guid CustomerId, string SourceDocumentId, string OriginalAmountText, string OutstandingAmountText, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, IReadOnlyList<CustomerCollectionAllocationResponse> Allocations);
+public sealed record CustomerCollectionAllocationResponse(Guid Id, Guid AccountMovementId, Guid CustomerReceivableId, string AmountText, DateTimeOffset CreatedAtUtc);
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum SaleTenderMethod
@@ -40,8 +43,8 @@ public enum SaleTenderMethod
 
 public sealed record SaleSettlementAllocation(SaleTenderMethod Method, string AmountText, Guid? AccountId = null, string? OperatorReference = null);
 public sealed record SaleSettlementRequest(Guid SaleId, Guid StoreLocationId, Guid? CustomerId, string TotalText, IReadOnlyList<SaleSettlementAllocation> Allocations, string IdempotencyKey);
-public sealed record SaleSettlementResult(IReadOnlyList<Guid> MovementIds, Guid? ReceivableId, string CollectedText, string CreditText, string ChangeText, string ExternalReconciliationStatus);
-public sealed record SaleRefundRequest(Guid ReturnId, Guid SaleId, Guid StoreLocationId, Guid? CustomerId, SaleTenderMethod Method, string AmountText, Guid? AccountId, string IdempotencyKey);
+public sealed record SaleSettlementResult(IReadOnlyList<Guid> MovementIds, Guid? ReceivableId, string CollectedText, string CreditText, string ChangeText, string ExternalReconciliationStatus, string FinancialStatus = "POSTED", IReadOnlyList<CustomerCollectionAllocationResponse>? Allocations = null);
+public sealed record SaleRefundRequest(Guid ReturnId, Guid SaleId, Guid StoreLocationId, Guid? CustomerId, SaleTenderMethod Method, string AmountText, string MaximumEligibleAmountText, Guid? AccountId, string IdempotencyKey);
 
 public sealed class CustomerCollectionRequest
 {
@@ -52,4 +55,7 @@ public sealed class CustomerCollectionRequest
     public Guid? AccountId { get; set; }
     [StringLength(200)] public string? OperatorReference { get; set; }
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
+    public List<CustomerCollectionAllocationRequest> Allocations { get; set; } = [];
 }
+
+public sealed record CustomerCollectionAllocationRequest(Guid CustomerReceivableId, string AmountText);

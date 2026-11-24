@@ -59,8 +59,12 @@ public sealed record InventoryPurchaseReturnPostingRequest(
 
 public sealed record InventorySalePostingRequest(
     Guid StockIdentityId,
+    Guid CatalogProductId,
+    Guid StoreLocationId,
     Guid UnitDefinitionId,
     string QuantityText,
+    Guid PackagingDefinitionId,
+    int PackagingVersionNumber,
     Guid SaleId,
     Guid SaleLineId,
     int PostingVersion,
@@ -78,7 +82,11 @@ public sealed record InventorySalesReturnPostingRequest(
     ReturnStockDisposition ReturnDisposition,
     int PostingVersion,
     string IdempotencyKey,
-    string Reason);
+    string Reason,
+    Guid? ExpectedCatalogProductId = null,
+    Guid? ExpectedStoreLocationId = null,
+    Guid? ExpectedPackagingDefinitionId = null,
+    int? ExpectedPackagingVersionNumber = null);
 
 public sealed record InventoryPurchaseStockIdentityRequest(
     Guid PurchaseDocumentId,

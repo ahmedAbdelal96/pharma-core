@@ -111,6 +111,51 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.CustomerCollectionAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_movement_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("AmountText")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("amount_text");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<Guid>("CustomerReceivableId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_receivable_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerReceivableId");
+
+                    b.HasIndex("AccountMovementId", "CustomerReceivableId")
+                        .IsUnique();
+
+                    b.ToTable("customer_collection_allocations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_collection_allocations_amount_positive", "amount > 0");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.CustomerReceivable", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3891,6 +3936,25 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired();
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.CustomerCollectionAllocation", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.CashFinancial.Entities.AccountMovement", "AccountMovement")
+                        .WithMany()
+                        .HasForeignKey("AccountMovementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.CashFinancial.Entities.CustomerReceivable", "CustomerReceivable")
+                        .WithMany()
+                        .HasForeignKey("CustomerReceivableId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AccountMovement");
+
+                    b.Navigation("CustomerReceivable");
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.CustomerReceivable", b =>

@@ -18,7 +18,7 @@ public sealed class InventoryController(IInventoryReadService service) : Control
     [HttpGet("stock/{productId:guid}")]
     [RequirePermission("inventory.stock.view")]
     public async Task<ActionResult<InventoryStockDetailResponse>> GetStock(Guid productId, CancellationToken cancellationToken)
-        => Ok(await service.GetStockAsync(productId, cancellationToken));
+        => Ok(await service.GetStockAsync(productId, null, cancellationToken));
 }
 
 [ApiController]

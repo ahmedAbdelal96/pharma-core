@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Numerics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PharmaCore.Api.Common.Auditing;
@@ -12,6 +13,7 @@ using PharmaCore.Api.Common.Quantities;
 using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.CashFinancial.DTOs;
+using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.CashFinancial.Interfaces;
 using PharmaCore.Api.Modules.Customers.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
@@ -19,6 +21,8 @@ using PharmaCore.Api.Modules.Inventory.DTOs;
 using PharmaCore.Api.Modules.Inventory.Interfaces;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Interfaces;
+using PharmaCore.Api.Modules.ProductsCatalog.DTOs;
+using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.Sales.DTOs;
 using PharmaCore.Api.Modules.Sales.Entities;
 using PharmaCore.Api.Modules.Sales.Interfaces;
@@ -33,6 +37,7 @@ public sealed class SalesService(
     IInventoryCoreService inventory,
     ICashFinancialService cash,
     IReceiptTemplateReader receiptTemplate,
+    IProductPackagingReader packagingReader,
     ICurrentUserContext user,
     IAuditService audit,
     IClock clock) : ISalesService
@@ -40,6 +45,23 @@ public sealed class SalesService(
     public async Task<ProductSaleResolutionResponse> ResolveIdentifierAsync(string value, string? kind, CancellationToken cancellationToken = default)
     {
         Require("sales.pos.access"); var result = await products.ResolveIdentifierAsync(value, kind, cancellationToken); return new ProductSaleResolutionResponse(result.Outcome, result.NormalizedValue, result.Matches);
+    }
+
+    public async Task<PagedResult<PosProductSearchResponse>> SearchPosProductsAsync(QueryPosProductsRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("sales.pos.access");
+        _ = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
+        var page = request.ToPageRequest();
+        var productsPage = await products.SearchAsync(new QueryProductsRequest { Page = page.Page, PageSize = page.PageSize, Search = request.Search, Lifecycle = ProductLifecycle.Active }, cancellationToken);
+        var items = new List<PosProductSearchResponse>();
+        foreach (var product in productsPage.Items)
+        {
+            var prices = (await products.GetPricesAsync(product.Id, cancellationToken)).Where(x => x.Status == SalePriceStatus.Active && (x.EffectiveToUtc is null || x.EffectiveToUtc > clock.UtcNow)).ToList();
+            var packaging = await packagingReader.GetApprovedSnapshotAsync(product.Id, cancellationToken);
+            var stock = await inventoryRead.GetStockAsync(product.Id, request.StoreLocationId, cancellationToken);
+            items.Add(new PosProductSearchResponse(product, packaging, prices, stock));
+        }
+        return new PagedResult<PosProductSearchResponse>(items, productsPage.Page, productsPage.PageSize, productsPage.TotalCount);
     }
 
     public async Task<PagedResult<SaleSummaryResponse>> QueryAsync(QuerySalesRequest request, CancellationToken cancellationToken = default)
@@ -68,16 +90,107 @@ public sealed class SalesService(
             var product = await products.GetAsync(lineRequest.ProductId, cancellationToken); var line = new SaleLine { Id = Guid.NewGuid(), SaleDocumentId = sale.Id, LineNumber = lineNumber++, CatalogProductId = lineRequest.ProductId, UnitDefinitionId = lineRequest.UnitDefinitionId, StockIdentityId = stockId, PriceId = price.PriceId, ProductNameArSnapshot = product.NameAr, UnitNameArSnapshot = price.UnitNameAr, QuantityText = lineRequest.QuantityText.Trim(), ExactQuantityNumerator = quantity.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = quantity.Denominator.ToString(CultureInfo.InvariantCulture), UnitPrice = unitPrice, UnitPriceText = price.PriceText, LineTotal = lineTotal, LineTotalText = lineTotal.ToString("0.####", CultureInfo.InvariantCulture), PackagingDefinitionId = price.PackagingDefinitionId, PackagingVersionNumber = price.PackagingVersionNumber, SaleDocument = sale }; sale.Lines.Add(line); lineDrafts.Add((lineRequest, line, quantity)); total += lineTotal;
         }
         if (total <= 0m || decimal.GetBits(total)[3] >> 16 > 4) throw Validation("total", "إجمالي الفاتورة غير صالح."); sale.Total = total; sale.TotalText = total.ToString("0.####", CultureInfo.InvariantCulture); var settlementAllocations = request.Allocations.Count == 0 ? new List<SaleSettlementAllocation> { new(SaleTenderMethod.CashDrawer, sale.TotalText) } : request.Allocations; foreach (var allocation in settlementAllocations) sale.Payments.Add(new SalePaymentAllocation { Id = Guid.NewGuid(), SaleDocumentId = sale.Id, Method = allocation.Method.ToString(), Amount = ParseMoney(allocation.AmountText, "amountText"), AmountText = allocation.AmountText.Trim(), AccountId = allocation.AccountId, OperatorReference = Clean(allocation.OperatorReference), SaleDocument = sale }); db.SaleDocuments.Add(sale); await db.SaveChangesAsync(cancellationToken);
-        var movements = new List<Guid>(); foreach (var draft in lineDrafts) { var movement = await inventory.PostSaleAsync(new InventorySalePostingRequest(draft.Line.StockIdentityId, draft.Line.UnitDefinitionId, draft.Line.QuantityText, sale.Id, draft.Line.Id, 1, $"sale:{sale.Id:N}:line:{draft.Line.Id:N}", $"ترحيل بيع فاتورة {sale.DocumentNumber}"), cancellationToken); draft.Line.InventoryMovementId = movement.Id; movements.Add(movement.Id); }
+        var movements = new List<Guid>(); foreach (var draft in lineDrafts) { var movement = await inventory.PostSaleAsync(new InventorySalePostingRequest(draft.Line.StockIdentityId, draft.Line.CatalogProductId, sale.StoreLocationId, draft.Line.UnitDefinitionId, draft.Line.QuantityText, draft.Line.PackagingDefinitionId, draft.Line.PackagingVersionNumber, sale.Id, draft.Line.Id, 1, $"sale:{sale.Id:N}:line:{draft.Line.Id:N}", $"ترحيل بيع فاتورة {sale.DocumentNumber}"), cancellationToken); draft.Line.InventoryMovementId = movement.Id; movements.Add(movement.Id); }
         var settlement = await cash.PostSaleSettlementAsync(new SaleSettlementRequest(sale.Id, sale.StoreLocationId, sale.CustomerId, sale.TotalText, settlementAllocations, request.IdempotencyKey), cancellationToken); var template = await receiptTemplate.ReadAsync(cancellationToken); sale.ReceiptSnapshotJson = template is null ? JsonSerializer.Serialize(new { available = false }, new JsonSerializerOptions(JsonSerializerDefaults.Web)) : JsonSerializer.Serialize(template, new JsonSerializerOptions(JsonSerializerDefaults.Web)); sale.Status = SaleDocumentStatus.Posted; sale.PostedAtUtc = clock.UtcNow; audit.Record(new AuditEventData("SALE_CHECKOUT_POSTED", "sales", "checkout", "SUCCESS", ResourceType: "sale_document", ResourceId: sale.Id.ToString(), SourceReference: $"sales:{sale.DocumentNumber}", After: AuditEvidence.Fields(("documentNumber", sale.DocumentNumber), ("totalText", sale.TotalText), ("lineCount", sale.Lines.Count), ("inventoryMovementCount", movements.Count), ("financialMovementCount", settlement.MovementIds.Count)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return await MapSaleAsync(sale, cancellationToken);
     }
 
     public async Task<SalesReturnResponse> CreateReturnAsync(CreateSalesReturnRequest request, CancellationToken cancellationToken = default)
     {
-        Require("sales.return"); if (string.IsNullOrWhiteSpace(request.Reason)) throw Validation("reason", "سبب المرتجع مطلوب."); var fingerprint = Fingerprint(request); await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({request.IdempotencyKey.Trim()}, 0))", cancellationToken); var old = await db.SaleReturns.Include(x => x.Lines).SingleOrDefaultAsync(x => x.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken); if (old is not null) { if (!string.Equals(old.RequestFingerprint, fingerprint, StringComparison.Ordinal)) throw new ApplicationConflictException("مفتاح المرتجع مستخدم بطلب مختلف."); await tx.CommitAsync(cancellationToken); return new SalesReturnResponse(old.Id, old.DocumentNumber, old.OriginalSaleId, old.Status, old.Lines.Where(x => x.InventoryMovementId.HasValue).Select(x => x.InventoryMovementId!.Value).ToList(), old.Lines.Where(x => x.FinancialMovementId.HasValue).Select(x => x.FinancialMovementId!.Value).ToList(), old.CreatedAtUtc); }
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM sale_documents WHERE id = {request.OriginalSaleId} FOR UPDATE", cancellationToken); var sale = await db.SaleDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == request.OriginalSaleId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة البيع الأصلية غير موجودة."); if (sale.Status != SaleDocumentStatus.Posted) throw new ApplicationConflictException("لا يمكن إنشاء مرتجع لفاتورة غير مرحلة."); if (request.Lines.Count is < 1 or > 100) throw Validation("lines", "المرتجع يحتاج من سطر إلى 100 سطر."); var number = await db.Database.SqlQueryRaw<long>("SELECT nextval('sales_return_document_number_seq') AS \"Value\"").SingleAsync(cancellationToken); var result = new SaleReturn { Id = Guid.NewGuid(), DocumentNumber = number, OriginalSaleId = sale.Id, IdempotencyKey = request.IdempotencyKey.Trim(), RequestFingerprint = fingerprint, Reason = request.Reason.Trim(), ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, Status = SaleReturnStatus.Posted }; db.SaleReturns.Add(result); await db.SaveChangesAsync(cancellationToken); var returnLines = new List<SaleReturnLine>(); var movementIds = new List<Guid>(); foreach (var requested in request.Lines) { if (!ExactRational.TryParseDecimal(requested.QuantityText, out var quantity) || quantity.IsZero || quantity.IsNegative) throw Validation("quantityText", "كمية المرتجع يجب أن تكون موجبة ودقيقة."); var original = sale.Lines.SingleOrDefault(x => x.Id == requested.OriginalSaleLineId) ?? throw new ApplicationNotFoundException("سطر البيع الأصلي غير موجود."); var returnLine = new SaleReturnLine { Id = Guid.NewGuid(), SaleReturnId = result.Id, OriginalSaleLineId = original.Id, QuantityText = requested.QuantityText.Trim(), ExactQuantityNumerator = quantity.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = quantity.Denominator.ToString(CultureInfo.InvariantCulture), Disposition = requested.Disposition, RefundAmountText = Clean(requested.RefundAmountText), SaleReturn = result }; result.Lines.Add(returnLine); returnLines.Add(returnLine); db.SaleReturnLines.Add(returnLine); if (!original.InventoryMovementId.HasValue) throw new ApplicationDataIntegrityException("سطر البيع لا يملك حركة مخزون مرتبطة."); var movement = await inventory.PostSalesReturnAsync(new InventorySalesReturnPostingRequest(original.StockIdentityId, original.UnitDefinitionId, requested.QuantityText, result.Id, returnLine.Id, original.InventoryMovementId.Value, original.Id, requested.Disposition == ReturnDisposition.Available ? ReturnStockDisposition.Available : requested.Disposition == ReturnDisposition.Quarantine ? ReturnStockDisposition.Quarantine : ReturnStockDisposition.Rejected, 1, $"sales-return:{result.Id:N}:line:{returnLine.Id:N}", request.Reason.Trim()), cancellationToken); returnLine.InventoryMovementId = movement.Id; movementIds.Add(movement.Id); }
-        var financialMovementIds = new List<Guid>(); var refundAmount = request.Lines.Where(x => !string.IsNullOrWhiteSpace(x.RefundAmountText)).Select(x => ParseMoney(x.RefundAmountText!, "refundAmountText")).Sum(); if (refundAmount > 0m) { var refund = await cash.PostSaleRefundAsync(new SaleRefundRequest(result.Id, sale.Id, sale.StoreLocationId, sale.CustomerId, request.RefundMethod, refundAmount.ToString("0.####", CultureInfo.InvariantCulture), request.RefundAccountId, $"sales-refund:{result.Id:N}"), cancellationToken); financialMovementIds.AddRange(refund.MovementIds); if (financialMovementIds.Count > 0 && result.Lines.FirstOrDefault() is { } first) first.FinancialMovementId = financialMovementIds[0]; }
-        audit.Record(new AuditEventData("SALE_RETURN_POSTED", "sales", "return_post", "SUCCESS", ResourceType: "sale_return", ResourceId: result.Id.ToString(), SourceReference: $"sales:{sale.DocumentNumber}", Reason: result.Reason, After: AuditEvidence.Fields(("originalSaleId", sale.Id), ("lineCount", result.Lines.Count), ("inventoryMovementCount", movementIds.Count), ("financialMovementCount", financialMovementIds.Count)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return new SalesReturnResponse(result.Id, result.DocumentNumber, result.OriginalSaleId, result.Status, movementIds, financialMovementIds, result.CreatedAtUtc);
+        Require("sales.return");
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("idempotencyKey", "مفتاح المرتجع مطلوب.");
+        if (string.IsNullOrWhiteSpace(request.Reason)) throw Validation("reason", "سبب المرتجع مطلوب.");
+        if (request.Lines.Count is < 1 or > 100) throw Validation("lines", "المرتجع يحتاج من سطر إلى 100 سطر.");
+
+        var key = request.IdempotencyKey.Trim();
+        var fingerprint = Fingerprint(request);
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        var old = await db.SaleReturns.Include(x => x.Lines).SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
+        if (old is not null)
+        {
+            if (!string.Equals(old.RequestFingerprint, fingerprint, StringComparison.Ordinal)) throw new ApplicationConflictException("مفتاح المرتجع مستخدم بطلب مختلف.");
+            await tx.CommitAsync(cancellationToken);
+            return MapReturn(old);
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM sale_documents WHERE id = {request.OriginalSaleId} FOR UPDATE", cancellationToken);
+        var sale = await db.SaleDocuments.Include(x => x.Lines).Include(x => x.Payments).SingleOrDefaultAsync(x => x.Id == request.OriginalSaleId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة البيع الأصلية غير موجودة.");
+        if (sale.Status != SaleDocumentStatus.Posted) throw new ApplicationConflictException("لا يمكن إنشاء مرتجع لفاتورة غير مرحلة.");
+
+        var previousRefunds = await db.AccountMovements.AsNoTracking().Where(x => x.SourceModule == "Sales" && x.SourceDocumentId == sale.Id.ToString() && x.MovementType == FinancialMovementType.SaleRefund).SumAsync(x => (decimal?)Math.Abs(x.Amount), cancellationToken) ?? 0m;
+        var previousCreditRefunds = await db.CustomerReceivableAdjustments.AsNoTracking().Where(x => x.SourceModule == "Sales").Join(db.SaleReturns.AsNoTracking().Where(x => x.OriginalSaleId == sale.Id), adjustment => adjustment.SourceDocumentId, oldReturn => oldReturn.Id.ToString(), (adjustment, oldReturn) => adjustment.Amount).SumAsync(x => (decimal?)x, cancellationToken) ?? 0m;
+        var requestedByLine = new Dictionary<Guid, ExactRational>();
+        var refundByLine = new Dictionary<Guid, ExactRational>();
+        var returnLineDrafts = new List<(ReturnLineRequest Request, SaleLine Original, ExactRational Quantity)>();
+        foreach (var requested in request.Lines)
+        {
+            if (!ExactRational.TryParseDecimal(requested.QuantityText, out var quantity) || quantity.IsZero || quantity.IsNegative) throw Validation("quantityText", "كمية المرتجع يجب أن تكون موجبة ودقيقة.");
+            var original = sale.Lines.SingleOrDefault(x => x.Id == requested.OriginalSaleLineId) ?? throw new ApplicationNotFoundException("سطر البيع الأصلي غير موجود.");
+            var sold = ReadExact(original.ExactQuantityNumerator, original.ExactQuantityDenominator, original.QuantityText);
+            var previous = await db.SaleReturnLines.AsNoTracking().Where(x => x.OriginalSaleLineId == original.Id && x.SaleReturn.OriginalSaleId == sale.Id && x.SaleReturn.Status == SaleReturnStatus.Posted).Select(x => new { x.ExactQuantityNumerator, x.ExactQuantityDenominator, x.QuantityText }).ToListAsync(cancellationToken);
+            var returned = previous.Aggregate(ExactRational.Zero, (sum, line) => sum.Add(ReadExact(line.ExactQuantityNumerator, line.ExactQuantityDenominator, line.QuantityText)));
+            var inRequest = requestedByLine.GetValueOrDefault(original.Id, ExactRational.Zero);
+            var remaining = sold.Subtract(returned).Subtract(inRequest).Subtract(quantity);
+            if (remaining.IsNegative) throw new ApplicationConflictException("كمية المرتجع تتجاوز الكمية المباعة بعد احتساب المرتجعات السابقة.");
+            requestedByLine[original.Id] = inRequest.Add(quantity);
+            var maxForLine = quantity.Multiply(ExactRational.FromDecimal(original.UnitPrice));
+            var refundText = Clean(requested.RefundAmountText);
+            if (refundText is not null)
+            {
+                if (!ExactRational.TryParseDecimal(refundText, out var refund) || refund.IsZero || refund.IsNegative) throw Validation("refundAmountText", "قيمة الرد يجب أن تكون موجبة ودقيقة.");
+                if (refund.Subtract(maxForLine).IsNegative is false && !refund.Subtract(maxForLine).IsZero) throw new ApplicationConflictException("قيمة الرد أكبر من الحد المسموح لهذا السطر حسب سعر البيع المثبت.");
+                refundByLine[original.Id] = refundByLine.GetValueOrDefault(original.Id, ExactRational.Zero).Add(refund);
+            }
+            returnLineDrafts.Add((requested, original, quantity));
+        }
+
+        foreach (var original in sale.Lines.Where(x => refundByLine.ContainsKey(x.Id)))
+        {
+            var sold = ReadExact(original.ExactQuantityNumerator, original.ExactQuantityDenominator, original.QuantityText);
+            var lineCap = sold.Multiply(ExactRational.FromDecimal(original.UnitPrice));
+            var lineRefund = refundByLine[original.Id];
+            if (lineRefund.Subtract(lineCap).IsNegative is false && !lineRefund.Subtract(lineCap).IsZero) throw new ApplicationConflictException("إجمالي ردود السطر أكبر من قيمة البيع المثبتة.");
+        }
+        var refundExact = refundByLine.Values.Aggregate(ExactRational.Zero, (sum, value) => sum.Add(value));
+        var refundAmount = ToMoney(refundExact, "قيمة الرد لا يمكن تمثيلها بدقة مالية معتمدة؛ لم يتم التقريب.");
+        var saleRefundCap = sale.Total - previousRefunds - previousCreditRefunds;
+        if (refundAmount > saleRefundCap) throw new ApplicationConflictException("إجمالي الردود السابقة يستهلك قيمة الفاتورة؛ لا يمكن رد مبلغ زائد.");
+        var refundMethod = request.RefundMethod;
+        if (refundAmount > 0m)
+        {
+            var originalMethods = sale.Payments.Select(x => x.Method).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (!refundMethod.HasValue) { if (originalMethods.Count != 1 || !Enum.TryParse<SaleTenderMethod>(originalMethods[0], true, out var onlyMethod)) throw new ApplicationBlockedException("الفاتورة فيها طرق دفع متعددة؛ حدد مسار رد معتمدًا صراحة.", ["REFUND-ROUTING-REQUIRED"]); refundMethod = onlyMethod; }
+            if (!originalMethods.Contains(refundMethod.Value.ToString(), StringComparer.OrdinalIgnoreCase)) throw new ApplicationBlockedException("طريقة الرد لا تطابق طرق الدفع المثبتة في الفاتورة.", ["REFUND-ROUTING-MISMATCH"]);
+            if (originalMethods.Count > 1 && refundMethod != SaleTenderMethod.Credit && !request.RefundAccountId.HasValue) throw new ApplicationBlockedException("رد الفاتورة المختلطة يحتاج حساب رد محددًا.", ["REFUND-ACCOUNT-REQUIRED"]);
+        }
+
+        var number = await db.Database.SqlQueryRaw<long>("SELECT nextval('sales_return_document_number_seq') AS \"Value\"").SingleAsync(cancellationToken);
+        var result = new SaleReturn { Id = Guid.NewGuid(), DocumentNumber = number, OriginalSaleId = sale.Id, IdempotencyKey = key, RequestFingerprint = fingerprint, Reason = request.Reason.Trim(), ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, Status = SaleReturnStatus.Posted };
+        db.SaleReturns.Add(result);
+        await db.SaveChangesAsync(cancellationToken);
+        var movementIds = new List<Guid>();
+        foreach (var draft in returnLineDrafts)
+        {
+            if (!draft.Original.InventoryMovementId.HasValue) throw new ApplicationDataIntegrityException("سطر البيع لا يملك حركة مخزون مرتبطة.");
+            var returnLine = new SaleReturnLine { Id = Guid.NewGuid(), SaleReturnId = result.Id, OriginalSaleLineId = draft.Original.Id, QuantityText = draft.Request.QuantityText.Trim(), ExactQuantityNumerator = draft.Quantity.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = draft.Quantity.Denominator.ToString(CultureInfo.InvariantCulture), Disposition = draft.Request.Disposition, RefundAmountText = Clean(draft.Request.RefundAmountText), SaleReturn = result };
+            db.SaleReturnLines.Add(returnLine);
+            result.Lines.Add(returnLine);
+            var movement = await inventory.PostSalesReturnAsync(new InventorySalesReturnPostingRequest(draft.Original.StockIdentityId, draft.Original.UnitDefinitionId, draft.Request.QuantityText, result.Id, returnLine.Id, draft.Original.InventoryMovementId.Value, draft.Original.Id, draft.Request.Disposition == ReturnDisposition.Available ? ReturnStockDisposition.Available : draft.Request.Disposition == ReturnDisposition.Quarantine ? ReturnStockDisposition.Quarantine : ReturnStockDisposition.Rejected, 1, $"sales-return:{result.Id:N}:line:{returnLine.Id:N}", request.Reason.Trim(), draft.Original.CatalogProductId, sale.StoreLocationId, draft.Original.PackagingDefinitionId, draft.Original.PackagingVersionNumber), cancellationToken);
+            returnLine.InventoryMovementId = movement.Id;
+            movementIds.Add(movement.Id);
+        }
+
+        var financialMovementIds = new List<Guid>();
+        if (refundAmount > 0m)
+        {
+            var refund = await cash.PostSaleRefundAsync(new SaleRefundRequest(result.Id, sale.Id, sale.StoreLocationId, sale.CustomerId, refundMethod!.Value, refundAmount.ToString("0.####", CultureInfo.InvariantCulture), saleRefundCap.ToString("0.####", CultureInfo.InvariantCulture), request.RefundAccountId, $"sales-refund:{result.Id:N}"), cancellationToken);
+            financialMovementIds.AddRange(refund.MovementIds);
+            if (financialMovementIds.Count > 0 && result.Lines.FirstOrDefault() is { } first) first.FinancialMovementId = financialMovementIds[0];
+        }
+        audit.Record(new AuditEventData("SALE_RETURN_POSTED", "sales", "return_post", "SUCCESS", ResourceType: "sale_return", ResourceId: result.Id.ToString(), SourceReference: $"sales:{sale.DocumentNumber}", Reason: result.Reason, After: AuditEvidence.Fields(("originalSaleId", sale.Id), ("lineCount", result.Lines.Count), ("inventoryMovementCount", movementIds.Count), ("financialMovementCount", financialMovementIds.Count), ("refundAmountText", refundAmount.ToString("0.####", CultureInfo.InvariantCulture)))));
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return new SalesReturnResponse(result.Id, result.DocumentNumber, result.OriginalSaleId, result.Status, movementIds, financialMovementIds, result.CreatedAtUtc);
     }
 
     public async Task<PrintAttemptRequest> RecordPrintAttemptAsync(Guid saleId, PrintAttemptRequest request, CancellationToken cancellationToken = default)
@@ -85,10 +198,47 @@ public sealed class SalesService(
         Require("sales.receipt.reprint"); if (!await db.SaleDocuments.AsNoTracking().AnyAsync(x => x.Id == saleId && x.Status == SaleDocumentStatus.Posted, cancellationToken)) throw new ApplicationNotFoundException("فاتورة البيع غير موجودة أو غير مرحلة."); var attempt = new SalePrintAttempt { Id = Guid.NewGuid(), SaleDocumentId = saleId, Outcome = request.Outcome.Trim(), ClientReference = Clean(request.ClientReference), CreatedAtUtc = clock.UtcNow }; db.SalePrintAttempts.Add(attempt); audit.Record(new AuditEventData("SALE_PRINT_ATTEMPT_RECORDED", "sales", "receipt_print_attempt", "SUCCESS", ResourceType: "sale_document", ResourceId: saleId.ToString(), After: AuditEvidence.Fields(("outcome", attempt.Outcome), ("clientReference", attempt.ClientReference)))); await db.SaveChangesAsync(cancellationToken); return request;
     }
 
+    public async Task<ReturnEligibilityResponse> GetReturnEligibilityAsync(Guid saleId, CancellationToken cancellationToken = default)
+    {
+        Require("sales.return");
+        var sale = await db.SaleDocuments.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == saleId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة البيع غير موجودة.");
+        if (sale.Status != SaleDocumentStatus.Posted) throw new ApplicationConflictException("لا يمكن عرض أهلية مرتجع لفاتورة غير مرحلة.");
+        var lines = new List<ReturnEligibilityLineResponse>();
+        foreach (var line in sale.Lines.OrderBy(x => x.LineNumber))
+        {
+            var sold = ReadExact(line.ExactQuantityNumerator, line.ExactQuantityDenominator, line.QuantityText);
+            var returnedRows = await db.SaleReturnLines.AsNoTracking().Where(x => x.OriginalSaleLineId == line.Id && x.SaleReturn.OriginalSaleId == saleId && x.SaleReturn.Status == SaleReturnStatus.Posted).Select(x => new { x.ExactQuantityNumerator, x.ExactQuantityDenominator, x.QuantityText }).ToListAsync(cancellationToken);
+            var returned = returnedRows.Aggregate(ExactRational.Zero, (sum, row) => sum.Add(ReadExact(row.ExactQuantityNumerator, row.ExactQuantityDenominator, row.QuantityText)));
+            var remaining = sold.Subtract(returned);
+            var cap = remaining.IsNegative || remaining.IsZero ? 0m : ToMoney(remaining.Multiply(ExactRational.FromDecimal(line.UnitPrice)), "حد الرد لا يمكن تمثيله بدقة مالية معتمدة؛ لم يتم التقريب.");
+            lines.Add(new ReturnEligibilityLineResponse(line.Id, line.CatalogProductId, line.ProductNameArSnapshot, line.QuantityText, FormatExact(returned), FormatExact(remaining), line.UnitPriceText, cap.ToString("0.####", CultureInfo.InvariantCulture)));
+        }
+        return new ReturnEligibilityResponse(sale.Id, sale.TotalText, lines);
+    }
+
     private async Task<SaleCheckoutResponse> MapSaleAsync(SaleDocument sale, CancellationToken cancellationToken)
     {
-        var financial = await cash.GetSaleSettlementAsync(sale.Id, cancellationToken); var allocations = sale.Payments.Select(x => new SaleSettlementAllocation(Enum.TryParse<SaleTenderMethod>(x.Method, out var method) ? method : throw new ApplicationDataIntegrityException("طريقة دفع محفوظة غير معروفة."), x.AmountText, x.AccountId, x.OperatorReference)).ToList(); var lines = sale.Lines.OrderBy(x => x.LineNumber).Select(x => new SaleLineResponse(x.Id, x.LineNumber, x.CatalogProductId, x.ProductNameArSnapshot, x.UnitDefinitionId, x.UnitNameArSnapshot, x.StockIdentityId, x.QuantityText, x.ExactQuantityNumerator, x.ExactQuantityDenominator, x.UnitPriceText, x.LineTotalText, x.PackagingDefinitionId, x.PackagingVersionNumber, x.InventoryMovementId)).ToList(); return new SaleCheckoutResponse(sale.Id, sale.DocumentNumber, sale.StoreLocationId, sale.CustomerId, sale.Status, sale.TotalText, sale.Currency, lines, allocations, financial.MovementIds, financial.ReceivableId, sale.Status == SaleDocumentStatus.Posted ? "POSTED" : "FAILED", financial.MovementIds.Count == 0 ? "PENDING" : "POSTED", sale.ReceiptSnapshotJson != "{}", sale.IdempotencyKey, sale.PostedAtUtc ?? sale.CreatedAtUtc);
+        var financial = await cash.GetSaleSettlementAsync(sale.Id, cancellationToken); var allocations = sale.Payments.Select(x => new SaleSettlementAllocation(Enum.TryParse<SaleTenderMethod>(x.Method, out var method) ? method : throw new ApplicationDataIntegrityException("طريقة دفع محفوظة غير معروفة."), x.AmountText, x.AccountId, x.OperatorReference)).ToList(); var lines = sale.Lines.OrderBy(x => x.LineNumber).Select(x => new SaleLineResponse(x.Id, x.LineNumber, x.CatalogProductId, x.ProductNameArSnapshot, x.UnitDefinitionId, x.UnitNameArSnapshot, x.StockIdentityId, x.QuantityText, x.ExactQuantityNumerator, x.ExactQuantityDenominator, x.UnitPriceText, x.LineTotalText, x.PackagingDefinitionId, x.PackagingVersionNumber, x.InventoryMovementId)).ToList(); return new SaleCheckoutResponse(sale.Id, sale.DocumentNumber, sale.StoreLocationId, sale.CustomerId, sale.Status, sale.TotalText, sale.Currency, lines, allocations, financial.MovementIds, financial.ReceivableId, sale.Status == SaleDocumentStatus.Posted ? "POSTED" : "FAILED", financial.FinancialStatus, sale.ReceiptSnapshotJson != "{}", sale.IdempotencyKey, sale.PostedAtUtc ?? sale.CreatedAtUtc);
     }
+
+    private static SalesReturnResponse MapReturn(SaleReturn value)
+        => new(value.Id, value.DocumentNumber, value.OriginalSaleId, value.Status, value.Lines.Where(x => x.InventoryMovementId.HasValue).Select(x => x.InventoryMovementId!.Value).ToList(), value.Lines.Where(x => x.FinancialMovementId.HasValue).Select(x => x.FinancialMovementId!.Value).ToList(), value.CreatedAtUtc);
+
+    private static ExactRational ReadExact(string numerator, string denominator, string fallback)
+    {
+        if (BigInteger.TryParse(numerator, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && BigInteger.TryParse(denominator, NumberStyles.None, CultureInfo.InvariantCulture, out var d) && ExactRational.TryCreate(n, d, out var exact)) return exact;
+        if (ExactRational.TryParseDecimal(fallback, out var parsed)) return parsed;
+        throw new ApplicationDataIntegrityException("سطر البيع لا يملك كمية دقيقة قابلة للقراءة.");
+    }
+
+    private static decimal ToMoney(ExactRational value, string message)
+    {
+        if (value.IsNegative || !value.TryToPostgresDecimal(out var result) || decimal.GetBits(result)[3] >> 16 > 4) throw new ApplicationBlockedException(message, ["MONEY-SCALE-UNSUPPORTED"]);
+        return result;
+    }
+
+    private static string FormatExact(ExactRational value)
+        => value.Denominator == BigInteger.One ? value.Numerator.ToString(CultureInfo.InvariantCulture) : value.ToString();
 
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
