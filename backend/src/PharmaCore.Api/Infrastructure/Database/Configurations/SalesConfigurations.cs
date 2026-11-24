@@ -44,3 +44,27 @@ public sealed class SalePrintAttemptConfiguration : IEntityTypeConfiguration<Sal
 {
     public void Configure(EntityTypeBuilder<SalePrintAttempt> b) { b.ToTable("sale_print_attempts"); b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.SaleDocumentId).HasColumnName("sale_document_id").IsRequired(); b.Property(x => x.Outcome).HasColumnName("outcome").HasMaxLength(40).IsRequired(); b.Property(x => x.ClientReference).HasColumnName("client_reference").HasMaxLength(200); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired(); b.HasIndex(x => new { x.SaleDocumentId, x.CreatedAtUtc }); b.HasOne<SaleDocument>().WithMany().HasForeignKey(x => x.SaleDocumentId).OnDelete(DeleteBehavior.Cascade); }
 }
+
+public sealed class SaleCheckoutAttemptConfiguration : IEntityTypeConfiguration<SaleCheckoutAttempt>
+{
+    public void Configure(EntityTypeBuilder<SaleCheckoutAttempt> b)
+    {
+        b.ToTable("sale_checkout_attempts", t => t.HasCheckConstraint("ck_sale_checkout_attempts_key_non_empty", "btrim(idempotency_key) <> ''"));
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasColumnName("id");
+        b.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(500).IsRequired();
+        b.Property(x => x.RequestFingerprint).HasColumnName("request_fingerprint").HasMaxLength(128).IsRequired();
+        b.Property(x => x.StoreLocationId).HasColumnName("store_location_id").IsRequired();
+        b.Property(x => x.ActorUserId).HasColumnName("actor_user_id").IsRequired();
+        b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
+        b.Property(x => x.SaleDocumentId).HasColumnName("sale_document_id");
+        b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
+        b.Property(x => x.LastObservedAtUtc).HasColumnName("last_observed_at_utc").IsRequired();
+        b.Property(x => x.ResolvedAtUtc).HasColumnName("resolved_at_utc");
+        b.Property(x => x.ResolutionReason).HasColumnName("resolution_reason").HasMaxLength(500);
+        b.HasIndex(x => x.IdempotencyKey).IsUnique();
+        b.HasIndex(x => new { x.StoreLocationId, x.ActorUserId, x.Status, x.CreatedAtUtc });
+        b.HasOne<StoreLocation>().WithMany().HasForeignKey(x => x.StoreLocationId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<SaleDocument>().WithMany().HasForeignKey(x => x.SaleDocumentId).OnDelete(DeleteBehavior.SetNull);
+    }
+}

@@ -2807,6 +2807,77 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.SaleCheckoutAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<DateTimeOffset>("LastObservedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_observed_at_utc");
+
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<string>("ResolutionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolution_reason");
+
+                    b.Property<DateTimeOffset?>("ResolvedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at_utc");
+
+                    b.Property<Guid?>("SaleDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_document_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StoreLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_location_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("SaleDocumentId");
+
+                    b.HasIndex("StoreLocationId", "ActorUserId", "Status", "CreatedAtUtc");
+
+                    b.ToTable("sale_checkout_attempts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_sale_checkout_attempts_key_non_empty", "btrim(idempotency_key) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.SaleDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4320,6 +4391,20 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("CatalogProduct");
 
                     b.Navigation("UnitDefinition");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.SaleCheckoutAttempt", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Sales.Entities.SaleDocument", null)
+                        .WithMany()
+                        .HasForeignKey("SaleDocumentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StoreLocation", null)
+                        .WithMany()
+                        .HasForeignKey("StoreLocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.SaleDocument", b =>

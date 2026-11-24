@@ -98,11 +98,29 @@ public sealed class SalePrintAttempt
     public DateTimeOffset CreatedAtUtc { get; set; }
 }
 
+public sealed class SaleCheckoutAttempt
+{
+    public Guid Id { get; set; }
+    public string IdempotencyKey { get; set; } = string.Empty;
+    public string RequestFingerprint { get; set; } = string.Empty;
+    public Guid StoreLocationId { get; set; }
+    public Guid ActorUserId { get; set; }
+    public SaleCheckoutAttemptStatus Status { get; set; } = SaleCheckoutAttemptStatus.Pending;
+    public Guid? SaleDocumentId { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset LastObservedAtUtc { get; set; }
+    public DateTimeOffset? ResolvedAtUtc { get; set; }
+    public string? ResolutionReason { get; set; }
+}
+
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum SaleDocumentStatus { Posted, Failed, Conflict, Cancelled }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum SaleReturnStatus { Posted, Rejected }
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum SaleCheckoutAttemptStatus { Pending, Posted, Rejected, Abandoned }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum ReturnDisposition { Available, Quarantine, Rejected }

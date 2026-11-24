@@ -240,6 +240,13 @@ export function SalesPage() {
     )
   }, [cart])
 
+  const totalPiecesCount = useMemo(() => {
+    return cart.reduce((acc, line) => {
+      const val = parseFloat(line.quantityText)
+      return acc + (isNaN(val) ? 1 : val)
+    }, 0)
+  }, [cart])
+
   const resetIdempotencyKey = () => {
     idempotencyKey.current = crypto.randomUUID()
   }
@@ -785,7 +792,7 @@ export function SalesPage() {
                 </span>
                 <div className="flex items-center gap-2">
                   <Badge variant="secondary" className="font-bold">
-                    {cart.length} أصناف
+                    {cart.length} {cart.length === 1 ? 'صنف' : 'أصناف'} ({totalPiecesCount} قطعة)
                   </Badge>
                   {cart.length > 0 && (
                     <Button

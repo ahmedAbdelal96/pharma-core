@@ -4,14 +4,38 @@ import { assertDisposableDatabasePreflight } from './helpers/disposable-prefligh
 
 async function ensurePosReady(page: Page) {
   await page.goto('/sales')
-  const assignStoreBtn = page.getByRole('button', { name: /تعيين وبدء البيع/ }).first()
-  const scanner = page.getByLabel('بحث سريع بالباركود')
+  const scanner = page.getByLabel('بحث سريع بالباركود — كمبوكس الأصناف')
+  const storeGate = page.getByText('فتح دليل المخازن')
 
-  await expect(assignStoreBtn.or(scanner)).toBeVisible({ timeout: 20_000 })
-  if (await assignStoreBtn.isVisible()) {
-    await assignStoreBtn.click()
-    await expect(scanner).toBeVisible({ timeout: 15_000 })
+  await expect(scanner.or(storeGate)).toBeVisible({ timeout: 20_000 })
+  if (await storeGate.isVisible().catch(() => false)) {
+    // The current contract has no browser-selected store. The first active
+    // store is made primary by the backend activation transaction; the UI
+    // must remain blocked until that database state exists.
+    const suffix = Date.now()
+    const store = await page.evaluate(async ({ suffix }) => {
+      const response = await fetch('/api/inventory/stores', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: `E2E_POS_${suffix}`, nameAr: `صيدلية الاختبار ${suffix}` }),
+      })
+      if (!response.ok) throw new Error(`store creation returned ${response.status}`)
+      return await response.json() as { id: string; concurrencyToken: number }
+    }, { suffix })
+    await page.evaluate(async (store) => {
+      const response = await fetch(`/api/inventory/stores/${store.id}/activate`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ concurrencyToken: store.concurrencyToken, reason: 'تجهيز قبول شاشة البيع' }),
+      })
+      if (!response.ok) throw new Error(`store activation returned ${response.status}`)
+    }, store)
+    await page.reload()
   }
+
+  await expect(scanner).toBeVisible({ timeout: 20_000 })
   return scanner
 }
 
@@ -340,13 +364,14 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
       await expect(page.getByText(/أهلية الأصناف للمرتجع/)).toBeVisible({ timeout: 10_000 })
 
       // Enter return reason
-      const reasonInput = page.getByPlaceholder(/سبب المرتجع/)
+      const reasonInput = page.getByRole('textbox', { name: 'سبب المرتجع (إجباري)' })
       await reasonInput.fill('فحص صيدلي للتأكد من سلامة العبوة')
 
       // Check if there are returnable lines
       const qtyInput = page.locator('input[placeholder="0"]').first()
       if (await qtyInput.isVisible()) {
         await qtyInput.fill('1')
+        await page.getByPlaceholder('اكتب قيمة الرد صراحة').fill('100')
         await page.getByRole('button', { name: /تأكيد وتسجيل إشعار المرتجع/ }).click()
         await expect(page.getByText(/تم تسجيل وإصدار إشعار مرتجع البيع بنجاح/)).toBeVisible({
           timeout: 25_000,

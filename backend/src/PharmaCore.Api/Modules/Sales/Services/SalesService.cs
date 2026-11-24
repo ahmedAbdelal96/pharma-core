@@ -42,6 +42,8 @@ public sealed class SalesService(
     IAuditService audit,
     IClock clock) : ISalesService
 {
+    private static readonly TimeSpan RecoveryEscalationDelay = TimeSpan.FromMinutes(2);
+
     public async Task<ProductSaleResolutionResponse> ResolveIdentifierAsync(string value, string? kind, CancellationToken cancellationToken = default)
     {
         Require("sales.pos.access"); var result = await products.ResolveIdentifierAsync(value, kind, cancellationToken); return new ProductSaleResolutionResponse(result.Outcome, result.NormalizedValue, result.Matches);
@@ -61,6 +63,15 @@ public sealed class SalesService(
         return new PosContextResponse(primaryStore.Id, primaryStore.Code, primaryStore.NameAr, "READY", "شاشة البيع جاهزة على المخزن الأساسي للصيدلية.", [primaryStore]);
     }
 
+    public async Task<PosRecoveryStatusResponse> PrepareRecoveryAttemptAsync(CheckoutRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("sales.confirm");
+        var key = ValidateCheckoutRequest(request);
+        var fingerprint = Fingerprint(request);
+        await EnsureRecoveryAttemptAsync(request, key, fingerprint, cancellationToken);
+        return await GetRecoveryStatusAsync(key, request.StoreLocationId, cancellationToken);
+    }
+
     public async Task<PosRecoveryStatusResponse> GetRecoveryStatusAsync(string idempotencyKey, Guid storeLocationId, CancellationToken cancellationToken = default)
     {
         Require("sales.confirm");
@@ -68,9 +79,50 @@ public sealed class SalesService(
         if (string.IsNullOrWhiteSpace(key)) throw Validation("idempotencyKey", "مفتاح استعادة العملية مطلوب.");
         var sale = await db.SaleDocuments.AsNoTracking().Include(x => x.Lines).Include(x => x.Payments)
             .SingleOrDefaultAsync(x => x.IdempotencyKey == key && x.StoreLocationId == storeLocationId && x.ActorUserId == user.UserId, cancellationToken);
-        if (sale is null) return new PosRecoveryStatusResponse("NOT_FOUND", key, "لم يظهر اعتماد للعملية بهذا المفتاح حتى الآن. لا يمكن تعديل السلة أو بدء عملية جديدة من شاشة الاستعادة.", null);
-        var response = await MapSaleAsync(sale, cancellationToken);
-        return new PosRecoveryStatusResponse(sale.Status == SaleDocumentStatus.Posted ? "POSTED" : "PENDING", key, sale.Status == SaleDocumentStatus.Posted ? "تم العثور على الفاتورة الأصلية واعتمادها مرة واحدة فقط." : "العملية ما زالت غير مكتملة على الخادم.", response);
+        if (sale is not null)
+        {
+            var response = await MapSaleAsync(sale, cancellationToken);
+            return new PosRecoveryStatusResponse("POSTED", key, "تم العثور على الفاتورة الأصلية واعتمادها مرة واحدة فقط.", response);
+        }
+
+        var attempt = await db.SaleCheckoutAttempts.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.IdempotencyKey == key && x.StoreLocationId == storeLocationId && x.ActorUserId == user.UserId, cancellationToken);
+        if (attempt is null)
+            return new PosRecoveryStatusResponse("NOT_OBSERVED", key, "لا يوجد دليل محفوظ لمحاولة البيع بهذا المفتاح. لا يمكن فك القفل أو بدء عملية جديدة من شاشة الاستعادة.", null);
+        if (attempt.Status == SaleCheckoutAttemptStatus.Abandoned)
+            return new PosRecoveryStatusResponse("ABANDONED", key, "تم تحرير محاولة البيع بعد مراجعة مصرح بها. ابدأ فاتورة جديدة بمفتاح جديد.", null);
+        if (attempt.Status == SaleCheckoutAttemptStatus.Rejected)
+            return new PosRecoveryStatusResponse("REJECTED", key, "تم رفض محاولة البيع ولم تُنشأ فاتورة. ابدأ فاتورة جديدة بمفتاح جديد.", null);
+        var expired = clock.UtcNow - attempt.CreatedAtUtc >= RecoveryEscalationDelay;
+        return new PosRecoveryStatusResponse(expired ? "ESCALATION_REQUIRED" : "PROCESSING", key,
+            expired ? "المحاولة ما زالت بلا نتيجة مؤكدة وتحتاج مراجعة مصرح بها قبل تحرير شاشة البيع." : "المحاولة محفوظة وما زالت قيد التحقق؛ لا تبدأ عملية ثانية بنفس السلة.", null);
+    }
+
+    public async Task<PosRecoveryStatusResponse> ResolveRecoveryAsync(string idempotencyKey, Guid storeLocationId, string reason, CancellationToken cancellationToken = default)
+    {
+        Require("sales.recovery.resolve");
+        var key = idempotencyKey?.Trim();
+        if (string.IsNullOrWhiteSpace(key)) throw Validation("idempotencyKey", "مفتاح استعادة العملية مطلوب.");
+        if (string.IsNullOrWhiteSpace(reason)) throw Validation("reason", "سبب تحرير محاولة البيع مطلوب.");
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        var attempt = await db.SaleCheckoutAttempts.SingleOrDefaultAsync(x => x.IdempotencyKey == key && x.StoreLocationId == storeLocationId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("محاولة البيع غير موجودة.");
+        var sale = await db.SaleDocuments.AsNoTracking().Include(x => x.Lines).Include(x => x.Payments).SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
+        if (sale is not null)
+        {
+            await tx.CommitAsync(cancellationToken);
+            return new PosRecoveryStatusResponse("POSTED", key, "تم العثور على الفاتورة الأصلية؛ لم يتم تحرير العملية.", await MapSaleAsync(sale, cancellationToken));
+        }
+        if (attempt.Status != SaleCheckoutAttemptStatus.Pending) throw new ApplicationConflictException("محاولة البيع حُسمت بالفعل ولا يمكن تحريرها مرة أخرى.");
+        if (clock.UtcNow - attempt.CreatedAtUtc < RecoveryEscalationDelay) throw new ApplicationConflictException("لا يمكن تحرير محاولة البيع قبل انتهاء مهلة المراجعة الآمنة.");
+        attempt.Status = SaleCheckoutAttemptStatus.Abandoned;
+        attempt.ResolvedAtUtc = clock.UtcNow;
+        attempt.ResolutionReason = reason.Trim();
+        audit.Record(new AuditEventData("SALE_CHECKOUT_RECOVERY_RELEASED", "sales", "checkout_recovery", "SUCCESS", ResourceType: "sale_checkout_attempt", ResourceId: attempt.Id.ToString(), Reason: attempt.ResolutionReason));
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return new PosRecoveryStatusResponse("ABANDONED", key, "تم تحرير محاولة البيع بعد مراجعة مصرح بها. ابدأ فاتورة جديدة بمفتاح جديد.", null);
     }
 
     public async Task<PagedResult<PosProductSearchResponse>> SearchPosProductsAsync(QueryPosProductsRequest request, CancellationToken cancellationToken = default)
@@ -117,11 +169,18 @@ public sealed class SalesService(
 
     public async Task<SaleCheckoutResponse> CheckoutAsync(CheckoutRequest request, CancellationToken cancellationToken = default)
     {
-        Require("sales.create"); Require("sales.confirm"); if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("idempotencyKey", "مفتاح إعادة المحاولة مطلوب."); if (request.Lines.Count is < 1 or > 100) throw Validation("lines", "الفاتورة تحتاج من سطر إلى 100 سطر.");
-        var fingerprint = Fingerprint(request); await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({request.IdempotencyKey.Trim()}, 0))", cancellationToken);
-        var existing = await db.SaleDocuments.Include(x => x.Lines).Include(x => x.Payments).SingleOrDefaultAsync(x => x.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken); if (existing is not null) { if (!string.Equals(existing.RequestFingerprint, fingerprint, StringComparison.Ordinal)) throw new ApplicationConflictException("مفتاح checkout مستخدم بطلب مختلف."); await tx.CommitAsync(cancellationToken); return await MapSaleAsync(existing, cancellationToken); }
+        Require("sales.create"); Require("sales.confirm");
+        var key = ValidateCheckoutRequest(request);
+        var fingerprint = Fingerprint(request);
+        // The attempt is deliberately durable before the posting transaction.
+        // A browser refresh can therefore distinguish "not observed" from a
+        // request that may still be completing, without ever opening a second
+        // financial/stock transaction.
+        await EnsureRecoveryAttemptAsync(request, key, fingerprint, cancellationToken);
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        var existing = await db.SaleDocuments.Include(x => x.Lines).Include(x => x.Payments).SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken); if (existing is not null) { if (!string.Equals(existing.RequestFingerprint, fingerprint, StringComparison.Ordinal)) throw new ApplicationConflictException("مفتاح checkout مستخدم بطلب مختلف."); await MarkAttemptPostedAsync(key, existing.Id, cancellationToken); await tx.CommitAsync(cancellationToken); return await MapSaleAsync(existing, cancellationToken); }
         var store = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود."); if (store.Lifecycle != StoreLocationLifecycle.Active || !store.IsPrimary) throw new ApplicationBlockedException("شاشة البيع تعمل على المخزن الأساسي للصيدلية فقط.", ["PRIMARY-STORE-REQUIRED"]); if (request.CustomerId.HasValue && !await db.Customers.AsNoTracking().AnyAsync(x => x.Id == request.CustomerId.Value && x.IsActive, cancellationToken)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["customerId"] = ["العميل غير موجود أو غير نشط."] });
-        var documentNumber = await db.Database.SqlQueryRaw<long>("SELECT nextval('sales_document_number_seq') AS \"Value\"").SingleAsync(cancellationToken); var sale = new SaleDocument { Id = Guid.NewGuid(), DocumentNumber = documentNumber, StoreLocationId = request.StoreLocationId, CustomerId = request.CustomerId, Currency = "EGP", IdempotencyKey = request.IdempotencyKey.Trim(), RequestFingerprint = fingerprint, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, Notes = Clean(request.Notes), CashReceivedText = Clean(request.CashReceivedText), Status = SaleDocumentStatus.Failed, ReceiptSnapshotJson = "{}" };
+        var documentNumber = await db.Database.SqlQueryRaw<long>("SELECT nextval('sales_document_number_seq') AS \"Value\"").SingleAsync(cancellationToken); var sale = new SaleDocument { Id = Guid.NewGuid(), DocumentNumber = documentNumber, StoreLocationId = request.StoreLocationId, CustomerId = request.CustomerId, Currency = "EGP", IdempotencyKey = key, RequestFingerprint = fingerprint, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, Notes = Clean(request.Notes), CashReceivedText = Clean(request.CashReceivedText), Status = SaleDocumentStatus.Failed, ReceiptSnapshotJson = "{}" };
         var lineDrafts = new List<(CheckoutLineRequest Request, SaleLine Line, ExactRational Quantity)>(); decimal total = 0m; var lineNumber = 1;
         foreach (var lineRequest in request.Lines)
         {
@@ -132,7 +191,7 @@ public sealed class SalesService(
         }
         if (total <= 0m || decimal.GetBits(total)[3] >> 16 > 4) throw Validation("total", "إجمالي الفاتورة غير صالح."); sale.Total = total; sale.TotalText = total.ToString("0.####", CultureInfo.InvariantCulture); var settlementAllocations = request.Allocations.Count == 0 ? new List<SaleSettlementAllocation> { new(SaleTenderMethod.CashDrawer, sale.TotalText) } : request.Allocations; foreach (var allocation in settlementAllocations) sale.Payments.Add(new SalePaymentAllocation { Id = Guid.NewGuid(), SaleDocumentId = sale.Id, Method = allocation.Method.ToString(), Amount = ParseMoney(allocation.AmountText, "amountText"), AmountText = allocation.AmountText.Trim(), AccountId = allocation.AccountId, OperatorReference = Clean(allocation.OperatorReference), SaleDocument = sale }); db.SaleDocuments.Add(sale); await db.SaveChangesAsync(cancellationToken);
         var movements = new List<Guid>(); foreach (var draft in lineDrafts) { var movement = await inventory.PostSaleAsync(new InventorySalePostingRequest(draft.Line.StockIdentityId, draft.Line.CatalogProductId, sale.StoreLocationId, draft.Line.UnitDefinitionId, draft.Line.QuantityText, draft.Line.PackagingDefinitionId, draft.Line.PackagingVersionNumber, sale.Id, draft.Line.Id, 1, $"sale:{sale.Id:N}:line:{draft.Line.Id:N}", $"ترحيل بيع فاتورة {sale.DocumentNumber}"), cancellationToken); draft.Line.InventoryMovementId = movement.Id; movements.Add(movement.Id); }
-        var settlement = await cash.PostSaleSettlementAsync(new SaleSettlementRequest(sale.Id, sale.StoreLocationId, sale.CustomerId, sale.TotalText, settlementAllocations, request.IdempotencyKey, request.CashReceivedText), cancellationToken); sale.CashChangeText = settlement.ChangeText; var template = await receiptTemplate.ReadAsync(cancellationToken); sale.ReceiptSnapshotJson = template is null ? JsonSerializer.Serialize(new { available = false }, new JsonSerializerOptions(JsonSerializerDefaults.Web)) : JsonSerializer.Serialize(template, new JsonSerializerOptions(JsonSerializerDefaults.Web)); sale.Status = SaleDocumentStatus.Posted; sale.PostedAtUtc = clock.UtcNow; audit.Record(new AuditEventData("SALE_CHECKOUT_POSTED", "sales", "checkout", "SUCCESS", ResourceType: "sale_document", ResourceId: sale.Id.ToString(), SourceReference: $"sales:{sale.DocumentNumber}", After: AuditEvidence.Fields(("documentNumber", sale.DocumentNumber), ("totalText", sale.TotalText), ("lineCount", sale.Lines.Count), ("inventoryMovementCount", movements.Count), ("financialMovementCount", settlement.MovementIds.Count)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return await MapSaleAsync(sale, cancellationToken);
+        var settlement = await cash.PostSaleSettlementAsync(new SaleSettlementRequest(sale.Id, sale.StoreLocationId, sale.CustomerId, sale.TotalText, settlementAllocations, key, request.CashReceivedText), cancellationToken); sale.CashChangeText = settlement.ChangeText; var template = await receiptTemplate.ReadAsync(cancellationToken); sale.ReceiptSnapshotJson = template is null ? JsonSerializer.Serialize(new { available = false }, new JsonSerializerOptions(JsonSerializerDefaults.Web)) : JsonSerializer.Serialize(template, new JsonSerializerOptions(JsonSerializerDefaults.Web)); sale.Status = SaleDocumentStatus.Posted; sale.PostedAtUtc = clock.UtcNow; audit.Record(new AuditEventData("SALE_CHECKOUT_POSTED", "sales", "checkout", "SUCCESS", ResourceType: "sale_document", ResourceId: sale.Id.ToString(), SourceReference: $"sales:{sale.DocumentNumber}", After: AuditEvidence.Fields(("documentNumber", sale.DocumentNumber), ("totalText", sale.TotalText), ("lineCount", sale.Lines.Count), ("inventoryMovementCount", movements.Count), ("financialMovementCount", settlement.MovementIds.Count)))); await db.SaveChangesAsync(cancellationToken); await MarkAttemptPostedAsync(key, sale.Id, cancellationToken); await tx.CommitAsync(cancellationToken); return await MapSaleAsync(sale, cancellationToken);
     }
 
     public async Task<SalesReturnResponse> CreateReturnAsync(CreateSalesReturnRequest request, CancellationToken cancellationToken = default)
@@ -285,6 +344,55 @@ public sealed class SalesService(
 
     private static string FormatExact(ExactRational value)
         => value.Denominator == BigInteger.One ? value.Numerator.ToString(CultureInfo.InvariantCulture) : value.ToString();
+
+    private static string ValidateCheckoutRequest(CheckoutRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("idempotencyKey", "مفتاح إعادة المحاولة مطلوب.");
+        if (request.Lines.Count is < 1 or > 100) throw Validation("lines", "الفاتورة تحتاج من سطر إلى 100 سطر.");
+        return request.IdempotencyKey.Trim();
+    }
+
+    private async Task EnsureRecoveryAttemptAsync(CheckoutRequest request, string key, string fingerprint, CancellationToken cancellationToken)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        var attempt = await db.SaleCheckoutAttempts.SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
+        if (attempt is not null)
+        {
+            if (!string.Equals(attempt.RequestFingerprint, fingerprint, StringComparison.Ordinal)) throw new ApplicationConflictException("مفتاح checkout مستخدم بطلب مختلف.");
+            if (attempt.StoreLocationId != request.StoreLocationId || attempt.ActorUserId != user.UserId!.Value) throw new ApplicationConflictException("مفتاح checkout مستخدم في سياق تشغيل مختلف.");
+            if (attempt.Status == SaleCheckoutAttemptStatus.Abandoned) throw new ApplicationConflictException("تم تحرير مفتاح checkout السابق. ابدأ فاتورة جديدة بمفتاح جديد.");
+            attempt.LastObservedAtUtc = clock.UtcNow;
+        }
+        else
+        {
+            attempt = new SaleCheckoutAttempt
+            {
+                Id = Guid.NewGuid(),
+                IdempotencyKey = key,
+                RequestFingerprint = fingerprint,
+                StoreLocationId = request.StoreLocationId,
+                ActorUserId = user.UserId!.Value,
+                Status = SaleCheckoutAttemptStatus.Pending,
+                CreatedAtUtc = clock.UtcNow,
+                LastObservedAtUtc = clock.UtcNow,
+            };
+            db.SaleCheckoutAttempts.Add(attempt);
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+    }
+
+    private async Task MarkAttemptPostedAsync(string key, Guid saleId, CancellationToken cancellationToken)
+    {
+        var attempt = await db.SaleCheckoutAttempts.SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
+        if (attempt is null) throw new ApplicationDataIntegrityException("محاولة checkout المحفوظة غير موجودة قبل اعتماد الفاتورة.");
+        attempt.Status = SaleCheckoutAttemptStatus.Posted;
+        attempt.SaleDocumentId = saleId;
+        attempt.ResolvedAtUtc = clock.UtcNow;
+        attempt.LastObservedAtUtc = clock.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+    }
 
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

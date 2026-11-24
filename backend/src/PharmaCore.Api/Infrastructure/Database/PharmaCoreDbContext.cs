@@ -95,6 +95,7 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
     public DbSet<SaleReturnLine> SaleReturnLines => Set<SaleReturnLine>();
     public DbSet<SalePrintAttempt> SalePrintAttempts => Set<SalePrintAttempt>();
+    public DbSet<SaleCheckoutAttempt> SaleCheckoutAttempts => Set<SaleCheckoutAttempt>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

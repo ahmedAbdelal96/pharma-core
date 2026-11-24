@@ -82,6 +82,7 @@ public static class IdentityCatalog
         new("sales.pos.access", "الوصول لنقطة البيع", PermissionSensitivity.Low),
         new("sales.create", "إنشاء فاتورة بيع", PermissionSensitivity.Low),
         new("sales.confirm", "تأكيد وإتمام البيع", PermissionSensitivity.Low),
+        new("sales.recovery.resolve", "تحرير عملية بيع غير محسومة بعد المراجعة", PermissionSensitivity.High),
         new("sales.discount.standard", "خصم ضمن الحد المسموح", PermissionSensitivity.Low),
         new("sales.discount.privileged", "خصم استثنائي", PermissionSensitivity.High),
         new("sales.cancel", "إلغاء فاتورة", PermissionSensitivity.High),

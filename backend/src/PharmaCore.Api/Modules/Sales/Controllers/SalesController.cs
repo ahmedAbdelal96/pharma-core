@@ -15,6 +15,10 @@ public sealed class SalesController(ISalesService service) : ControllerBase
     public Task<PosContextResponse> PosContext(CancellationToken cancellationToken) => service.GetPosContextAsync(cancellationToken);
     [HttpGet("pos/recovery"), RequirePermission("sales.confirm")]
     public Task<PosRecoveryStatusResponse> PosRecovery([FromQuery] string idempotencyKey, [FromQuery] Guid storeLocationId, CancellationToken cancellationToken) => service.GetRecoveryStatusAsync(idempotencyKey, storeLocationId, cancellationToken);
+    [HttpPost("pos/recovery/attempt"), RequirePermission("sales.confirm")]
+    public Task<PosRecoveryStatusResponse> PrepareRecoveryAttempt(CheckoutRequest request, CancellationToken cancellationToken) => service.PrepareRecoveryAttemptAsync(request, cancellationToken);
+    [HttpPost("pos/recovery/resolve"), RequirePermission("sales.recovery.resolve")]
+    public Task<PosRecoveryStatusResponse> ResolveRecovery([FromQuery] string idempotencyKey, [FromQuery] Guid storeLocationId, PosRecoveryResolveRequest request, CancellationToken cancellationToken) => service.ResolveRecoveryAsync(idempotencyKey, storeLocationId, request.Reason, cancellationToken);
     [HttpGet("pos/products"), RequirePermission("sales.pos.access")]
     public Task<PagedResult<PosProductSearchResponse>> PosProducts([FromQuery] QueryPosProductsRequest request, CancellationToken cancellationToken) => service.SearchPosProductsAsync(request, cancellationToken);
     [HttpGet, RequirePermission("sales.receipt.reprint")]

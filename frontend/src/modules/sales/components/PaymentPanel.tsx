@@ -257,18 +257,18 @@ export function PaymentPanel({
                 </div>
                 <div className="grid grid-cols-2 gap-3 pt-1">
                   <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    <span>المبلغ المستلم (ج.م)</span>
+                    <span>المبلغ المستلم (كاش)</span>
                     <Input
                       value={tenderedCash}
                       onChange={(e) => setTenderedCash(e.target.value)}
                       placeholder={totalText}
                       inputMode="decimal"
-                      className="bg-white dark:bg-slate-900"
+                      className="bg-white dark:bg-slate-900 font-mono font-bold text-sm"
                     />
                   </label>
                   <div className="space-y-1 text-xs">
                     <span className="font-semibold text-slate-700 dark:text-slate-300">الباقي للعميل</span>
-                    <div className="flex h-9 items-center px-3 rounded-lg border bg-white dark:bg-slate-900 text-xs font-black text-primary">
+                    <div className="flex h-9 items-center px-3 rounded-lg border bg-white dark:bg-slate-900 text-sm font-black text-emerald-600 dark:text-emerald-400">
                       {changeDue !== null ? (
                         <MoneyDisplay value={changeDue} currency="EGP" size="sm" />
                       ) : (
@@ -278,6 +278,35 @@ export function PaymentPanel({
                     {!cashValidation.valid && <p className="mt-1 text-[11px] font-bold text-destructive">اكتب مبلغًا نقديًا صحيحًا.</p>}
                     {cashValidation.insufficient && <p className="mt-1 text-[11px] font-bold text-destructive">المبلغ المستلم أقل من الإجمالي.</p>}
                   </div>
+                </div>
+
+                {/* Quick Cash Denominations */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">سريع:</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px] font-mono font-bold"
+                    onClick={() => setTenderedCash(totalText)}
+                  >
+                    بالضبط
+                  </Button>
+                  {['50', '100', '200', '500'].map((amt) => {
+                    if (compareExact(amt, totalText) < 0) return null
+                    return (
+                      <Button
+                        key={amt}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 px-2 text-[11px] font-mono font-bold hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300"
+                        onClick={() => setTenderedCash(amt)}
+                      >
+                        {amt} ج.م
+                      </Button>
+                    )
+                  })}
                 </div>
               </div>
             )}
