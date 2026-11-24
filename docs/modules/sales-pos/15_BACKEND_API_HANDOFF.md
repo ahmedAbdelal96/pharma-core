@@ -19,6 +19,8 @@ This handoff describes the implemented backend slice consumed by the real React 
 - `GET /api/cash-financial/customers/{customerId}/receivables?page=...&pageSize=...` provides paged receivables with collection allocation references.
 - `POST /api/cash-financial/collections` accepts explicit allocations when a customer has more than one outstanding invoice. The allocation sum must equal the payment exactly; the backend never silently distributes an ambiguous payment.
 
+The paged POS product read is batch-shaped internally: prices, approved packaging snapshots, and store-scoped stock are loaded for the page as bounded set reads. It must not regress to one price/packaging/stock query per product.
+
 ## Frontend safety
 
 Do not calculate quantity conversion, line totals, money splits, or refund totals with JavaScript `number`. Keep input state as strings, render response `PriceText`, `TotalText`, `QuantityText`, and rational numerator/denominator fields as received, and show an explicit blocked state when the backend returns an exact result that is not representable under the approved operational scale.
@@ -37,7 +39,7 @@ Refunds are capped by the captured sale-line price and exact returned quantity, 
 
 The real-stack preparation command is `scripts/prepare-real-e2e.ps1`. It is fail-closed to `pharmacore_test`/`pharmacore_test_*`, replays EF migrations, and verifies or bootstraps the disposable OWNER from process environment only. The browser command is run with `playwright.real.config.ts` against a separately configured API/frontend port; no mocked browser result is counted as real acceptance.
 
-The following evidence was executed on 2026-11-24 against disposable PostgreSQL databases:
+The following evidence was executed on 2026-11-25 against disposable PostgreSQL databases:
 
 | Boundary | Command/scope | Result |
 |---|---|---|
@@ -45,5 +47,11 @@ The following evidence was executed on 2026-11-24 against disposable PostgreSQL 
 | Purchases | `e2e-real/purchases-real.spec.ts` | 9/9 Chromium journeys passed |
 | Sales/POS | `e2e-real/sales-pos-real.spec.ts` | 11/11 Chromium journeys passed |
 | PostgreSQL persistence after Sales | `sale_documents=6`, `sale_lines=6`, `sale_checkout_attempts=6` (`Posted`), `stock_movements=7`, `account_movements=7`, `sale_returns=1`, `sale_return_lines=1`, `sale_print_attempts=1` | Direct database evidence present |
+| Remaining-gap Chromium | `e2e-real/sales-pos-gaps-real.spec.ts` | 4/4 passed: committed checkout response loss, two-browser last stock, print-attempt failure, and two-receivable collection from Customers |
+| Supervisor recovery race | `Concurrent_supervisor_recovery_resolutions_are_serialized_and_audited` | 1/1 passed: one `200`, one `409`, one `SALE_CHECKOUT_RECOVERY_RELEASED` audit, zero sale documents |
+| Synthetic catalog search | `Pos_catalog_search_has_bounded_query_count_with_a_synthetic_thousand_product_catalog` | 2,000 products; page 50; 20 samples; p50 16 ms; p95 30 ms; 15 EF commands/request |
+| 100-line checkout | `Checkout_accepts_the_supported_hundred_line_boundary_without_partial_stock_effects` | 5 real PostgreSQL posts; p50 1,549 ms; p95 2,326 ms; 1,422 EF commands/request; final exact stock `0/1` |
 
-The Sales suite covers real CASHIER authentication and effective permissions, authorized POS navigation, F2 focus recovery, unknown barcode retention, ordinary cash checkout, exact cash validation/change, mixed Cash + InstaPay, Wallet, eligible customer credit, repeated F9 idempotency behavior, receipt reprint, financial-account administration, and return workflow. The three suites above are real browser/API/PostgreSQL evidence, but they do not imply that every operational scenario in the broader POS acceptance matrix is complete. Deliberately lost-response recovery, browser-level last-stock race, multi-receivable collection, large-catalog/100-line performance measurements, print-dialog cancellation, and the remaining 30-scenario workstation matrix remain separate validation gates until explicitly executed and recorded.
+The 30-scenario matrix is reconciled as follows: the original 11 named Chromium Sales journeys remain passing; the five remaining gaps now have direct evidence above; and the supervisor recovery race, synthetic 2,000-product search, and 100-line checkout have dedicated PostgreSQL integration evidence. The matrix still has explicit partial gates: duplicate/ambiguous barcode workflow, leading-zero and repeated-scan coverage, price/discount override policy, physical/browser print-dialog cancellation (network print-attempt failure is covered), and transaction lock-wait/throughput measurements under concurrent 100-line posts. Those are not claimed as passed merely because adjacent flows pass.
+
+The recovery implementation uses PostgreSQL `pg_advisory_xact_lock(hashtextextended(idempotencyKey, 0))` as the deterministic serialization boundary. The transaction is `ReadCommitted` after taking that lock so a competing supervisor observes the settled attempt and receives a business `409`, rather than an unhandled serialization failure. No sale, financial movement, stock movement, or duplicate audit record is created by the losing resolution.

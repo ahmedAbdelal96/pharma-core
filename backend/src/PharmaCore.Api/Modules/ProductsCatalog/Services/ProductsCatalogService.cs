@@ -180,6 +180,26 @@ public sealed class ProductsCatalogService(
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProductSalePriceResponse>>> GetPricesAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
+    {
+        var ids = productIds.Distinct().ToArray();
+        if (ids.Length == 0) return new Dictionary<Guid, IReadOnlyList<ProductSalePriceResponse>>();
+
+        var prices = await dbContext.ProductSalePrices.AsNoTracking()
+            .Include(x => x.UnitDefinition)
+            .Where(x => ids.Contains(x.CatalogProductId))
+            .OrderBy(x => x.CatalogProductId)
+            .ThenBy(x => x.UnitDefinitionId)
+            .ThenByDescending(x => x.EffectiveFromUtc)
+            .Select(x => new ProductSalePriceResponse(x.Id, x.CatalogProductId, x.UnitDefinitionId, x.UnitDefinition.NameAr,
+                x.Price.ToString("0.####", CultureInfo.InvariantCulture), x.Currency, x.Status, x.EffectiveFromUtc, x.EffectiveToUtc,
+                x.CreatedByUserId, x.CreatedAtUtc, EF.Property<uint>(x, "xmin")))
+            .ToListAsync(cancellationToken);
+
+        var grouped = prices.GroupBy(x => x.ProductId).ToDictionary(x => x.Key, x => (IReadOnlyList<ProductSalePriceResponse>)x.ToList());
+        return ids.ToDictionary(id => id, id => grouped.TryGetValue(id, out var values) ? values : Array.Empty<ProductSalePriceResponse>());
+    }
+
     public async Task<ProductSalePriceResponse> CreatePriceAsync(Guid productId, CreateProductSalePriceRequest request, CancellationToken cancellationToken = default)
     {
         if (!currentUser.HasPermission("products.prices.edit")) throw new ApplicationForbiddenException();

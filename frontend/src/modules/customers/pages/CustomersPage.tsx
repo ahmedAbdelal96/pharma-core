@@ -3,6 +3,7 @@ import { Plus, Settings, Users, Wallet } from 'lucide-react'
 import { Badge, Button, Card, DataTable, PageHeader, Pagination, SearchField } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
+import { usePosContext } from '@/modules/sales/public'
 import { useCustomers } from '../hooks/use-customers'
 import { CustomerPickerDialog } from '../components/CustomerPickerDialog'
 import { CustomerEditDialog } from '../components/CustomerEditDialog'
@@ -17,6 +18,7 @@ export function CustomersPage() {
   const [receivablesCustomer, setReceivablesCustomer] = useState<Customer | null>(null)
 
   const user = useCurrentUser()
+  const posContext = usePosContext()
   const permissions = new Set(user.data?.permissions ?? [])
   const canCreate = permissions.has('customers.create')
   const canEdit = permissions.has('customers.edit')
@@ -163,9 +165,9 @@ export function CustomersPage() {
       <CustomerReceivablesDialog
         open={Boolean(receivablesCustomer)}
         customer={receivablesCustomer ?? undefined}
-        storeId=""
+        storeId={posContext.data?.storeLocationId ?? ''}
         onOpenChange={(open) => !open && setReceivablesCustomer(null)}
-        canCollect={canCollect}
+        canCollect={canCollect && Boolean(posContext.data?.storeLocationId)}
       />
     </div>
   )

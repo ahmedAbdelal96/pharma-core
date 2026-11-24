@@ -147,6 +147,20 @@ public sealed class ProductPackagingService(
         return definition is null ? null : new ProductPackagingSnapshotResponse(productId, definition.Id, definition.VersionNumber, definition.Levels.OrderBy(item => item.LevelOrder).Select(MapLevel).ToList(), "تم حفظ تعريف العبوة والـconversion factor كلقطة ثابتة وقت الاعتماد.");
     }
 
+    public async Task<IReadOnlyDictionary<Guid, ProductPackagingSnapshotResponse?>> GetApprovedSnapshotsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
+    {
+        var ids = productIds.Distinct().ToArray();
+        if (ids.Length == 0) return new Dictionary<Guid, ProductPackagingSnapshotResponse?>();
+
+        var definitions = await dbContext.ProductPackagingDefinitions.AsNoTracking()
+            .Where(item => ids.Contains(item.CatalogProductId) && item.Status == PackagingDefinitionStatus.Approved)
+            .Include(item => item.Levels)
+            .ThenInclude(item => item.UnitDefinition)
+            .ToListAsync(cancellationToken);
+        var snapshots = definitions.ToDictionary(item => item.CatalogProductId, item => (ProductPackagingSnapshotResponse?)new ProductPackagingSnapshotResponse(item.CatalogProductId, item.Id, item.VersionNumber, item.Levels.OrderBy(level => level.LevelOrder).Select(MapLevel).ToList(), "تم حفظ تعريف العبوة والـconversion factor كلقطة ثابتة وقت الاعتماد."));
+        return ids.ToDictionary(id => id, id => snapshots.TryGetValue(id, out var snapshot) ? snapshot : null);
+    }
+
     public async Task<PackagingConversionResponse> ConvertAsync(Guid productId, PackagingConversionRequest request, CancellationToken cancellationToken = default)
     {
         request.DefinitionId = null;

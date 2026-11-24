@@ -24,5 +24,7 @@ public interface IProductPackagingReader
 {
     Task<ProductPackagingSnapshotResponse?> GetApprovedSnapshotAsync(Guid productId, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyDictionary<Guid, ProductPackagingSnapshotResponse?>> GetApprovedSnapshotsAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
+
     Task<PackagingConversionResponse> ConvertAsync(Guid productId, PackagingConversionRequest request, CancellationToken cancellationToken = default);
 }

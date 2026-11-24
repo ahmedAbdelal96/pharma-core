@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -301,6 +302,130 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Concurrent_supervisor_recovery_resolutions_are_serialized_and_audited()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var prepared = await fixture.Client.PostAsJsonAsync("/api/sales/pos/recovery/attempt", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } },
+            idempotencyKey = "recovery-supervisor-race"
+        });
+        Assert.Equal(HttpStatusCode.OK, prepared.StatusCode);
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var attempt = await db.SaleCheckoutAttempts.SingleAsync(x => x.IdempotencyKey == "recovery-supervisor-race");
+            attempt.CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+        }
+
+        var supervisors = await Task.WhenAll(CreateIndependentClientAsync(fixture), CreateIndependentClientAsync(fixture));
+        try
+        {
+            var responses = await Task.WhenAll(supervisors.Select(client => client.PostAsJsonAsync(
+                $"/api/sales/pos/recovery/resolve?idempotencyKey=recovery-supervisor-race&storeLocationId={fixture.StoreId}",
+                new { reason = "مراجعة مشرفين متزامنة" })));
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+
+            await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(SaleCheckoutAttemptStatus.Abandoned, await verifyDb.SaleCheckoutAttempts.Where(x => x.IdempotencyKey == "recovery-supervisor-race").Select(x => x.Status).SingleAsync());
+            Assert.Equal(1, await verifyDb.SecurityAuditLogs.CountAsync(x => x.EventType == "SALE_CHECKOUT_RECOVERY_RELEASED" && x.ResourceType == "sale_checkout_attempt"));
+            Assert.Equal(0, await verifyDb.SaleDocuments.CountAsync(x => x.IdempotencyKey == "recovery-supervisor-race"));
+        }
+        finally
+        {
+            foreach (var supervisor in supervisors) supervisor.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Pos_catalog_search_has_bounded_query_count_with_a_synthetic_thousand_product_catalog()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await using (var seedScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.CatalogProducts.AddRange(Enumerable.Range(1, 2_000).Select(index => new CatalogProduct
+            {
+                Id = Guid.NewGuid(), NameAr = $"صنف أداء {index:D4}", NameEn = $"Performance product {index:D4}", Lifecycle = ProductLifecycle.Active,
+                UnitEvidenceStatus = UnitEvidenceStatus.Unresolved, CreatedAtUtc = now, UpdatedAtUtc = now
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        using var commandCounter = new EfCommandCounter();
+        using var warmup = await fixture.Client.GetAsync($"/api/sales/pos/products?storeLocationId={fixture.StoreId}&page=1&pageSize=50");
+        Assert.Equal(HttpStatusCode.OK, warmup.StatusCode);
+        commandCounter.Reset();
+
+        var durations = new List<long>();
+        var queryCounts = new List<int>();
+        for (var sample = 0; sample < 20; sample++)
+        {
+            commandCounter.Reset();
+            var stopwatch = Stopwatch.StartNew();
+            using var response = await fixture.Client.GetAsync($"/api/sales/pos/products?storeLocationId={fixture.StoreId}&page=1&pageSize=50");
+            stopwatch.Stop();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            durations.Add(stopwatch.ElapsedMilliseconds);
+            queryCounts.Add(commandCounter.Count);
+        }
+
+        durations.Sort();
+        var p50 = durations[durations.Count / 2];
+        var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
+        Console.WriteLine($"POS synthetic catalog performance: products=2000 pageSize=50 samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)}");
+        Assert.InRange(queryCounts.Max(), 1, 20);
+    }
+
+    [Fact]
+    public async Task Checkout_accepts_the_supported_hundred_line_boundary_without_partial_stock_effects()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await using (var seedScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == fixture.StockForReturn);
+            balance.Quantity = 500m;
+            balance.ExactQuantityNumerator = "500";
+            balance.ExactQuantityDenominator = "1";
+            await db.SaveChangesAsync();
+        }
+
+        using var commandCounter = new EfCommandCounter();
+        var durations = new List<long>();
+        var queryCounts = new List<int>();
+        for (var sample = 0; sample < 5; sample++)
+        {
+            commandCounter.Reset();
+            var stopwatch = Stopwatch.StartNew();
+            using var response = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+            {
+                storeLocationId = fixture.StoreId,
+                lines = Enumerable.Range(0, 100).Select(_ => new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" }).ToArray(),
+                idempotencyKey = $"performance-100-lines-{sample}",
+            });
+            stopwatch.Stop();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            durations.Add(stopwatch.ElapsedMilliseconds);
+            queryCounts.Add(commandCounter.Count);
+        }
+
+        durations.Sort();
+        var p50 = durations[durations.Count / 2];
+        var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
+        Console.WriteLine($"POS 100-line checkout performance: samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)}");
+        var finalBalance = await ReadBalanceAsync(fixture, fixture.StockForReturn);
+        Assert.Equal("0", finalBalance.Numerator);
+        Assert.Equal("1", finalBalance.Denominator);
+    }
+
+    [Fact]
     public async Task Customer_collection_allocates_one_payment_across_multiple_invoices_idempotently()
     {
         await using var fixture = await CreateFixtureAsync();
@@ -435,6 +560,47 @@ public sealed class SalesPosAcceptanceTests
             lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId, quantityText = "1" } },
             idempotencyKey
         });
+
+    private static async Task<HttpClient> CreateIndependentClientAsync(Fixture fixture)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var owner = await db.UserAccounts.SingleAsync(item => item.Username == "sales-owner");
+        var now = DateTimeOffset.UtcNow;
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        db.UserSessions.Add(new UserSession { Id = Guid.NewGuid(), UserAccountId = owner.Id, SessionTokenHash = SessionAuthenticationHandler.HashToken(token), CreatedAtUtc = now, LastSeenAtUtc = now, ExpiresAtUtc = now.AddHours(12) });
+        await db.SaveChangesAsync();
+        var client = fixture.Factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = true });
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        client.DefaultRequestHeaders.Add("Cookie", $"pharmacore_session={token}");
+        return client;
+    }
+
+    private sealed class EfCommandCounter : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly IDisposable subscription;
+        private int count;
+
+        public EfCommandCounter() => subscription = DiagnosticListener.AllListeners.Subscribe(this);
+
+        public int Count => Volatile.Read(ref count);
+
+        public void Reset() => Interlocked.Exchange(ref count, 0);
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == "Microsoft.EntityFrameworkCore") value.Subscribe(this);
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key == "Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting") Interlocked.Increment(ref count);
+        }
+
+        public void Dispose() => subscription.Dispose();
+        public void OnCompleted() { }
+        public void OnError(Exception error) { }
+    }
 
     private static async Task<(string Numerator, string Denominator)> ReadBalanceAsync(Fixture fixture, Guid stockIdentityId)
     {

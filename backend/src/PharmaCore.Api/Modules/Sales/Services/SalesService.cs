@@ -104,7 +104,13 @@ public sealed class SalesService(
         var key = idempotencyKey?.Trim();
         if (string.IsNullOrWhiteSpace(key)) throw Validation("idempotencyKey", "مفتاح استعادة العملية مطلوب.");
         if (string.IsNullOrWhiteSpace(reason)) throw Validation("reason", "سبب تحرير محاولة البيع مطلوب.");
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        // The advisory transaction lock is the serialization boundary for a
+        // recovery key. ReadCommitted is intentional here: opening two
+        // Serializable transactions before either one acquires the advisory
+        // lock can make PostgreSQL abort the loser with 40001 instead of
+        // allowing it to observe the winner's settled attempt and return the
+        // expected business conflict.
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
         var attempt = await db.SaleCheckoutAttempts.SingleOrDefaultAsync(x => x.IdempotencyKey == key && x.StoreLocationId == storeLocationId, cancellationToken)
             ?? throw new ApplicationNotFoundException("محاولة البيع غير موجودة.");
@@ -144,15 +150,17 @@ public sealed class SalesService(
 
         var page = request.ToPageRequest();
         var productsPage = await products.SearchAsync(new QueryProductsRequest { Page = page.Page, PageSize = page.PageSize, Search = request.Search, Lifecycle = ProductLifecycle.Active }, cancellationToken);
+        var productIds = productsPage.Items.Select(product => product.Id).ToArray();
+        var pricesByProduct = await products.GetPricesAsync(productIds, cancellationToken);
+        var packagingByProduct = await packagingReader.GetApprovedSnapshotsAsync(productIds, cancellationToken);
+        var stocksByProduct = await inventoryRead.GetStockForProductsAsync(productsPage.Items, request.StoreLocationId, cancellationToken);
         var items = new List<PosProductSearchResponse>();
         foreach (var product in productsPage.Items)
         {
-            var prices = (await products.GetPricesAsync(product.Id, cancellationToken))
+            var prices = pricesByProduct[product.Id]
                 .Where(x => x.Status == SalePriceStatus.Active && (x.EffectiveToUtc is null || x.EffectiveToUtc > clock.UtcNow))
                 .ToList();
-            var packaging = await packagingReader.GetApprovedSnapshotAsync(product.Id, cancellationToken);
-            var stock = await inventoryRead.GetStockAsync(product.Id, request.StoreLocationId, cancellationToken);
-            items.Add(new PosProductSearchResponse(product, packaging, prices, stock));
+            items.Add(new PosProductSearchResponse(product, packagingByProduct[product.Id], prices, stocksByProduct[product.Id]));
         }
         return new PagedResult<PosProductSearchResponse>(items, productsPage.Page, productsPage.PageSize, productsPage.TotalCount);
     }

@@ -65,6 +65,39 @@ public sealed class InventoryReadService(
         return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging, positions.Select(position => MapPosition(position, positionTokens[position.Id], packaging)).ToList(), decisionGates);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, InventoryStockDetailResponse>> GetStockForProductsAsync(IReadOnlyCollection<ProductCatalogReferenceResponse> products, Guid storeLocationId, CancellationToken cancellationToken = default)
+    {
+        var productList = products.ToList();
+        if (productList.Count == 0) return new Dictionary<Guid, InventoryStockDetailResponse>();
+        if (!await dbContext.StoreLocations.AsNoTracking().AnyAsync(item => item.Id == storeLocationId, cancellationToken)) throw new ApplicationNotFoundException("المخزن غير موجود.");
+
+        var productIds = productList.Select(item => item.Id).Distinct().ToArray();
+        var positions = await LoadPositionsAsync(productIds, storeLocationId, cancellationToken);
+        var packaging = await packagingReader.GetApprovedSnapshotsAsync(productIds, cancellationToken);
+        var positionIds = positions.Select(item => item.Id).ToArray();
+        var positionTokens = positionIds.Length == 0
+            ? new Dictionary<Guid, uint>()
+            : await dbContext.StockIdentities.AsNoTracking()
+                .Where(position => positionIds.Contains(position.Id))
+                .Select(position => new { position.Id, Token = EF.Property<uint>(position, "xmin") })
+                .ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+        var decisionGates = new[]
+        {
+            new InventoryDecisionGateResponse("INV-D03", "OPEN", "مصدر رصيد البداية والـcutover لم يُعتمد بعد."),
+            new InventoryDecisionGateResponse("INV-D04", "OPEN", "سياسة الدقة والتحويل التشغيلي لم تُعتمد بعد."),
+            new InventoryDecisionGateResponse("INV-D06", "OPEN", "سياسة إثبات الوحدة والـbatch/expiry لم تُغلق بعد.")
+        };
+
+        return productList.ToDictionary(product => product.Id, product =>
+        {
+            var productPositions = positions.Where(position => position.CatalogProductId == product.Id).ToList();
+            var productPackaging = packaging[product.Id];
+            var item = MapProduct(product, productPositions, storeLocationId, productPackaging);
+            var hasBalance = productPositions.Any(position => position.Balance is not null);
+            return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", productPackaging, productPositions.Select(position => MapPosition(position, positionTokens[position.Id], productPackaging)).ToList(), decisionGates);
+        });
+    }
+
     public async Task<StockIdentityResponse> ResolveSaleStockIdentityAsync(Guid productId, Guid storeLocationId, Guid unitDefinitionId, CancellationToken cancellationToken = default)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
