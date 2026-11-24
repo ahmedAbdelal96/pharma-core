@@ -40,12 +40,20 @@ export interface PosProductSearchResponse {
   stock: InventoryStockDetail
 }
 
+export interface PosStoreOption {
+  id: string
+  code: string
+  nameAr: string
+  isActive: boolean
+}
+
 export interface PosContextResponse {
   storeLocationId?: string | null
   storeCode: string
   storeNameAr: string
-  status: 'READY' | 'BLOCKED' | string
+  status: 'READY' | 'BLOCKED' | 'SELECT_STORE' | string
   message: string
+  availableStores?: PosStoreOption[]
 }
 
 export interface ProductIdentifierMatch {

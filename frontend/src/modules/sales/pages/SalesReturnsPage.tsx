@@ -1,11 +1,448 @@
 import { useMemo, useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import {
+  AlertCircle,
+  Banknote,
+  CheckCircle2,
+  CreditCard,
+  RotateCcw,
+  WalletCards,
+} from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '@/common/api/api-error'
-import { Badge, BidiText, Button, Card, CardContent, CardHeader, CardTitle, Combobox, DataTable, Input, MoneyDisplay, PageHeader, SearchField } from '@/common/components'
+import {
+  Badge,
+  BidiText,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Combobox,
+  DataTable,
+  Input,
+  MoneyDisplay,
+  PageHeader,
+  SearchField,
+} from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCreateSalesReturn, useReturnEligibility, useSales } from '../hooks/use-sales'
-import type { ReturnEligibilityLineResponse, SaleSummaryResponse } from '../types/sales.types'
-const dispositionOptions = [{ value: 'Available', label: 'يرجع للبيع' }, { value: 'Quarantine', label: 'حجر / مراجعة' }, { value: 'Rejected', label: 'مرفوض' }]
-export function SalesReturnsPage() { const [search, setSearch] = useState(''); const [selected, setSelected] = useState<SaleSummaryResponse>(); const [reason, setReason] = useState(''); const [quantities, setQuantities] = useState<Record<string, string>>({}); const [dispositions, setDispositions] = useState<Record<string, string>>({}); const [message, setMessage] = useState<string>(); const sales = useSales({ page: 1, pageSize: 10, search }); const eligibility = useReturnEligibility(selected?.id); const create = useCreateSalesReturn(); const lines = eligibility.data?.lines ?? []; const columns: ColumnDef<ReturnEligibilityLineResponse>[] = useMemo(() => [{ id: 'product', header: 'الصنف', cell: ({ row }) => <div><p className="font-bold">{row.productNameAr}</p><p className="text-xs text-muted-foreground">المتاح للرد: {row.remainingQuantityText}</p></div> }, { id: 'sold', header: 'المباع', cell: ({ row }) => <BidiText>{row.soldQuantityText}</BidiText> }, { id: 'refund', header: 'الحد الأقصى للرد', cell: ({ row }) => <MoneyDisplay value={row.maximumRefundText} currency="EGP" /> }, { id: 'quantity', header: 'كمية المرتجع', cell: ({ row }) => <Input value={quantities[row.saleLineId] ?? ''} onChange={(e) => setQuantities((current) => ({ ...current, [row.saleLineId]: e.target.value }))} placeholder="0" inputMode="decimal" /> }, { id: 'disposition', header: 'مصير المخزون', cell: ({ row }) => <Combobox value={dispositions[row.saleLineId] ?? 'Available'} onChange={(value) => setDispositions((current) => ({ ...current, [row.saleLineId]: value ?? 'Available' }))} options={dispositionOptions} clearable={false} /> }], [])
-  const submit = () => { if (!selected || !reason.trim()) { setMessage('اختار فاتورة واكتب سبب المرتجع.'); return } const returnLines = lines.filter((line) => (quantities[line.saleLineId] ?? '').trim() !== '').map((line) => ({ originalSaleLineId: line.saleLineId, quantityText: quantities[line.saleLineId].trim(), disposition: (dispositions[line.saleLineId] ?? 'Available') as 'Available' | 'Quarantine' | 'Rejected' })); if (!returnLines.length) { setMessage('اكتب كمية مرتجع لسطر واحد على الأقل.'); return } create.mutate({ originalSaleId: selected.id, idempotencyKey: crypto.randomUUID(), reason: reason.trim(), lines: returnLines }, { onSuccess: (result) => { setMessage(`تم تسجيل المرتجع رقم ${result.documentNumber}.`); setQuantities({}); setReason('') }, onError: (error) => setMessage(error instanceof ApiError ? error.message : 'تعذر تسجيل المرتجع.') }) }
-  return <div className="space-y-5" dir="rtl"><PageHeader title="مرتجعات البيع" subtitle="الأهلية والكمية والرد المالي تُعاد قراءتها من الخادم قبل الترحيل." /><Card className="p-4"><SearchField value={search} onChange={setSearch} placeholder="اكتب رقم فاتورة البيع..." /><div className="mt-3 space-y-2">{sales.data?.items.map((sale) => <button type="button" key={sale.id} onClick={() => { setSelected(sale); setMessage(undefined) }} className={`flex w-full items-center justify-between rounded-lg border p-3 text-start ${selected?.id === sale.id ? 'border-primary bg-primary-muted/30' : 'border-border'}`}><span className="font-bold">فاتورة #{sale.documentNumber}</span><MoneyDisplay value={sale.totalText} currency="EGP" /></button>)}</div></Card>{selected && <Card><CardHeader><CardTitle className="flex items-center gap-2"><RotateCcw className="size-5 text-primary" />أهلية المرتجع — فاتورة #{selected.documentNumber}<Badge variant="info">الإجمالي {eligibility.data?.totalText ?? selected.totalText} ج.م</Badge></CardTitle></CardHeader><CardContent className="space-y-4"><DataTable columns={columns} data={lines} isLoading={eligibility.isLoading} error={eligibility.isError ? 'تعذر تحميل أهلية المرتجع.' : null} onRetry={() => void eligibility.refetch()} emptyTitle="لا يوجد رصيد قابل للرد" /><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="سبب المرتجع" /><Button onClick={submit} disabled={create.isPending}>{create.isPending ? 'جاري تسجيل المرتجع...' : 'تسجيل المرتجع'}</Button>{message && <p className="text-sm font-semibold text-warning">{message}</p>}</CardContent></Card>}</div> }
+import { salesApi } from '../services/sales.api'
+import type {
+  CreateSalesReturnRequest,
+  ReturnDisposition,
+  ReturnEligibilityLineResponse,
+  SaleSummaryResponse,
+  SaleTenderMethod,
+} from '../types/sales.types'
+import { compareExact, multiplyExact, sumExact } from '../utils/exact-money'
+
+const dispositionOptions: { value: ReturnDisposition; label: string }[] = [
+  { value: 'Available', label: 'صالح للبيع (يعود للمخزون)' },
+  { value: 'Quarantine', label: 'حجر / فحص صيدلي' },
+  { value: 'Rejected', label: 'تالف / منتهي الصلاحية' },
+]
+
+const refundMethods: { value: SaleTenderMethod; label: string; icon: typeof Banknote }[] = [
+  { value: 'CashDrawer', label: 'نقدي (من الدرج)', icon: Banknote },
+  { value: 'InstaPay', label: 'إنستا باي', icon: CreditCard },
+  { value: 'Wallet', label: 'محفظة إلكترونية', icon: WalletCards },
+  { value: 'Credit', label: 'رصيد دائن للعميل', icon: CreditCard },
+]
+
+export function SalesReturnsPage() {
+  const [search, setSearch] = useState('')
+  const [selectedSale, setSelectedSale] = useState<SaleSummaryResponse | null>(null)
+  const [reason, setReason] = useState('')
+  const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [refundAmounts, setRefundAmounts] = useState<Record<string, string>>({})
+  const [dispositions, setDispositions] = useState<Record<string, ReturnDisposition>>({})
+  const [refundMethod, setRefundMethod] = useState<SaleTenderMethod>('CashDrawer')
+  const [refundAccountId, setRefundAccountId] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string>()
+  const [errorMessage, setErrorMessage] = useState<string>()
+
+  const sales = useSales({ page: 1, pageSize: 8, search })
+  const eligibility = useReturnEligibility(selectedSale?.id)
+  const createReturn = useCreateSalesReturn()
+
+  // Load financial accounts for refund account selection
+  const accountsQuery = useQuery({
+    queryKey: ['cash-financial', 'checkout-context', selectedSale?.storeLocationId],
+    queryFn: () => salesApi.checkoutContext(selectedSale!.storeLocationId),
+    enabled: Boolean(selectedSale?.storeLocationId && (refundMethod === 'InstaPay' || refundMethod === 'Wallet')),
+  })
+
+  const eligibleAccounts = useMemo(() => {
+    if (!accountsQuery.data?.accounts) return []
+    return accountsQuery.data.accounts
+      .filter((acc) => acc.type === refundMethod)
+      .map((acc) => ({
+        value: acc.id,
+        label: acc.name,
+        description: acc.externalReferenceMasked ?? acc.type,
+      }))
+  }, [accountsQuery.data?.accounts, refundMethod])
+
+  const lines = eligibility.data?.lines ?? []
+
+  // Calculate estimated total refund
+  const totalEstimatedRefund = useMemo(() => {
+    return sumExact(
+      lines.map((line) => {
+        const explicit = refundAmounts[line.saleLineId]
+        if (explicit && explicit.trim()) return explicit.trim()
+        const qty = quantities[line.saleLineId]
+        if (qty && qty.trim() && compareExact(qty, '0') > 0) {
+          return multiplyExact(qty.trim(), line.unitPriceText)
+        }
+        return '0'
+      })
+    )
+  }, [lines, refundAmounts, quantities])
+
+  const columns: ColumnDef<ReturnEligibilityLineResponse>[] = useMemo(
+    () => [
+      {
+        id: 'product',
+        header: 'الصنف',
+        cell: ({ row }) => (
+          <div>
+            <p className="font-bold text-slate-900 dark:text-slate-100">{row.productNameAr}</p>
+            <p className="text-xs text-muted-foreground">
+              سعر البيع الأصلي: <BidiText>{row.unitPriceText} ج.م</BidiText>
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: 'remaining',
+        header: 'المتبقي القابل للرد',
+        cell: ({ row }) => (
+          <Badge variant={compareExact(row.remainingQuantityText, '0') > 0 ? 'info' : 'secondary'}>
+            {row.remainingQuantityText} من أصل {row.soldQuantityText}
+          </Badge>
+        ),
+      },
+      {
+        id: 'quantity',
+        header: 'الكمية المرتجعة',
+        cell: ({ row }) => {
+          const isEligible = compareExact(row.remainingQuantityText, '0') > 0
+          return (
+            <div className="w-24">
+              <Input
+                value={quantities[row.saleLineId] ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setQuantities((current) => ({ ...current, [row.saleLineId]: val }))
+                }}
+                placeholder="0"
+                inputMode="decimal"
+                disabled={!isEligible || createReturn.isPending}
+                className="text-center font-bold"
+              />
+            </div>
+          )
+        },
+      },
+      {
+        id: 'refundAmount',
+        header: 'قيمة الرد المستحقة',
+        cell: ({ row }) => (
+          <div className="space-y-1">
+            <span className="text-xs font-semibold text-primary">
+              الحد الأقصى: <MoneyDisplay value={row.maximumRefundText} currency="EGP" size="sm" />
+            </span>
+            <Input
+              value={refundAmounts[row.saleLineId] ?? ''}
+              onChange={(e) => {
+                const val = e.target.value
+                setRefundAmounts((current) => ({ ...current, [row.saleLineId]: val }))
+              }}
+              placeholder="تلقائي حسب السعر"
+              inputMode="decimal"
+              className="text-xs h-7"
+              disabled={createReturn.isPending}
+            />
+          </div>
+        ),
+      },
+      {
+        id: 'disposition',
+        header: 'مصير المخزون',
+        cell: ({ row }) => (
+          <div className="w-44">
+            <Combobox
+              value={dispositions[row.saleLineId] ?? 'Available'}
+              onChange={(value) =>
+                setDispositions((current) => ({
+                  ...current,
+                  [row.saleLineId]: (value as ReturnDisposition) ?? 'Available',
+                }))
+              }
+              options={dispositionOptions}
+              clearable={false}
+              disabled={createReturn.isPending}
+            />
+          </div>
+        ),
+      },
+    ],
+    [quantities, refundAmounts, dispositions, createReturn.isPending]
+  )
+
+  const handleSubmitReturn = () => {
+    if (!selectedSale || !reason.trim()) {
+      setErrorMessage('اختر فاتورة البيع واكتب سبب المرتجع أولاً.')
+      return
+    }
+
+    const returnLines = lines
+      .filter((line) => {
+        const qty = (quantities[line.saleLineId] ?? '').trim()
+        return qty !== '' && compareExact(qty, '0') > 0
+      })
+      .map((line) => ({
+        originalSaleLineId: line.saleLineId,
+        quantityText: quantities[line.saleLineId].trim(),
+        disposition: dispositions[line.saleLineId] ?? 'Available',
+        refundAmountText: refundAmounts[line.saleLineId]?.trim() || null,
+      }))
+
+    if (returnLines.length === 0) {
+      setErrorMessage('حدد كمية مرتجعة أكبر من صفر لصنف واحد على الأقل.')
+      return
+    }
+
+    // Validate quantities against maximum remaining
+    for (const rLine of returnLines) {
+      const orig = lines.find((l) => l.saleLineId === rLine.originalSaleLineId)
+      if (orig && compareExact(rLine.quantityText, orig.remainingQuantityText) > 0) {
+        setErrorMessage(`الكمية المرتجعة للصنف ${orig.productNameAr} تتجاوز المتبقي القابل للرد (${orig.remainingQuantityText}).`)
+        return
+      }
+    }
+
+    if ((refundMethod === 'InstaPay' || refundMethod === 'Wallet') && !refundAccountId) {
+      setErrorMessage(`اختر حساب ${refundMethod === 'InstaPay' ? 'إنستا باي' : 'المحفظة'} لرد المبلغ.`)
+      return
+    }
+
+    if (refundMethod === 'Credit' && !selectedSale.customerId) {
+      setErrorMessage('لا يمكن الرد كحساب آجل لأن الفاتورة الأصلية مسجلة كعميل نقدي عام.')
+      return
+    }
+
+    setErrorMessage(undefined)
+    setSuccessMessage(undefined)
+
+    const request: CreateSalesReturnRequest = {
+      originalSaleId: selectedSale.id,
+      idempotencyKey: crypto.randomUUID(),
+      reason: reason.trim(),
+      lines: returnLines,
+      refundMethod,
+      refundAccountId: refundAccountId ?? null,
+    }
+
+    createReturn.mutate(request, {
+      onSuccess: (result) => {
+        setSuccessMessage(`تم تسجيل وإصدار إشعار مرتجع البيع بنجاح — رقم المستند #${result.documentNumber}.`)
+        setQuantities({})
+        setRefundAmounts({})
+        setReason('')
+        void eligibility.refetch()
+      },
+      onError: (err) => {
+        setErrorMessage(err instanceof ApiError ? err.message : 'تعذر تسجيل مرتجع البيع في الخادم.')
+      },
+    })
+  }
+
+  return (
+    <div className="space-y-5" dir="rtl">
+      <PageHeader
+        title="إرجاع ومرتجعات البيع"
+        subtitle="تسجيل استرجاع أصناف مباعة مع التحقق الصارم من الأهلية وإعادة احتساب الرصيد المخزني والمالي."
+      />
+
+      <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+        {/* Left Column: Sale Search & Picker */}
+        <Card className="shadow-xs">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-bold flex items-center gap-2">
+              <RotateCcw className="size-4.5 text-primary" />
+              <span>البحث عن الفاتورة</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <SearchField
+              value={search}
+              onChange={setSearch}
+              placeholder="ابحث برقم الفاتورة..."
+            />
+            <div className="max-h-[500px] overflow-y-auto space-y-2 pt-1">
+              {sales.isLoading ? (
+                <p className="text-xs text-muted-foreground p-3 text-center">جاري تحميل الفواتير...</p>
+              ) : sales.data?.items && sales.data.items.length > 0 ? (
+                sales.data.items.map((sale) => (
+                  <button
+                    type="button"
+                    key={sale.id}
+                    onClick={() => {
+                      setSelectedSale(sale)
+                      setSuccessMessage(undefined)
+                      setErrorMessage(undefined)
+                      setQuantities({})
+                      setRefundAmounts({})
+                    }}
+                    className={`flex w-full items-center justify-between p-3 rounded-xl border text-start transition-all cursor-pointer ${
+                      selectedSale?.id === sale.id
+                        ? 'border-primary bg-primary-muted/30 shadow-xs'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 bg-white dark:bg-slate-900'
+                    }`}
+                  >
+                    <div>
+                      <p className="font-extrabold text-xs text-slate-900 dark:text-slate-100">
+                        فاتورة #{sale.documentNumber}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {new Date(sale.createdAtUtc).toLocaleDateString('ar-EG')} · {sale.lineCount} أصناف
+                      </p>
+                    </div>
+                    <MoneyDisplay value={sale.totalText} currency="EGP" size="sm" />
+                  </button>
+                ))
+              ) : (
+                <p className="text-xs text-muted-foreground p-4 text-center">لا توجد فواتير مطابقة للبحث.</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Right Column: Return Eligibility & Lines */}
+        <div className="space-y-5">
+          {selectedSale ? (
+            <Card className="shadow-xs">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center justify-between text-base font-bold">
+                  <div className="flex items-center gap-2">
+                    <RotateCcw className="size-5 text-primary" />
+                    <span>أهلية الأصناف للمرتجع — فاتورة #{selectedSale.documentNumber}</span>
+                  </div>
+                  <Badge variant="info">
+                    إجمالي الفاتورة: {eligibility.data?.totalText ?? selectedSale.totalText} ج.م
+                  </Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <DataTable
+                  columns={columns}
+                  data={lines}
+                  isLoading={eligibility.isLoading}
+                  error={eligibility.isError ? 'تعذر استرجاع بيانات أهلية الأصناف للمرتجع.' : null}
+                  onRetry={() => void eligibility.refetch()}
+                  emptyTitle="لا توجد أصناف قابلة للرد في هذه الفاتورة (تم ردها بالكامل سابقاً)."
+                />
+
+                {/* Refund Method Selection */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
+                  <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    طريقة رد المبلغ للعميل
+                  </h4>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {refundMethods.map(({ value, label, icon: Icon }) => (
+                      <Button
+                        key={value}
+                        type="button"
+                        variant={refundMethod === value ? 'default' : 'outline'}
+                        size="sm"
+                        className="text-xs font-bold gap-1.5 h-9"
+                        onClick={() => {
+                          setRefundMethod(value)
+                          setRefundAccountId(null)
+                        }}
+                        disabled={createReturn.isPending}
+                      >
+                        <Icon className="size-3.5" />
+                        <span>{label}</span>
+                      </Button>
+                    ))}
+                  </div>
+
+                  {(refundMethod === 'InstaPay' || refundMethod === 'Wallet') && (
+                    <div className="pt-2 max-w-sm">
+                      <label className="space-y-1 text-xs font-semibold">
+                        <span>حساب رد القيمة ({refundMethod === 'InstaPay' ? 'إنستا باي' : 'محفظة'})</span>
+                        <Combobox
+                          value={refundAccountId}
+                          onChange={setRefundAccountId}
+                          options={eligibleAccounts}
+                          placeholder="اختر الحساب المحول منه"
+                          disabled={createReturn.isPending || eligibleAccounts.length === 0}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Reason & Submit Section */}
+                <div className="space-y-3 pt-2">
+                  <label className="space-y-1 text-xs font-semibold">
+                    <span>سبب المرتجع (إجباري)</span>
+                    <Input
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      placeholder="مثال: رغبة العميل، صرف بديل خاطئ، تلف تشغيلة..."
+                      disabled={createReturn.isPending}
+                    />
+                  </label>
+
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+                    <div className="text-xs">
+                      <span className="text-muted-foreground font-semibold">إجمالي المرتجع التقديري: </span>
+                      <span className="font-extrabold text-base text-primary font-mono">
+                        {totalEstimatedRefund} ج.م
+                      </span>
+                    </div>
+
+                    <Button
+                      type="button"
+                      className="w-full sm:w-auto font-bold px-6 bg-primary hover:bg-primary-hover text-white"
+                      onClick={handleSubmitReturn}
+                      disabled={createReturn.isPending}
+                    >
+                      {createReturn.isPending ? 'جاري تسجيل المرتجع...' : 'تأكيد وتسجيل إشعار المرتجع'}
+                    </Button>
+                  </div>
+                </div>
+
+                {successMessage && (
+                  <div className="flex items-center gap-2 p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-950 dark:bg-emerald-950/30 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                    <CheckCircle2 className="size-4 text-emerald-600 shrink-0" />
+                    <span>{successMessage}</span>
+                  </div>
+                )}
+
+                {errorMessage && (
+                  <div className="flex items-center gap-2 p-3.5 rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-950 dark:bg-rose-950/30 text-xs font-bold text-rose-800 dark:text-rose-300">
+                    <AlertCircle className="size-4 text-rose-600 shrink-0" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="p-12 text-center text-muted-foreground shadow-xs">
+              <RotateCcw className="size-10 mx-auto text-muted-foreground/40 mb-3" />
+              <h3 className="font-bold text-sm text-foreground">اختر فاتورة بيع للبدء</h3>
+              <p className="text-xs mt-1">
+                ابحث عن رقم الفاتورة في العمود الجانبي لعرض الأصناف المباعة وأهليتها للمرتجع.
+              </p>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

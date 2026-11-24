@@ -23,6 +23,7 @@ import {
   Building2,
   FileText,
   ScanBarcode,
+  WalletCards,
 } from 'lucide-react'
 
 export interface MegaMenuItem {
@@ -62,6 +63,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
         { id: 'sales-returns', title: 'مرتجعات البيع', path: '/sales/returns', description: 'مراجعة أهلية المرتجع قبل رد المخزون أو المبلغ', icon: ArrowLeftRight, permission: 'sales.return' },
       ] },
       { id: 'sales-directory', title: 'دليل العملاء', items: [{ id: 'sales-customers', title: 'العملاء', path: '/customers', description: 'هوية العميل وحدود الآجل المعتمدة', icon: Users, permission: 'customers.view' }] },
+      { id: 'sales-financial', title: 'الأدراج والحسابات المالية', items: [{ id: 'financial-accounts', title: 'حسابات التحصيل والأدراج', path: '/financial-accounts', description: 'أدراج النقدية ومحافظ إنستا باي والدفع الإلكتروني', icon: WalletCards, permission: 'cash.balances.view' }] },
     ],
   },
   {

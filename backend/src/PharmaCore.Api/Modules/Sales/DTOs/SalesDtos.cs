@@ -46,7 +46,7 @@ public sealed class CreateSalesReturnRequest
 
 public sealed class PrintAttemptRequest { [Required, StringLength(40)] public string Outcome { get; set; } = string.Empty; [StringLength(200)] public string? ClientReference { get; set; } }
 public sealed class QuerySalesRequest { public int Page { get; set; } = 1; public int PageSize { get; set; } = 25; public Guid? StoreLocationId { get; set; } public string? Search { get; set; } public PageRequest ToPageRequest() => new(Page, PageSize); }
-public sealed class QueryPosProductsRequest { public int Page { get; set; } = 1; public int PageSize { get; set; } = 20; public string? Search { get; set; } public Guid StoreLocationId { get; set; } public PageRequest ToPageRequest() => new(Page, Math.Min(PageSize, 50)); }
+public sealed class QueryPosProductsRequest { public int Page { get; set; } = 1; public int PageSize { get; set; } = 20; public string? Search { get; set; } public Guid? ProductId { get; set; } public Guid StoreLocationId { get; set; } public PageRequest ToPageRequest() => new(Page, Math.Min(PageSize, 50)); }
 
 public sealed record SaleLineResponse(Guid Id, int LineNumber, Guid ProductId, string ProductNameAr, Guid UnitDefinitionId, string UnitNameAr, Guid StockIdentityId, string QuantityText, string ExactQuantityNumerator, string ExactQuantityDenominator, string UnitPriceText, string LineTotalText, Guid PackagingDefinitionId, int PackagingVersionNumber, Guid? InventoryMovementId);
 public sealed record SaleCheckoutResponse(Guid Id, long DocumentNumber, Guid StoreLocationId, Guid? CustomerId, SaleDocumentStatus Status, string TotalText, string Currency, IReadOnlyList<SaleLineResponse> Lines, IReadOnlyList<SaleSettlementAllocation> Allocations, IReadOnlyList<Guid> FinancialMovementIds, Guid? ReceivableId, string InventoryStatus, string FinancialStatus, bool ReceiptAvailable, string RecoveryKey, DateTimeOffset PostedAtUtc);
@@ -55,6 +55,7 @@ public sealed record SaleDetailResponse(SaleCheckoutResponse Sale, string Receip
 public sealed record SalesReturnResponse(Guid Id, long DocumentNumber, Guid OriginalSaleId, SaleReturnStatus Status, IReadOnlyList<Guid> InventoryMovementIds, IReadOnlyList<Guid> FinancialMovementIds, DateTimeOffset CreatedAtUtc);
 public sealed record ProductSaleResolutionResponse(string Outcome, string NormalizedValue, IReadOnlyList<PharmaCore.Api.Modules.ProductsCatalog.DTOs.ProductIdentifierMatchResponse> Matches);
 public sealed record PosProductSearchResponse(ProductCatalogReferenceResponse Product, ProductPackagingSnapshotResponse? ApprovedPackaging, IReadOnlyList<ProductSalePriceResponse> Prices, InventoryStockDetailResponse Stock);
-public sealed record PosContextResponse(Guid? StoreLocationId, string StoreCode, string StoreNameAr, string Status, string Message);
+public sealed record PosStoreOption(Guid Id, string Code, string NameAr);
+public sealed record PosContextResponse(Guid? StoreLocationId, string StoreCode, string StoreNameAr, string Status, string Message, IReadOnlyList<PosStoreOption>? AvailableStores = null);
 public sealed record ReturnEligibilityLineResponse(Guid SaleLineId, Guid ProductId, string ProductNameAr, string SoldQuantityText, string ReturnedQuantityText, string RemainingQuantityText, string UnitPriceText, string MaximumRefundText);
 public sealed record ReturnEligibilityResponse(Guid SaleId, string TotalText, IReadOnlyList<ReturnEligibilityLineResponse> Lines);

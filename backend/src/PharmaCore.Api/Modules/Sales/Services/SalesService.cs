@@ -47,26 +47,60 @@ public sealed class SalesService(
         Require("sales.pos.access"); var result = await products.ResolveIdentifierAsync(value, kind, cancellationToken); return new ProductSaleResolutionResponse(result.Outcome, result.NormalizedValue, result.Matches);
     }
 
-    public async Task<PosContextResponse> GetPosContextAsync(CancellationToken cancellationToken = default)
+    public async Task<PosContextResponse> GetPosContextAsync(Guid? storeLocationId = null, CancellationToken cancellationToken = default)
     {
         Require("sales.pos.access");
-        var stores = await db.StoreLocations.AsNoTracking().Where(x => x.Lifecycle == StoreLocationLifecycle.Active).OrderBy(x => x.Code).ThenBy(x => x.Id).Select(x => new { x.Id, Code = x.Code ?? string.Empty, x.NameAr }).ToListAsync(cancellationToken);
-        if (stores.Count == 0) return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "مفيش مخزن نشط متظبط للبيع. فعّل مخزن حديث قبل تشغيل شاشة البيع.");
-        if (stores.Count > 1) return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "أكتر من مخزن نشط موجود. لازم يتحدد مخزن شاشة البيع قبل التشغيل.");
-        var store = stores[0];
-        return new PosContextResponse(store.Id, store.Code, store.NameAr, "READY", "شاشة البيع جاهزة.");
+        var activeStores = await db.StoreLocations.AsNoTracking()
+            .Where(x => x.Lifecycle == StoreLocationLifecycle.Active)
+            .OrderBy(x => x.Code).ThenBy(x => x.Id)
+            .Select(x => new PosStoreOption(x.Id, x.Code ?? string.Empty, x.NameAr))
+            .ToListAsync(cancellationToken);
+
+        if (activeStores.Count == 0)
+            return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "مفيش مخزن نشط متظبط للبيع. فعّل مخزن حديث قبل تشغيل شاشة البيع.", []);
+
+        if (storeLocationId.HasValue)
+        {
+            var chosenStore = activeStores.FirstOrDefault(x => x.Id == storeLocationId.Value);
+            if (chosenStore is null)
+                throw new ApplicationValidationException(new Dictionary<string, string[]> { ["storeLocationId"] = ["المخزن المختار غير موجود أو غير نشط للبيع."] });
+
+            return new PosContextResponse(chosenStore.Id, chosenStore.Code, chosenStore.NameAr, "READY", "شاشة البيع جاهزة.", activeStores);
+        }
+
+        if (activeStores.Count == 1)
+        {
+            var store = activeStores[0];
+            return new PosContextResponse(store.Id, store.Code, store.NameAr, "READY", "شاشة البيع جاهزة.", activeStores);
+        }
+
+        return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "أكتر من مخزن نشط متاح. يرجى اختيار مخزن نقطة البيع لهذه المحطة.", activeStores);
     }
 
     public async Task<PagedResult<PosProductSearchResponse>> SearchPosProductsAsync(QueryPosProductsRequest request, CancellationToken cancellationToken = default)
     {
         Require("sales.pos.access");
         _ = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
+
+        if (request.ProductId.HasValue)
+        {
+            var product = await products.GetAsync(request.ProductId.Value, cancellationToken);
+            var prices = (await products.GetPricesAsync(product.Id, cancellationToken))
+                .Where(x => x.Status == SalePriceStatus.Active && (x.EffectiveToUtc is null || x.EffectiveToUtc > clock.UtcNow))
+                .ToList();
+            var packaging = await packagingReader.GetApprovedSnapshotAsync(product.Id, cancellationToken);
+            var stock = await inventoryRead.GetStockAsync(product.Id, request.StoreLocationId, cancellationToken);
+            return new PagedResult<PosProductSearchResponse>([new PosProductSearchResponse(product, packaging, prices, stock)], 1, 1, 1);
+        }
+
         var page = request.ToPageRequest();
         var productsPage = await products.SearchAsync(new QueryProductsRequest { Page = page.Page, PageSize = page.PageSize, Search = request.Search, Lifecycle = ProductLifecycle.Active }, cancellationToken);
         var items = new List<PosProductSearchResponse>();
         foreach (var product in productsPage.Items)
         {
-            var prices = (await products.GetPricesAsync(product.Id, cancellationToken)).Where(x => x.Status == SalePriceStatus.Active && (x.EffectiveToUtc is null || x.EffectiveToUtc > clock.UtcNow)).ToList();
+            var prices = (await products.GetPricesAsync(product.Id, cancellationToken))
+                .Where(x => x.Status == SalePriceStatus.Active && (x.EffectiveToUtc is null || x.EffectiveToUtc > clock.UtcNow))
+                .ToList();
             var packaging = await packagingReader.GetApprovedSnapshotAsync(product.Id, cancellationToken);
             var stock = await inventoryRead.GetStockAsync(product.Id, request.StoreLocationId, cancellationToken);
             items.Add(new PosProductSearchResponse(product, packaging, prices, stock));
