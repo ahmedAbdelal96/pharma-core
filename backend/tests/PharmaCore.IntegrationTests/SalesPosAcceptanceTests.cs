@@ -152,6 +152,70 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Cash_received_is_exactly_validated_and_change_is_persisted_without_credit_fallback()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var insufficient = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            cashReceivedText = "9",
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } },
+            idempotencyKey = "cash-insufficient"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, insufficient.StatusCode);
+
+        using var accepted = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            cashReceivedText = "12",
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForRace, quantityText = "1" } },
+            idempotencyKey = "cash-change"
+        });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var payload = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("2", payload.GetProperty("changeText").GetString());
+        Assert.False(payload.TryGetProperty("receivableId", out var receivable) && receivable.ValueKind != JsonValueKind.Null);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var sale = await db.SaleDocuments.SingleAsync(x => x.IdempotencyKey == "cash-change");
+        Assert.Equal("12", sale.CashReceivedText);
+        Assert.Equal("2", sale.CashChangeText);
+        Assert.Equal(1, await db.SaleDocuments.CountAsync());
+    }
+
+    [Fact]
+    public async Task Return_requires_explicit_refund_or_explicit_no_refund_decision()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var saleResponse = await CheckoutAsync(fixture.Client, fixture, fixture.StockForReturn, "explicit-refund-sale");
+        var sale = await saleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var saleId = sale.GetProperty("id").GetGuid();
+        var lineId = sale.GetProperty("lines")[0].GetProperty("id").GetGuid();
+
+        using var implicitZero = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
+        {
+            originalSaleId = saleId, reason = "اختبار قرار مالي صريح", idempotencyKey = "implicit-zero-return",
+            lines = new[] { new { originalSaleLineId = lineId, quantityText = "1", disposition = "Quarantine" } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, implicitZero.StatusCode);
+
+        using var noRefund = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
+        {
+            originalSaleId = saleId, reason = "استلام للفحص بدون رد مالي", idempotencyKey = "explicit-no-refund",
+            lines = new[] { new { originalSaleLineId = lineId, quantityText = "1", disposition = "Quarantine", noRefund = true } }
+        });
+        Assert.Equal(HttpStatusCode.OK, noRefund.StatusCode);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var returnLine = await db.SaleReturnLines.SingleAsync();
+        Assert.True(returnLine.NoRefund);
+        Assert.Null(returnLine.RefundAmountText);
+        Assert.Equal(0, await db.AccountMovements.CountAsync(x => x.MovementType == FinancialMovementType.SaleRefund));
+    }
+
+    [Fact]
     public async Task Customer_collection_allocates_one_payment_across_multiple_invoices_idempotently()
     {
         await using var fixture = await CreateFixtureAsync();
