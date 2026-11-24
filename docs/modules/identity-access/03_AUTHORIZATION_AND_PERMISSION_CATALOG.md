@@ -213,6 +213,7 @@ Each entry:
 | `sales.pos.access` | الوصول لنقطة البيع | Open and operate the POS terminal | LOW |
 | `sales.create` | إنشاء فاتورة بيع | Create a new sale invoice | LOW |
 | `sales.confirm` | تأكيد وإتمام البيع | Confirm and complete a sale (commit stock reduction) | LOW |
+| `sales.recovery.resolve` | تحرير عملية بيع غير محسومة بعد المراجعة | Resolve an escalated checkout attempt only after the recovery review window | HIGH |
 | `sales.discount.standard` | خصم ضمن الحد المسموح | Apply a discount within the configured maximum discount ceiling | LOW |
 | `sales.discount.privileged` | خصم استثنائي | Apply a discount exceeding the standard ceiling | HIGH |
 | `sales.cancel` | إلغاء فاتورة | Cancel a posted sale invoice | HIGH |
@@ -220,7 +221,7 @@ Each entry:
 | `sales.receipt.reprint` | إعادة طباعة فاتورة | Reprint a past sale receipt | MEDIUM |
 | `sales.price.override` | تغيير سعر البيع | Override the standard سعر الجمهور on a line item | HIGH |
 
-**Module total: 9**
+**Module total: 10**
 
 ---
 
@@ -302,7 +303,7 @@ Each entry:
 | Cash & Financial | 9 |
 | Reports | 6 |
 | Legacy Import | 5 |
-| **TOTAL** | **102** |
+| **TOTAL** | **103** |
 
 ### 5.1 Reconciliation result — 2026-11-18
 

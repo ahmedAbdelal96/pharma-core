@@ -108,7 +108,7 @@ frontend/src/modules/sales/
 - Treat initial reads/cache refetches as `background`; user-submitted searches/filter changes and mutations are `user` activities under the session-renewal contract.
 - Handle loading, empty, filtered-empty, error/retry, forbidden, validation, conflict, uncertain, and print-failure states honestly.
 
-The delivered routes are `/sales`, `/sales/invoices`, `/sales/invoices/:saleId`, `/sales/returns`, and `/customers`. `GET /api/sales/pos/context` returns a ready context only when exactly one active modern store exists; otherwise the cashier sees a blocked configuration state. The scanner retains its value until asynchronous resolution succeeds, and a transport failure keeps the same checkout idempotency key for recovery. Local subtotals are exact decimal-string estimates only; the API response is authoritative.
+The delivered routes are `/sales`, `/sales/invoices`, `/sales/invoices/:saleId`, `/sales/returns`, and `/customers`. `GET /api/sales/pos/context` returns a ready context only when one active primary pharmacy store exists (`store_locations.is_primary = true`); otherwise the cashier sees a blocked configuration state. The scanner retains its value until asynchronous resolution succeeds, and a transport failure keeps the same checkout idempotency key for recovery. Local subtotals are exact decimal-string estimates only; the API response is authoritative.
 
 **Exit evidence:** typecheck, lint, Vitest component/API tests, and a real browser flow against a local API/PostgreSQL stack.
 
@@ -184,7 +184,7 @@ The actual DTOs must use explicit types, direct response shapes, `PagedResult<T>
 
 - Cash-first happy path confirms only after CashFinancial effect acknowledgement.
 - Payment rejection, timeout, uncertain response, and retry preserve one idempotent effect.
-- Card/split/credit flows remain blocked until their contracts are approved.
+- InstaPay, Wallet, split, and eligible-customer credit flows are implemented as explicit settlement contracts; provider confirmation remains operator-attested, and credit eligibility/limit checks remain backend-authoritative.
 - A browser refresh after a 200/timeout queries status and does not create a second sale.
 
 ### Returns

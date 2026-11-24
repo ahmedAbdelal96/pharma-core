@@ -156,7 +156,8 @@ foreach ($file in $runtimeFiles) {
     foreach ($match in [regex]::Matches($sourceText, $permissionLikePattern)) {
         $candidate = $match.Groups[1].Value
         $candidateModule = ($candidate -split '\.')[0]
-        if ($catalogModules.Contains($candidateModule) -and -not $codes.Contains($candidate) -and $candidate -notin @('module.resource.action', 'platform.api', 'platform.types')) {
+        $isQueryProperty = $candidate -match '\.(data|refetch)(\.|$)'
+        if ($catalogModules.Contains($candidateModule) -and -not $codes.Contains($candidate) -and -not $isQueryProperty -and $candidate -notin @('module.resource.action', 'platform.api', 'platform.types')) {
             $runtimeViolations.Add("$($file.FullName): $candidate")
         }
     }

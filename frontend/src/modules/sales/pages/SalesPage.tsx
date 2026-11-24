@@ -247,10 +247,7 @@ export function SalesPage() {
   }, [cart])
 
   const totalPiecesCount = useMemo(() => {
-    return cart.reduce((acc, line) => {
-      const val = parseFloat(line.quantityText)
-      return acc + (isNaN(val) ? 1 : val)
-    }, 0)
+    return sumExact(cart.map((line) => line.quantityText || '0'))
   }, [cart])
 
   const resetIdempotencyKey = () => {

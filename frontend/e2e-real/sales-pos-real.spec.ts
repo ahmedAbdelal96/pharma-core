@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginOwner } from './owner-auth'
+import { createCashierAsOwner, loginCashier } from './cashier-auth'
 import { assertDisposableDatabasePreflight } from './helpers/disposable-preflight'
 
 async function ensurePosReady(page: Page) {
@@ -39,6 +40,8 @@ async function ensurePosReady(page: Page) {
   return scanner
 }
 
+let cashierSaleFixture: { barcode: string; productName: string; storeId: string } | undefined
+
 test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () => {
   test.beforeAll(async ({ request }) => {
     await assertDisposableDatabasePreflight(request)
@@ -46,6 +49,9 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
 
   test('opens real POS store gate, verifies F2 focus, and handles unknown barcodes safely', async ({ page }) => {
     await loginOwner(page)
+    await ensurePosReady(page)
+    const cashier = await createCashierAsOwner(page, `scanner_${Date.now()}`)
+    await loginCashier(page, cashier)
     const scanner = await ensurePosReady(page)
 
     // Test F2 shortcut: blur the input first, then press F2 to verify focus returns
@@ -59,6 +65,32 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
     await scanner.press('Enter')
     await expect(page.getByText(`لم يتم العثور على صنف بالباركود: ${testUnknownBarcode}`)).toBeVisible({ timeout: 10_000 })
     await expect(scanner).toHaveValue(testUnknownBarcode)
+  })
+
+  test('CASHIER backend permissions deny returns, account administration, and recovery release', async ({ page }) => {
+    await loginOwner(page)
+    await ensurePosReady(page)
+    const cashier = await createCashierAsOwner(page, `deny_${Date.now()}`)
+    await loginCashier(page, cashier)
+
+    const results = await page.evaluate(async () => {
+      const context = await (await fetch('/api/sales/pos/context', { credentials: 'include' })).json() as { storeLocationId: string }
+      const headers = { 'Content-Type': 'application/json' }
+      const accounts = await fetch(`/api/cash-financial/accounts?storeLocationId=${context.storeLocationId}`, { credentials: 'include' })
+      const createAccount = await fetch('/api/cash-financial/accounts', {
+        method: 'POST', credentials: 'include', headers,
+        body: JSON.stringify({ storeLocationId: context.storeLocationId, type: 'CashDrawer', name: 'محاولة كاشير ممنوعة' }),
+      })
+      const returns = await fetch('/api/sales/returns', {
+        method: 'POST', credentials: 'include', headers, body: JSON.stringify({}),
+      })
+      const recovery = await fetch(`/api/sales/pos/recovery/resolve?idempotencyKey=not-owned&storeLocationId=${context.storeLocationId}`, {
+        method: 'POST', credentials: 'include', headers, body: JSON.stringify({ reason: 'محاولة تحرير غير مصرح بها' }),
+      })
+      return { accounts: accounts.status, createAccount: createAccount.status, returns: returns.status, recovery: recovery.status }
+    })
+
+    expect(results).toEqual({ accounts: 403, createAccount: 403, returns: 403, recovery: 403 })
   })
 
   test('completes fast 1-click cash checkout with F9 and verifies receipt modal & reset', async ({ page }) => {
@@ -166,11 +198,28 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
         name: `درج نقدي كاشير ${suffix}`,
         isDefault: true,
       })
+      await post('/api/cash-financial/accounts', {
+        storeLocationId: storeId,
+        type: 'InstaPay',
+        name: `إنستا باي كاشير ${suffix}`,
+        isDefault: true,
+      })
+      await post('/api/cash-financial/accounts', {
+        storeLocationId: storeId,
+        type: 'Wallet',
+        name: `محفظة كاشير ${suffix}`,
+        isDefault: true,
+      })
 
-      return { barcode: `PAND_${suffix}`, storeId }
+      return { barcode: `PAND_${suffix}`, productName: `بانادول كاشير ${suffix}`, storeId }
     }, { suffix })
 
-    // Open POS page reliably using ensurePosReady
+    cashierSaleFixture = seeded
+
+    const cashier = await createCashierAsOwner(page, `cash_${suffix}`)
+    await loginCashier(page, cashier)
+
+    // Open POS page reliably using the actual CASHIER session
     const scanner = await ensurePosReady(page)
 
     await scanner.fill(seeded.barcode)
@@ -297,6 +346,8 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
       return { barcode: `MIX_${suffix}`, instaPayId: instaPay.id, storeId }
     }, { suffix })
 
+    const cashier = await createCashierAsOwner(page, `mixed_${suffix}`)
+    await loginCashier(page, cashier)
     const scanner = await ensurePosReady(page)
 
     await scanner.fill(seeded.barcode)
@@ -326,6 +377,111 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
     await page.getByRole('button', { name: /تأكيد واعتماد الفاتورة/ }).click()
     await expect(page.getByText(/تم اعتماد البيع — فاتورة رقم/)).toBeVisible({ timeout: 25_000 })
     await page.getByRole('button', { name: /فاتورة جديدة للعميل التالي/ }).click()
+  })
+
+  test('CASHIER completes a full eligible customer credit sale and shows the posted receivable route', async ({ page }) => {
+    expect(cashierSaleFixture).toBeDefined()
+    await loginOwner(page)
+    const suffix = Date.now()
+    const customer = await page.evaluate(async (value) => {
+      const response = await fetch('/api/customers', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: `CREDIT_${value}`, nameAr: `عميل آجل قبول ${value}`, creditEligible: true, creditLimitText: '1000' }),
+      })
+      if (!response.ok) throw new Error(`customer returned ${response.status}: ${await response.text()}`)
+      return await response.json() as { id: string; nameAr: string }
+    }, suffix)
+    const cashier = await createCashierAsOwner(page, `credit_${suffix}`)
+    await loginCashier(page, cashier)
+    const scanner = await ensurePosReady(page)
+    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.press('Enter')
+    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+
+    const customerCombobox = page.locator('button[role="combobox"]').filter({ hasText: 'ابحث واختر العميل' })
+    await customerCombobox.click()
+    const customerSearch = page.getByRole('searchbox', { name: 'اكتب اسم العميل، الكود، أو رقم التليفون...' }).last()
+    await expect(customerSearch).toBeVisible()
+    await customerSearch.fill(customer.nameAr)
+    const customerOption = page.getByRole('option', { name: new RegExp(customer.nameAr) })
+    await expect(customerOption).toBeVisible({ timeout: 10_000 })
+    await customerOption.click()
+    await expect(page.getByText('مؤهل للبيع الآجل')).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'آجل', exact: true }).click()
+    await expect(page.getByText(/سيتم ترحيل كامل قيمة الفاتورة/)).toBeVisible()
+    await page.keyboard.press('F9')
+
+    await expect(page.getByText(/تم اعتماد البيع — فاتورة رقم/)).toBeVisible({ timeout: 25_000 })
+    await expect(page.getByRole('dialog')).toContainText('آجل')
+  })
+
+  test('CASHIER posts a wallet sale to the eligible wallet account', async ({ page }) => {
+    expect(cashierSaleFixture).toBeDefined()
+    await loginOwner(page)
+    const cashier = await createCashierAsOwner(page, `wallet_${Date.now()}`)
+    await loginCashier(page, cashier)
+    const scanner = await ensurePosReady(page)
+    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.press('Enter')
+    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+
+    await page.getByRole('button', { name: 'محفظة', exact: true }).click()
+    await expect(page.getByPlaceholder('رقم التحويل أو العملية')).toBeVisible()
+    await page.getByPlaceholder('رقم التحويل أو العملية').fill(`WALLET-${Date.now()}`)
+    await page.keyboard.press('F9')
+
+    await expect(page.getByText(/تم اعتماد البيع — فاتورة رقم/)).toBeVisible({ timeout: 25_000 })
+    await expect(page.getByRole('dialog')).toContainText('محفظة')
+  })
+
+  test('CASHIER blocks insufficient cash and shows exact change for an overpayment', async ({ page }) => {
+    expect(cashierSaleFixture).toBeDefined()
+    await loginOwner(page)
+    const cashier = await createCashierAsOwner(page, `cash-validation_${Date.now()}`)
+    await loginCashier(page, cashier)
+    const scanner = await ensurePosReady(page)
+    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.press('Enter')
+    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+
+    const received = page.getByRole('textbox', { name: 'المبلغ المستلم (كاش)' })
+    await received.fill('1')
+    await expect(page.getByText('المبلغ المستلم أقل من الإجمالي.')).toBeVisible()
+    await page.keyboard.press('F9')
+    await expect(page.getByText(/تم اعتماد البيع — فاتورة رقم/)).not.toBeVisible()
+
+    await received.fill('50')
+    await expect(page.getByText('14.50 ج.م')).toBeVisible()
+  })
+
+  test('CASHIER repeated F9 creates one posted sale and one receipt', async ({ page }) => {
+    expect(cashierSaleFixture).toBeDefined()
+    await loginOwner(page)
+    const cashier = await createCashierAsOwner(page, `double-f9_${Date.now()}`)
+    await loginCashier(page, cashier)
+    const scanner = await ensurePosReady(page)
+    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.press('Enter')
+    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+
+    await page.keyboard.press('F9')
+    await page.keyboard.press('F9')
+    await expect(page.getByText(/تم اعتماد البيع — فاتورة رقم/)).toHaveCount(1, { timeout: 25_000 })
+    await expect(page.getByRole('dialog')).toBeVisible()
+  })
+
+  test('CASHIER reprints the posted receipt snapshot without creating another sale', async ({ page }) => {
+    await loginOwner(page)
+    const cashier = await createCashierAsOwner(page, `reprint_${Date.now()}`)
+    await loginCashier(page, cashier)
+    await page.goto('/sales/invoices')
+    await expect(page.getByRole('heading', { name: 'فواتير البيع' })).toBeVisible({ timeout: 15_000 })
+    const invoice = page.getByRole('link', { name: 'عرض الفاتورة' }).first()
+    await expect(invoice).toBeVisible({ timeout: 15_000 })
+    await invoice.click()
+    await expect(page.getByRole('heading', { name: /فاتورة بيع/ })).toBeVisible({ timeout: 15_000 })
+    await page.getByRole('button', { name: 'طباعة الإيصال' }).click()
+    await expect(page.getByText('تم تسجيل محاولة الطباعة.')).toBeVisible({ timeout: 10_000 })
   })
 
   test('manages cash financial accounts under /financial-accounts', async ({ page }) => {

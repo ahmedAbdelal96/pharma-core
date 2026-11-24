@@ -2,7 +2,7 @@
 
 This handoff describes the implemented backend slice consumed by the real React POS. Frontend routes and components now live under `frontend/src/modules/sales/`; this document remains the source for the API boundary, not for UI business calculations.
 
-`GET /api/sales/pos/context` is the POS store gate: it returns `READY` only when exactly one active modern store exists and returns `BLOCKED` with an operator-safe message otherwise.
+`GET /api/sales/pos/context` is the POS store gate: it returns `READY` only when one active primary pharmacy store exists (`store_locations.is_primary = true`) and returns `BLOCKED` with an operator-safe message otherwise. Other active locations are not silently selected for selling.
 
 ## Commands
 
@@ -32,3 +32,7 @@ Returns with `Available` disposition increase available stock only after Invento
 Inventory sale posting is a typed in-process contract. It carries the sale-line product, sale store, selected unit, approved packaging definition/version, exact quantity, and stock identity. Inventory locks and validates the identity and balance inside the posting transaction; a mismatched product/store, unestablished balance, unknown batch, missing verified expiry, or expired identity cannot create a sale, stock, financial, or receivable effect.
 
 Refunds are capped by the captured sale-line price and exact returned quantity, then by cumulative prior refunds. A mixed-tender sale requires an explicit approved refund route and account. A pure credit refund reduces only the original outstanding receivable and is blocked after collection unless a separate correction policy is approved. Credit sales report `financialStatus=POSTED` when the receivable effect exists even if no cash movement exists.
+
+## Real-stack acceptance evidence
+
+The current disposable PostgreSQL + ASP.NET Core + React + Chromium acceptance suite verifies real CASHIER authentication and effective permissions, authorized POS navigation, F2 focus recovery, unknown barcode retention, ordinary cash checkout, exact cash validation/change, mixed Cash + InstaPay, Wallet, eligible customer credit, repeated F9 idempotency behavior, receipt reprint, financial-account administration, and return workflow. The suite currently contains 11 named journeys; this evidence does not imply that every operational scenario in the broader POS acceptance matrix is complete. Recovery after a deliberately lost response, last-stock browser race, multi-receivable collection, large-catalog performance, and the full 30-scenario workstation matrix remain separate validation gates until explicitly executed and recorded.
