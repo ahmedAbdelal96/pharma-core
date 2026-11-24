@@ -266,6 +266,10 @@ export function SalesPage() {
         setScannerError('الصنف موجود لكن رصيده غير جاهز للبيع أو غير مثبت.')
         return false
       }
+      if (item.prices.length === 0) {
+        setScannerError('الصنف موجود لكن لا يوجد له سعر بيع معتمد.')
+        return false
+      }
       const selectedPrice = item.prices.length === 1 ? item.prices[0] : undefined
       const selectedStock =
         item.stock.item.stockIdentityId ??

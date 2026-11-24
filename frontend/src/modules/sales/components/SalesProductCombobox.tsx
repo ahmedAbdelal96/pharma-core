@@ -116,7 +116,8 @@ export function SalesProductCombobox({
   }, [highlightedIndex, isOpen])
 
   const selectItem = (item: PosProductSearchResponse) => {
-    onSelectProduct(item)
+    const accepted = onSelectProduct(item)
+    if (accepted === false) return
     setQuery('')
     setItems([])
     setIsOpen(false)
@@ -205,7 +206,7 @@ export function SalesProductCombobox({
           }}
           onKeyDown={handleKeyDown}
           placeholder="ابحث باسم الصنف (عربي أو إنجليزي)، الباركود، أو امسح بالماسح مباشرة (F2 للتركيز)..."
-          aria-label="كمبوكس الأصناف والبحث السريع بالباركود"
+          aria-label="بحث سريع بالباركود — كمبوكس الأصناف"
           disabled={busy || disabled}
           className={cn(
             'w-full h-11 ps-9 pe-9 rounded-xl border bg-white dark:bg-slate-900 text-sm font-semibold shadow-xs outline-none transition-all',
