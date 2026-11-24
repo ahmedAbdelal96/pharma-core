@@ -7,6 +7,7 @@ public sealed class StoreLocation
     public required string NameAr { get; set; }
     public string? NameEn { get; set; }
     public StoreLocationLifecycle Lifecycle { get; set; } = StoreLocationLifecycle.Draft;
+    public bool IsPrimary { get; set; }
     public string? LegacySourceSystem { get; set; }
     public string? LegacySourceTable { get; set; }
     public string? LegacySourceId { get; set; }

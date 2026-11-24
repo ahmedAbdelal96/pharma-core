@@ -11,6 +11,7 @@ import {
   Combobox,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -250,7 +251,7 @@ export function PlatformLogsPage() {
               </div>
             )}
           </DialogContent>
-          <DialogFooter><Button type="button" variant="outline" onClick={() => setSelected(undefined)}>إغلاق</Button></DialogFooter>
+          <DialogFooter><DialogCancelButton onClick={() => setSelected(undefined)}>إغلاق</DialogCancelButton></DialogFooter>
         </>}
       </Dialog>
     </div>

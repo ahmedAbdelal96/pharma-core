@@ -81,6 +81,8 @@ public sealed class InventoryCoreService(
     public async Task<StoreLocationResponse> ActivateStoreAsync(Guid storeId, uint concurrencyToken, CancellationToken cancellationToken = default)
     {
         Require("inventory.stores.manage");
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await LockPrimaryStoreConfigurationAsync(cancellationToken);
         var store = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == storeId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
         if (GetConcurrencyToken(store) != concurrencyToken) throw new ApplicationConflictException("بيانات المخزن اتغيرت من مستخدم آخر. أعد تحميل الصفحة.");
         if (store.Lifecycle == StoreLocationLifecycle.Active) return MapStore(store, GetConcurrencyToken(store));
@@ -88,10 +90,47 @@ public sealed class InventoryCoreService(
         if (store.LegacySourceSystem is not null || store.LegacySourceTable is not null || store.LegacySourceId is not null)
             throw new ApplicationBlockedException("تفعيل مخزن Legacy يحتاج اعتماد نطاق الفروع قبل التشغيل.", ["INV-D09"]);
         store.Lifecycle = StoreLocationLifecycle.Active;
+        if (!await dbContext.StoreLocations.AnyAsync(item => item.IsPrimary, cancellationToken)) store.IsPrimary = true;
         store.UpdatedByUserId = currentUser.UserId;
         store.UpdatedAtUtc = clock.UtcNow;
-        auditService.Record(new AuditEventData("INVENTORY_STORE_ACTIVATED", "inventory", "store_activate", "SUCCESS", ResourceType: "store_location", ResourceId: store.Id.ToString(), After: Evidence(("lifecycle", store.Lifecycle.ToString()))));
+        auditService.Record(new AuditEventData("INVENTORY_STORE_ACTIVATED", "inventory", "store_activate", "SUCCESS", ResourceType: "store_location", ResourceId: store.Id.ToString(), After: Evidence(("lifecycle", store.Lifecycle.ToString()), ("isPrimary", store.IsPrimary))));
         await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return MapStore(store, GetConcurrencyToken(store));
+    }
+
+    public async Task<StoreLocationResponse> SetPrimaryStoreAsync(Guid storeId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.stores.manage");
+        if (string.IsNullOrWhiteSpace(reason)) throw Validation("reason", "سبب تعيين المخزن الأساسي مطلوب.");
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await LockPrimaryStoreConfigurationAsync(cancellationToken);
+        var store = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == storeId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
+        if (GetConcurrencyToken(store) != concurrencyToken) throw new ApplicationConflictException("بيانات المخزن اتغيرت من مستخدم آخر. أعد تحميل الصفحة.");
+        if (store.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("لا يمكن تعيين مخزن غير نشط كمخزن أساسي.", ["STORE-INACTIVE"]);
+        if (store.LegacySourceSystem is not null || store.LegacySourceTable is not null || store.LegacySourceId is not null)
+            throw new ApplicationBlockedException("لا يمكن تعيين مخزن Legacy كمخزن أساسي قبل اعتماد نطاق المصدر.", ["INV-D09"]);
+
+        var previous = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.IsPrimary, cancellationToken);
+        var previousId = previous?.Id;
+        if (previous?.Id != store.Id)
+        {
+            if (previous is not null)
+            {
+                previous.IsPrimary = false;
+                previous.UpdatedByUserId = currentUser.UserId;
+                previous.UpdatedAtUtc = clock.UtcNow;
+                await SaveAsync(cancellationToken);
+            }
+            store.IsPrimary = true;
+            store.UpdatedByUserId = currentUser.UserId;
+            store.UpdatedAtUtc = clock.UtcNow;
+        }
+
+        auditService.Record(new AuditEventData("INVENTORY_PRIMARY_STORE_CHANGED", "inventory", "primary_store_change", "SUCCESS", ResourceType: "store_location", ResourceId: store.Id.ToString(), Reason: reason.Trim(), Before: Evidence(("previousStoreId", previousId)), After: Evidence(("storeId", store.Id), ("isPrimary", true))));
+        await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return MapStore(store, GetConcurrencyToken(store));
     }
 
@@ -1014,7 +1053,10 @@ public sealed class InventoryCoreService(
         return new InventoryReconciliationResponse(draft, blocked, approved, posted, counts, blockers, status, message, activeModern, draft, countDiscrepancies, legacyEvidence, blockers);
     }
 
-    private static StoreLocationResponse MapStore(StoreLocation item, uint concurrencyToken) => new(item.Id, item.Code ?? string.Empty, item.NameAr, item.NameEn, item.Lifecycle, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, item.LegacyActiveRaw, item.CreatedAtUtc, item.UpdatedAtUtc, concurrencyToken);
+    private static StoreLocationResponse MapStore(StoreLocation item, uint concurrencyToken) => new(item.Id, item.Code ?? string.Empty, item.NameAr, item.NameEn, item.Lifecycle, item.IsPrimary, item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId, item.LegacyActiveRaw, item.CreatedAtUtc, item.UpdatedAtUtc, concurrencyToken);
+
+    private async Task LockPrimaryStoreConfigurationAsync(CancellationToken cancellationToken)
+        => await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('pharmacore.primary-store', 0))", cancellationToken);
 
     private static StockIdentityResponse MapIdentity(StockIdentity item, uint concurrencyToken)
     {

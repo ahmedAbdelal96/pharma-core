@@ -40,6 +40,11 @@ public sealed class InventoryCoreController(IInventoryCoreService service) : Con
     public async Task<ActionResult<StoreLocationResponse>> ActivateStore(Guid storeId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
         => Ok(await service.ActivateStoreAsync(storeId, request.ConcurrencyToken, cancellationToken));
 
+    [HttpPost("stores/{storeId:guid}/set-primary")]
+    [RequirePermission("inventory.stores.manage")]
+    public async Task<ActionResult<StoreLocationResponse>> SetPrimaryStore(Guid storeId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
+        => Ok(await service.SetPrimaryStoreAsync(storeId, request.ConcurrencyToken, request.Reason, cancellationToken));
+
     [HttpGet("stock-identities")]
     [RequirePermission("inventory.stock.view")]
     public async Task<ActionResult<PagedResult<StockIdentityResponse>>> QueryStockIdentities([FromQuery] QueryStockIdentitiesRequest request, CancellationToken cancellationToken)

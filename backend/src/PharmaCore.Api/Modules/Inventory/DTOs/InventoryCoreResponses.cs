@@ -9,6 +9,7 @@ public sealed record StoreLocationResponse(
     string NameAr,
     string? NameEn,
     StoreLocationLifecycle Lifecycle,
+    bool IsPrimary,
     string? LegacySourceSystem,
     string? LegacySourceTable,
     string? LegacySourceId,

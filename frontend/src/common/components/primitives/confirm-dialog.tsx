@@ -1,5 +1,13 @@
 import { useId } from 'react'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/common/components/ui/dialog'
+import {
+  Dialog,
+  DialogCancelButton,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/common/components/ui/dialog'
 import { Button } from '@/common/components/ui/button'
 import { AlertTriangle, Info } from 'lucide-react'
 
@@ -65,14 +73,9 @@ export function ConfirmDialog({
       </DialogContent>
 
       <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => onOpenChange(false)}
-          disabled={isLoading}
-        >
+        <DialogCancelButton onClick={() => onOpenChange(false)} disabled={isLoading}>
           {cancelLabel}
-        </Button>
+        </DialogCancelButton>
         <Button
           type="button"
           variant={isDanger ? 'destructive' : 'default'}

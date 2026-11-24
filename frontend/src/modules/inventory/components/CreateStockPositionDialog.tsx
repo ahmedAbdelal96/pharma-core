@@ -9,6 +9,7 @@ import {
   Button,
   Combobox,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -413,9 +414,9 @@ export function CreateStockPositionDialog({
               >
                 {createMutation.isPending ? 'جاري الحفظ...' : 'حفظ موضع المخزون'}
               </Button>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <DialogCancelButton onClick={() => onOpenChange(false)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
             </DialogFooter>
           </form>
         )}

@@ -5,6 +5,7 @@ import {
   CardContent,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -423,9 +424,9 @@ function AuditDetails({
       </DialogContent>
 
       <DialogFooter>
-        <Button onClick={onClose} variant="secondary">
+        <DialogCancelButton onClick={onClose}>
           إغلاق
-        </Button>
+        </DialogCancelButton>
       </DialogFooter>
     </Dialog>
   )

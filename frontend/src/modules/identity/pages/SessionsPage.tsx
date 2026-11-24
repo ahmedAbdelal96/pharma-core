@@ -5,6 +5,7 @@ import {
   ConfirmDialog,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -365,13 +366,9 @@ export function SessionsPage() {
           </DialogContent>
 
           <DialogFooter>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setSelectedSessionDetails(undefined)}
-            >
+            <DialogCancelButton onClick={() => setSelectedSessionDetails(undefined)}>
               إغلاق
-            </Button>
+            </DialogCancelButton>
           </DialogFooter>
         </Dialog>
       )}

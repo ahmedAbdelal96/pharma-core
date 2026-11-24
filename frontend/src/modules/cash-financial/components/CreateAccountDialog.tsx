@@ -4,6 +4,7 @@ import {
   Button,
   Combobox,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -121,9 +122,9 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
           </label>
         </DialogContent>
         <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <DialogCancelButton onClick={() => onOpenChange(false)}>
             إلغاء
-          </Button>
+          </DialogCancelButton>
           <Button type="submit" disabled={create.isPending}>
             {create.isPending ? 'جاري الحفظ...' : 'حفظ الحساب'}
           </Button>

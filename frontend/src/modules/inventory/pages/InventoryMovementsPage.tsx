@@ -9,6 +9,7 @@ import {
   Combobox,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -356,9 +357,9 @@ export function InventoryMovementsPage() {
             </FormField>
 
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setReversingMovement(null)}>
+              <DialogCancelButton onClick={() => setReversingMovement(null)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
               <Button type="submit" variant="destructive" disabled={reverseMutation.isPending}>
                 {reverseMutation.isPending ? 'جاري العكس...' : 'تأكيد عكس الحركة'}
               </Button>

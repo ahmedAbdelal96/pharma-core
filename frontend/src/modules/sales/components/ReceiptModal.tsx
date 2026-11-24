@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -163,6 +164,9 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
       </DialogContent>
 
       <DialogFooter>
+        <DialogCancelButton onClick={() => onOpenChange(false)}>
+          إغلاق
+        </DialogCancelButton>
         <Button
           type="button"
           variant="outline"

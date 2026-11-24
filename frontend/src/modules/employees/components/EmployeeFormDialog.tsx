@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Combobox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Input } from '@/common/components'
+import { Button, Combobox, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Input } from '@/common/components'
 import type { EmployeeRequest, EmployeeResponse, JobResponse } from '../types/employees.types'
 
 export function EmployeeFormDialog({
@@ -83,9 +83,9 @@ export function EmployeeFormDialog({
         </div>
       </DialogContent>
       <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
+        <DialogCancelButton onClick={onClose}>
           إلغاء
-        </Button>
+        </DialogCancelButton>
         <Button
           disabled={isPending || !nameAr.trim() || !code.trim()}
           onClick={save}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Barcode, Languages, Plus, ShieldAlert, Trash2 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '@/common/api/api-error'
-import { Badge, BidiText, Button, Combobox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormActions, FormField, FormSection, Input, PageHeader, Textarea } from '@/common/components'
+import { Badge, BidiText, Button, Combobox, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormActions, FormField, FormSection, Input, PageHeader, Textarea } from '@/common/components'
 import { useCurrentUser } from '@/modules/identity'
 import { useCreateProduct, useDuplicateCandidates, useProduct, useUpdateProduct } from '../hooks/use-products'
 import type { ProductIdentifierInput, ProductIdentifierKind, ProductLifecycle, ProductResponse, ProductRequest } from '../types/products.types'
@@ -110,7 +110,7 @@ export function ProductFormPage() {
     <Dialog open={duplicatesOpen} onOpenChange={setDuplicatesOpen} size="lg">
       <DialogHeader onClose={() => setDuplicatesOpen(false)}><DialogTitle>راجع تشابه الأصناف</DialogTitle><DialogDescription>النتائج متشابهة بالاسم فقط، ولن يتم دمجها أو اعتبارها تكرارًا مؤكدًا تلقائيًا.</DialogDescription></DialogHeader>
       <DialogContent><div className="space-y-2">{(duplicateQuery.data ?? []).map((candidate) => <button key={candidate.id} type="button" onClick={() => { setDuplicatesOpen(false); navigate(`/products/${candidate.id}`) }} className="flex w-full items-center justify-between rounded-lg border border-slate-200 p-3 text-start hover:bg-emerald-50/50"><span><span className="block font-bold">{candidate.nameAr}</span><span className="text-xs text-slate-500">{candidate.nameEn ? <BidiText>{candidate.nameEn}</BidiText> : 'بدون اسم إنجليزي'} · {candidate.lifecycle === 'Retired' ? 'متوقف' : 'نشط'}</span></span><Badge variant="warning">تشابه اسم</Badge></button>)}</div></DialogContent>
-      <DialogFooter><Button variant="outline" onClick={() => setDuplicatesOpen(false)}>إغلاق</Button></DialogFooter>
+      <DialogFooter><DialogCancelButton onClick={() => setDuplicatesOpen(false)}>إغلاق</DialogCancelButton></DialogFooter>
     </Dialog>
   </div>
 }

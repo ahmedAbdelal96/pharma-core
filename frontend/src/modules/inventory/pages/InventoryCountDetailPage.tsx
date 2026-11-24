@@ -18,6 +18,7 @@ import {
   CardTitle,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -386,9 +387,9 @@ export function InventoryCountDetailPage() {
             </FormField>
 
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setIsApproveOpen(false)}>
+              <DialogCancelButton onClick={() => setIsApproveOpen(false)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
               <Button type="submit" disabled={approveMutation.isPending} className="bg-emerald-600 hover:bg-emerald-700">
                 {approveMutation.isPending ? 'جاري الاعتماد والترحيل...' : 'تأكيد وترحيل الجرد'}
               </Button>

@@ -4,17 +4,17 @@ import type { CheckoutRequest, CreateSalesReturnRequest } from '../types/sales.t
 
 export const salesKeys = {
   all: ['sales'] as const,
-  context: (storeLocationId?: string | null) => ['sales', 'pos-context', storeLocationId] as const,
+  context: () => ['sales', 'pos-context'] as const,
   products: (params: Record<string, unknown>) => ['sales', 'pos-products', params] as const,
   list: (params: Record<string, unknown>) => ['sales', 'list', params] as const,
   detail: (id?: string) => ['sales', 'detail', id] as const,
   eligibility: (id?: string) => ['sales', 'return-eligibility', id] as const,
 }
 
-export function usePosContext(storeLocationId?: string | null) {
+export function usePosContext() {
   return useQuery({
-    queryKey: salesKeys.context(storeLocationId),
-    queryFn: () => salesApi.context(storeLocationId),
+    queryKey: salesKeys.context(),
+    queryFn: () => salesApi.context(),
     retry: false,
   })
 }

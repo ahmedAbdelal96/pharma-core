@@ -9,6 +9,7 @@ import {
   Combobox,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -442,9 +443,9 @@ export function InventoryOpeningBalancesPage() {
             </FormField>
 
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+              <DialogCancelButton onClick={() => setIsCreateOpen(false)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
               <Button type="submit" disabled={createMutation.isPending}>
                 {createMutation.isPending ? 'جاري الحفظ...' : 'حفظ الرصيد'}
               </Button>
@@ -494,9 +495,9 @@ export function InventoryOpeningBalancesPage() {
             </FormField>
 
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setActionBaseline(null)}>
+              <DialogCancelButton onClick={() => setActionBaseline(null)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
               <Button
                 type="submit"
                 disabled={actionType === 'approve' ? approveMutation.isPending : activateMutation.isPending}

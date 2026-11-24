@@ -9,6 +9,7 @@ import {
   Combobox,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -299,9 +300,9 @@ export function InventoryCountsPage() {
             </FormField>
 
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+              <DialogCancelButton onClick={() => setIsCreateOpen(false)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
               <Button type="submit" disabled={createMutation.isPending}>
                 {createMutation.isPending ? 'جاري البدء...' : 'بدء الجرد الآن'}
               </Button>

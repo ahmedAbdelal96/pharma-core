@@ -12,6 +12,7 @@ export interface StoreLocation {
   nameAr: string
   nameEn?: string | null
   lifecycle: StoreLocationLifecycle
+  isPrimary: boolean
   legacySourceSystem?: string | null
   legacySourceTable?: string | null
   legacySourceId?: string | null

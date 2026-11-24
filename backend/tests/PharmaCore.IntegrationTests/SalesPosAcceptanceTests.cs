@@ -20,14 +20,48 @@ namespace PharmaCore.IntegrationTests;
 public sealed class SalesPosAcceptanceTests
 {
     [Fact]
-    public async Task Pos_context_blocks_when_more_than_one_active_store_exists()
+    public async Task Pos_context_uses_the_database_primary_store_when_other_active_stores_exist()
     {
         await using var fixture = await CreateFixtureAsync();
         using var response = await fixture.Client.GetAsync("/api/sales/pos/context");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("BLOCKED", payload.GetProperty("status").GetString());
-        Assert.Null(payload.GetProperty("storeLocationId").GetString());
+        Assert.Equal("READY", payload.GetProperty("status").GetString());
+        Assert.Equal(fixture.StoreId, payload.GetProperty("storeLocationId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Primary_store_switch_is_atomic_and_database_unique_constraint_rejects_a_second_primary()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await using (var readScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = readScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var otherStore = await db.StoreLocations.SingleAsync(item => item.Id == fixture.OtherStoreId);
+            using var response = await fixture.Client.PostAsJsonAsync($"/api/inventory/stores/{otherStore.Id}/set-primary", new
+            {
+                concurrencyToken = db.Entry(otherStore).Property<uint>("xmin").CurrentValue,
+                reason = "اختبار تغيير المخزن الأساسي"
+            });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        await using (var verifyScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(1, await db.StoreLocations.CountAsync(item => item.IsPrimary));
+            Assert.True(await db.StoreLocations.Where(item => item.Id == fixture.OtherStoreId).Select(item => item.IsPrimary).SingleAsync());
+            Assert.False(await db.StoreLocations.Where(item => item.Id == fixture.StoreId).Select(item => item.IsPrimary).SingleAsync());
+        }
+
+        await using var constraintScope = fixture.Factory.Services.CreateAsyncScope();
+        var constraintDb = constraintScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        constraintDb.StoreLocations.Add(new StoreLocation
+        {
+            Id = Guid.NewGuid(), Code = "SALES-CONSTRAINT", NameAr = "مخزن قيد الاختبار", Lifecycle = StoreLocationLifecycle.Active, IsPrimary = true,
+            CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow
+        });
+        await Assert.ThrowsAsync<DbUpdateException>(() => constraintDb.SaveChangesAsync());
     }
 
     [Fact]
@@ -276,7 +310,7 @@ public sealed class SalesPosAcceptanceTests
         credential.MustChangeOnNextLogin = false;
 
         var now = DateTimeOffset.UtcNow;
-        var store = new StoreLocation { Id = Guid.NewGuid(), Code = "SALES-TEST", NameAr = "مخزن اختبار المبيعات", Lifecycle = StoreLocationLifecycle.Active, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var store = new StoreLocation { Id = Guid.NewGuid(), Code = "SALES-TEST", NameAr = "مخزن اختبار المبيعات", Lifecycle = StoreLocationLifecycle.Active, IsPrimary = true, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var unit = new UnitDefinition { Id = Guid.NewGuid(), NameAr = "قطعة اختبار البيع", Code = "PCS-SALES", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var product = new CatalogProduct { Id = Guid.NewGuid(), NameAr = "صنف اختبار نقطة البيع", Lifecycle = ProductLifecycle.Active, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var packaging = new ProductPackagingDefinition { Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = 1, Status = PackagingDefinitionStatus.Approved, ValidationStatus = PackagingValidationStatus.Valid, Provenance = "MODERN", EffectiveFromUtc = now, CreatedByUserId = owner.Id, ApprovedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
@@ -299,7 +333,7 @@ public sealed class SalesPosAcceptanceTests
         var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = true });
         client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
         client.DefaultRequestHeaders.Add("Cookie", $"pharmacore_session={token}");
-        return new Fixture(factory, client, store.Id, product.Id, unit.Id, stockA.Identity.Id, stockB.Identity.Id, otherStoreStock.Identity.Id, differentProductStock.Identity.Id, customer.Id);
+        return new Fixture(factory, client, store.Id, otherStore.Id, product.Id, unit.Id, stockA.Identity.Id, stockB.Identity.Id, otherStoreStock.Identity.Id, differentProductStock.Identity.Id, customer.Id);
     }
 
     private static (StockIdentity Identity, StockBalance Balance) NewStock(StoreLocation store, CatalogProduct product, UnitDefinition unit, string key, Guid ownerId, DateTimeOffset now)
@@ -320,7 +354,7 @@ public sealed class SalesPosAcceptanceTests
         return identity.Id;
     }
 
-    private sealed record Fixture(PharmaCoreWebApplicationFactory Factory, HttpClient Client, Guid StoreId, Guid ProductId, Guid UnitId, Guid StockForReturn, Guid StockForRace, Guid OtherStoreStockId, Guid DifferentProductStockId, Guid CustomerId) : IAsyncDisposable
+    private sealed record Fixture(PharmaCoreWebApplicationFactory Factory, HttpClient Client, Guid StoreId, Guid OtherStoreId, Guid ProductId, Guid UnitId, Guid StockForReturn, Guid StockForRace, Guid OtherStoreStockId, Guid DifferentProductStockId, Guid CustomerId) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {

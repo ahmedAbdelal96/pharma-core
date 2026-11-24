@@ -9,6 +9,7 @@ import {
   Combobox,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -191,7 +192,7 @@ export function CustomerReceivablesDialog({ open, customer, storeId, onOpenChang
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="2xl">
+    <Dialog open={open} onOpenChange={onOpenChange} size="4xl">
       <DialogHeader onClose={() => onOpenChange(false)}>
         <DialogTitle>حساب العميل الآجل: {customer?.nameAr ?? 'العميل'}</DialogTitle>
         <DialogDescription>
@@ -315,9 +316,9 @@ export function CustomerReceivablesDialog({ open, customer, storeId, onOpenChang
         )}
       </DialogContent>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <DialogCancelButton onClick={() => onOpenChange(false)}>
           إغلاق
-        </Button>
+        </DialogCancelButton>
       </DialogFooter>
     </Dialog>
   )

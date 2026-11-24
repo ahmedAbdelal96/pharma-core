@@ -1,6 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Search, Plus } from 'lucide-react'
-import { Badge, Button, DataTable, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Pagination } from '@/common/components'
+import {
+  Badge,
+  Button,
+  DataTable,
+  Dialog,
+  DialogCancelButton,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Pagination,
+} from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCreateCustomer, useCustomers } from '../hooks/use-customers'
 import type { Customer } from '../types/customers.types'
@@ -17,5 +30,5 @@ export function CustomerPickerDialog({ open, onOpenChange, onSelect, canCreate =
     { id: 'select', header: '', align: 'end', cell: ({ row }) => <Button size="sm" onClick={() => { onSelect(row); onOpenChange(false) }}>اختيار</Button> },
   ]
   const submit = () => { if (!nameAr.trim() || !code.trim()) return; create.mutate({ nameAr: nameAr.trim(), code: code.trim(), phone: phone.trim() || null, creditEligible: false }, { onSuccess: (customer) => { onSelect(customer); onOpenChange(false); setCreating(false); setNameAr(''); setCode(''); setPhone('') } }) }
-  return <Dialog open={open} onOpenChange={onOpenChange} size="2xl"><DialogHeader onClose={() => onOpenChange(false)}><DialogTitle>اختيار عميل</DialogTitle><DialogDescription>العميل اختياري. لا تستخدم اسمًا أو رقمًا تجريبيًا بدل هوية العميل.</DialogDescription></DialogHeader><DialogContent>{creating ? <div className="grid gap-3"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="كود العميل" /><Input value={nameAr} onChange={(e) => setNameAr(e.target.value)} placeholder="اسم العميل" /><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="رقم التليفون (اختياري)" /><Button onClick={submit} disabled={create.isPending || !code.trim() || !nameAr.trim()}>{create.isPending ? 'جاري الحفظ...' : 'حفظ واختيار العميل'}</Button></div> : <><div className="flex gap-2"><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="اسم العميل أو الكود أو التليفون..." startIcon={<Search className="size-4" />} autoFocus />{canCreate && <Button type="button" variant="outline" onClick={() => setCreating(true)}><Plus className="size-4" />عميل جديد</Button>}</div><DataTable columns={columns} data={customers.data?.items ?? []} isLoading={customers.isLoading} error={customers.isError ? 'تعذر تحميل العملاء.' : null} onRetry={() => void customers.refetch()} emptyTitle="لا يوجد عملاء مطابقون" emptyDescription="يمكنك إنشاء عميل جديد إذا كانت صلاحيتك تسمح." /><Pagination pageIndex={page - 1} pageSize={15} totalCount={customers.data?.totalCount ?? 0} onPageChange={(next) => setPage(next + 1)} /></>}</DialogContent><DialogFooter><Button type="button" variant="outline" onClick={() => onOpenChange(false)}>إلغاء</Button></DialogFooter></Dialog>
+  return <Dialog open={open} onOpenChange={onOpenChange} size="2xl"><DialogHeader onClose={() => onOpenChange(false)}><DialogTitle>اختيار عميل</DialogTitle><DialogDescription>العميل اختياري. لا تستخدم اسمًا أو رقمًا تجريبيًا بدل هوية العميل.</DialogDescription></DialogHeader><DialogContent>{creating ? <div className="grid gap-3"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="كود العميل" /><Input value={nameAr} onChange={(e) => setNameAr(e.target.value)} placeholder="اسم العميل" /><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="رقم التليفون (اختياري)" /><Button onClick={submit} disabled={create.isPending || !code.trim() || !nameAr.trim()}>{create.isPending ? 'جاري الحفظ...' : 'حفظ واختيار العميل'}</Button></div> : <><div className="flex gap-2"><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="اسم العميل أو الكود أو التليفون..." startIcon={<Search className="size-4" />} autoFocus />{canCreate && <Button type="button" variant="outline" onClick={() => setCreating(true)}><Plus className="size-4" />عميل جديد</Button>}</div><DataTable columns={columns} data={customers.data?.items ?? []} isLoading={customers.isLoading} error={customers.isError ? 'تعذر تحميل العملاء.' : null} onRetry={() => void customers.refetch()} emptyTitle="لا يوجد عملاء مطابقون" emptyDescription="يمكنك إنشاء عميل جديد إذا كانت صلاحيتك تسمح." /><Pagination pageIndex={page - 1} pageSize={15} totalCount={customers.data?.totalCount ?? 0} onPageChange={(next) => setPage(next + 1)} /></>}</DialogContent><DialogFooter><DialogCancelButton onClick={() => onOpenChange(false)}>إلغاء</DialogCancelButton></DialogFooter></Dialog>
 }

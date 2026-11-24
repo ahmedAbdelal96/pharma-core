@@ -3,6 +3,7 @@ import { ApiError } from '@/common/api/api-error'
 import {
   Button,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -111,9 +112,9 @@ export function EditAccountDialog({ account, onOpenChange }: EditAccountDialogPr
           </div>
         </DialogContent>
         <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <DialogCancelButton onClick={() => onOpenChange(false)}>
             إلغاء
-          </Button>
+          </DialogCancelButton>
           <Button type="submit" disabled={update.isPending}>
             {update.isPending ? 'جاري الحفظ...' : 'حفظ التعديلات'}
           </Button>

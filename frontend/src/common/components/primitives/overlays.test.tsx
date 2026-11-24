@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
-import { Dialog, DialogHeader, DialogTitle, DialogContent } from '@/common/components/ui/dialog'
+import {
+  Dialog,
+  DialogCancelButton,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/common/components/ui/dialog'
 import { ConfirmDialog } from './confirm-dialog'
 import { DetailDrawer } from '@/common/components/pages/detail-drawer'
 import { resetScrollLockForTesting } from '@/common/utils/overlay'
@@ -62,6 +69,41 @@ describe('Overlay Components Foundation', () => {
         root.render(<Dialog open={false} onOpenChange={() => {}}><div></div></Dialog>)
       })
       expect(document.body.style.overflow).toBe('')
+    })
+
+    it('renders the red close X button and red cancel button in dialog layout', async () => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      const handleClose = vi.fn()
+
+      await act(async () => {
+        createRoot(host).render(
+          <Dialog open={true} onOpenChange={handleClose}>
+            <DialogHeader>
+              <DialogTitle>عنوان النافذة</DialogTitle>
+            </DialogHeader>
+            <DialogContent>
+              <p>محتوى</p>
+            </DialogContent>
+            <DialogFooter>
+              <DialogCancelButton>إلغاء</DialogCancelButton>
+            </DialogFooter>
+          </Dialog>
+        )
+      })
+
+      const closeBtn = host.querySelector('button[aria-label="إغلاق النافذة"]')
+      expect(closeBtn).toBeTruthy()
+      expect(closeBtn?.className).toContain('text-rose-500')
+
+      const cancelBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('إلغاء'))
+      expect(cancelBtn).toBeTruthy()
+      expect(cancelBtn?.className).toContain('text-rose-600')
+
+      await act(async () => {
+        closeBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      expect(handleClose).toHaveBeenCalledWith(false)
     })
   })
 

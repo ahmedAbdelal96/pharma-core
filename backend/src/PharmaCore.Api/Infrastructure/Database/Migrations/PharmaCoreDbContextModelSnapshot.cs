@@ -2098,6 +2098,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<bool>("IsPrimary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_primary");
+
                     b.Property<string>("LegacyActiveRaw")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -2157,6 +2163,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsUnique()
                         .HasFilter("code IS NOT NULL");
 
+                    b.HasIndex("IsPrimary")
+                        .IsUnique()
+                        .HasDatabaseName("ux_store_locations_single_primary")
+                        .HasFilter("is_primary = TRUE");
+
                     b.HasIndex("LegacySourceSystem", "LegacySourceTable", "LegacySourceId")
                         .IsUnique()
                         .HasFilter("legacy_source_system IS NOT NULL AND legacy_source_table IS NOT NULL AND legacy_source_id IS NOT NULL");
@@ -2166,6 +2177,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                             t.HasCheckConstraint("ck_store_locations_lifecycle_valid", "lifecycle IN ('Draft', 'Active', 'Inactive', 'Unknown')");
 
                             t.HasCheckConstraint("ck_store_locations_name_ar_non_empty", "btrim(name_ar) <> ''");
+
+                            t.HasCheckConstraint("ck_store_locations_primary_requires_active", "is_primary = FALSE OR lifecycle = 'Active'");
                         });
                 });
 

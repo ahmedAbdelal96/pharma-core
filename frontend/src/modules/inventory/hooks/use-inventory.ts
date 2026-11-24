@@ -121,6 +121,18 @@ export function useActivateStore() {
   })
 }
 
+export function useSetPrimaryStore() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ storeId, request }: { storeId: string; request: ApproveWorkflowRequest }) =>
+      inventoryApi.setPrimaryStore(storeId, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'stores'] })
+      void queryClient.invalidateQueries({ queryKey: ['sales', 'pos-context'] })
+    },
+  })
+}
+
 export function useCreateStockIdentity() {
   const queryClient = useQueryClient()
   return useMutation({

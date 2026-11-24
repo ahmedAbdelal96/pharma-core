@@ -12,6 +12,7 @@ public sealed class StoreLocationConfiguration : IEntityTypeConfiguration<StoreL
         {
             table.HasCheckConstraint("ck_store_locations_name_ar_non_empty", "btrim(name_ar) <> ''");
             table.HasCheckConstraint("ck_store_locations_lifecycle_valid", "lifecycle IN ('Draft', 'Active', 'Inactive', 'Unknown')");
+            table.HasCheckConstraint("ck_store_locations_primary_requires_active", "is_primary = FALSE OR lifecycle = 'Active'");
         });
         builder.HasKey(item => item.Id);
         builder.Property(item => item.Id).HasColumnName("id");
@@ -19,6 +20,7 @@ public sealed class StoreLocationConfiguration : IEntityTypeConfiguration<StoreL
         builder.Property(item => item.NameAr).HasColumnName("name_ar").HasMaxLength(160).IsRequired();
         builder.Property(item => item.NameEn).HasColumnName("name_en").HasMaxLength(160);
         builder.Property(item => item.Lifecycle).HasColumnName("lifecycle").HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(item => item.IsPrimary).HasColumnName("is_primary").HasDefaultValue(false).IsRequired();
         builder.Property(item => item.LegacySourceSystem).HasColumnName("legacy_source_system").HasMaxLength(100);
         builder.Property(item => item.LegacySourceTable).HasColumnName("legacy_source_table").HasMaxLength(100);
         builder.Property(item => item.LegacySourceId).HasColumnName("legacy_source_id").HasMaxLength(100);
@@ -28,6 +30,7 @@ public sealed class StoreLocationConfiguration : IEntityTypeConfiguration<StoreL
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.HasIndex(item => item.Code).IsUnique().HasFilter("code IS NOT NULL");
+        builder.HasIndex(item => item.IsPrimary).IsUnique().HasDatabaseName("ux_store_locations_single_primary").HasFilter("is_primary = TRUE");
         builder.HasIndex(item => new { item.LegacySourceSystem, item.LegacySourceTable, item.LegacySourceId }).IsUnique().HasFilter("legacy_source_system IS NOT NULL AND legacy_source_table IS NOT NULL AND legacy_source_id IS NOT NULL");
         builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }

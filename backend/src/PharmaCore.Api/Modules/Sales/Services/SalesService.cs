@@ -47,40 +47,25 @@ public sealed class SalesService(
         Require("sales.pos.access"); var result = await products.ResolveIdentifierAsync(value, kind, cancellationToken); return new ProductSaleResolutionResponse(result.Outcome, result.NormalizedValue, result.Matches);
     }
 
-    public async Task<PosContextResponse> GetPosContextAsync(Guid? storeLocationId = null, CancellationToken cancellationToken = default)
+    public async Task<PosContextResponse> GetPosContextAsync(CancellationToken cancellationToken = default)
     {
         Require("sales.pos.access");
-        var activeStores = await db.StoreLocations.AsNoTracking()
-            .Where(x => x.Lifecycle == StoreLocationLifecycle.Active)
-            .OrderBy(x => x.Code).ThenBy(x => x.Id)
+        var primaryStore = await db.StoreLocations.AsNoTracking()
+            .Where(x => x.IsPrimary && x.Lifecycle == StoreLocationLifecycle.Active)
             .Select(x => new PosStoreOption(x.Id, x.Code ?? string.Empty, x.NameAr))
-            .ToListAsync(cancellationToken);
+            .SingleOrDefaultAsync(cancellationToken);
 
-        if (activeStores.Count == 0)
-            return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "مفيش مخزن نشط متظبط للبيع. فعّل مخزن حديث قبل تشغيل شاشة البيع.", []);
+        if (primaryStore is null)
+            return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "مفيش مخزن أساسي متظبط للبيع. عيّن مخزن الصيدلية الأساسي من دليل المخازن.", []);
 
-        if (storeLocationId.HasValue)
-        {
-            var chosenStore = activeStores.FirstOrDefault(x => x.Id == storeLocationId.Value);
-            if (chosenStore is null)
-                throw new ApplicationValidationException(new Dictionary<string, string[]> { ["storeLocationId"] = ["المخزن المختار غير موجود أو غير نشط للبيع."] });
-
-            return new PosContextResponse(chosenStore.Id, chosenStore.Code, chosenStore.NameAr, "READY", "شاشة البيع جاهزة.", activeStores);
-        }
-
-        if (activeStores.Count == 1)
-        {
-            var store = activeStores[0];
-            return new PosContextResponse(store.Id, store.Code, store.NameAr, "READY", "شاشة البيع جاهزة.", activeStores);
-        }
-
-        return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "أكتر من مخزن نشط متاح. يرجى اختيار مخزن نقطة البيع لهذه المحطة.", activeStores);
+        return new PosContextResponse(primaryStore.Id, primaryStore.Code, primaryStore.NameAr, "READY", "شاشة البيع جاهزة على المخزن الأساسي للصيدلية.", [primaryStore]);
     }
 
     public async Task<PagedResult<PosProductSearchResponse>> SearchPosProductsAsync(QueryPosProductsRequest request, CancellationToken cancellationToken = default)
     {
         Require("sales.pos.access");
-        _ = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
+        var store = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
+        if (store.Lifecycle != StoreLocationLifecycle.Active || !store.IsPrimary) throw new ApplicationBlockedException("شاشة البيع تعمل على المخزن الأساسي للصيدلية فقط.", ["PRIMARY-STORE-REQUIRED"]);
 
         if (request.ProductId.HasValue)
         {
@@ -123,7 +108,7 @@ public sealed class SalesService(
         Require("sales.create"); Require("sales.confirm"); if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("idempotencyKey", "مفتاح إعادة المحاولة مطلوب."); if (request.Lines.Count is < 1 or > 100) throw Validation("lines", "الفاتورة تحتاج من سطر إلى 100 سطر.");
         var fingerprint = Fingerprint(request); await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken); await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({request.IdempotencyKey.Trim()}, 0))", cancellationToken);
         var existing = await db.SaleDocuments.Include(x => x.Lines).Include(x => x.Payments).SingleOrDefaultAsync(x => x.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken); if (existing is not null) { if (!string.Equals(existing.RequestFingerprint, fingerprint, StringComparison.Ordinal)) throw new ApplicationConflictException("مفتاح checkout مستخدم بطلب مختلف."); await tx.CommitAsync(cancellationToken); return await MapSaleAsync(existing, cancellationToken); }
-        var store = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود."); if (store.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("المخزن غير نشط للبيع.", ["STORE-INACTIVE"]); if (request.CustomerId.HasValue && !await db.Customers.AsNoTracking().AnyAsync(x => x.Id == request.CustomerId.Value && x.IsActive, cancellationToken)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["customerId"] = ["العميل غير موجود أو غير نشط."] });
+        var store = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود."); if (store.Lifecycle != StoreLocationLifecycle.Active || !store.IsPrimary) throw new ApplicationBlockedException("شاشة البيع تعمل على المخزن الأساسي للصيدلية فقط.", ["PRIMARY-STORE-REQUIRED"]); if (request.CustomerId.HasValue && !await db.Customers.AsNoTracking().AnyAsync(x => x.Id == request.CustomerId.Value && x.IsActive, cancellationToken)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["customerId"] = ["العميل غير موجود أو غير نشط."] });
         var documentNumber = await db.Database.SqlQueryRaw<long>("SELECT nextval('sales_document_number_seq') AS \"Value\"").SingleAsync(cancellationToken); var sale = new SaleDocument { Id = Guid.NewGuid(), DocumentNumber = documentNumber, StoreLocationId = request.StoreLocationId, CustomerId = request.CustomerId, Currency = "EGP", IdempotencyKey = request.IdempotencyKey.Trim(), RequestFingerprint = fingerprint, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, Notes = Clean(request.Notes), Status = SaleDocumentStatus.Failed, ReceiptSnapshotJson = "{}" };
         var lineDrafts = new List<(CheckoutLineRequest Request, SaleLine Line, ExactRational Quantity)>(); decimal total = 0m; var lineNumber = 1;
         foreach (var lineRequest in request.Lines)

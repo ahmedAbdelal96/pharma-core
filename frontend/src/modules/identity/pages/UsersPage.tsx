@@ -7,6 +7,7 @@ import {
   Button,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -207,9 +208,9 @@ function CreateUserDialog({
         </div>
       </DialogContent>
       <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
+        <DialogCancelButton onClick={onClose}>
           إلغاء
-        </Button>
+        </DialogCancelButton>
         <Button
           disabled={isPending || !username.trim() || !displayName.trim()}
           onClick={() => onCreate({ username, displayName })}
@@ -280,6 +281,9 @@ function TemporaryPasswordDialog({
         </div>
       </DialogContent>
       <DialogFooter>
+        <DialogCancelButton onClick={onClose}>
+          إغلاق
+        </DialogCancelButton>
         <Button onClick={onClose} className="bg-emerald-600 hover:bg-emerald-700">
           تم الحفظ بأمان
         </Button>

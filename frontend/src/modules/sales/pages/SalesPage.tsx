@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Search,
   ShoppingCart,
-  Store,
   Trash2,
 } from 'lucide-react'
 import { ApiError } from '@/common/api/api-error'
@@ -59,8 +58,6 @@ interface CartLine {
 }
 
 const STORAGE_IN_FLIGHT_KEY = 'pharmacore_pos_checkout_in_flight'
-const STORAGE_STORE_KEY = 'pharmacore_pos_store_id'
-
 type PosCheckoutStage =
   | { stage: 'EditableCart' }
   | { stage: 'CheckoutInProgress'; request: CheckoutRequest }
@@ -70,11 +67,7 @@ type PosCheckoutStage =
   | { stage: 'RecoveryInProgress'; recoveryKey: string }
 
 export function SalesPage() {
-  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(() => {
-    return localStorage.getItem(STORAGE_STORE_KEY)
-  })
-
-  const context = usePosContext(selectedStoreId)
+  const context = usePosContext()
   const user = useCurrentUser()
   const resolve = useResolveIdentifier()
   const checkout = useCheckout()
@@ -115,15 +108,7 @@ export function SalesPage() {
     }
   }, [])
 
-  const storeId = context.data?.storeLocationId ?? selectedStoreId ?? ''
-
-  // If store context changes and was auto-resolved
-  useEffect(() => {
-    if (context.data?.storeLocationId && context.data.storeLocationId !== selectedStoreId) {
-      setSelectedStoreId(context.data.storeLocationId)
-      localStorage.setItem(STORAGE_STORE_KEY, context.data.storeLocationId)
-    }
-  }, [context.data?.storeLocationId, selectedStoreId])
+  const storeId = context.data?.storeLocationId ?? ''
 
   const totalText = useMemo(() => {
     return sumExact(
@@ -558,55 +543,11 @@ export function SalesPage() {
     )
   }
 
-  // Handle Multi-store Workstation Assignment (when more than 1 active store exists)
-  if ((context.data?.status === 'SELECT_STORE' || context.data?.status === 'BLOCKED') && (context.data?.availableStores?.length ?? 0) > 1) {
-    return (
-      <div className="max-w-2xl mx-auto space-y-5 py-8" dir="rtl">
-        <PageHeader
-          title="تحديد مخزن البيع للجهاز الحالي"
-          subtitle="يوجد أكثر من مخزن نشط في المنظومة. اختر المخزن المخصص لجهاز نقطة البيع هذا."
-        />
-        <Card className="border-primary/30 shadow-md">
-          <CardHeader>
-            <CardTitle className="text-base font-bold flex items-center gap-2">
-              <Store className="size-5 text-primary" />
-              <span>المخازن المتاحة لنقطة البيع</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {context.data.availableStores.map((store) => (
-              <div
-                key={store.id}
-                className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-primary transition-all bg-white dark:bg-slate-900"
-              >
-                <div>
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100">{store.nameAr}</h4>
-                  <p className="text-xs text-muted-foreground font-mono">كود: {store.code}</p>
-                </div>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setSelectedStoreId(store.id)
-                    localStorage.setItem(STORAGE_STORE_KEY, store.id)
-                    void context.refetch()
-                  }}
-                  className="font-bold text-xs"
-                >
-                  تعيين وبدء البيع
-                </Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
   // Handle Blocked POS Context
   if (context.data?.status !== 'READY' || !storeId) {
     return (
       <div className="space-y-5" dir="rtl">
-        <PageHeader title="شاشة البيع (كاشير)" subtitle="الشاشة متوقفة لحين تجهيز مخزن بيع نشط." />
+        <PageHeader title="شاشة البيع (كاشير)" subtitle="الشاشة متوقفة لحين تعيين مخزن الصيدلية الأساسي." />
         <Card className="border-warning/40 bg-warning-muted/30">
           <CardContent className="flex items-start gap-3 p-6">
             <AlertTriangle className="mt-0.5 size-5 text-warning shrink-0" />

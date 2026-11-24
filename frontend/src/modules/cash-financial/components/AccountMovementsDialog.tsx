@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import {
   BidiText,
-  Button,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -64,7 +64,7 @@ export function AccountMovementsDialog({ account, onOpenChange }: AccountMovemen
   ]
 
   return (
-    <Dialog open={Boolean(account)} onOpenChange={onOpenChange} size="xl">
+    <Dialog open={Boolean(account)} onOpenChange={onOpenChange} size="4xl">
       <DialogHeader onClose={() => onOpenChange(false)}>
         <DialogTitle>حركات الحساب: {account.name}</DialogTitle>
         <DialogDescription>
@@ -95,9 +95,9 @@ export function AccountMovementsDialog({ account, onOpenChange }: AccountMovemen
         />
       </DialogContent>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <DialogCancelButton onClick={() => onOpenChange(false)}>
           إغلاق
-        </Button>
+        </DialogCancelButton>
       </DialogFooter>
     </Dialog>
   )

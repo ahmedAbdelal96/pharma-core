@@ -44,7 +44,7 @@ export interface PosStoreOption {
   id: string
   code: string
   nameAr: string
-  isActive: boolean
+  isPrimary?: boolean
 }
 
 export interface PosContextResponse {

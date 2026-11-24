@@ -18,6 +18,7 @@ import {
   DialogTitle,
   DialogContent,
   DialogFooter,
+  DialogCancelButton,
   FormField,
   FormSection,
   FormActions,
@@ -738,9 +739,9 @@ export function TemplateShowcasePage() {
             </p>
           </DialogContent>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsModalDialogOpen(false)}>
+            <DialogCancelButton onClick={() => setIsModalDialogOpen(false)}>
               إغلاق
-            </Button>
+            </DialogCancelButton>
             <Button variant="default" onClick={() => setIsModalDialogOpen(false)}>
               موافق
             </Button>

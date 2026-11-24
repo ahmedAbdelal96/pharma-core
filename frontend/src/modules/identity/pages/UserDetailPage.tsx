@@ -12,6 +12,7 @@ import {
   CardTitle,
   ConfirmDialog,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -467,6 +468,9 @@ function TemporaryPasswordDialog({
         </div>
       </DialogContent>
       <DialogFooter>
+        <DialogCancelButton onClick={onClose}>
+          إغلاق
+        </DialogCancelButton>
         <Button onClick={onClose} className="bg-emerald-600 hover:bg-emerald-700">
           تم الحفظ بأمان
         </Button>

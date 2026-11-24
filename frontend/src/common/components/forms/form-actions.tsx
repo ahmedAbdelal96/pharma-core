@@ -48,6 +48,7 @@ export function FormActions({
             variant="outline"
             onClick={onCancel}
             disabled={isSubmitting}
+            className="border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40 font-bold"
           >
             {cancelLabel}
           </Button>

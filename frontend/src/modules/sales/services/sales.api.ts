@@ -15,8 +15,8 @@ const queryString = (params: Record<string, string | number | undefined | null>)
   new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '').map(([key, value]) => [key, String(value)])).toString()
 
 export const salesApi = {
-  context: (storeLocationId?: string | null) =>
-    apiClient.get<PosContextResponse>(`/sales/pos/context?${queryString({ storeLocationId })}`, { activity: 'background' }),
+  context: () =>
+    apiClient.get<PosContextResponse>('/sales/pos/context', { activity: 'background' }),
   checkoutContext: (storeLocationId: string) =>
     apiClient.get<CheckoutFinancialContext>(`/cash-financial/checkout-context/${storeLocationId}`, { activity: 'user' }),
   resolveIdentifier: (value: string, kind?: string) =>

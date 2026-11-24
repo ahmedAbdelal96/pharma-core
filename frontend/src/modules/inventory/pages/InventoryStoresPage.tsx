@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle, Plus, Warehouse } from 'lucide-react'
+import { CheckCircle, Plus, Star, Warehouse } from 'lucide-react'
 import {
   Badge,
   BidiText,
@@ -8,6 +8,7 @@ import {
   Combobox,
   DataTable,
   Dialog,
+  DialogCancelButton,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -22,7 +23,7 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
-import { useActivateStore, useCreateStore, useInventoryStores } from '../hooks/use-inventory'
+import { useActivateStore, useCreateStore, useInventoryStores, useSetPrimaryStore } from '../hooks/use-inventory'
 import type { StoreLocation, StoreLocationLifecycle } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
 
@@ -62,6 +63,7 @@ export function InventoryStoresPage() {
 
   const createMutation = useCreateStore()
   const activateMutation = useActivateStore()
+  const setPrimaryMutation = useSetPrimaryStore()
 
   const resetFilters = () => {
     setSearch('')
@@ -147,6 +149,19 @@ export function InventoryStoresPage() {
       },
     },
     {
+      id: 'primary',
+      header: 'دور البيع',
+      cell: ({ row }) =>
+        row.isPrimary ? (
+          <Badge variant="success">
+            <Star className="me-1 size-3" />
+            المخزن الأساسي
+          </Badge>
+        ) : (
+          <span className="text-xs text-slate-400">مخزن داخلي</span>
+        ),
+    },
+    {
       id: 'source',
       header: 'المصدر',
       cell: ({ row }) =>
@@ -186,6 +201,26 @@ export function InventoryStoresPage() {
             >
               <CheckCircle className="me-1 size-3.5" />
               تفعيل المخزن
+            </Button>
+          )
+        }
+        if (row.lifecycle === 'Active' && !row.isPrimary && canManage) {
+          return (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
+              disabled={setPrimaryMutation.isPending}
+              onClick={() => {
+                if (!window.confirm(`تعيين ${row.nameAr} كمخزن البيع الأساسي للصيدلية؟`)) return
+                setPrimaryMutation.mutate({
+                  storeId: row.id,
+                  request: { concurrencyToken: row.concurrencyToken, reason: 'تعيين المخزن الأساسي من دليل المخازن' },
+                })
+              }}
+            >
+              <Star className="me-1 size-3.5" />
+              تعيين كأساسي
             </Button>
           )
         }
@@ -313,9 +348,9 @@ export function InventoryStoresPage() {
             </FormField>
 
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
+              <DialogCancelButton onClick={() => setIsCreateOpen(false)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
               <Button type="submit" disabled={createMutation.isPending}>
                 {createMutation.isPending ? 'جاري الحفظ...' : 'حفظ المخزن'}
               </Button>
@@ -360,9 +395,9 @@ export function InventoryStoresPage() {
             </FormField>
 
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setActivatingStore(null)}>
+              <DialogCancelButton onClick={() => setActivatingStore(null)}>
                 إلغاء
-              </Button>
+              </DialogCancelButton>
               <Button type="submit" disabled={activateMutation.isPending}>
                 {activateMutation.isPending ? 'جاري التفعيل...' : 'تأكيد التفعيل'}
               </Button>

@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, X } from 'lucide-react'
-import { Badge, BidiText, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/common/components'
+import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { Badge, BidiText, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/common/components'
 import type { ProductIdentifierResolution } from '../types/products.types'
 
 export function IdentifierResolutionDialog({
@@ -50,10 +50,9 @@ export function IdentifierResolutionDialog({
         </div>
       </DialogContent>
       <DialogFooter>
-        <Button variant="outline" onClick={onClose} className="gap-2">
-          <X className="size-4" />
+        <DialogCancelButton onClick={onClose}>
           إلغاء
-        </Button>
+        </DialogCancelButton>
       </DialogFooter>
     </Dialog>
   )

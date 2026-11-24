@@ -62,6 +62,9 @@ export const inventoryApi = {
   activateStore: (storeId: string, request: ApproveWorkflowRequest) =>
     apiClient.post<StoreLocation>(`/inventory/stores/${storeId}/activate`, request),
 
+  setPrimaryStore: (storeId: string, request: ApproveWorkflowRequest) =>
+    apiClient.post<StoreLocation>(`/inventory/stores/${storeId}/set-primary`, request),
+
   // Stock identities (positions & evidence)
   stockIdentities: (params: QueryStockIdentitiesParams) =>
     apiClient.get<StockIdentityPage>(
