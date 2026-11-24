@@ -1,0 +1,226 @@
+import type { BackendPagedResult } from '@/common/types/grid.types'
+
+export type PagedResult<T> = BackendPagedResult<T>
+
+export type SupplierLifecycle = 'Active' | 'Suspended' | 'Blocked'
+export type PurchaseDocumentStatus = 'Draft' | 'UnderReview' | 'Approved' | 'Receiving' | 'Posted' | 'Cancelled' | 'PostingFailed'
+export type GoodsReceiptStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed'
+export type PurchaseReturnStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed'
+
+export interface SupplierSummary {
+  readonly id: string
+  readonly code: string
+  readonly nameAr: string
+  readonly nameEn?: string | null
+  readonly phone?: string | null
+  readonly address?: string | null
+  readonly lifecycle: SupplierLifecycle
+  readonly createdAtUtc: string
+  readonly updatedAtUtc: string
+  readonly concurrencyToken: number
+  readonly associationCount: number
+}
+
+export interface SupplierAssociation {
+  readonly id: string
+  readonly supplierId: string
+  readonly catalogProductId: string
+  readonly supplierProductCode?: string | null
+  readonly lastBuyPrice?: number | null
+  readonly notes?: string | null
+  readonly isActive: boolean
+  readonly updatedAtUtc: string
+  readonly concurrencyToken: number
+}
+
+export interface QuerySuppliersRequest {
+  page?: number
+  pageSize?: number
+  search?: string
+  lifecycle?: SupplierLifecycle
+}
+
+export interface CreateSupplierRequest {
+  code: string
+  nameAr: string
+  nameEn?: string | null
+  phone?: string | null
+  address?: string | null
+}
+
+export interface UpdateSupplierRequest extends CreateSupplierRequest {
+  lifecycle: SupplierLifecycle
+  concurrencyToken: number
+}
+
+export interface QuerySupplierAssociationsRequest {
+  page?: number
+  pageSize?: number
+  isActive?: boolean
+}
+
+export interface CreateSupplierAssociationRequest {
+  catalogProductId: string
+  supplierProductCode?: string | null
+  lastBuyPrice?: number | null
+  notes?: string | null
+}
+
+export interface UpdateSupplierAssociationRequest {
+  lastBuyPrice?: number | null
+  supplierProductCode?: string | null
+  notes?: string | null
+  isActive: boolean
+  concurrencyToken: number
+}
+
+export interface PurchaseLine {
+  readonly id: string
+  readonly lineNumber: number
+  readonly catalogProductId: string
+  readonly unitDefinitionId: string
+  readonly quantityText: string
+  readonly bonusQuantityText?: string | null
+  readonly unitCost: number
+  readonly lineTotal: number
+  readonly expiryDate?: string | null
+  readonly batchReference?: string | null
+  readonly packagingDefinitionId?: string | null
+  readonly packagingVersionNumber?: number | null
+  readonly receivedQuantityText?: string | null
+  readonly outstandingQuantityText?: string | null
+  readonly returnableQuantityText?: string | null
+  readonly packagingSnapshotJson?: string | null
+}
+
+export interface PurchaseDocument {
+  readonly id: string
+  readonly supplierId: string
+  readonly storeLocationId: string
+  readonly invoiceNumber: string
+  readonly invoiceDate: string
+  readonly status: PurchaseDocumentStatus
+  readonly subtotal: number
+  readonly discountTotal: number
+  readonly chargesTotal: number
+  readonly grandTotal: number
+  readonly notes?: string | null
+  readonly lines: readonly PurchaseLine[]
+  readonly createdAtUtc: string
+  readonly updatedAtUtc: string
+  readonly concurrencyToken: number
+  readonly receiptCount: number
+  readonly returnCount: number
+  readonly lastPostingError?: string | null
+}
+
+export interface QueryPurchasesRequest {
+  page?: number
+  pageSize?: number
+  supplierId?: string
+  status?: PurchaseDocumentStatus
+}
+
+export interface CreatePurchaseLineRequest {
+  catalogProductId: string
+  unitDefinitionId: string
+  packagingDefinitionId?: string | null
+  packagingVersionNumber?: number | null
+  quantityText: string
+  bonusQuantityText?: string | null
+  unitCost: number
+  packagingSnapshotJson?: string | null
+  expiryDate?: string | null
+  batchReference?: string | null
+  legacyCounterId?: number | null
+  notes?: string | null
+}
+
+export interface CreatePurchaseRequest {
+  supplierId: string
+  storeLocationId: string
+  invoiceNumber: string
+  invoiceDate: string
+  idempotencyKey: string
+  notes?: string | null
+  lines: CreatePurchaseLineRequest[]
+}
+
+export interface UpdatePurchaseRequest extends CreatePurchaseRequest {
+  concurrencyToken: number
+}
+
+export interface CancelPurchaseRequest {
+  reason: string
+  concurrencyToken: number
+}
+
+export interface ReceiptLine {
+  readonly id: string
+  readonly purchaseLineId: string
+  readonly stockIdentityId: string
+  readonly unitDefinitionId: string
+  readonly quantityText: string
+  readonly inventoryMovementId?: string | null
+  readonly postingError?: string | null
+}
+
+export interface GoodsReceipt {
+  readonly id: string
+  readonly purchaseDocumentId: string
+  readonly idempotencyKey: string
+  readonly status: GoodsReceiptStatus
+  readonly financialStatus: string
+  readonly lines: readonly ReceiptLine[]
+  readonly lastPostingError?: string | null
+  readonly createdAtUtc: string
+  readonly postedAtUtc?: string | null
+}
+
+export interface CreateReceiptLineRequest {
+  purchaseLineId: string
+  stockIdentityId: string
+  unitDefinitionId: string
+  quantityText: string
+}
+
+export interface CreateReceiptRequest {
+  idempotencyKey: string
+  lines: CreateReceiptLineRequest[]
+}
+
+export interface ReturnLine {
+  readonly id: string
+  readonly originalPurchaseLineId: string
+  readonly originalReceiptLineId: string
+  readonly quantityText: string
+  readonly inventoryMovementId?: string | null
+  readonly postingError?: string | null
+}
+
+export interface PurchaseReturn {
+  readonly id: string
+  readonly purchaseDocumentId: string
+  readonly idempotencyKey: string
+  readonly status: PurchaseReturnStatus
+  readonly financialStatus: string
+  readonly lines: readonly ReturnLine[]
+  readonly lastPostingError?: string | null
+  readonly createdAtUtc: string
+  readonly postedAtUtc?: string | null
+}
+
+export interface CreateReturnLineRequest {
+  originalPurchaseLineId: string
+  originalReceiptLineId: string
+  stockIdentityId: string
+  unitDefinitionId: string
+  quantityText: string
+  originalInventoryMovementId?: string | null
+}
+
+export interface CreateReturnRequest {
+  idempotencyKey: string
+  reason: string
+  lines: CreateReturnLineRequest[]
+}

@@ -109,7 +109,8 @@ public sealed class InventoryCoreService(
 
     public async Task<StockIdentityResponse> CreateStockIdentityAsync(CreateStockIdentityRequest request, CancellationToken cancellationToken = default)
     {
-        Require("inventory.reconcile");
+        if (!currentUser.HasPermission("inventory.reconcile") && !currentUser.HasPermission("purchases.receive"))
+            throw new ApplicationForbiddenException("ليس لديك صلاحية إنشاء موضع مخزون.");
         _ = await productsReader.GetAsync(request.CatalogProductId, cancellationToken);
         var store = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
         var unit = await dbContext.UnitDefinitions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.UnitDefinitionId, cancellationToken) ?? throw new ApplicationNotFoundException("وحدة المخزون غير موجودة.");

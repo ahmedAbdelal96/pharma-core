@@ -19,6 +19,9 @@ import {
   UserRound,
   Users,
   Warehouse,
+  ShoppingCart,
+  Building2,
+  FileText,
 } from 'lucide-react'
 
 export interface MegaMenuItem {
@@ -47,6 +50,50 @@ export interface TopNavModule {
 }
 
 export const TOP_NAV_MODULES: readonly TopNavModule[] = [
+  {
+    id: 'purchases',
+    title: 'المشتريات والتوريد',
+    icon: ShoppingCart,
+    permission: 'purchases.view',
+    columns: [
+      {
+        id: 'purchases-docs',
+        title: 'فواتير التوريد والمشتريات',
+        items: [
+          {
+            id: 'purchases-list',
+            title: 'فواتير المشتريات',
+            path: '/purchases',
+            description: 'استعراض فواتير التوريد وحالات الاستلام والاعتماد',
+            icon: FileText,
+            permission: 'purchases.view',
+          },
+          {
+            id: 'purchases-new',
+            title: 'تسجيل فاتورة شراء جديدة',
+            path: '/purchases/new',
+            description: 'إدخال أصناف فاتورة جديدة، وحدات الشراء، والبونص',
+            icon: ShoppingCart,
+            permission: 'purchases.create',
+          },
+        ],
+      },
+      {
+        id: 'purchases-suppliers',
+        title: 'شركات التوزيع والموردين',
+        items: [
+          {
+            id: 'suppliers-list',
+            title: 'دليل الموردين وشركات التوزيع',
+            path: '/suppliers',
+            description: 'إدارة شركات التوزيع، بيانات التواصل، وقوائم الأصناف',
+            icon: Building2,
+            permission: 'suppliers.view',
+          },
+        ],
+      },
+    ],
+  },
   {
     id: 'inventory',
     title: 'المخزون',

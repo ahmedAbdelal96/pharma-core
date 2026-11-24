@@ -1,0 +1,98 @@
+import { apiClient } from '@/common/api/api-client'
+import type {
+  CancelPurchaseRequest,
+  CreatePurchaseRequest,
+  CreateReceiptRequest,
+  CreateReturnRequest,
+  CreateSupplierAssociationRequest,
+  CreateSupplierRequest,
+  GoodsReceipt,
+  PagedResult,
+  PurchaseDocument,
+  PurchaseReturn,
+  QueryPurchasesRequest,
+  QuerySupplierAssociationsRequest,
+  QuerySuppliersRequest,
+  SupplierAssociation,
+  SupplierSummary,
+  UpdatePurchaseRequest,
+  UpdateSupplierAssociationRequest,
+  UpdateSupplierRequest,
+} from '../types/purchases.types'
+
+export const suppliersApi = {
+  query: (params: QuerySuppliersRequest = {}) => {
+    const search = new URLSearchParams()
+    if (params.page) search.set('page', String(params.page))
+    if (params.pageSize) search.set('pageSize', String(params.pageSize))
+    if (params.search) search.set('search', params.search)
+    if (params.lifecycle) search.set('lifecycle', params.lifecycle)
+    const qs = search.toString()
+    return apiClient.get<PagedResult<SupplierSummary>>(`/suppliers${qs ? `?${qs}` : ''}`)
+  },
+
+  get: (id: string) => apiClient.get<SupplierSummary>(`/suppliers/${id}`),
+
+  create: (data: CreateSupplierRequest) => apiClient.post<SupplierSummary>('/suppliers', data),
+
+  update: (id: string, data: UpdateSupplierRequest) => apiClient.put<SupplierSummary>(`/suppliers/${id}`, data),
+
+  queryAssociations: (supplierId: string, params: QuerySupplierAssociationsRequest = {}) => {
+    const search = new URLSearchParams()
+    if (params.page) search.set('page', String(params.page))
+    if (params.pageSize) search.set('pageSize', String(params.pageSize))
+    if (params.isActive !== undefined) search.set('isActive', String(params.isActive))
+    const qs = search.toString()
+    return apiClient.get<PagedResult<SupplierAssociation>>(`/suppliers/${supplierId}/products${qs ? `?${qs}` : ''}`)
+  },
+
+  addAssociation: (supplierId: string, data: CreateSupplierAssociationRequest) =>
+    apiClient.post<SupplierAssociation>(`/suppliers/${supplierId}/products`, data),
+
+  updateAssociation: (supplierId: string, associationId: string, data: UpdateSupplierAssociationRequest) =>
+    apiClient.put<SupplierAssociation>(`/suppliers/${supplierId}/products/${associationId}`, data),
+}
+
+export const purchasesApi = {
+  query: (params: QueryPurchasesRequest = {}) => {
+    const search = new URLSearchParams()
+    if (params.page) search.set('page', String(params.page))
+    if (params.pageSize) search.set('pageSize', String(params.pageSize))
+    if (params.supplierId) search.set('supplierId', params.supplierId)
+    if (params.status) search.set('status', params.status)
+    const qs = search.toString()
+    return apiClient.get<PagedResult<PurchaseDocument>>(`/purchases${qs ? `?${qs}` : ''}`)
+  },
+
+  get: (id: string) => apiClient.get<PurchaseDocument>(`/purchases/${id}`),
+
+  create: (data: CreatePurchaseRequest) => apiClient.post<PurchaseDocument>('/purchases', data),
+
+  update: (id: string, data: UpdatePurchaseRequest) => apiClient.put<PurchaseDocument>(`/purchases/${id}`, data),
+
+  submit: (id: string) => apiClient.post<PurchaseDocument>(`/purchases/${id}/submit`, {}),
+
+  approve: (id: string) => apiClient.post<PurchaseDocument>(`/purchases/${id}/approve`, {}),
+
+  cancel: (id: string, data: CancelPurchaseRequest) => apiClient.post<PurchaseDocument>(`/purchases/${id}/cancel`, data),
+
+  receive: (id: string, data: CreateReceiptRequest) => apiClient.post<GoodsReceipt>(`/purchases/${id}/receipts`, data),
+
+  queryReceipts: (id: string, page = 1, pageSize = 25) =>
+    apiClient.get<PagedResult<GoodsReceipt>>(`/purchases/${id}/receipts?page=${page}&pageSize=${pageSize}`),
+
+  getReceipt: (purchaseId: string, receiptId: string) =>
+    apiClient.get<GoodsReceipt>(`/purchases/${purchaseId}/receipts/${receiptId}`),
+
+  recoverReceipt: (purchaseId: string, receiptId: string) =>
+    apiClient.post<GoodsReceipt>(`/purchases/${purchaseId}/receipts/${receiptId}/recover`, {}),
+
+  createReturn: (id: string, data: CreateReturnRequest) =>
+    apiClient.post<PurchaseReturn>(`/purchases/${id}/returns`, data),
+
+  queryReturns: (id: string, page = 1, pageSize = 25) =>
+    apiClient.get<PagedResult<PurchaseReturn>>(`/purchases/${id}/returns?page=${page}&pageSize=${pageSize}`),
+
+  getReturn: (purchaseId: string, returnId: string) =>
+    apiClient.get<PurchaseReturn>(`/purchases/${purchaseId}/returns/${returnId}`),
+}
