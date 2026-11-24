@@ -1,0 +1,175 @@
+import type { BackendPagedResult } from '@/common/types/grid.types'
+import type { InventoryStockDetail, StockIdentity } from '@/modules/inventory'
+import type { PackagingSnapshot } from '@/modules/products-catalog'
+
+export type SaleTenderMethod = 'CashDrawer' | 'InstaPay' | 'Wallet' | 'Credit'
+export type SaleDocumentStatus = 'Draft' | 'Failed' | 'Posted'
+export type ReturnDisposition = 'Available' | 'Quarantine' | 'Rejected'
+
+export interface ProductReference {
+  id: string
+  nameAr: string
+  nameEn?: string | null
+  lifecycle: string
+  unitEvidenceStatus: string
+  unitEvidenceMessage: string
+  primaryIdentifier?: string | null
+  identifierCount: number
+  hasAmbiguousIdentifier: boolean
+}
+
+export interface ProductSalePrice {
+  id: string
+  productId: string
+  unitDefinitionId: string
+  unitNameAr: string
+  priceText: string
+  currency: string
+  status: string
+  effectiveFromUtc: string
+  effectiveToUtc?: string | null
+  createdByUserId?: string | null
+  createdAtUtc: string
+  concurrencyToken: number
+}
+
+export interface PosProductSearchResponse {
+  product: ProductReference
+  approvedPackaging?: PackagingSnapshot | null
+  prices: ProductSalePrice[]
+  stock: InventoryStockDetail
+}
+
+export interface PosContextResponse {
+  storeLocationId?: string | null
+  storeCode: string
+  storeNameAr: string
+  status: 'READY' | 'BLOCKED' | string
+  message: string
+}
+
+export interface ProductIdentifierMatch {
+  productId: string
+  nameAr: string
+  nameEn?: string | null
+  lifecycle: string
+  kind: string
+  rawValue: string
+  legacySourceId?: string | null
+}
+
+export interface ProductSaleResolution {
+  outcome: 'NO_MATCH' | 'SINGLE_MATCH' | 'AMBIGUOUS_MATCHES' | string
+  normalizedValue: string
+  matches: ProductIdentifierMatch[]
+}
+
+export interface CheckoutLineRequest {
+  productId: string
+  unitDefinitionId: string
+  quantityText: string
+  stockIdentityId?: string | null
+  priceId?: string | null
+}
+
+export interface SaleSettlementAllocation {
+  method: SaleTenderMethod
+  amountText: string
+  accountId?: string | null
+  operatorReference?: string | null
+}
+
+export interface CheckoutAccountOption { id: string; type: string; name: string; externalReferenceMasked?: string | null; isDefault: boolean }
+export interface CheckoutFinancialContext { accounts: CheckoutAccountOption[]; currency: string; policy: string }
+
+export interface CheckoutRequest {
+  storeLocationId: string
+  customerId?: string | null
+  idempotencyKey: string
+  notes?: string | null
+  lines: CheckoutLineRequest[]
+  allocations?: SaleSettlementAllocation[]
+}
+
+export interface SaleLineResponse {
+  id: string
+  lineNumber: number
+  productId: string
+  productNameAr: string
+  unitDefinitionId: string
+  unitNameAr: string
+  stockIdentityId: string
+  quantityText: string
+  exactQuantityNumerator: string
+  exactQuantityDenominator: string
+  unitPriceText: string
+  lineTotalText: string
+  packagingDefinitionId: string
+  packagingVersionNumber: number
+  inventoryMovementId?: string | null
+}
+
+export interface SaleCheckoutResponse {
+  id: string
+  documentNumber: number
+  storeLocationId: string
+  customerId?: string | null
+  status: SaleDocumentStatus
+  totalText: string
+  currency: string
+  lines: SaleLineResponse[]
+  allocations: SaleSettlementAllocation[]
+  financialMovementIds: string[]
+  receivableId?: string | null
+  inventoryStatus: string
+  financialStatus: string
+  receiptAvailable: boolean
+  recoveryKey: string
+  postedAtUtc: string
+}
+
+export interface SaleSummaryResponse {
+  id: string
+  documentNumber: number
+  storeLocationId: string
+  customerId?: string | null
+  status: SaleDocumentStatus
+  totalText: string
+  createdAtUtc: string
+  lineCount: number
+}
+
+export interface SaleDetailResponse {
+  sale: SaleCheckoutResponse
+  receiptSnapshotJson: string
+}
+
+export interface ReturnEligibilityLineResponse {
+  saleLineId: string
+  productId: string
+  productNameAr: string
+  soldQuantityText: string
+  returnedQuantityText: string
+  remainingQuantityText: string
+  unitPriceText: string
+  maximumRefundText: string
+}
+
+export interface ReturnEligibilityResponse {
+  saleId: string
+  totalText: string
+  lines: ReturnEligibilityLineResponse[]
+}
+
+export interface CreateSalesReturnRequest {
+  originalSaleId: string
+  idempotencyKey: string
+  reason: string
+  lines: { originalSaleLineId: string; quantityText: string; disposition: ReturnDisposition; refundAmountText?: string | null }[]
+  refundMethod?: SaleTenderMethod | null
+  refundAccountId?: string | null
+}
+
+export type SalesPage = BackendPagedResult<SaleSummaryResponse>
+export type PosProductPage = BackendPagedResult<PosProductSearchResponse>
+export type StockSelection = StockIdentity

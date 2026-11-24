@@ -47,6 +47,16 @@ public sealed class SalesService(
         Require("sales.pos.access"); var result = await products.ResolveIdentifierAsync(value, kind, cancellationToken); return new ProductSaleResolutionResponse(result.Outcome, result.NormalizedValue, result.Matches);
     }
 
+    public async Task<PosContextResponse> GetPosContextAsync(CancellationToken cancellationToken = default)
+    {
+        Require("sales.pos.access");
+        var stores = await db.StoreLocations.AsNoTracking().Where(x => x.Lifecycle == StoreLocationLifecycle.Active).OrderBy(x => x.Code).ThenBy(x => x.Id).Select(x => new { x.Id, Code = x.Code ?? string.Empty, x.NameAr }).ToListAsync(cancellationToken);
+        if (stores.Count == 0) return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "مفيش مخزن نشط متظبط للبيع. فعّل مخزن حديث قبل تشغيل شاشة البيع.");
+        if (stores.Count > 1) return new PosContextResponse(null, string.Empty, string.Empty, "BLOCKED", "أكتر من مخزن نشط موجود. لازم يتحدد مخزن شاشة البيع قبل التشغيل.");
+        var store = stores[0];
+        return new PosContextResponse(store.Id, store.Code, store.NameAr, "READY", "شاشة البيع جاهزة.");
+    }
+
     public async Task<PagedResult<PosProductSearchResponse>> SearchPosProductsAsync(QueryPosProductsRequest request, CancellationToken cancellationToken = default)
     {
         Require("sales.pos.access");

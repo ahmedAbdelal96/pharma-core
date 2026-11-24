@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for شاشة البيع, sales documents, returns, cashier operations, customer attribution, payment intent, and reconciliation |
-| Status | BACKEND FOUNDATION IMPLEMENTED — FRONTEND POS SCREENS NOT IN THIS SLICE |
+| Status | POS FRONTEND IMPLEMENTED AGAINST THE APPROVED BACKEND SLICE — LEGACY CUTOVER REMAINS BLOCKED |
 | Owning domain | Sales/POS |
 | Evidence date | 2026-11-24 revalidation; original aggregate study 2026-11-18 |
 | Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
@@ -12,7 +12,7 @@
 
 ## Scope and readiness
 
-The original study remains the legacy evidence and product contract. The approved modern backend slice is now implemented under `Modules/Sales`, `Modules/Customers`, `Modules/CashFinancial`, and the ProductsCatalog/Inventory public contracts. React/POS screens are intentionally not part of this delivery.
+The original study remains the legacy evidence and product contract. The approved modern backend slice is now implemented under `Modules/Sales`, `Modules/Customers`, `Modules/CashFinancial`, and the ProductsCatalog/Inventory public contracts. The real POS frontend is implemented under `frontend/src/modules/sales/` with customer lookup, invoice/return screens, server-paginated catalog search, stable checkout retry keys, and honest blocked/error/print-recovery states.
 
 Implemented backend boundaries include exact string quantities and money, approved product prices, customer credit policy, cash/default-drawer resolution, manual InstaPay/wallet attestation, credit and split settlement, immutable sale/return snapshots, receipt snapshots, real PostgreSQL idempotency/concurrency, and typed Inventory posting. The legacy import/reconciliation gate remains separate and blocked until its evidence and owner decisions are complete.
 

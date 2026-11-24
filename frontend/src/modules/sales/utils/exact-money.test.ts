@@ -1,0 +1,14 @@
+import { describe, expect, it } from 'vitest'
+import { addExact, multiplyExact, sumExact } from './exact-money'
+
+describe('POS exact display arithmetic', () => {
+  it('keeps decimal additions and multiplication out of binary floating point', () => {
+    expect(addExact('0.1', '0.2')).toBe('0.3')
+    expect(multiplyExact('3', '0.1')).toBe('0.3')
+    expect(sumExact(['0.1', '0.2', '0.3'])).toBe('0.6')
+  })
+
+  it('preserves large valid decimal text without rounding', () => {
+    expect(multiplyExact('100000000000000000000.125', '3')).toBe('300000000000000000000.375')
+  })
+})

@@ -22,6 +22,7 @@ import {
   ShoppingCart,
   Building2,
   FileText,
+  ScanBarcode,
 } from 'lucide-react'
 
 export interface MegaMenuItem {
@@ -50,6 +51,19 @@ export interface TopNavModule {
 }
 
 export const TOP_NAV_MODULES: readonly TopNavModule[] = [
+  {
+    id: 'sales',
+    title: 'البيع والتحصيل',
+    icon: ScanBarcode,
+    columns: [
+      { id: 'sales-pos', title: 'البيع اليومي', items: [
+        { id: 'sales-screen', title: 'شاشة البيع', path: '/sales', description: 'بيع سريع بالباركود مع مراجعة السعر والمخزون قبل الترحيل', icon: ScanBarcode, permission: 'sales.pos.access', hotkey: 'F9' },
+        { id: 'sales-invoices', title: 'فواتير البيع', path: '/sales/invoices', description: 'عرض الفواتير المرحلة ومحاولات طباعة الإيصال', icon: FileText, permission: 'sales.receipt.reprint' },
+        { id: 'sales-returns', title: 'مرتجعات البيع', path: '/sales/returns', description: 'مراجعة أهلية المرتجع قبل رد المخزون أو المبلغ', icon: ArrowLeftRight, permission: 'sales.return' },
+      ] },
+      { id: 'sales-directory', title: 'دليل العملاء', items: [{ id: 'sales-customers', title: 'العملاء', path: '/customers', description: 'هوية العميل وحدود الآجل المعتمدة', icon: Users, permission: 'customers.view' }] },
+    ],
+  },
   {
     id: 'purchases',
     title: 'المشتريات والتوريد',

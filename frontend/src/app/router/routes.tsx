@@ -8,6 +8,8 @@ import { systemSettingsRoutes } from '@/modules/system-settings/routes'
 import { productsCatalogRoutes } from '@/modules/products-catalog/routes'
 import { inventoryRoutes } from '@/modules/inventory/routes'
 import { SUPPLIERS_PURCHASES_ROUTES } from '@/modules/suppliers-purchases/routes'
+import { salesRoutes } from '@/modules/sales/routes'
+import { customersRoutes } from '@/modules/customers/routes'
 
 export const router = createBrowserRouter([
   ...identityPublicRoutes,
@@ -15,7 +17,7 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [{
       element: <AppLayout />,
-      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...inventoryRoutes, ...SUPPLIERS_PURCHASES_ROUTES, ...systemSettingsRoutes],
+      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...inventoryRoutes, ...SUPPLIERS_PURCHASES_ROUTES, ...salesRoutes, ...customersRoutes, ...systemSettingsRoutes],
     }],
   },
 ])

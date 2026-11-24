@@ -1,0 +1,9 @@
+import { apiClient } from '@/common/api/api-client'
+import type { CreateCustomerRequest, Customer, CustomerCollectionRequest, CustomerPage, CustomerReceivablePage } from '../types/customers.types'
+const qs = (params: Record<string, string | number | undefined>) => new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => [key, String(value)])).toString()
+export const customersApi = {
+  list: (params: { page: number; pageSize: number; search?: string }) => apiClient.get<CustomerPage>(`/customers?${qs(params)}`),
+  create: (request: CreateCustomerRequest) => apiClient.post<Customer>('/customers', request),
+  receivables: (id: string, page = 1, pageSize = 25) => apiClient.get<CustomerReceivablePage>(`/cash-financial/customers/${id}/receivables?page=${page}&pageSize=${pageSize}`),
+  collect: (request: CustomerCollectionRequest) => apiClient.post('/cash-financial/collections', request),
+}

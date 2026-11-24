@@ -1,6 +1,8 @@
 # Sales/POS backend handoff
 
-This handoff describes the implemented backend slice for the future React POS. No frontend application files are part of this delivery.
+This handoff describes the implemented backend slice consumed by the real React POS. Frontend routes and components now live under `frontend/src/modules/sales/`; this document remains the source for the API boundary, not for UI business calculations.
+
+`GET /api/sales/pos/context` is the POS store gate: it returns `READY` only when exactly one active modern store exists and returns `BLOCKED` with an operator-safe message otherwise.
 
 ## Commands
 
@@ -11,7 +13,7 @@ This handoff describes the implemented backend slice for the future React POS. N
 - `POST /api/sales/returns` links each line to `originalSaleId` and `originalSaleLineId`; send an explicit reason, quantity text, disposition, refund method, and optional exact refund amount text.
 - `GET /api/sales/{id}/return-eligibility` returns exact sold/returned/remaining quantities and the server-derived refund ceiling for each line.
 - `POST /api/sales/{id}/print-attempts` records print outcome only. It never repeats posting effects.
-- `GET /api/cash-financial/checkout-context?storeLocationId=...` returns eligible store-scoped accounts and the money policy.
+- `GET /api/cash-financial/checkout-context/{storeLocationId}` returns eligible store-scoped accounts and the money policy.
 - `GET /api/cash-financial/movements?accountId=...&page=...&pageSize=...` provides paged financial history.
 - `GET /api/cash-financial/customers/{customerId}/receivables?page=...&pageSize=...` provides paged receivables with collection allocation references.
 - `POST /api/cash-financial/collections` accepts explicit allocations when a customer has more than one outstanding invoice. The allocation sum must equal the payment exactly; the backend never silently distributes an ambiguous payment.

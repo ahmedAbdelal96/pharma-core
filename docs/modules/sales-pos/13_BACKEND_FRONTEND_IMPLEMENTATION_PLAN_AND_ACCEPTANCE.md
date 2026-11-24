@@ -1,6 +1,6 @@
 # Sales/POS Backend, Frontend, and Acceptance Plan
 
-Status: `IMPLEMENTATION PLAN — NO SALES CODE AUTHORIZED BY THIS DOCUMENT`
+Status: `IMPLEMENTED SLICE — THIS DOCUMENT REMAINS THE ACCEPTANCE CONTRACT FOR THE CURRENT BOUNDARY`
 
 The plan below converts the validated evidence and proposed contracts into an ordered delivery sequence. It intentionally keeps LegacyImport and production cutover separate from the modern synthetic POS workflow.
 
@@ -85,7 +85,7 @@ Candidate entities are `SaleDocument`, `SaleLine`, `SalePostingAttempt`, `SaleEf
 
 **Exit evidence:** real PostgreSQL payment-effect tests, uncertain-result recovery tests, and finance-approved reconciliation rules.
 
-### Phase 5 — Sales frontend workspace
+### Phase 5 — Sales frontend workspace — IMPLEMENTED
 
 **Owner:** Sales/POS frontend, coordinated with Backend and UX.
 
@@ -107,6 +107,8 @@ frontend/src/modules/sales/
 - Keep quantity/money as strings. Do not duplicate totals, stock, conversion, permission, expiry, or payment logic in React.
 - Treat initial reads/cache refetches as `background`; user-submitted searches/filter changes and mutations are `user` activities under the session-renewal contract.
 - Handle loading, empty, filtered-empty, error/retry, forbidden, validation, conflict, uncertain, and print-failure states honestly.
+
+The delivered routes are `/sales`, `/sales/invoices`, `/sales/invoices/:saleId`, `/sales/returns`, and `/customers`. `GET /api/sales/pos/context` returns a ready context only when exactly one active modern store exists; otherwise the cashier sees a blocked configuration state. The scanner retains its value until asynchronous resolution succeeds, and a transport failure keeps the same checkout idempotency key for recovery. Local subtotals are exact decimal-string estimates only; the API response is authoritative.
 
 **Exit evidence:** typecheck, lint, Vitest component/API tests, and a real browser flow against a local API/PostgreSQL stack.
 

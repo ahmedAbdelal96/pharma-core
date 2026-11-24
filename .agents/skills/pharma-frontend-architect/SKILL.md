@@ -272,3 +272,13 @@ First confirm the approved report definition, filters, calculations, date semant
 
 Report the user-visible result, module/API contracts used, files changed, tests and exact statuses, real API/E2E environment, and remaining product decisions. Do not claim a polished UI proves backend correctness.
 
+## Sales/POS implementation rules (permanent)
+
+- Treat `units_per_reference_unit` as the number of units at a level inside one level-1 reference unit; conversion is `quantity × toFactor ÷ fromFactor`. Keep `EXACT_RATIONAL` results as numerator/denominator evidence and never use a conversion preview to authorize stock posting.
+- Keep quantities, prices, totals, allocations, and returned quantities as decimal strings across React state and API DTOs. Browser estimates must use exact string arithmetic or display backend values; never use `Number`, `parseFloat`, `toFixed`, or silent rounding for authoritative pharmacy values.
+- A POS line is not complete until the user has explicitly selected an unambiguous approved price/unit and a store-scoped stock identity. Missing opening balance, unresolved unit, unknown/expired batch, or blocked store context is an honest blocked state.
+- A new packaging draft never replaces the approved version. History selection and approval concurrency tokens belong to the selected version; Inventory, Sales, and Purchases consume the shared approved snapshot/converter contract and never duplicate conversion logic.
+- Scanner input must retain the value until asynchronous resolution succeeds. Failed search/checkout preserves recovery context and the same idempotency key; a successful deliberate retry returns focus to the scanner.
+- Sales, Inventory, and Purchases consume shared backend contracts for packaging and stock effects. Frontend tests cover exact examples, ambiguous identifiers, repeated scans, failed scans, server pagination, forbidden/blocked states, idempotent checkout, and print retry without a second post.
+- Measure catalog search and checkout boundaries before adding client caches or speculative prefetch. Use server pagination and bounded results for large catalogues; do not load the full product table into the browser.
+

@@ -55,5 +55,6 @@ public sealed record SaleDetailResponse(SaleCheckoutResponse Sale, string Receip
 public sealed record SalesReturnResponse(Guid Id, long DocumentNumber, Guid OriginalSaleId, SaleReturnStatus Status, IReadOnlyList<Guid> InventoryMovementIds, IReadOnlyList<Guid> FinancialMovementIds, DateTimeOffset CreatedAtUtc);
 public sealed record ProductSaleResolutionResponse(string Outcome, string NormalizedValue, IReadOnlyList<PharmaCore.Api.Modules.ProductsCatalog.DTOs.ProductIdentifierMatchResponse> Matches);
 public sealed record PosProductSearchResponse(ProductCatalogReferenceResponse Product, ProductPackagingSnapshotResponse? ApprovedPackaging, IReadOnlyList<ProductSalePriceResponse> Prices, InventoryStockDetailResponse Stock);
+public sealed record PosContextResponse(Guid? StoreLocationId, string StoreCode, string StoreNameAr, string Status, string Message);
 public sealed record ReturnEligibilityLineResponse(Guid SaleLineId, Guid ProductId, string ProductNameAr, string SoldQuantityText, string ReturnedQuantityText, string RemainingQuantityText, string UnitPriceText, string MaximumRefundText);
 public sealed record ReturnEligibilityResponse(Guid SaleId, string TotalText, IReadOnlyList<ReturnEligibilityLineResponse> Lines);

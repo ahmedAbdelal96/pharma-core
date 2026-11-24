@@ -20,6 +20,17 @@ namespace PharmaCore.IntegrationTests;
 public sealed class SalesPosAcceptanceTests
 {
     [Fact]
+    public async Task Pos_context_blocks_when_more_than_one_active_store_exists()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var response = await fixture.Client.GetAsync("/api/sales/pos/context");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("BLOCKED", payload.GetProperty("status").GetString());
+        Assert.Null(payload.GetProperty("storeLocationId").GetString());
+    }
+
+    [Fact]
     public async Task Explicit_stock_identity_must_match_sale_product_and_store_without_partial_effects()
     {
         await using var fixture = await CreateFixtureAsync();

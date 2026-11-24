@@ -1,6 +1,8 @@
 # Cashier Screen UX and Interaction Contract
 
-Status: `PROPOSED IMPLEMENTATION CONTRACT — OWNER APPROVAL REQUIRED`
+Status: `IMPLEMENTED FRONTEND CONTRACT — OWNER APPROVAL STILL REQUIRED FOR OPEN D-026–D-035 POLICY DECISIONS`
+
+The cashier workspace is implemented under `frontend/src/modules/sales/`. The live route is `/sales`; invoice history/detail, returns, and customer lookup are bounded routes/dialogs. Physical scanner/printer delivery is not claimed unless the real Chromium command is reported as passed.
 
 This is the design contract for a desktop-first Arabic RTL `شاشة البيع`. It is intentionally written against the existing PharmaCore React design system and the verified backend boundaries. It does not create routes, components, or business rules in this task.
 
