@@ -1,0 +1,367 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Loader2, ScanBarcode, Tag, X } from 'lucide-react'
+import { Badge, BidiText, MoneyDisplay } from '@/common/components'
+import { cn } from '@/common/utils/cn'
+import { salesApi } from '../services/sales.api'
+import type { PosProductSearchResponse } from '../types/sales.types'
+
+interface SalesProductComboboxProps {
+  readonly storeLocationId: string
+  readonly onSelectProduct: (item: PosProductSearchResponse) => void | boolean
+  readonly onBarcodeSubmit: (value: string) => void | Promise<boolean>
+  readonly busy?: boolean
+  readonly error?: string | null
+  readonly autoFocus?: boolean
+  readonly disabled?: boolean
+}
+
+export function SalesProductCombobox({
+  storeLocationId,
+  onSelectProduct,
+  onBarcodeSubmit,
+  busy = false,
+  error,
+  autoFocus = true,
+  disabled = false,
+}: SalesProductComboboxProps) {
+  const [query, setQuery] = useState('')
+  const [isOpen, setIsOpen] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
+  const [items, setItems] = useState<readonly PosProductSearchResponse[]>([])
+  const [highlightedIndex, setHighlightedIndex] = useState(-1)
+
+  const containerRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const searchRequestIdRef = useRef(0)
+
+  // Auto-focus on mount
+  useEffect(() => {
+    if (autoFocus) {
+      inputRef.current?.focus()
+    }
+  }, [autoFocus])
+
+  // F2 keyboard listener to return focus directly to the combobox input
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'F2') {
+        if (disabled || document.querySelector('[role="dialog"]')) return
+        e.preventDefault()
+        inputRef.current?.focus()
+        inputRef.current?.select()
+        setIsOpen(true)
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [disabled])
+
+  // Close on click outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
+    }
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside)
+      return () => document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [isOpen])
+
+  // Debounced search when query changes
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (!trimmed || !storeLocationId) {
+      setItems([])
+      setIsLoading(false)
+      setHighlightedIndex(-1)
+      return
+    }
+
+    const requestId = ++searchRequestIdRef.current
+    setIsLoading(true)
+
+    const timer = setTimeout(async () => {
+      try {
+        const result = await salesApi.products({
+          storeLocationId,
+          search: trimmed,
+          page: 1,
+          pageSize: 15,
+        })
+        if (requestId === searchRequestIdRef.current) {
+          setItems(result.items ?? [])
+          setHighlightedIndex(result.items?.length > 0 ? 0 : -1)
+          setIsLoading(false)
+        }
+      } catch {
+        if (requestId === searchRequestIdRef.current) {
+          setItems([])
+          setIsLoading(false)
+        }
+      }
+    }, 180)
+
+    return () => clearTimeout(timer)
+  }, [query, storeLocationId])
+
+  // Scroll highlighted item into view
+  useEffect(() => {
+    if (isOpen && highlightedIndex >= 0 && listRef.current) {
+      const activeItem = listRef.current.children[highlightedIndex] as HTMLElement | undefined
+      activeItem?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [highlightedIndex, isOpen])
+
+  const selectItem = (item: PosProductSearchResponse) => {
+    onSelectProduct(item)
+    setQuery('')
+    setItems([])
+    setIsOpen(false)
+    setHighlightedIndex(-1)
+    inputRef.current?.focus()
+  }
+
+  const handleKeyDown = async (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (!isOpen && items.length > 0) {
+        setIsOpen(true)
+        return
+      }
+      if (items.length > 0) {
+        setHighlightedIndex((prev) => (prev < items.length - 1 ? prev + 1 : 0))
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (items.length > 0) {
+        setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : items.length - 1))
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      const trimmed = query.trim()
+      if (!trimmed) return
+
+      // If user highlighted an option specifically from dropdown
+      if (isOpen && highlightedIndex >= 0 && highlightedIndex < items.length) {
+        selectItem(items[highlightedIndex])
+        return
+      }
+
+      // If there's an exact barcode match among search results
+      const exactBarcodeMatch = items.find(
+        (i) => i.product.primaryIdentifier && i.product.primaryIdentifier.toLowerCase() === trimmed.toLowerCase()
+      )
+      if (exactBarcodeMatch) {
+        selectItem(exactBarcodeMatch)
+        return
+      }
+
+      // If single item returned and user hits enter
+      if (items.length === 1) {
+        selectItem(items[0])
+        return
+      }
+
+      // Otherwise barcode scanner input or explicit code submit to server resolver
+      setIsOpen(false)
+      const success = await onBarcodeSubmit(trimmed)
+      if (success !== false) {
+        setQuery('')
+        setItems([])
+        setHighlightedIndex(-1)
+      }
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    } else if (e.key === 'Escape') {
+      if (isOpen) {
+        e.preventDefault()
+        setIsOpen(false)
+      } else if (query) {
+        setQuery('')
+      }
+    }
+  }
+
+  const showDropdown = isOpen && (isLoading || items.length > 0 || (query.trim().length > 0 && !isLoading))
+
+  return (
+    <div ref={containerRef} className="relative w-full space-y-1.5" dir="rtl">
+      <div className="relative flex items-center">
+        <input
+          ref={inputRef}
+          type="text"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setIsOpen(true)
+          }}
+          onFocus={() => {
+            if (query.trim() || items.length > 0) {
+              setIsOpen(true)
+            }
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder="ابحث باسم الصنف (عربي أو إنجليزي)، الباركود، أو امسح بالماسح مباشرة (F2 للتركيز)..."
+          aria-label="كمبوكس الأصناف والبحث السريع بالباركود"
+          disabled={busy || disabled}
+          className={cn(
+            'w-full h-11 ps-9 pe-9 rounded-xl border bg-white dark:bg-slate-900 text-sm font-semibold shadow-xs outline-none transition-all',
+            'border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100',
+            'focus:ring-2 focus:ring-primary/20 focus:border-primary',
+            'placeholder:text-muted-foreground placeholder:font-normal',
+            error && 'border-destructive focus:ring-destructive/20 focus:border-destructive'
+          )}
+        />
+
+        {/* Start Icon: Barcode / Search Icon */}
+        <div className="absolute start-3 pointer-events-none text-primary">
+          <ScanBarcode className="size-4.5" />
+        </div>
+
+        {/* End Actions: Spinner or Clear Button */}
+        <div className="absolute end-3 flex items-center gap-1">
+          {isLoading || busy ? (
+            <Loader2 className="size-4 animate-spin text-primary" />
+          ) : query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('')
+                setItems([])
+                setIsOpen(false)
+                inputRef.current?.focus()
+              }}
+              className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              aria-label="مسح البحث"
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Helper text row */}
+      <div className="flex min-h-5 items-center justify-between gap-3 text-xs">
+        <span className="text-muted-foreground">
+          اكتب للبحث بالقائمة، أو اختر بالأسهم و Enter، أو امسح الباركود مباشرة
+        </span>
+        {busy && (
+          <span className="inline-flex items-center gap-1 font-semibold text-primary">
+            <Loader2 className="size-3.5 animate-spin" />
+            جاري قراءة الصنف من الخادم...
+          </span>
+        )}
+      </div>
+
+      {/* Floating Combobox Results Dropdown */}
+      {showDropdown && (
+        <div className="absolute z-50 mt-1 w-full rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-2 max-h-80 overflow-y-auto animate-in fade-in zoom-in-95">
+          {isLoading && items.length === 0 ? (
+            <div className="flex items-center justify-center py-6 text-xs text-muted-foreground gap-2">
+              <Loader2 className="size-4 animate-spin text-primary" />
+              <span>جاري البحث في دليل المخزن...</span>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="py-6 text-center text-xs text-muted-foreground space-y-1">
+              <p className="font-bold text-slate-700 dark:text-slate-300">
+                لا توجد أصناف مطابقة للبحث "{query}"
+              </p>
+              <p className="text-[11px]">
+                اضغط Enter لتجربة فحص الباركود مباشرة في الخادم، أو راجع دليل الأصناف.
+              </p>
+            </div>
+          ) : (
+            <ul ref={listRef} role="listbox" className="space-y-1 p-0.5">
+              {items.map((item, index) => {
+                const isHighlighted = index === highlightedIndex
+                const isAvailable = item.stock.item.stockStatus.toUpperCase() === 'AVAILABLE'
+                const primaryPrice = item.prices[0]
+
+                return (
+                  <li
+                    key={item.product.id}
+                    role="option"
+                    aria-selected={isHighlighted}
+                    onClick={() => selectItem(item)}
+                    onMouseEnter={() => setHighlightedIndex(index)}
+                    className={cn(
+                      'flex items-center justify-between rounded-xl p-2.5 transition-colors cursor-pointer text-xs select-none gap-3 border',
+                      isHighlighted
+                        ? 'bg-primary/10 border-primary/20 text-slate-900 dark:text-slate-100'
+                        : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                    )}
+                  >
+                    {/* Product Name, Code, and Stock Details */}
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 truncate">
+                          {item.product.nameAr}
+                        </span>
+                        {item.product.nameEn && (
+                          <span className="text-xs text-slate-400 font-mono truncate" dir="ltr">
+                            {item.product.nameEn}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        {item.product.primaryIdentifier ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono font-semibold text-slate-700 dark:text-slate-300">
+                            <Tag className="size-3 text-primary shrink-0" />
+                            <BidiText>{item.product.primaryIdentifier}</BidiText>
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">بدون كود أو باركود</span>
+                        )}
+                        <span>·</span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          الرصيد: {item.stock.item.quantityDisplay || item.stock.item.quantity || '0'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Prices and Status Badge */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {primaryPrice ? (
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2 py-1 text-xs">
+                          <span className="font-semibold text-slate-600 dark:text-slate-400">
+                            {primaryPrice.unitNameAr}:
+                          </span>
+                          <span className="font-bold text-primary font-mono">
+                            <MoneyDisplay
+                              value={primaryPrice.priceText}
+                              currency={primaryPrice.currency}
+                              size="sm"
+                            />
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-bold text-destructive">بدون سعر معتمد</span>
+                      )}
+
+                      <Badge
+                        variant={isAvailable ? 'success' : 'warning'}
+                        className="text-[10px] px-1.5 py-0.5 font-bold"
+                      >
+                        {isAvailable ? 'جاهز للبيع' : 'غير متاح'}
+                      </Badge>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Error Message */}
+      {error && (
+        <p className="text-xs font-semibold text-destructive animate-in fade-in" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}

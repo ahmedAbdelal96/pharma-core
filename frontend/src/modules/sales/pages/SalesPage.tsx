@@ -54,7 +54,7 @@ import type {
 import { addExact, compareExact, multiplyExact, sumExact } from '../utils/exact-money'
 import { PaymentPanel } from '../components/PaymentPanel'
 import { PosProductSearchDialog } from '../components/PosProductSearchDialog'
-import { SalesScannerInput } from '../components/SalesScannerInput'
+import { SalesProductCombobox } from '../components/SalesProductCombobox'
 import { ReceiptModal } from '../components/ReceiptModal'
 
 interface CartLine {
@@ -761,8 +761,10 @@ export function SalesPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <SalesScannerInput
-                onSubmit={scan}
+              <SalesProductCombobox
+                storeLocationId={storeId}
+                onSelectProduct={addProduct}
+                onBarcodeSubmit={scan}
                 busy={resolve.isPending}
                 error={scannerError}
                 autoFocus={checkoutState.stage === 'EditableCart'}
