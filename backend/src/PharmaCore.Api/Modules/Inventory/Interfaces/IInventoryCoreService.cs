@@ -23,6 +23,7 @@ public interface IInventoryCoreService
     Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostSaleAsync(InventorySalePostingRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<StockMovementResponse>> PostSalesAsync(IReadOnlyCollection<InventorySalePostingRequest> requests, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostSalesReturnAsync(InventorySalesReturnPostingRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> ReverseMovementAsync(Guid movementId, ReverseStockMovementRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostTransferAsync(PostInventoryTransferRequest request, CancellationToken cancellationToken = default);

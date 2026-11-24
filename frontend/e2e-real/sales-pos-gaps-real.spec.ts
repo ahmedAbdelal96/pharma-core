@@ -45,7 +45,7 @@ async function post<T>(page: Page, path: string, body: unknown): Promise<T> {
   return result.body as T
 }
 
-async function seedSaleFixture(page: Page, suffix: string, openingQuantity = '2'): Promise<SeededSaleFixture> {
+async function seedSaleFixture(page: Page, suffix: string, openingQuantity = '2', barcodeOverride?: string): Promise<SeededSaleFixture> {
   const context = await api<{ storeLocationId?: string }> (page, '/api/sales/pos/context')
   let storeId = context.body?.storeLocationId
   if (!storeId) {
@@ -61,7 +61,7 @@ async function seedSaleFixture(page: Page, suffix: string, openingQuantity = '2'
   }
   if (!storeId) throw new Error('The primary pharmacy store is required for the POS gap fixture.')
 
-  const barcode = `GAP_${suffix}`
+  const barcode = barcodeOverride ?? `GAP_${suffix}`
   const productName = `صنف قبول فجوات ${suffix}`
   const unit = await post<{ id: string }>(page, '/api/products/units', {
     nameAr: `علبة فجوات ${suffix}`,
@@ -117,6 +117,50 @@ async function seedSaleFixture(page: Page, suffix: string, openingQuantity = '2'
   return { storeId, productId: product.id, unitId: unit.id, stockId: stock.id, priceId: price.id, barcode, productName }
 }
 
+async function seedAdditionalSaleProduct(page: Page, fixture: SeededSaleFixture, suffix: string, barcode: string, productName: string) {
+  const product = await post<{ id: string }>(page, '/api/products', {
+    nameAr: productName,
+    identifiers: [{ kind: 'ProductCode', rawValue: barcode }],
+  })
+  const packaging = await post<{ id: string; concurrencyToken: number }>(page, `/api/products/${product.id}/packaging`, {
+    levels: [{ levelOrder: 1, unitDefinitionId: fixture.unitId, unitsPerReferenceUnit: '1', sellable: true, purchasable: true }],
+  })
+  await post(page, `/api/products/${product.id}/packaging/${packaging.id}/approve`, {
+    concurrencyToken: packaging.concurrencyToken,
+    reason: 'اعتماد صنف إضافي لقبول الماسح',
+  })
+  const price = await post<{ id: string }>(page, `/api/products/${product.id}/prices`, {
+    unitDefinitionId: fixture.unitId,
+    priceText: '11',
+    currency: 'EGP',
+  })
+  const stock = await post<{ id: string }>(page, '/api/inventory/stock-identities', {
+    catalogProductId: product.id,
+    storeLocationId: fixture.storeId,
+    unitDefinitionId: fixture.unitId,
+    provenance: 'MODERN',
+    batchIdentityStatus: 'Absent',
+  })
+  const opening = await post<{ id: string; concurrencyToken: number }>(page, '/api/inventory/opening-balances', {
+    stockIdentityId: stock.id,
+    unitDefinitionId: fixture.unitId,
+    sourceType: 'ManualModern',
+    rawQuantityText: '2',
+    mappingVersion: 'sales-pos-scanner-e2e',
+    idempotencyKey: `scanner-opening-${suffix}`,
+    reason: 'تجهيز صنف إضافي لقبول الماسح',
+  })
+  const approved = await post<{ concurrencyToken: number }>(page, `/api/inventory/opening-balances/${opening.id}/approve`, {
+    concurrencyToken: opening.concurrencyToken,
+    reason: 'اعتماد رصيد صنف إضافي لقبول الماسح',
+  })
+  await post(page, `/api/inventory/opening-balances/${opening.id}/activate`, {
+    concurrencyToken: approved.concurrencyToken,
+    reason: 'تفعيل رصيد صنف إضافي لقبول الماسح',
+  })
+  return { storeId: fixture.storeId, productId: product.id, unitId: fixture.unitId, stockId: stock.id, priceId: price.id, barcode, productName }
+}
+
 function checkoutPayload(fixture: SeededSaleFixture, idempotencyKey: string, quantityText = '1') {
   return {
     storeLocationId: fixture.storeId,
@@ -149,7 +193,7 @@ test.describe.serial('Real Chromium Sales/POS remaining acceptance gates', () =>
 
     await scanner.fill(fixture.barcode)
     await scanner.press('Enter')
-    await expect(page.getByText(fixture.productName)).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(fixture.productName).first()).toBeVisible({ timeout: 15_000 })
     await page.keyboard.press('F9')
     await expect(page.getByText('حالة عملية البيع غير مؤكدة')).toBeVisible({ timeout: 20_000 })
     await expect.poll(() => committedSale?.id ?? '').not.toBe('')
@@ -212,6 +256,114 @@ test.describe.serial('Real Chromium Sales/POS remaining acceptance gates', () =>
       expect(stock.status).toBe(200)
       expect(stock.body?.positions?.[0]?.exactQuantityNumerator).toBe('0')
       expect(stock.body?.positions?.[0]?.exactQuantityDenominator).toBe('1')
+    } finally {
+      await contextA.close()
+      await contextB.close()
+    }
+  })
+
+  test('accepts repeated and rapid scans, protects leading zeros, stale results, keyboard intent, and ambiguous identifiers', async ({ page }, testInfo) => {
+    await loginOwner(page)
+    const suffix = `scanner_${Date.now()}`
+    const fixture = await seedSaleFixture(page, suffix, '2', `000${Date.now()}`)
+    const second = await seedAdditionalSaleProduct(page, fixture, suffix, `SECOND_${Date.now()}`, `صنف قبول بحث سريع ${suffix}`)
+    await page.goto('/sales')
+    const scanner = page.getByLabel('بحث سريع بالباركود — كمبوكس الأصناف')
+    await expect(scanner).toBeVisible({ timeout: 20_000 })
+    await page.screenshot({ path: testInfo.outputPath('pos-empty-cashier.png'), fullPage: true })
+
+    await scanner.fill(fixture.barcode)
+    await scanner.press('Enter')
+    await expect(page.getByText(fixture.productName).first()).toBeVisible({ timeout: 15_000 })
+    await scanner.fill(fixture.barcode)
+    await scanner.press('Enter')
+    await expect(page.getByText(fixture.productName).first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(/2 قطعة/)).toBeVisible()
+    await expect(scanner).toBeFocused()
+    await page.screenshot({ path: testInfo.outputPath('pos-leading-zero-repeated-cart.png'), fullPage: true })
+
+    const missing = `000MISSING_${Date.now()}`
+    await scanner.fill(missing)
+    await scanner.press('Enter')
+    await expect(page.getByText(`لم يتم العثور على صنف بالباركود: ${missing}`)).toBeVisible({ timeout: 10_000 })
+    await expect(scanner).toHaveValue(missing)
+    await expect(scanner).toBeFocused()
+
+    await scanner.fill(second.productName)
+    await expect(page.getByRole('option').filter({ hasText: second.productName })).toBeVisible({ timeout: 10_000 })
+    await scanner.press('ArrowDown')
+    await scanner.press('Enter')
+    await expect(page.getByText(second.productName).first()).toBeVisible({ timeout: 10_000 })
+
+    await page.route('**/api/sales/pos/products?*', async (route) => {
+      const search = new URL(route.request().url()).searchParams.get('search') ?? ''
+      if (search !== 'old-query') {
+        await route.continue()
+        return
+      }
+      const response = await route.fetch()
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      await route.fulfill({ response })
+    })
+    await scanner.fill('old-query')
+    await page.waitForTimeout(300)
+    await scanner.fill(second.productName)
+    await expect(page.getByText(second.productName).first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('لا توجد أصناف مطابقة للبحث "old-query"')).not.toBeVisible()
+    await page.waitForTimeout(700)
+    await page.unroute('**/api/sales/pos/products?*')
+
+    const ambiguous = await seedAdditionalSaleProduct(page, fixture, `${suffix}_ambiguous`, fixture.barcode, `صنف باركود مزدوج ${suffix}`)
+    await scanner.fill(ambiguous.barcode)
+    await scanner.press('Enter')
+    await expect(page.getByText('الباركود مرتبط بأكثر من صنف')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('heading', { name: 'اختيار صنف للبيع من الدليل' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(/3 قطعة/)).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('pos-ambiguous-barcode-recovery.png'), fullPage: true })
+  })
+
+  test('completes last-stock checkout through two real cashier UIs and proves the database-facing result', async ({ page, browser }) => {
+    await loginOwner(page)
+    const fixture = await seedSaleFixture(page, `ui_race_${Date.now()}`, '1')
+    const cashierA = await createCashierAsOwner(page, `ui_a_${Date.now()}`)
+    const cashierB = await createCashierAsOwner(page, `ui_b_${Date.now()}`)
+    const contextA = await browser.newContext()
+    const contextB = await browser.newContext()
+    const pageA = await contextA.newPage()
+    const pageB = await contextB.newPage()
+    try {
+      await Promise.all([loginCashier(pageA, cashierA), loginCashier(pageB, cashierB)])
+      await Promise.all([pageA.goto('/sales'), pageB.goto('/sales')])
+      const scannerA = pageA.getByLabel('بحث سريع بالباركود — كمبوكس الأصناف')
+      const scannerB = pageB.getByLabel('بحث سريع بالباركود — كمبوكس الأصناف')
+      await Promise.all([expect(scannerA).toBeVisible({ timeout: 20_000 }), expect(scannerB).toBeVisible({ timeout: 20_000 })])
+      await Promise.all([
+        scannerA.fill(fixture.barcode).then(() => scannerA.press('Enter')),
+        scannerB.fill(fixture.barcode).then(() => scannerB.press('Enter')),
+      ])
+      await Promise.all([expect(pageA.getByText(fixture.productName).first()).toBeVisible({ timeout: 15_000 }), expect(pageB.getByText(fixture.productName).first()).toBeVisible({ timeout: 15_000 })])
+
+      const submit = async (cashierPage: Page) => {
+        await cashierPage.getByRole('button', { name: /تأكيد واعتماد الفاتورة/ }).click()
+        const success = cashierPage.getByRole('heading', { name: /تم اعتماد البيع — فاتورة رقم/ })
+        const conflict = cashierPage.locator('[role="alert"]').filter({ hasText: /رصيد|مخزون|كمية|متاح/ })
+        await Promise.race([success.waitFor({ state: 'visible', timeout: 20_000 }), conflict.waitFor({ state: 'visible', timeout: 20_000 })])
+        return { success: await success.isVisible().catch(() => false), conflict: await conflict.isVisible().catch(() => false) }
+      }
+      const outcomes = await Promise.all([submit(pageA), submit(pageB)])
+      expect(outcomes.filter(outcome => outcome.success)).toHaveLength(1)
+      expect(outcomes.filter(outcome => outcome.conflict)).toHaveLength(1)
+
+      const stock = await api<{ positions?: { exactQuantityNumerator?: string | null; exactQuantityDenominator?: string | null }[] }>(page, `/api/inventory/stock/${fixture.productId}`)
+      expect(stock.status).toBe(200)
+      expect(stock.body?.positions?.[0]?.exactQuantityNumerator).toBe('0')
+      expect(stock.body?.positions?.[0]?.exactQuantityDenominator).toBe('1')
+      const sales = await api<{ items: { id: string }[] }>(page, `/api/sales?storeLocationId=${fixture.storeId}&page=1&pageSize=50`)
+      expect(sales.status).toBe(200)
+      const details = await Promise.all((sales.body?.items ?? []).slice(0, 10).map(item => api<{ sale?: { lines: { productId: string }[]; financialMovementIds: string[] } }>(page, `/api/sales/${item.id}`)))
+      const matching = details.filter(detail => detail.status === 200 && detail.body?.sale?.lines.some(line => line.productId === fixture.productId))
+      expect(matching).toHaveLength(1)
+      expect(matching[0].body?.sale?.financialMovementIds).toHaveLength(1)
     } finally {
       await contextA.close()
       await contextB.close()

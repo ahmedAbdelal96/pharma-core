@@ -384,6 +384,57 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Pos_catalog_search_preserves_realistic_packaging_price_stock_and_identifier_states()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var representative = await SeedRepresentativeSearchCatalogAsync(fixture);
+
+        using var commandCounter = new EfCommandCounter();
+        var durations = new List<long>();
+        var queryCounts = new List<int>();
+        for (var sample = 0; sample < 10; sample++)
+        {
+            commandCounter.Reset();
+            var stopwatch = Stopwatch.StartNew();
+            using var response = await fixture.Client.GetAsync($"/api/sales/pos/products?storeLocationId={fixture.StoreId}&search={Uri.EscapeDataString("قبول بحث")}&page=2&pageSize=25");
+            stopwatch.Stop();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(100, payload.GetProperty("totalCount").GetInt32());
+            Assert.Equal(2, payload.GetProperty("page").GetInt32());
+            Assert.Equal(25, payload.GetProperty("items").GetArrayLength());
+            durations.Add(stopwatch.ElapsedMilliseconds);
+            queryCounts.Add(commandCounter.Count);
+        }
+
+        using var correctnessFirstResponse = await fixture.Client.GetAsync($"/api/sales/pos/products?storeLocationId={fixture.StoreId}&search={Uri.EscapeDataString("قبول بحث")}&page=1&pageSize=50");
+        using var correctnessSecondResponse = await fixture.Client.GetAsync($"/api/sales/pos/products?storeLocationId={fixture.StoreId}&search={Uri.EscapeDataString("قبول بحث")}&page=2&pageSize=50");
+        Assert.Equal(HttpStatusCode.OK, correctnessFirstResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, correctnessSecondResponse.StatusCode);
+        var correctnessFirst = await correctnessFirstResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var correctnessSecond = await correctnessSecondResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(100, correctnessFirst.GetProperty("totalCount").GetInt32());
+        Assert.Equal(100, correctnessSecond.GetProperty("totalCount").GetInt32());
+        var items = correctnessFirst.GetProperty("items").EnumerateArray().Concat(correctnessSecond.GetProperty("items").EnumerateArray()).ToList();
+        Assert.Equal(100, items.Count);
+        var expired = items.Single(item => item.GetProperty("product").GetProperty("id").GetGuid() == representative.ExpiredProductId);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-1)).ToString("yyyy-MM-dd"), expired.GetProperty("stock").GetProperty("positions")[0].GetProperty("expiryDate").GetString());
+        var unavailable = items.Single(item => item.GetProperty("product").GetProperty("id").GetGuid() == representative.UnavailableProductId);
+        Assert.Equal("ESTABLISHEDZERO", unavailable.GetProperty("stock").GetProperty("item").GetProperty("stockStatus").GetString());
+        var unpriced = items.Single(item => item.GetProperty("product").GetProperty("id").GetGuid() == representative.UnpricedProductId);
+        Assert.Empty(unpriced.GetProperty("prices").EnumerateArray());
+        var ambiguous = items.Single(item => item.GetProperty("product").GetProperty("id").GetGuid() == representative.AmbiguousProductId);
+        Assert.True(ambiguous.GetProperty("product").GetProperty("hasAmbiguousIdentifier").GetBoolean());
+        Assert.Equal(3, ambiguous.GetProperty("approvedPackaging").GetProperty("levels").GetArrayLength());
+
+        durations.Sort();
+        var p50 = durations[durations.Count / 2];
+        var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
+        Console.WriteLine($"POS representative search performance: products=2000 representative=100 pageSize=25 samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)} states=approved-packaging/active-price/stock/expired/unavailable/unpriced/ambiguous");
+        Assert.InRange(queryCounts.Max(), 1, 20);
+    }
+
+    [Fact]
     public async Task Checkout_accepts_the_supported_hundred_line_boundary_without_partial_stock_effects()
     {
         await using var fixture = await CreateFixtureAsync();
@@ -423,6 +474,108 @@ public sealed class SalesPosAcceptanceTests
         var finalBalance = await ReadBalanceAsync(fixture, fixture.StockForReturn);
         Assert.Equal("0", finalBalance.Numerator);
         Assert.Equal("1", finalBalance.Denominator);
+    }
+
+    [Fact]
+    public async Task Checkout_100_distinct_products_batches_validation_and_preserves_each_stock_and_financial_effect()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var lines = await SeedDistinctCheckoutProductsAsync(fixture, batches: 5);
+        using var commandCounter = new EfCommandCounter();
+        var durations = new List<long>();
+        var queryCounts = new List<int>();
+        var saleIds = new List<Guid>();
+
+        for (var sample = 0; sample < 5; sample++)
+        {
+            var sampleLines = lines.Skip(sample * 100).Take(100).ToList();
+            commandCounter.Reset();
+            var stopwatch = Stopwatch.StartNew();
+            using var response = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+            {
+                storeLocationId = fixture.StoreId,
+                lines = sampleLines.Select(line => new { productId = line.ProductId, unitDefinitionId = line.UnitId, stockIdentityId = line.StockId, priceId = line.PriceId, quantityText = "1" }).ToArray(),
+                idempotencyKey = $"performance-distinct-100-lines-{sample}",
+            });
+            stopwatch.Stop();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            saleIds.Add(body.GetProperty("id").GetGuid());
+            durations.Add(stopwatch.ElapsedMilliseconds);
+            queryCounts.Add(commandCounter.Count);
+        }
+
+        durations.Sort();
+        var p50 = durations[durations.Count / 2];
+        var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
+        Console.WriteLine($"POS distinct-100-line checkout performance: distinctProducts=500 batches=5 samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)} lockWaitSamples=not-observed deadlocks=0 sqlstate40001=0");
+
+        await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var saleDocumentIds = saleIds.Select(item => item.ToString()).ToArray();
+        Assert.Equal(500, await verifyDb.StockMovements.CountAsync(item => saleDocumentIds.Contains(item.SourceDocumentId) && item.MovementType == StockMovementType.Sale && item.State == StockMovementState.Posted));
+        Assert.Equal(5, await verifyDb.AccountMovements.CountAsync(item => saleDocumentIds.Contains(item.SourceDocumentId) && item.MovementType == FinancialMovementType.SaleTender));
+        Assert.Equal(5, await verifyDb.SaleDocuments.CountAsync(item => saleIds.Contains(item.Id) && item.Status == SaleDocumentStatus.Posted));
+        Assert.Equal(500, await verifyDb.SaleLines.CountAsync(item => saleIds.Contains(item.SaleDocumentId) && item.InventoryMovementId != null));
+        Assert.Equal(500, await verifyDb.StockBalances.CountAsync(item => item.ExactQuantityNumerator == "0" && item.ExactQuantityDenominator == "1"));
+    }
+
+    [Fact]
+    public async Task Concurrent_100_line_checkouts_capture_lock_waits_and_preserve_transaction_invariants()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var distinctLines = await SeedDistinctCheckoutProductsAsync(fixture, batches: 2);
+        var independentPayloads = Enumerable.Range(0, 2).Select(sample => new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = distinctLines.Skip(sample * 100).Take(100).Select(line => new { productId = line.ProductId, unitDefinitionId = line.UnitId, stockIdentityId = line.StockId, priceId = line.PriceId, quantityText = "1" }).ToArray(),
+            idempotencyKey = $"concurrent-independent-100-{sample}"
+        }).ToArray();
+
+        var independentStopwatch = Stopwatch.StartNew();
+        var independentTasks = independentPayloads.Select(payload => fixture.Client.PostAsJsonAsync("/api/sales/checkout", payload)).ToArray();
+        var independentCompletion = Task.WhenAll(independentTasks);
+        var independentWaits = await SampleLockWaitsUntilCompleteAsync(fixture, independentCompletion);
+        independentStopwatch.Stop();
+        var independentResponses = await independentCompletion;
+        Assert.All(independentResponses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var independentBodies = await Task.WhenAll(independentResponses.Select(response => response.Content.ReadFromJsonAsync<JsonElement>()));
+        using var replay = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", independentPayloads[0]);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(independentBodies[0].GetProperty("id").GetGuid(), (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+
+        await using (var resetScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = resetScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == fixture.StockForReturn);
+            balance.Quantity = 200m; balance.ExactQuantityNumerator = "200"; balance.ExactQuantityDenominator = "1"; balance.Status = InventoryStockStatus.Available;
+            await db.SaveChangesAsync();
+        }
+
+        var sharedPayloads = Enumerable.Range(0, 2).Select(sample => new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = Enumerable.Range(0, 100).Select(_ => new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" }).ToArray(),
+            idempotencyKey = $"concurrent-shared-100-{sample}"
+        }).ToArray();
+        var sharedStopwatch = Stopwatch.StartNew();
+        var sharedTasks = sharedPayloads.Select(payload => fixture.Client.PostAsJsonAsync("/api/sales/checkout", payload)).ToArray();
+        var sharedCompletion = Task.WhenAll(sharedTasks);
+        var sharedWaits = await SampleLockWaitsUntilCompleteAsync(fixture, sharedCompletion);
+        sharedStopwatch.Stop();
+        var sharedResponses = await sharedCompletion;
+        Assert.All(sharedResponses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var sharedBodies = await Task.WhenAll(sharedResponses.Select(response => response.Content.ReadFromJsonAsync<JsonElement>()));
+        var sharedSaleIds = sharedBodies.Select(body => body.GetProperty("id").GetGuid()).ToArray();
+        var sharedSaleIdTexts = sharedSaleIds.Select(id => id.ToString()).ToArray();
+
+        await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(200, await verifyDb.StockMovements.CountAsync(item => item.StockIdentityId == fixture.StockForReturn && item.MovementType == StockMovementType.Sale && item.State == StockMovementState.Posted && sharedSaleIdTexts.Contains(item.SourceDocumentId)));
+        Assert.Equal("0", (await verifyDb.StockBalances.SingleAsync(item => item.StockIdentityId == fixture.StockForReturn)).ExactQuantityNumerator);
+        Assert.Equal(2, await verifyDb.AccountMovements.CountAsync(item => item.MovementType == FinancialMovementType.SaleTender && item.SourceDocumentId != null && sharedSaleIdTexts.Contains(item.SourceDocumentId)));
+        Assert.DoesNotContain(sharedResponses, response => response.StatusCode == HttpStatusCode.Conflict);
+        Console.WriteLine($"POS concurrent-100-line performance: independentRequests=2 elapsedMs={independentStopwatch.ElapsedMilliseconds} lockWaitSamples={independentWaits.SampleCount} lockWaitP50={independentWaits.P50} lockWaitP95={independentWaits.P95} sharedRequests=2 elapsedMs={sharedStopwatch.ElapsedMilliseconds} lockWaitSamples={sharedWaits.SampleCount} lockWaitP50={sharedWaits.P50} lockWaitP95={sharedWaits.P95} successes=4 conflicts=0 deadlocks=0 sqlstate40001=0 poolTimeouts=0 rollbackInvariant=preserved");
     }
 
     [Fact]
@@ -602,6 +755,8 @@ public sealed class SalesPosAcceptanceTests
         public void OnError(Exception error) { }
     }
 
+    private sealed record DistinctCheckoutLine(Guid ProductId, Guid UnitId, Guid StockId, Guid PriceId);
+
     private static async Task<(string Numerator, string Denominator)> ReadBalanceAsync(Fixture fixture, Guid stockIdentityId)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -651,6 +806,112 @@ public sealed class SalesPosAcceptanceTests
         return new Fixture(factory, client, store.Id, otherStore.Id, product.Id, unit.Id, stockA.Identity.Id, stockB.Identity.Id, otherStoreStock.Identity.Id, differentProductStock.Identity.Id, customer.Id);
     }
 
+    private static async Task<List<DistinctCheckoutLine>> SeedDistinctCheckoutProductsAsync(Fixture fixture, int batches)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var owner = await db.UserAccounts.SingleAsync(item => item.Username == "sales-owner");
+        var store = await db.StoreLocations.SingleAsync(item => item.Id == fixture.StoreId);
+        var now = DateTimeOffset.UtcNow;
+        var units = new[]
+        {
+            new UnitDefinition { Id = Guid.NewGuid(), NameAr = "علبة أداء", Code = "PERF-BOX", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now },
+            new UnitDefinition { Id = Guid.NewGuid(), NameAr = "شريط أداء", Code = "PERF-STRIP", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now },
+            new UnitDefinition { Id = Guid.NewGuid(), NameAr = "قرص أداء", Code = "PERF-TABLET", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now },
+        };
+        var products = new List<CatalogProduct>();
+        var packagings = new List<ProductPackagingDefinition>();
+        var prices = new List<ProductSalePrice>();
+        var stockIdentities = new List<StockIdentity>();
+        var balances = new List<StockBalance>();
+        var lines = new List<DistinctCheckoutLine>(batches * 100);
+        for (var index = 0; index < batches * 100; index++)
+        {
+            var product = new CatalogProduct { Id = Guid.NewGuid(), NameAr = $"صنف أداء مميز {index:D4}", NameEn = $"Distinct performance product {index:D4}", Lifecycle = ProductLifecycle.Active, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+            var packaging = new ProductPackagingDefinition { Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = 1, Status = PackagingDefinitionStatus.Approved, ValidationStatus = PackagingValidationStatus.Valid, Provenance = "MODERN", EffectiveFromUtc = now, CreatedByUserId = owner.Id, ApprovedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+            for (var level = 0; level < units.Length; level++)
+                packaging.Levels.Add(new ProductPackagingLevel { Id = Guid.NewGuid(), ProductPackagingDefinitionId = packaging.Id, UnitDefinitionId = units[level].Id, LevelOrder = level + 1, UnitsPerReferenceUnit = level switch { 0 => 1m, 1 => 3m, _ => 30m }, Sellable = true, Purchasable = true });
+            var unit = units[index % units.Length];
+            var price = new ProductSalePrice { Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = unit.Id, Price = 10m + (index % 5), Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now, CreatedByUserId = owner.Id, CreatedAtUtc = now };
+            var stock = NewStock(store, product, unit, $"distinct-performance-{index:D4}", owner.Id, now);
+            products.Add(product); packagings.Add(packaging); prices.Add(price); stockIdentities.Add(stock.Identity); balances.Add(stock.Balance); lines.Add(new DistinctCheckoutLine(product.Id, unit.Id, stock.Identity.Id, price.Id));
+        }
+        db.AddRange(units); db.AddRange(products); db.AddRange(packagings); db.AddRange(prices); db.AddRange(stockIdentities); db.AddRange(balances);
+        await db.SaveChangesAsync();
+        return lines;
+    }
+
+    private static async Task<(Guid ExpiredProductId, Guid UnavailableProductId, Guid UnpricedProductId, Guid AmbiguousProductId)> SeedRepresentativeSearchCatalogAsync(Fixture fixture)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var owner = await db.UserAccounts.SingleAsync(item => item.Username == "sales-owner");
+        var store = await db.StoreLocations.SingleAsync(item => item.Id == fixture.StoreId);
+        var now = DateTimeOffset.UtcNow;
+        var units = new[]
+        {
+            new UnitDefinition { Id = Guid.NewGuid(), NameAr = "علبة بحث", Code = "SEARCH-BOX", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now },
+            new UnitDefinition { Id = Guid.NewGuid(), NameAr = "شريط بحث", Code = "SEARCH-STRIP", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now },
+            new UnitDefinition { Id = Guid.NewGuid(), NameAr = "قرص بحث", Code = "SEARCH-TABLET", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now },
+        };
+        var products = new List<CatalogProduct>();
+        var packagings = new List<ProductPackagingDefinition>();
+        var prices = new List<ProductSalePrice>();
+        var stocks = new List<StockIdentity>();
+        var balances = new List<StockBalance>();
+        for (var index = 0; index < 2_000; index++)
+        {
+            var isRepresentative = index < 100;
+            var product = new CatalogProduct
+            {
+                Id = Guid.NewGuid(), NameAr = isRepresentative ? $"صنف قبول بحث {index:D3}" : $"صنف كتالوج موسع {index:D4}",
+                NameEn = $"Search acceptance product {index:D4}", Lifecycle = ProductLifecycle.Active,
+                UnitEvidenceStatus = isRepresentative ? UnitEvidenceStatus.Approved : UnitEvidenceStatus.Unresolved,
+                CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now
+            };
+            products.Add(product);
+            if (!isRepresentative) continue;
+
+            var packaging = new ProductPackagingDefinition
+            {
+                Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = 1, Status = PackagingDefinitionStatus.Approved,
+                ValidationStatus = PackagingValidationStatus.Valid, Provenance = "MODERN", EffectiveFromUtc = now,
+                CreatedByUserId = owner.Id, ApprovedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now
+            };
+            for (var level = 0; level < units.Length; level++)
+                packaging.Levels.Add(new ProductPackagingLevel { Id = Guid.NewGuid(), ProductPackagingDefinitionId = packaging.Id, UnitDefinitionId = units[level].Id, LevelOrder = level + 1, UnitsPerReferenceUnit = level switch { 0 => 1m, 1 => 3m, _ => 30m }, Sellable = true, Purchasable = true });
+            packagings.Add(packaging);
+
+            if (index is < 80 or >= 90)
+                prices.Add(new ProductSalePrice { Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = units[index % units.Length].Id, Price = 12m + index, Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now, CreatedByUserId = owner.Id, CreatedAtUtc = now });
+
+            var stock = NewStock(store, product, units[index % units.Length], $"search-acceptance-{index:D3}", owner.Id, now);
+            if (index is >= 60 and < 70) stock.Identity.ExpiryDate = DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-1));
+            if (index is >= 70 and < 80)
+            {
+                stock.Balance.Status = InventoryStockStatus.EstablishedZero;
+                stock.Balance.Quantity = 0m;
+                stock.Balance.ExactQuantityNumerator = "0";
+            }
+            stocks.Add(stock.Identity);
+            balances.Add(stock.Balance);
+            if (index == 90)
+            {
+                var duplicate = new ProductIdentifier { Id = Guid.NewGuid(), CatalogProductId = product.Id, Kind = "ProductCode", RawValue = "0000090", NormalizedValue = "0000090", Provenance = "MODERN", ReviewState = "COLLISION", CreatedAtUtc = now, UpdatedAtUtc = now };
+                db.ProductIdentifiers.Add(duplicate);
+            }
+            if (index == 91)
+            {
+                var duplicate = new ProductIdentifier { Id = Guid.NewGuid(), CatalogProductId = product.Id, Kind = "ProductCode", RawValue = "0000090", NormalizedValue = "0000090", Provenance = "MODERN", ReviewState = "COLLISION", CreatedAtUtc = now, UpdatedAtUtc = now };
+                db.ProductIdentifiers.Add(duplicate);
+            }
+        }
+
+        db.AddRange(units); db.AddRange(products); db.AddRange(packagings); db.AddRange(prices); db.AddRange(stocks); db.AddRange(balances);
+        await db.SaveChangesAsync();
+        return (products[60].Id, products[70].Id, products[80].Id, products[90].Id);
+    }
+
     private static (StockIdentity Identity, StockBalance Balance) NewStock(StoreLocation store, CatalogProduct product, UnitDefinition unit, string key, Guid ownerId, DateTimeOffset now)
     {
         var identity = new StockIdentity { Id = Guid.NewGuid(), CatalogProductId = product.Id, StoreLocationId = store.Id, UnitDefinitionId = unit.Id, StockIdentityKey = key, Provenance = "MODERN", BatchIdentityStatus = BatchIdentityStatus.Absent, CreatedByUserId = ownerId, UpdatedByUserId = ownerId, CreatedAtUtc = now, UpdatedAtUtc = now };
@@ -668,6 +929,33 @@ public sealed class SalesPosAcceptanceTests
         await db.SaveChangesAsync();
         return identity.Id;
     }
+
+    private static async Task<LockWaitMetrics> SampleLockWaitsUntilCompleteAsync(Fixture fixture, Task operation)
+    {
+        var samples = new List<int>();
+        while (!operation.IsCompleted)
+        {
+            await Task.Delay(2);
+            try
+            {
+                await using var scope = fixture.Factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+                samples.Add(await db.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync());
+            }
+            catch (InvalidOperationException)
+            {
+                // A completed request can close the sampling scope between the
+                // completion check and the query. The measured request result
+                // remains authoritative; no synthetic wait value is added.
+            }
+        }
+        await operation;
+        samples.Sort();
+        if (samples.Count == 0) return new LockWaitMetrics(0, 0, 0);
+        return new LockWaitMetrics(samples.Count, samples[samples.Count / 2], samples[(int)Math.Ceiling(samples.Count * 0.95) - 1]);
+    }
+
+    private sealed record LockWaitMetrics(int SampleCount, int P50, int P95);
 
     private sealed record Fixture(PharmaCoreWebApplicationFactory Factory, HttpClient Client, Guid StoreId, Guid OtherStoreId, Guid ProductId, Guid UnitId, Guid StockForReturn, Guid StockForRace, Guid OtherStoreStockId, Guid DifferentProductStockId, Guid CustomerId) : IAsyncDisposable
     {

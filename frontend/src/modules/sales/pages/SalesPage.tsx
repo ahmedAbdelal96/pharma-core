@@ -281,32 +281,32 @@ export function SalesPage() {
         ((item.stock.positions?.length ?? 0) === 1 ? item.stock.positions![0].id : null)
 
       const key = `${item.product.id}:${selectedPrice?.id ?? 'default'}:${selectedStock ?? 'default'}`
-      const existing = cart.find((line) => line.key === key)
-
-      if (existing) {
-        updateCart((lines) =>
-          lines.map((line) =>
+      // Resolve the current cart line inside the functional state update.
+      // Rapid scanner events can overlap before React renders the first
+      // addition; a render-time cart lookup would create duplicate lines.
+      updateCart((lines) => {
+        const existing = lines.find((line) => line.key === key)
+        if (existing) {
+          return lines.map((line) =>
             line.key === key ? { ...line, quantityText: addExact(line.quantityText, '1') } : line
           )
-        )
-        return true
-      }
-
-      updateCart((lines) => [
-        ...lines,
-        {
-          key,
-          item,
-          quantityText: '1',
-          priceId: selectedPrice?.id ?? null,
-          unitDefinitionId: selectedPrice?.unitDefinitionId ?? null,
-          stockIdentityId: selectedStock,
-        },
-      ])
+        }
+        return [
+          ...lines,
+          {
+            key,
+            item,
+            quantityText: '1',
+            priceId: selectedPrice?.id ?? null,
+            unitDefinitionId: selectedPrice?.unitDefinitionId ?? null,
+            stockIdentityId: selectedStock,
+          },
+        ]
+      })
       setScannerError(undefined)
       return true
     },
-    [cart]
+    [updateCart]
   )
 
   const scan = async (value: string) => {

@@ -124,7 +124,10 @@ export function SalesProductCombobox({
     setItems([])
     setIsOpen(false)
     setHighlightedIndex(-1)
-    inputRef.current?.focus()
+    window.setTimeout(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }, 0)
   }
 
   const handleKeyDown = async (e: KeyboardEvent<HTMLInputElement>) => {
@@ -171,8 +174,10 @@ export function SalesProductCombobox({
         setItems([])
         setHighlightedIndex(-1)
       }
-      inputRef.current?.focus()
-      inputRef.current?.select()
+      window.setTimeout(() => {
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      }, 0)
     } else if (e.key === 'Escape') {
       if (isOpen) {
         e.preventDefault()

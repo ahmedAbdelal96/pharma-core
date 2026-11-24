@@ -200,6 +200,47 @@ public sealed class ProductsCatalogService(
         return ids.ToDictionary(id => id, id => grouped.TryGetValue(id, out var values) ? values : Array.Empty<ProductSalePriceResponse>());
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> GetProductNamesAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
+    {
+        var ids = productIds.Distinct().ToArray();
+        if (ids.Length == 0) return new Dictionary<Guid, string>();
+        return await dbContext.CatalogProducts.AsNoTracking()
+            .Where(item => ids.Contains(item.Id))
+            .Select(item => new { item.Id, item.NameAr })
+            .ToDictionaryAsync(item => item.Id, item => item.NameAr, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<SellablePriceReferenceResponse>> GetApprovedPricesAsync(IReadOnlyCollection<ProductSalePriceLookup> lookups, CancellationToken cancellationToken = default)
+    {
+        var requested = lookups.ToList();
+        if (requested.Count == 0) return [];
+        var productIds = requested.Select(item => item.ProductId).Distinct().ToArray();
+        var products = await dbContext.CatalogProducts.AsNoTracking()
+            .Where(item => productIds.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var packaging = await dbContext.ProductPackagingDefinitions.AsNoTracking()
+            .Include(item => item.Levels)
+            .ThenInclude(item => item.UnitDefinition)
+            .Where(item => productIds.Contains(item.CatalogProductId) && item.Status == PackagingDefinitionStatus.Approved)
+            .ToDictionaryAsync(item => item.CatalogProductId, cancellationToken);
+        var prices = await dbContext.ProductSalePrices.AsNoTracking()
+            .Include(item => item.UnitDefinition)
+            .Where(item => productIds.Contains(item.CatalogProductId) && item.Status == SalePriceStatus.Active)
+            .ToListAsync(cancellationToken);
+        var now = clock.UtcNow;
+        var result = new List<SellablePriceReferenceResponse>(requested.Count);
+        foreach (var lookup in requested)
+        {
+            if (!products.TryGetValue(lookup.ProductId, out var product)) throw new ApplicationNotFoundException("الصنف غير موجود.");
+            if (product.Lifecycle != ProductLifecycle.Active) throw new ApplicationBlockedException("الصنف غير نشط للبيع.", ["PRODUCT-INACTIVE"]);
+            if (!packaging.TryGetValue(lookup.ProductId, out var definition)) throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد لهذا الصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
+            var level = definition.Levels.SingleOrDefault(item => item.UnitDefinitionId == lookup.UnitDefinitionId && item.Sellable) ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["unitDefinitionId"] = ["الوحدة ليست وحدة بيع معتمدة للصنف."] });
+            var price = prices.Where(item => item.CatalogProductId == lookup.ProductId && item.UnitDefinitionId == lookup.UnitDefinitionId && item.EffectiveFromUtc <= now && (item.EffectiveToUtc is null || item.EffectiveToUtc > now) && (!lookup.PriceId.HasValue || item.Id == lookup.PriceId.Value)).OrderByDescending(item => item.EffectiveFromUtc).FirstOrDefault() ?? throw new ApplicationBlockedException("لا يوجد سعر بيع معتمد للوحدة المختارة.", ["PRODUCT-PRICE-MISSING"]);
+            result.Add(new SellablePriceReferenceResponse(price.Id, lookup.ProductId, lookup.UnitDefinitionId, level.UnitDefinition.NameAr, price.Price.ToString("0.####", CultureInfo.InvariantCulture), price.Currency, definition.Id, definition.VersionNumber));
+        }
+        return result;
+    }
+
     public async Task<ProductSalePriceResponse> CreatePriceAsync(Guid productId, CreateProductSalePriceRequest request, CancellationToken cancellationToken = default)
     {
         if (!currentUser.HasPermission("products.prices.edit")) throw new ApplicationForbiddenException();

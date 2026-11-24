@@ -16,4 +16,10 @@ public interface IProductsCatalogReader
     Task<IReadOnlyList<ProductSalePriceResponse>> GetPricesAsync(Guid productId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProductSalePriceResponse>>> GetPricesAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyDictionary<Guid, string>> GetProductNamesAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SellablePriceReferenceResponse>> GetApprovedPricesAsync(IReadOnlyCollection<ProductSalePriceLookup> lookups, CancellationToken cancellationToken = default);
 }
+
+public sealed record ProductSalePriceLookup(Guid ProductId, Guid UnitDefinitionId, Guid? PriceId);

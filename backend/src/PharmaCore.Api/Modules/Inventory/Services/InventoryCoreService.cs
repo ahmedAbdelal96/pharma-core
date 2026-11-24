@@ -15,6 +15,7 @@ using PharmaCore.Api.Modules.Inventory.DTOs;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.Inventory.Interfaces;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
+using PharmaCore.Api.Modules.ProductsCatalog.DTOs;
 using PharmaCore.Api.Modules.ProductsCatalog.Interfaces;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 
@@ -482,6 +483,46 @@ public sealed class InventoryCoreService(
             Reason = request.Reason
         }, allowFirstPurchaseReceipt: false, cancellationToken, useExistingTransaction: true);
 
+    public async Task<IReadOnlyList<StockMovementResponse>> PostSalesAsync(IReadOnlyCollection<InventorySalePostingRequest> requests, CancellationToken cancellationToken = default)
+    {
+        var pending = requests.ToList();
+        if (pending.Count == 0) return [];
+
+        // Sales owns the outer transaction. Lock every identity in a stable
+        // order before validating or changing any balance so concurrent carts
+        // cannot acquire stock rows in opposite orders.
+        var identityIds = pending.Select(item => item.StockIdentityId).Distinct().OrderBy(item => item).ToArray();
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = ANY({identityIds}) ORDER BY id FOR UPDATE", cancellationToken);
+        var identities = await dbContext.StockIdentities.Include(item => item.StoreLocation).Where(item => identityIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
+        var balances = await dbContext.StockBalances.Where(item => identityIds.Contains(item.StockIdentityId)).ToDictionaryAsync(item => item.StockIdentityId, cancellationToken);
+        var idempotencyKeys = pending.Select(item => item.IdempotencyKey.Trim()).Distinct().ToArray();
+        var existingMovements = await dbContext.StockMovements.Where(item => idempotencyKeys.Contains(item.IdempotencyKey)).ToDictionaryAsync(item => item.IdempotencyKey, cancellationToken);
+        var packaging = await packagingReader.GetApprovedSnapshotsAsync(pending.Select(item => item.CatalogProductId).Distinct().ToArray(), cancellationToken);
+        var movements = new List<StockMovementResponse>(pending.Count);
+        foreach (var request in pending)
+        {
+            movements.Add(await PostMovementCoreAsync(new PostStockMovementRequest
+            {
+                StockIdentityId = request.StockIdentityId,
+                ExpectedCatalogProductId = request.CatalogProductId,
+                ExpectedStoreLocationId = request.StoreLocationId,
+                UnitDefinitionId = request.UnitDefinitionId,
+                MovementType = StockMovementType.Sale,
+                QuantityText = request.QuantityText,
+                ExpectedPackagingDefinitionId = request.PackagingDefinitionId,
+                ExpectedPackagingVersionNumber = request.PackagingVersionNumber,
+                SourceModule = "Sales",
+                SourceDocumentId = request.SaleId.ToString(),
+                SourceLineId = request.SaleLineId.ToString(),
+                PostingVersion = request.PostingVersion,
+                IdempotencyKey = request.IdempotencyKey,
+                Reason = request.Reason
+            }, allowFirstPurchaseReceipt: false, cancellationToken, useExistingTransaction: true, deferSave: true, packagingSnapshots: packaging, lockedIdentities: identities, lockedBalances: balances, existingMovements: existingMovements));
+        }
+        await SaveAsync(cancellationToken);
+        return movements;
+    }
+
     public Task<StockMovementResponse> PostSalesReturnAsync(InventorySalesReturnPostingRequest request, CancellationToken cancellationToken = default)
         => PostMovementCoreAsync(new PostStockMovementRequest
         {
@@ -504,7 +545,7 @@ public sealed class InventoryCoreService(
             Reason = request.Reason
         }, allowFirstPurchaseReceipt: false, cancellationToken, useExistingTransaction: true);
 
-    private async Task<StockMovementResponse> PostMovementCoreAsync(PostStockMovementRequest request, bool allowFirstPurchaseReceipt, CancellationToken cancellationToken, bool useExistingTransaction = false)
+    private async Task<StockMovementResponse> PostMovementCoreAsync(PostStockMovementRequest request, bool allowFirstPurchaseReceipt, CancellationToken cancellationToken, bool useExistingTransaction = false, bool deferSave = false, IReadOnlyDictionary<Guid, ProductPackagingSnapshotResponse?>? packagingSnapshots = null, IReadOnlyDictionary<Guid, StockIdentity>? lockedIdentities = null, IReadOnlyDictionary<Guid, StockBalance>? lockedBalances = null, IReadOnlyDictionary<string, StockMovement>? existingMovements = null)
     {
         if (!ExactRational.TryParseDecimal(request.QuantityText, out var quantity) || quantity.IsZero) throw Validation("quantityText", "كمية الحركة يجب أن تكون رقمًا عشريًا نصيًا غير صفري.");
         if (string.IsNullOrWhiteSpace(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceDocumentId) || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("source", "مصدر الحركة ومفتاح إعادة المحاولة مطلوبان.");
@@ -518,10 +559,16 @@ public sealed class InventoryCoreService(
         IDbContextTransaction? transaction = useExistingTransaction ? null : await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         try
         {
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {request.StockIdentityId} FOR UPDATE", cancellationToken);
-        var identity = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
+        StockIdentity identity;
+        if (lockedIdentities is not null)
+            identity = lockedIdentities.TryGetValue(request.StockIdentityId, out var lockedIdentity) ? lockedIdentity : throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
+        else
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {request.StockIdentityId} FOR UPDATE", cancellationToken);
+            identity = await dbContext.StockIdentities.Include(item => item.StoreLocation).SingleOrDefaultAsync(item => item.Id == request.StockIdentityId, cancellationToken) ?? throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
+        }
         ValidatePostingIdentity(request, identity);
-        var converted = await ConvertToIdentityUnitAsync(identity.CatalogProductId, request.UnitDefinitionId, identity.UnitDefinitionId, quantity, cancellationToken);
+        var converted = await ConvertToIdentityUnitAsync(identity.CatalogProductId, request.UnitDefinitionId, identity.UnitDefinitionId, quantity, cancellationToken, packagingSnapshots);
         if (request.ExpectedPackagingDefinitionId.HasValue && (converted.DefinitionId != request.ExpectedPackagingDefinitionId.Value || converted.VersionNumber != request.ExpectedPackagingVersionNumber))
             throw new ApplicationConflictException("تعريف العبوة المعتمد اتغير قبل ترحيل البيع؛ أعد تحميل بيانات الصنف.");
         var effect = SignedEffect(request.MovementType, converted.Value);
@@ -532,7 +579,9 @@ public sealed class InventoryCoreService(
             ValidateReturnAttribution(request, originalReturn);
         }
 
-        var existing = await dbContext.StockMovements.SingleOrDefaultAsync(item => item.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken);
+        var existing = existingMovements is not null
+            ? existingMovements.GetValueOrDefault(request.IdempotencyKey.Trim())
+            : await dbContext.StockMovements.SingleOrDefaultAsync(item => item.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken);
         if (existing is not null)
         {
             if (!MatchesMovement(existing, request, converted, identity)) throw new ApplicationConflictException("مفتاح الحركة مستخدم بطلب مختلف.");
@@ -560,8 +609,14 @@ public sealed class InventoryCoreService(
             if (remainingAfterReturn.IsNegative is false && !remainingAfterReturn.IsZero)
                 throw new ApplicationConflictException("تم استهلاك كمية حركة المستند الأصلي بالكامل في مرتجعات سابقة.");
         }
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_balances WHERE stock_identity_id = {identity.Id} FOR UPDATE", cancellationToken);
-        var balance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == identity.Id, cancellationToken);
+        StockBalance? balance;
+        if (lockedBalances is not null)
+            balance = lockedBalances.GetValueOrDefault(identity.Id);
+        else
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_balances WHERE stock_identity_id = {identity.Id} FOR UPDATE", cancellationToken);
+            balance = await dbContext.StockBalances.SingleOrDefaultAsync(item => item.StockIdentityId == identity.Id, cancellationToken);
+        }
         if (balance is null && allowFirstPurchaseReceipt && request.MovementType == StockMovementType.Receipt)
         {
             balance = new StockBalance
@@ -598,7 +653,7 @@ public sealed class InventoryCoreService(
             balance.UpdatedAtUtc = now;
         }
         auditService.Record(new AuditEventData("INVENTORY_MOVEMENT_POSTED", "inventory", "movement_post", "SUCCESS", ResourceType: "stock_movement", ResourceId: movement.Id.ToString(), Reason: movement.Reason, SourceReference: $"{movement.SourceModule}:{movement.SourceDocumentId}:{movement.SourceLineId}", Before: Evidence(("exactNumerator", current.Numerator.ToString()), ("exactDenominator", current.Denominator.ToString())), After: Evidence(("exactNumerator", next.Numerator.ToString()), ("exactDenominator", next.Denominator.ToString()), ("movementType", movement.MovementType.ToString()))));
-        await SaveAsync(cancellationToken);
+        if (!deferSave) await SaveAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return MapMovement(movement);
         }
@@ -1118,9 +1173,14 @@ public sealed class InventoryCoreService(
 
     private static string? FormatOperational(decimal? value) => value.HasValue ? FormatDecimal(value.Value) : null;
 
-    private async Task<ConvertedQuantity> ConvertToIdentityUnitAsync(Guid productId, Guid fromUnitId, Guid toUnitId, ExactRational quantity, CancellationToken cancellationToken)
+    private async Task<ConvertedQuantity> ConvertToIdentityUnitAsync(Guid productId, Guid fromUnitId, Guid toUnitId, ExactRational quantity, CancellationToken cancellationToken, IReadOnlyDictionary<Guid, ProductPackagingSnapshotResponse?>? packagingSnapshots = null)
     {
-        var snapshot = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken) ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد للصنف.", ["INV-D06"]);
+        ProductPackagingSnapshotResponse? snapshot;
+        if (packagingSnapshots is not null)
+            snapshot = packagingSnapshots.TryGetValue(productId, out var batchedSnapshot) ? batchedSnapshot : null;
+        else
+            snapshot = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken);
+        if (snapshot is null) throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد للصنف.", ["INV-D06"]);
         var from = snapshot.Levels.SingleOrDefault(item => item.Unit.Id == fromUnitId);
         var to = snapshot.Levels.SingleOrDefault(item => item.Unit.Id == toUnitId);
         if (from is null || to is null || !ExactRational.TryParseDecimal(from.UnitsPerReferenceUnit, out var fromFactor) || !ExactRational.TryParseDecimal(to.UnitsPerReferenceUnit, out var toFactor))
