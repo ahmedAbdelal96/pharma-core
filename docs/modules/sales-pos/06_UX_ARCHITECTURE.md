@@ -16,7 +16,7 @@ Use natural terms: شاشة البيع, الكاشير, صرف الفاتورة,
 
 ## Checkout interaction
 
-- Use shared `SearchField`, `BarcodeScanInput`, `Combobox`, `DataTable`, `FormField`, `MoneyDisplay`, `PackQuantityDisplay`, `ExpiryBadge`, `BatchDisplay`, `BidiText`, `ConfirmDialog`, and `DetailDrawer` when implementation is approved.
+- Use shared `SearchField`, `BarcodeScanInput`, `Combobox`, `DataTable`, `FormField`, `MoneyDisplay`, `PackQuantityDisplay`, `ExpiryBadge`, `BatchDisplay`, `BidiText`, `Dialog`, and `ConfirmDialog` when implementation is approved. New Sales/POS flows use centered dialogs; the current frontend contract retires side drawers for new work.
 - Scanner input uses a visible focused field and the existing keyboard-wedge contract; do not invent timing heuristics or native device dependencies.
 - Product lookup supports approved barcode/code exact match, Arabic/English name search, and explicit multi-match selection. Ambiguous matches require the cashier to choose.
 - Keep cart line, unit, availability, expiry/batch, price, and discount context visible without showing raw IDs or database jargon.

@@ -56,6 +56,7 @@ These are open recommendations only; no owner approval is manufactured.
 - [x] Existing isolated analysis database verified and set `READ_ONLY=True` before profiling.
 - [x] Backup set `FILE=2` and logical files verified from backup metadata.
 - [x] Reusable aggregate Sales/POS SQL script created and executed successfully.
+- [x] Bounded guarded Sales/POS profile revalidated on 2026-11-24 with 10 aggregate result sets and no source-row output.
 - [x] Exact source counts versus stale metadata counts documented.
 - [x] The 21-row apparent detail gap reconciled to metadata discrepancy, with 0 orphan details in the exact scan.
 - [x] Customer sentinel distribution, unit/quantity, price/payment-like, return, and financial-reference findings documented.

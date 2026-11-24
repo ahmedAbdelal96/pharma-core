@@ -2,16 +2,18 @@
 
 | Field | Value |
 |---|---|
-| Status | REVIEWED — evidence-backed, implementation blocked |
-| Evidence date | 2026-11-18 |
+| Status | REVIEWED — evidence-backed, implementation blocked; revalidated 2026-11-24 |
+| Evidence date | 2026-11-18 original aggregate profile; 2026-11-24 bounded revalidation |
 | Analysis source | `PharmaCoreLegacyAnalysis_20261117`, isolated LocalDB, `READ_ONLY=True` |
-| Query definition | [`scripts/profile-legacy-sales-pos.sql`](../../../scripts/profile-legacy-sales-pos.sql) |
+| Query definition | [`scripts/profile-legacy-sales-pos.sql`](../../../scripts/profile-legacy-sales-pos.sql) and bounded rerun [`scripts/profile-legacy-sales-pos-bounded.sql`](../../../scripts/profile-legacy-sales-pos-bounded.sql) |
 
 ## 1. Restore boundary
 
 The approved `.bak` was inspected with `RESTORE HEADERONLY` and `RESTORE FILELISTONLY`. Backup set `FILE=2` is the full `stock` database backup finishing at `2026-11-14 18:58:54`; logical files are `stock_Data` and `stock_Log`. The existing analysis database was reused, verified on LocalDB (`DESKTOP-B96D9QN\LOCALDB#11EDABCA`), and set to `is_read_only=True` before profiling. No runtime application connection or live pharmacy database was used.
 
 The profile ran 70 aggregate result sets. It stores no customer names, phone numbers, invoice text, notes, passwords, or individual financial transactions.
+
+On 2026-11-24 the backup fingerprint, `FILE=2` metadata, analysis database identity, `ONLINE` state, and `READ_ONLY` state were reverified. A bounded guarded profile returned 10 aggregate result sets; it confirmed the exact counts and key join/quality findings below. The full profile is intentionally retained as the broader historical study, while the bounded profile avoids resource-heavy joins on constrained LocalDB.
 
 ## 2. Exact counts versus prior metadata
 

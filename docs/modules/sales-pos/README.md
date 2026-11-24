@@ -5,9 +5,9 @@
 | Purpose | Evidence-led design for شاشة البيع, sales documents, returns, cashier operations, customer attribution, payment intent, and reconciliation |
 | Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
 | Owning domain | Sales/POS |
-| Evidence date | 2026-11-18 |
+| Evidence date | 2026-11-24 revalidation; original aggregate study 2026-11-18 |
 | Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
-| Analysis database | `PharmaCoreLegacyAnalysis_20261117` — isolated LocalDB, `READ_ONLY` |
+| Analysis database | `PharmaCoreLegacyAnalysis_20261117` — isolated LocalDB, reverified `ONLINE`/`READ_ONLY` on 2026-11-24 |
 | Open decisions | D-026 through D-035 in the [decision register](../../decisions/DECISION_REGISTER.md) |
 
 ## Scope and readiness
@@ -29,6 +29,11 @@ The study is ready for owner review but implementation is blocked until product/
 - [`07_BACKEND_POSTGRESQL_AND_CONTRACTS.md`](07_BACKEND_POSTGRESQL_AND_CONTRACTS.md) — candidate target concepts, cross-module contracts, concurrency, and idempotency.
 - [`08_MIGRATION_AND_RECONCILIATION.md`](08_MIGRATION_AND_RECONCILIATION.md) — deterministic source mapping, exact counts, historical preservation, and cutover.
 - [`09_RISKS_DECISIONS_AND_ACCEPTANCE.md`](09_RISKS_DECISIONS_AND_ACCEPTANCE.md) — independent review, open decisions, acceptance, and readiness.
+- [`10_LEGACY_SALES_BEHAVIOR_VALIDATION.md`](10_LEGACY_SALES_BEHAVIOR_VALIDATION.md) — revalidated backup provenance, schema, keys, aggregate evidence, packaging, pricing, and source-behavior classifications.
+- [`11_CASHIER_SCREEN_UX_AND_INTERACTION_CONTRACT.md`](11_CASHIER_SCREEN_UX_AND_INTERACTION_CONTRACT.md) — implementation-ready Arabic RTL cashier layout, scanner/keyboard behavior, modal boundaries, accessibility, and recovery states.
+- [`12_SALES_POSTING_PRICING_PAYMENT_AND_INVENTORY_CONTRACT.md`](12_SALES_POSTING_PRICING_PAYMENT_AND_INVENTORY_CONTRACT.md) — exact pricing/quantity rules, payment dependency, typed Inventory boundary, returns, printing, idempotency, and audit.
+- [`13_BACKEND_FRONTEND_IMPLEMENTATION_PLAN_AND_ACCEPTANCE.md`](13_BACKEND_FRONTEND_IMPLEMENTATION_PLAN_AND_ACCEPTANCE.md) — staged implementation ownership, candidate routes, real-stack acceptance, and LegacyImport separation.
+- [`14_OWNER_DECISION_AND_SCOPE_APPROVAL_PACK.md`](14_OWNER_DECISION_AND_SCOPE_APPROVAL_PACK.md) — D-026 through D-035 approval form, recommended phase-1 scope, and go/no-go checklist.
 
 ## Ownership boundary
 
@@ -42,3 +47,7 @@ Sales owns cart/document lifecycle, immutable sale-line snapshots, customer sele
 - Printing happens after business posting; print failure never creates a second sale or rolls back a committed sale.
 - Walk-in/sentinel customer values do not become fabricated customer records.
 - Historical records preserve missing invoice metadata and source uncertainty.
+
+## Current validation result
+
+The approved backup fingerprint and `FILE=2` metadata were rechecked on 2026-11-24. The analysis database was confirmed `ONLINE` and `READ_ONLY` before the bounded aggregate profile ran. The full profile remains the historical aggregate study; the bounded profile is the repeatable constrained-LocalDB check. Neither profile selects private customer/invoice records or creates operational effects.
