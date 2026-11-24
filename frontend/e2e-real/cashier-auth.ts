@@ -36,6 +36,7 @@ export async function createCashierAsOwner(page: Page, suffix: string): Promise<
 }
 
 export async function loginCashier(page: Page, credentials: CashierCredentials) {
+  await page.request.post('/api/auth/logout')
   await page.goto('/login')
   await page.locator('input[autocomplete="username"]').fill(credentials.username)
   await page.locator('input[autocomplete="current-password"]').fill(credentials.temporaryPassword)

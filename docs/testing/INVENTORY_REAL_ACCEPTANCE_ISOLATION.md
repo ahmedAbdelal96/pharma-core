@@ -16,12 +16,15 @@ Before executing any browser operations, permission mutations, or data seeding, 
 ## Starting the Isolated Test Environment
 
 ### 1. Disposable PostgreSQL Database Setup
-Ensure PostgreSQL is running locally and create/migrate the dedicated test database `pharmacore_test`:
+Ensure PostgreSQL is running locally and prepare a dedicated disposable database. The preparation script is fail-closed: it accepts only `pharmacore_test`/`pharmacore_test_*`, replays EF migrations, verifies the live PostgreSQL owner row, and bootstraps `owner` only when it is absent. The password is supplied through the process environment and is never read from the repository:
 
 ```powershell
-$env:PHARMACORE_TEST_CONNECTION_STRING="Host=localhost;Port=5432;Database=pharmacore_test;Username=postgres;Password=PostgreSQL123"
-dotnet run --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj -- --bootstrap --username owner --password "Owner1234!" --display-name "System Owner"
+$env:ConnectionStrings__PharmaCore="Host=localhost;Port=5432;Database=pharmacore_test;Username=postgres;Password=PostgreSQL123"
+$env:PHARMACORE_E2E_OWNER_PASSWORD="<disposable-owner-password>"
+& .\scripts\prepare-real-e2e.ps1
 ```
+
+Do not point this command at a development, staging, production, or legacy database. A missing database must be created separately by the local PostgreSQL administrator before preparation; the script never drops or broadly deletes data.
 
 ### 2. Running the Isolated Backend API
 Start the ASP.NET Core API process pointing strictly to the disposable database on port 5080:

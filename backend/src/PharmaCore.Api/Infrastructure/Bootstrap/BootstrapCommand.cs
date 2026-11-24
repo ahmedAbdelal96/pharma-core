@@ -10,9 +10,13 @@ public static class BootstrapCommand
     {
         var username = ReadArgument(args, "--username") ?? ReadRequired("اسم المستخدم الأول: ");
         var displayName = ReadArgument(args, "--display-name") ?? ReadRequired("اسم المالك: ");
-        Console.Write("كلمة المرور الأولية (لن تظهر أثناء الكتابة): ");
-        var password = ReadSecret();
-        Console.WriteLine();
+        var password = Environment.GetEnvironmentVariable("PHARMACORE_BOOTSTRAP_PASSWORD");
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            Console.Write("كلمة المرور الأولية (لن تظهر أثناء الكتابة): ");
+            password = ReadSecret();
+            Console.WriteLine();
+        }
         return new BootstrapRequest(username, displayName, password);
     }
 

@@ -40,6 +40,43 @@ async function ensurePosReady(page: Page) {
   return scanner
 }
 
+async function seedOwnerSaleForReturn(page: Page, suffix: number) {
+  return page.evaluate(async (value) => {
+    const post = async <T>(path: string, body: unknown) => {
+      const response = await fetch(path, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!response.ok) throw new Error(`${path} returned ${response.status}: ${await response.text()}`)
+      return await response.json() as T
+    }
+
+    const context = await (await fetch('/api/sales/pos/context', { credentials: 'include' })).json() as { storeLocationId?: string | null }
+    if (!context.storeLocationId) throw new Error('POS primary store is required before return acceptance.')
+    const box = await post<{ id: string }>(`/api/products/units`, { nameAr: `علبة مرتجع ${value}`, nameEn: `Return Box ${value}`, code: `RETURN_BOX_${value}` })
+    const product = await post<{ id: string }>(`/api/products`, { nameAr: `صنف مرتجع قبول ${value}`, identifiers: [{ kind: 'ProductCode', rawValue: `RETURN_${value}` }] })
+    const packaging = await post<{ id: string; concurrencyToken: number }>(`/api/products/${product.id}/packaging`, {
+      levels: [{ levelOrder: 1, unitDefinitionId: box.id, unitsPerReferenceUnit: '1', sellable: true, purchasable: true }],
+    })
+    await post(`/api/products/${product.id}/packaging/${packaging.id}/approve`, { concurrencyToken: packaging.concurrencyToken, reason: 'اعتماد عبوة اختبار المرتجع' })
+    const price = await post<{ id: string }>(`/api/products/${product.id}/prices`, { unitDefinitionId: box.id, priceText: '35.50', currency: 'EGP' })
+    const stock = await post<{ id: string }>('/api/inventory/stock-identities', { catalogProductId: product.id, storeLocationId: context.storeLocationId, unitDefinitionId: box.id, provenance: 'MODERN', batchIdentityStatus: 'Absent' })
+    const opening = await post<{ id: string; concurrencyToken: number }>('/api/inventory/opening-balances', { stockIdentityId: stock.id, unitDefinitionId: box.id, sourceType: 'ManualModern', rawQuantityText: '2', mappingVersion: 'sales-return-e2e', idempotencyKey: `return-opening-${value}`, reason: 'تجهيز فاتورة مرتجع مستقلة' })
+    const approved = await post<{ concurrencyToken: number }>(`/api/inventory/opening-balances/${opening.id}/approve`, { concurrencyToken: opening.concurrencyToken, reason: 'اعتماد رصيد اختبار المرتجع' })
+    await post(`/api/inventory/opening-balances/${opening.id}/activate`, { concurrencyToken: approved.concurrencyToken, reason: 'تفعيل رصيد اختبار المرتجع' })
+    await post('/api/cash-financial/accounts', { storeLocationId: context.storeLocationId, type: 'CashDrawer', name: `درج مرتجع قبول ${value}`, isDefault: true })
+    const sale = await post<{ id: string }>('/api/sales/checkout', {
+      storeLocationId: context.storeLocationId,
+      idempotencyKey: `return-sale-${value}`,
+      lines: [{ productId: product.id, unitDefinitionId: box.id, quantityText: '1', stockIdentityId: stock.id, priceId: price.id }],
+      allocations: [],
+    })
+    return { saleId: sale.id, productName: `صنف مرتجع قبول ${value}` }
+  }, suffix)
+}
+
 let cashierSaleFixture: { barcode: string; productName: string; storeId: string } | undefined
 
 test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () => {
@@ -486,6 +523,20 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
 
   test('manages cash financial accounts under /financial-accounts', async ({ page }) => {
     await loginOwner(page)
+    const suffix = Date.now()
+    const seeded = await page.evaluate(async (value) => {
+      const context = await (await fetch('/api/sales/pos/context', { credentials: 'include' })).json() as { storeLocationId?: string | null }
+      if (!context.storeLocationId) throw new Error('POS primary store is required before financial-account acceptance.')
+      const response = await fetch('/api/cash-financial/accounts', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storeLocationId: context.storeLocationId, type: 'Wallet', name: `محفظة قبول مستقلة ${value}`, isDefault: false }),
+      })
+      if (!response.ok) throw new Error(`financial account fixture returned ${response.status}: ${await response.text()}`)
+      return { name: `محفظة قبول مستقلة ${value}` }
+    }, suffix)
+
     await page.goto('/financial-accounts')
     await expect(page.getByRole('heading', { name: /حسابات وأدراج التحصيل/ })).toBeVisible({
       timeout: 15_000,
@@ -493,46 +544,47 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
 
     // Click "إضافة حساب جديد"
     const addBtn = page.getByRole('button', { name: /إضافة حساب جديد/ })
-    if (await addBtn.isVisible({ timeout: 5_000 })) {
-      await addBtn.click()
-      await expect(page.getByText(/إضافة حساب مالي/)).toBeVisible()
+    await expect(addBtn).toBeVisible({ timeout: 15_000 })
+    await addBtn.click()
+    await expect(page.getByText(/إضافة حساب مالي/)).toBeVisible()
 
-      const suffix = Date.now()
-      const nameInput = page.getByLabel(/اسم الحساب/i).or(page.locator('input[placeholder*="اسم"]').first())
-      await nameInput.fill(`محفظة فودافون كاش ${suffix}`)
+    const nameInput = page.getByLabel(/اسم الحساب/i).or(page.locator('input[placeholder*="اسم"]').first())
+    await expect(nameInput).toBeVisible()
+    await nameInput.fill(`حساب قبول ${suffix}`)
 
-      await page.getByRole('button', { name: /حفظ الحساب/ }).click()
-      await expect(page.getByText(`محفظة فودافون كاش ${suffix}`)).toBeVisible({ timeout: 15_000 })
-    }
+    await page.getByRole('button', { name: /حفظ الحساب/ }).click()
+    await expect(page.getByText(`حساب قبول ${suffix}`)).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(seeded.name)).toBeVisible({ timeout: 15_000 })
   })
 
   test('executes sales returns workflow with verified returnable limits', async ({ page }) => {
     await loginOwner(page)
+    await ensurePosReady(page)
+    const returnFixture = await seedOwnerSaleForReturn(page, Date.now())
     await page.goto('/sales/returns')
     await expect(page.getByRole('heading', { name: /إرجاع ومرتجعات البيع/ })).toBeVisible({
       timeout: 15_000,
     })
 
-    // Search and select first invoice
+    // The return journey must have an independently created invoice. Do not
+    // pass merely because an earlier test happened to leave one in the list.
     const firstInvoice = page.locator('button:has-text("فاتورة #")').first()
-    if (await firstInvoice.isVisible({ timeout: 5_000 })) {
-      await firstInvoice.click()
-      await expect(page.getByText(/أهلية الأصناف للمرتجع/)).toBeVisible({ timeout: 10_000 })
+    await expect(firstInvoice).toHaveCount(1)
+    await firstInvoice.click()
+    await expect(page.getByText(/أهلية الأصناف للمرتجع/)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(returnFixture.productName)).toBeVisible({ timeout: 10_000 })
 
-      // Enter return reason
-      const reasonInput = page.getByRole('textbox', { name: 'سبب المرتجع (إجباري)' })
-      await reasonInput.fill('فحص صيدلي للتأكد من سلامة العبوة')
+    const reasonInput = page.getByRole('textbox', { name: 'سبب المرتجع (إجباري)' })
+    await expect(reasonInput).toBeVisible()
+    await reasonInput.fill('فحص صيدلي للتأكد من سلامة العبوة')
 
-      // Check if there are returnable lines
-      const qtyInput = page.locator('input[placeholder="0"]').first()
-      if (await qtyInput.isVisible()) {
-        await qtyInput.fill('1')
-        await page.getByPlaceholder('اكتب قيمة الرد صراحة').fill('100')
-        await page.getByRole('button', { name: /تأكيد وتسجيل إشعار المرتجع/ }).click()
-        await expect(page.getByText(/تم تسجيل وإصدار إشعار مرتجع البيع بنجاح/)).toBeVisible({
-          timeout: 25_000,
-        })
-      }
-    }
+    const qtyInput = page.locator('input[placeholder="0"]').first()
+    await expect(qtyInput).toBeVisible({ timeout: 10_000 })
+    await qtyInput.fill('1')
+    const refundInput = page.getByPlaceholder('اكتب قيمة الرد صراحة').first()
+    await expect(refundInput).toBeVisible()
+    await refundInput.fill('35.50')
+    await page.getByRole('button', { name: /تأكيد وتسجيل إشعار المرتجع/ }).click()
+    await expect(page.getByText(/تم تسجيل وإصدار إشعار مرتجع البيع بنجاح/)).toBeVisible({ timeout: 25_000 })
   })
 })

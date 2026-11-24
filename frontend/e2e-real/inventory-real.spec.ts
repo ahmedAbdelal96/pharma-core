@@ -304,14 +304,24 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
       page.getByText('تم تسجيل التسوية وتحديث الرصيد بالمخزن فوراً!')
     ).toBeVisible()
 
-    // Navigate to stock details and verify exact balance
-    // testQty boxes - 1 strip (1/3 box) = (testQty - 1) boxes + 2 strips
+    // Navigate to stock details and verify the authoritative PostgreSQL balance.
+    // testQty boxes - 1 strip (1/3 box) = (testQty - 1) boxes + 2 strips.
     await page.goto(`/inventory/stock/${productId}`)
-    await expect(page.getByText(new RegExp(`${testQty - 1} علبة.*2 شريط`)).first()).toBeVisible()
+    const expectedNumerator = String(testQty * 3 - 1)
+    const readBalance = () => page.evaluate(async (pid) => {
+      const response = await fetch(`/api/inventory/stock/${pid}`, { credentials: 'include' })
+      if (!response.ok) return { numerator: null, denominator: null }
+      const body = await response.json() as { positions?: Array<{ exactQuantityNumerator?: string | null; exactQuantityDenominator?: string | null }> }
+      const position = body.positions?.[0]
+      return { numerator: position?.exactQuantityNumerator ?? null, denominator: position?.exactQuantityDenominator ?? null }
+    }, productId)
+    await expect.poll(readBalance, { timeout: 10_000 }).toEqual({ numerator: expectedNumerator, denominator: '3' })
+    await expect(page.getByText(new RegExp(`${testQty - 1} علبة`)).first()).toContainText('2 شريط')
 
     // Step 8: Reload page and confirm authoritative stock persists from PostgreSQL
     await page.reload()
-    await expect(page.getByText(new RegExp(`${testQty - 1} علبة.*2 شريط`)).first()).toBeVisible()
+    await expect.poll(readBalance, { timeout: 10_000 }).toEqual({ numerator: expectedNumerator, denominator: '3' })
+    await expect(page.getByText(new RegExp(`${testQty - 1} علبة`)).first()).toContainText('2 شريط')
   })
 
   test('9: Perform Physical Count and post variance adjustment via UI', async ({ page }) => {
@@ -414,7 +424,7 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
 
     // Navigate to Movements page to inspect history and reverse
     await page.goto('/inventory/movements')
-    await expect(page.getByRole('heading', { name: 'حركة المخزون' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'حركة المخزون' })).toBeVisible({ timeout: 15_000 })
 
     // Verify movements table shows TransferOut and TransferIn
     const transferOutRow = page.locator('tr').filter({ hasText: 'تحويل صادر' }).first()

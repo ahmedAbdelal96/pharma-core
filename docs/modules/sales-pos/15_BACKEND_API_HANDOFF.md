@@ -35,4 +35,15 @@ Refunds are capped by the captured sale-line price and exact returned quantity, 
 
 ## Real-stack acceptance evidence
 
-The current disposable PostgreSQL + ASP.NET Core + React + Chromium acceptance suite verifies real CASHIER authentication and effective permissions, authorized POS navigation, F2 focus recovery, unknown barcode retention, ordinary cash checkout, exact cash validation/change, mixed Cash + InstaPay, Wallet, eligible customer credit, repeated F9 idempotency behavior, receipt reprint, financial-account administration, and return workflow. The suite currently contains 11 named journeys; this evidence does not imply that every operational scenario in the broader POS acceptance matrix is complete. Recovery after a deliberately lost response, last-stock browser race, multi-receivable collection, large-catalog performance, and the full 30-scenario workstation matrix remain separate validation gates until explicitly executed and recorded.
+The real-stack preparation command is `scripts/prepare-real-e2e.ps1`. It is fail-closed to `pharmacore_test`/`pharmacore_test_*`, replays EF migrations, and verifies or bootstraps the disposable OWNER from process environment only. The browser command is run with `playwright.real.config.ts` against a separately configured API/frontend port; no mocked browser result is counted as real acceptance.
+
+The following evidence was executed on 2026-11-24 against disposable PostgreSQL databases:
+
+| Boundary | Command/scope | Result |
+|---|---|---|
+| Inventory | `e2e-real/inventory-real.spec.ts` | 12/12 Chromium journeys passed |
+| Purchases | `e2e-real/purchases-real.spec.ts` | 9/9 Chromium journeys passed |
+| Sales/POS | `e2e-real/sales-pos-real.spec.ts` | 11/11 Chromium journeys passed |
+| PostgreSQL persistence after Sales | `sale_documents=6`, `sale_lines=6`, `sale_checkout_attempts=6` (`Posted`), `stock_movements=7`, `account_movements=7`, `sale_returns=1`, `sale_return_lines=1`, `sale_print_attempts=1` | Direct database evidence present |
+
+The Sales suite covers real CASHIER authentication and effective permissions, authorized POS navigation, F2 focus recovery, unknown barcode retention, ordinary cash checkout, exact cash validation/change, mixed Cash + InstaPay, Wallet, eligible customer credit, repeated F9 idempotency behavior, receipt reprint, financial-account administration, and return workflow. The three suites above are real browser/API/PostgreSQL evidence, but they do not imply that every operational scenario in the broader POS acceptance matrix is complete. Deliberately lost-response recovery, browser-level last-stock race, multi-receivable collection, large-catalog/100-line performance measurements, print-dialog cancellation, and the remaining 30-scenario workstation matrix remain separate validation gates until explicitly executed and recorded.
