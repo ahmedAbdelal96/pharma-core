@@ -6,7 +6,7 @@ import { FormActions } from '@/common/components/forms/form-actions'
 import { useAddSupplierAssociation, useUpdateSupplierAssociation } from '../hooks/usePurchases'
 import type { SupplierAssociation } from '../types/purchases.types'
 import { ApiError } from '@/common/api/api-error'
-import { useProducts } from '@/modules/products-catalog/hooks/use-products'
+import { useProducts } from '@/modules/products-catalog'
 
 interface SupplierAssociationDialogProps {
   readonly open: boolean

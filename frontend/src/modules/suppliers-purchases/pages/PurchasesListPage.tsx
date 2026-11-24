@@ -6,10 +6,10 @@ import { DataTable } from '@/common/components/data-table/data-table'
 import { Pagination } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { usePurchases, useSuppliers } from '../hooks/usePurchases'
-import { useInventoryStores } from '@/modules/inventory/hooks/use-inventory'
+import { useInventoryStores } from '@/modules/inventory'
 import type { PurchaseDocument, PurchaseDocumentStatus } from '../types/purchases.types'
 import { MoneyDisplay } from '@/common/components/pharmacy/money-display'
-import { useCurrentUser } from '@/modules/identity/hooks/use-auth'
+import { useCurrentUser } from '@/modules/identity'
 import { cn } from '@/common/utils/cn'
 
 export function PurchasesListPage() {

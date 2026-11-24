@@ -4,7 +4,7 @@ import {
   isValidPositiveQuantity,
   isValidNonNegativeQuantity,
   type ExactFraction,
-} from '@/modules/inventory/utils/packaging-quantity'
+} from '@/modules/inventory'
 
 export {
   parseExactQuantity,

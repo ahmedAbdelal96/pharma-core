@@ -1,4 +1,7 @@
 export { productsCatalogRoutes } from './routes'
 export { PRODUCTS_NAVIGATION } from './navigation'
+export { productsApi } from './services/products.api'
 export type * from './types/products.types'
 export type * from './types/packaging.types'
+export { useProducts } from './hooks/use-products'
+export { usePackagingDefinition } from './hooks/use-packaging'

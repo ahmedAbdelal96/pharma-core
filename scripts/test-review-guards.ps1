@@ -22,7 +22,7 @@ try {
     $catalog = Join-Path $tempDir 'catalog.md'
     Copy-Item (Join-Path $repoRoot 'docs/modules/identity-access/03_AUTHORIZATION_AND_PERMISSION_CATALOG.md') $catalog
     $catalogText = Get-Content -Raw $catalog
-    $catalogText = $catalogText -replace '\|\s*\*\*TOTAL\*\*\s*\|\s*\*\*88\*\*\s*\|', '| **TOTAL** | **87** |'
+    $catalogText = $catalogText -replace '(\|\s*\*\*TOTAL\*\*\s*\|\s*\*\*)\d+(\*\*\s*\|)', '${1}101${2}'
     Set-Content -LiteralPath $catalog -Value $catalogText -Encoding UTF8
     $previousErrorAction = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'

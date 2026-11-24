@@ -117,6 +117,42 @@ public sealed class IdentitySecureAccessTests
     }
 
     [Fact]
+    public async Task Cashier_role_can_open_pos_but_cannot_manage_financials_or_issue_returns()
+    {
+        var factory = await CreateFactoryWithOwnerAsync();
+        await using var _ = factory;
+        var owner = CreateClient(factory);
+        await LoginAndChangePasswordAsync(owner, "owner", "Owner1234!", "Owner1234!New");
+
+        var createdResponse = await owner.PostAsJsonAsync("/api/users", new CreateUserRequest("cashier-pos", "كاشير نقطة البيع"));
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        var created = await createdResponse.Content.ReadFromJsonAsync<CreateUserResult>();
+        Assert.NotNull(created);
+
+        var roles = await owner.GetFromJsonAsync<IReadOnlyList<RoleResponse>>("/api/roles") ?? [];
+        var cashierRole = Assert.Single(roles, item => item.Code == "CASHIER");
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsync($"/api/users/{created.User.Id}/roles/{cashierRole.Id}", null)).StatusCode);
+
+        var cashier = CreateClient(factory);
+        await LoginAndChangePasswordAsync(cashier, "cashier-pos", created.TemporaryPassword, "Cashier1234!New");
+
+        using (var pos = await cashier.GetAsync("/api/sales/resolve-identifier?value=NOT-FOUND"))
+        {
+            Assert.Equal(HttpStatusCode.OK, pos.StatusCode);
+        }
+
+        using (var financialAccounts = await cashier.GetAsync("/api/cash-financial/accounts?page=1&pageSize=10"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, financialAccounts.StatusCode);
+        }
+
+        using (var refund = await cashier.PostAsJsonAsync("/api/sales/returns", new { }))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, refund.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Session_activity_renews_only_user_activity_and_expires_after_idle_timeout()
     {
         var factory = new ControllablePharmaCoreWebApplicationFactory(DateTimeOffset.UtcNow);

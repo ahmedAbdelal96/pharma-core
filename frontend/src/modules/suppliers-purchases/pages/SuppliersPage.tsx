@@ -9,7 +9,7 @@ import type { ColumnDef } from '@/common/types/grid.types'
 import { useSuppliers } from '../hooks/usePurchases'
 import type { SupplierSummary, SupplierLifecycle } from '../types/purchases.types'
 import { SupplierDialog } from '../components/SupplierDialog'
-import { useCurrentUser } from '@/modules/identity/hooks/use-auth'
+import { useCurrentUser } from '@/modules/identity'
 import { cn } from '@/common/utils/cn'
 
 export function SuppliersPage() {

@@ -81,6 +81,7 @@ Each entry:
 | Code | Arabic Label | Description | Sensitivity |
 |------|-------------|-------------|-------------|
 | `platform.status.view` | عرض حالة النظام | View system health, version, and operational status dashboard | LOW |
+| `platform.database-identity.view` | عرض هوية قاعدة الاختبار المحلية | View the local development database identity for diagnostics; never exposes production credentials | CRITICAL |
 | `settings.profile.view` | عرض بيانات الصيدلية | View pharmacy registration name, license, and contact data | LOW |
 | `settings.profile.edit` | تعديل بيانات الصيدلية | Edit pharmacy name, license number, address, and contact info | MEDIUM |
 | `settings.printing.edit` | ضبط إعدادات الطباعة | Configure receipt and label printer settings | MEDIUM |
@@ -88,7 +89,7 @@ Each entry:
 | `settings.operational.edit` | ضبط الإعدادات التشغيلية | Edit operational rules: shift hours, discount ceiling, credit limits | MEDIUM |
 | `settings.admin.manage` | إدارة الإعداد والتهيئة | Full system configuration management, feature flags, and environment settings | CRITICAL |
 
-**Module total: 7**
+**Module total: 8**
 
 ---
 
@@ -154,6 +155,8 @@ Each entry:
 |------|-------------|-------------|-------------|
 | `inventory.stock.view` | عرض المخزون | View current stock levels, batch (رقم التشغيلة), and expiry (تاريخ الصلاحية) | LOW |
 | `inventory.stock.adjust` | تعديل الكميات | Manually adjust stock quantities with a reason note | HIGH |
+| `inventory.purchase.receive` | ترحيل استلام مشتريات معتمد | Post an approved purchase receipt into inventory through the purchases boundary | HIGH |
+| `inventory.purchase.return` | ترحيل مرتجع مشتريات معتمد | Post an approved purchase return into inventory through the purchases boundary | HIGH |
 | `inventory.count.view` | عرض جرد المخزون | View scheduled and completed stock counts | MEDIUM |
 | `inventory.count.perform` | تنفيذ جرد | Perform a physical stock count session | HIGH |
 | `inventory.transfer.create` | تحويل بين المخازن | Create inter-store stock transfer (Phase 2) | HIGH |
@@ -164,7 +167,7 @@ Each entry:
 | `inventory.opening.prepare` | تجهيز رصيد البداية | Prepare an opening-baseline draft without posting stock | HIGH |
 | `inventory.opening.approve` | اعتماد رصيد البداية | Request opening-baseline approval; unresolved policy gates still block activation | CRITICAL |
 
-**Module total: 11**
+**Module total: 13**
 
 ---
 
@@ -175,15 +178,35 @@ Each entry:
 | `purchases.view` | عرض المشتريات | View purchase invoices and order history | LOW |
 | `purchases.create` | إنشاء فاتورة شراء | Create a draft purchase invoice | MEDIUM |
 | `purchases.edit` | تعديل فاتورة شراء | Edit a draft purchase invoice before posting | MEDIUM |
+| `purchases.cancel` | إلغاء فاتورة شراء قبل الترحيل | Cancel a purchase invoice before it is posted | HIGH |
+| `purchases.review` | مراجعة فاتورة شراء | Submit or review a purchase invoice before approval | MEDIUM |
+| `purchases.approve` | اعتماد فاتورة شراء | Approve a purchase invoice for receiving | HIGH |
+| `purchases.receive` | استلام مشتريات وترحيلها للمخزون | Receive an approved purchase and post its inventory effect | HIGH |
 | `purchases.post` | ترحيل فاتورة شراء | Post (commit) a purchase invoice to inventory and financials | HIGH |
 | `purchases.return` | مرتجع مشتريات | Create a purchase return (مرتجع مشتريات) | HIGH |
+| `purchases.recovery` | إعادة محاولة ترحيل مشتريات متعثرة | Retry a failed purchase-receipt posting after the documented recovery gate | HIGH |
+| `purchases.audit.view` | عرض سجل المشتريات | View purchase audit and posting history | HIGH |
 | `purchases.financial.view` | عرض البيانات المالية للمورد | View supplier balances, credit terms, and payment history | HIGH |
 
-**Module total: 6**
+**Module total: 12**
 
 ---
 
-### 4.7 Sales / POS (`SALES`)
+### 4.7 Suppliers (`SUPPLIERS`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `suppliers.view` | عرض الموردين | View distribution companies and supplier records | LOW |
+| `suppliers.create` | إضافة مورد | Add a supplier or distribution company record | MEDIUM |
+| `suppliers.edit` | تعديل مورد | Edit supplier master data | MEDIUM |
+| `suppliers.associations.view` | عرض أصناف المورد | View supplier-product associations | LOW |
+| `suppliers.associations.edit` | إدارة أصناف المورد | Create or edit supplier-product associations | MEDIUM |
+
+**Module total: 5**
+
+---
+
+### 4.8 Sales / POS (`SALES`)
 
 | Code | Arabic Label | Description | Sensitivity |
 |------|-------------|-------------|-------------|
@@ -201,7 +224,7 @@ Each entry:
 
 ---
 
-### 4.8 Customers (`CUSTOMERS`)
+### 4.9 Customers (`CUSTOMERS`)
 
 | Code | Arabic Label | Description | Sensitivity |
 |------|-------------|-------------|-------------|
@@ -216,7 +239,7 @@ Each entry:
 
 ---
 
-### 4.9 Cash & Financial (`CASH`)
+### 4.10 Cash & Financial (`CASH`)
 
 | Code | Arabic Label | Description | Sensitivity |
 |------|-------------|-------------|-------------|
@@ -234,7 +257,7 @@ Each entry:
 
 ---
 
-### 4.10 Reports (`REPORTS`)
+### 4.11 Reports (`REPORTS`)
 
 | Code | Arabic Label | Description | Sensitivity |
 |------|-------------|-------------|-------------|
@@ -249,7 +272,7 @@ Each entry:
 
 ---
 
-### 4.11 Legacy Import (`LEGACY`)
+### 4.12 Legacy Import (`LEGACY`)
 
 | Code | Arabic Label | Description | Sensitivity |
 |------|-------------|-------------|-------------|
@@ -267,24 +290,25 @@ Each entry:
 
 | Module | Count |
 |--------|-------|
-| Platform & Settings | 7 |
+| Platform & Settings | 8 |
 | Identity & Access | 12 |
 | Employees | 6 |
 | Products Catalog | 11 |
-| Inventory | 7 |
-| Purchases | 6 |
+| Inventory | 13 |
+| Purchases | 12 |
+| Suppliers | 5 |
 | Sales / POS | 9 |
 | Customers | 6 |
 | Cash & Financial | 9 |
 | Reports | 6 |
 | Legacy Import | 5 |
-| **TOTAL** | **88** |
+| **TOTAL** | **102** |
 
 ### 5.1 Reconciliation result — 2026-11-18
 
-The canonical table contains **88 rows and 88 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted 22 legitimate reviewed compact module-level codes. Packaging history uses an explicit four-segment permission code. Inventory foundation adds separate store and opening-baseline permissions. There are no duplicate canonical rows.
+The canonical table contains **102 rows and 102 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted legitimate reviewed compact module-level codes. Packaging history uses an explicit four-segment permission code. Inventory foundation, purchase workflow, supplier management, and local database diagnostics are cataloged explicitly. There are no duplicate canonical rows.
 
-The derived module totals are: Platform 1, Settings 6, Identity 12, Employees 6, Products 11, Inventory 11, Purchases 6, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 7.
+The derived module totals are: Platform 2, Settings 6, Identity 12, Employees 6, Products 11, Inventory 13, Purchases 12, Suppliers 5, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 8.
 
 Catalog membership is not role approval. The role documents currently reference 54 unique catalog capabilities across 90 table assignment rows (43 unique three-segment capabilities across 74 three-segment rows, plus 11 compact capabilities across 16 compact rows). The remaining catalog capabilities remain proposed, deferred, direct-only, or owner-gated according to their descriptions and the role review. `legacy.cutover.authorize` is cataloged but never included in a built-in role. No permission is created for an alias merely because it appears in a historical document.
 

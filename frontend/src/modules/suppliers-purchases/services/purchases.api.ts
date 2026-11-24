@@ -1,5 +1,5 @@
 import { apiClient } from '@/common/api/api-client'
-import type { StockIdentity } from '@/modules/inventory/types/inventory.types'
+import type { StockIdentity } from '@/modules/inventory'
 import type {
   CancelPurchaseRequest,
   CreatePurchaseRequest,

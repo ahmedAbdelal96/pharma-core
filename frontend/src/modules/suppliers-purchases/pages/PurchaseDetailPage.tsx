@@ -26,8 +26,8 @@ import {
   useRecoverPurchaseReceipt,
   useSuppliers,
 } from '../hooks/usePurchases'
-import { useInventoryStores } from '@/modules/inventory/hooks/use-inventory'
-import { useCurrentUser } from '@/modules/identity/hooks/use-auth'
+import { useInventoryStores } from '@/modules/inventory'
+import { useCurrentUser } from '@/modules/identity'
 import { MoneyDisplay } from '@/common/components/pharmacy/money-display'
 import { GoodsReceiptDialog } from '../components/GoodsReceiptDialog'
 import { PurchaseReturnDialog } from '../components/PurchaseReturnDialog'
