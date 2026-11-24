@@ -84,6 +84,17 @@ frontend/src/modules/<module-name>/
    - Batch & Expiry: Always use `<ExpiryBadge expiryDate={...} />` and `<BatchDisplay batchNumber={...} expiryDate={...} />`.
 4. **Never fetch directly with `fetch()` or `axios` in pages/components:** All network operations must go through `api/` hooks using the shared `apiClient`.
 5. **Bidirectional text isolation:** Always wrap Latin drug names, batch codes, numbers, and barcodes in `<BidiText>` to prevent RTL punctuation/number inversion.
+6. **Top Navigation & AppHeader Law (الشريط العلوي الموحد ومنع الـ Sidebar الرأسي الطويل):**
+   - The platform strictly employs a **single-row top navigation bar (`TopBar` with `TopMegaNav`)** to eliminate long vertical sidebars and endless scrolling.
+   - Modules are organized horizontally with dual interaction: **Hover to preview + Click to pin open** (closing on second click or outside click).
+   - Under each module, actions and screens are grouped into distinct, well-labeled columns (e.g. Daily Operations, Audits/Reconciliations, Setup/Baselines) rather than an unorganized flat list.
+   - The user profile, branch status, server connectivity indicator, and logout are unified cleanly in a single top-left **`<UserProfileDropdown>`** containing an avatar with live status dot. Never scatter status badges or raw buttons in the top header.
+7. **Modal vs. Page Allocation Law (الاستخدام الذكي للمودال ومنع إهدار الشاشات المستقلة):**
+   - **Never create a dedicated full-page route for 2-3 fields or a simple quick mutation:**
+     - Quick edits, creating a stock position, adjusting a balance, opening baseline entry, adding a store, confirming an action, or simple password changes **MUST use a focused, centered modal (`<Dialog>`)** on top of the current screen to keep the operator's context.
+     - Navigating the user away to a whole new URL just to enter 2-3 fields is a severe UX anti-pattern.
+   - **Full-page routes (`/route/:id`) are strictly reserved for rich master records:**
+     - Use a dedicated page only when the entity has multi-tab workspaces, complex data tables, history timelines, or multi-section inspection (e.g. Medicine detail with packaging history and positions, Employee full dossier, Physical count session recording).
 
 ## Natural pharmacy language policy (منع التصنع والترجمة الحرفية نهائياً)
 
@@ -108,6 +119,7 @@ This is an essential, non-negotiable rule: **All user-facing copy, labels, place
   - Say **"الوردية"** or **"تقفيل الشيفت / تقفيل الدرج"**, never "إغلاق النوبة" or "تسوية الصندوق".
   - Say **"شركات التوزيع"** or **"الموردين"**, never "مزودي الخدمة" or "البائعين".
   - Say **"مرتجع مبيعات"** and **"مرتجع مشتريات"**, never "إرجاع السلع" or "رد المنتجات".
+  - Say **"مسودة"** or **"قيد المراجعة"**, never "مخزن غير مؤكد" or "مسودة معلقة حرفية".
 - **Keep actions direct, simple, and natural:**
   - Buttons must use everyday action verbs: **"حفظ"**, **"إضافة صنف"**, **"تعديل"**, **"حذف"**, **"إلغاء"**, **"طباعة الفاتورة"**, **"صرف الفاتورة [F9]"**, **"إغلاق"**, **"إعادة المحاولة"**.
   - Never use pretentious, bloated, or artificial terms like "ترحيل المعاملة المالية", "نشر القيد", "تقديم النموذج", "التماس شراء", "بوابات الجودة".

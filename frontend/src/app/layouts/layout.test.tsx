@@ -43,19 +43,15 @@ describe('Pharmacy Layout Components', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders TopBar with brand, branch, and collapse toggle', async () => {
+  it('renders TopBar with brand, branch, user, and top navigation modules', async () => {
     const host = document.createElement('div')
     document.body.append(host)
-    const handleToggle = vi.fn()
 
     await act(async () => {
       createRoot(host).render(
         renderWithProviders(
           <MemoryRouter>
             <TopBar
-              sidebarCollapsed={false}
-              onToggleCollapse={handleToggle}
-              onToggleMobileSidebar={() => {}}
               pharmacyName="صيدلية النور"
               branchName="فرع المعادي"
               userName="الصيدلي المناوب"
@@ -67,15 +63,19 @@ describe('Pharmacy Layout Components', () => {
     })
 
     expect(host.textContent).toContain('PharmaCore')
+    expect(host.textContent).toContain('الصيدلي المناوب')
+    expect(host.textContent).toContain('المخزون')
+    expect(host.textContent).toContain('الأصناف والكتالوج')
+
+    // Click on user dropdown trigger to open menu and assert branch / pharmacy name
+    const userDropdownBtn = host.querySelector('button[aria-label="قائمة المستخدم والنظام"]')
+    expect(userDropdownBtn).toBeTruthy()
+    await act(async () => {
+      userDropdownBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
     expect(host.textContent).toContain('صيدلية النور')
     expect(host.textContent).toContain('فرع المعادي')
-    expect(host.textContent).toContain('الصيدلي المناوب')
-
-    // Collapse button
-    const collapseBtn = host.querySelector('button[aria-label="طي القائمة الجانبية"]')
-    expect(collapseBtn).toBeTruthy()
-    collapseBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    expect(handleToggle).toHaveBeenCalled()
   })
 
   it('renders Sidebar with organized groups and items', async () => {
