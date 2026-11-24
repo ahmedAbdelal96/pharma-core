@@ -35,6 +35,7 @@ export default defineConfig({
         PHARMACORE_DISPOSABLE_DATABASE: 'true',
         ASPNETCORE_ENVIRONMENT: 'Testing',
         Frontend__Origin: `http://localhost:${frontendPort}`,
+        Security__Csrf__AllowedOrigins__0: `http://localhost:${frontendPort}`,
       },
     },
     {
