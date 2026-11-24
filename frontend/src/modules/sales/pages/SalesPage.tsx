@@ -3,10 +3,13 @@ import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   AlertTriangle,
+  CheckCircle2,
   ClipboardList,
   Contact,
+  Loader2,
   Minus,
   Plus,
+  Receipt,
   RefreshCw,
   Search,
   ShoppingCart,
@@ -22,6 +25,7 @@ import {
   CardHeader,
   CardTitle,
   Combobox,
+  type ComboboxOption,
   DataTable,
   EmptyState,
   ErrorState,
@@ -32,8 +36,13 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
-import { CustomerPickerDialog, CustomerReceivablesDialog } from '@/modules/customers'
-import type { Customer } from '@/modules/customers'
+import {
+  CustomerReceivablesDialog,
+  customersApi,
+  useCustomerReceivables,
+  useCustomers,
+  type Customer,
+} from '@/modules/customers'
 import { salesApi } from '../services/sales.api'
 import { useCheckout, usePosContext, useResolveIdentifier } from '../hooks/use-sales'
 import type {
@@ -63,8 +72,8 @@ type PosCheckoutStage =
   | { stage: 'CheckoutInProgress'; request: CheckoutRequest }
   | { stage: 'ConfirmedSuccess'; response: SaleCheckoutResponse }
   | { stage: 'KnownRejection'; error: string }
-  | { stage: 'UnknownNetworkResult'; recoveryKey: string; request: CheckoutRequest; message: string }
-  | { stage: 'RecoveryInProgress'; recoveryKey: string }
+  | { stage: 'UnknownNetworkResult'; recoveryKey: string; request?: CheckoutRequest; message: string }
+  | { stage: 'RecoveryInProgress'; recoveryKey: string; request?: CheckoutRequest }
 
 export function SalesPage() {
   const context = usePosContext()
@@ -74,32 +83,149 @@ export function SalesPage() {
 
   const [cart, setCart] = useState<CartLine[]>([])
   const [customer, setCustomer] = useState<Customer>()
-  const [customerOpen, setCustomerOpen] = useState(false)
   const [receivablesOpen, setReceivablesOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [scannerError, setScannerError] = useState<string>()
   const [allocations, setAllocations] = useState<SaleSettlementAllocation[]>([])
+  const [cashReceivedText, setCashReceivedText] = useState<string | null>(null)
   const [isAllocationsValid, setIsAllocationsValid] = useState(true)
   const [notes, setNotes] = useState('')
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [lastSale, setLastSale] = useState<SaleCheckoutResponse | null>(null)
 
+  // Customer search and receivables state
+  const [customerQueryText] = useState('')
+  const customersList = useCustomers({
+    page: 1,
+    pageSize: 50,
+    search: customerQueryText,
+  })
+
+  // Cache customer entities by ID so when an option is selected from Combobox we have full Customer object
+  const [customersMap, setCustomersMap] = useState<Map<string, Customer>>(new Map())
+
+  useEffect(() => {
+    if (customersList.data?.items) {
+      setCustomersMap((prev) => {
+        const next = new Map(prev)
+        for (const item of customersList.data!.items) {
+          next.set(item.id, item)
+        }
+        return next
+      })
+    }
+  }, [customersList.data?.items])
+
+  const handleCustomerAsyncSearch = useCallback(async (query: string): Promise<ComboboxOption[]> => {
+    try {
+      const res = await customersApi.list({ page: 1, pageSize: 50, search: query.trim() })
+      setCustomersMap((prev) => {
+        const next = new Map(prev)
+        for (const item of res.items ?? []) {
+          next.set(item.id, item)
+        }
+        return next
+      })
+      return (res.items ?? []).map((c) => ({
+        value: c.id,
+        label: `${c.nameAr} (${c.code})`,
+        description: `كود: ${c.code}${c.phone ? ` · هاتف: ${c.phone}` : ''}`,
+        badge: c.creditEligible ? 'مؤهل للآجل' : 'نقدي فقط',
+      }))
+    } catch {
+      return []
+    }
+  }, [])
+
+  const customerOptions = useMemo(() => {
+    const items = customersList.data?.items ?? []
+    const list: ComboboxOption[] = items.map((c) => ({
+      value: c.id,
+      label: `${c.nameAr} (${c.code})`,
+      description: `كود: ${c.code}${c.phone ? ` · هاتف: ${c.phone}` : ''}`,
+      badge: c.creditEligible ? 'مؤهل للآجل' : 'نقدي فقط',
+    }))
+    if (customer && !list.some((o) => o.value === customer.id)) {
+      list.unshift({
+        value: customer.id,
+        label: `${customer.nameAr} (${customer.code})`,
+        description: `كود: ${customer.code}${customer.phone ? ` · هاتف: ${customer.phone}` : ''}`,
+        badge: customer.creditEligible ? 'مؤهل للآجل' : 'نقدي فقط',
+      })
+    }
+    return list
+  }, [customersList.data?.items, customer])
+
+  const handleSelectCustomer = useCallback(
+    async (customerId: string | null) => {
+      if (!customerId) {
+        setCustomer(undefined)
+        resetIdempotencyKey()
+        setCheckoutState({ stage: 'EditableCart' })
+        return
+      }
+      let selected = customersMap.get(customerId)
+      if (!selected) {
+        try {
+          selected = await customersApi.get(customerId)
+          setCustomersMap((prev) => new Map(prev).set(selected!.id, selected!))
+        } catch {
+          return
+        }
+      }
+      if (selected) {
+        setCustomer(selected)
+        resetIdempotencyKey()
+        setCheckoutState({ stage: 'EditableCart' })
+      }
+    },
+    [customersMap]
+  )
+
+  // Query customer receivables to calculate and display the money owed ("سعر الفلوس الي عليه")
+  const customerReceivablesQuery = useCustomerReceivables(customer?.id)
+  const outstandingDebtText = useMemo(() => {
+    if (!customer || !customerReceivablesQuery.data?.items) return '0'
+    const validAmounts = customerReceivablesQuery.data.items.map((r) => r.outstandingAmountText)
+    return sumExact(validAmounts)
+  }, [customer, customerReceivablesQuery.data])
+
+  const unpaidInvoicesCount = useMemo(() => {
+    if (!customerReceivablesQuery.data?.items) return 0
+    return customerReceivablesQuery.data.items.filter(
+      (item) => compareExact(item.outstandingAmountText, '0') > 0
+    ).length
+  }, [customerReceivablesQuery.data])
+
   // State machine
   const [checkoutState, setCheckoutState] = useState<PosCheckoutStage>({ stage: 'EditableCart' })
   const idempotencyKey = useRef<string>(crypto.randomUUID())
+  const isCheckoutLocked = checkoutState.stage === 'CheckoutInProgress' || checkoutState.stage === 'RecoveryInProgress' || checkoutState.stage === 'UnknownNetworkResult'
 
   // Recover in-flight checkout from sessionStorage on mount
   useEffect(() => {
     try {
       const stored = sessionStorage.getItem(STORAGE_IN_FLIGHT_KEY)
       if (stored) {
-        const parsed = JSON.parse(stored) as { request: CheckoutRequest; idempotencyKey: string }
-        if (parsed?.request && parsed?.idempotencyKey) {
+        const parsed = JSON.parse(stored) as { storeLocationId: string; recoveryKey: string }
+        if (parsed?.storeLocationId && parsed?.recoveryKey) {
+          idempotencyKey.current = parsed.recoveryKey
           setCheckoutState({
             stage: 'UnknownNetworkResult',
-            recoveryKey: parsed.idempotencyKey,
-            request: parsed.request,
-            message: 'تم رصد عملية بيع غير مؤكدة قبل إعادة تحميل الصفحة. يمكنك استعادة النتيجة أو التحقق منها دون تكرار الخصم.',
+            recoveryKey: parsed.recoveryKey,
+            message: 'تم رصد عملية بيع غير مؤكدة بعد إعادة تحميل الصفحة. جاري التحقق من النتيجة الأصلية من الخادم.',
+          })
+          void salesApi.recoveryStatus(parsed.recoveryKey, parsed.storeLocationId).then((result) => {
+            if (result.status === 'POSTED' && result.sale) {
+              sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
+              setLastSale(result.sale)
+              setCheckoutState({ stage: 'ConfirmedSuccess', response: result.sale })
+              setReceiptOpen(true)
+            } else {
+              setCheckoutState({ stage: 'UnknownNetworkResult', recoveryKey: parsed.recoveryKey, message: result.message })
+            }
+          }).catch(() => {
+            setCheckoutState({ stage: 'UnknownNetworkResult', recoveryKey: parsed.recoveryKey, message: 'تعذر التحقق من النتيجة الآن. العملية ما زالت مقفولة حتى يتوفر اتصال بالخادم.' })
           })
         }
       }
@@ -124,7 +250,7 @@ export function SalesPage() {
   }
 
   const updateCart = (updater: (lines: CartLine[]) => CartLine[]) => {
-    if (checkoutState.stage === 'CheckoutInProgress' || checkoutState.stage === 'RecoveryInProgress') {
+    if (isCheckoutLocked) {
       return
     }
     setCart(updater)
@@ -211,12 +337,6 @@ export function SalesPage() {
     }
   }
 
-  const chooseCustomer = (selected: Customer) => {
-    setCustomer(selected)
-    resetIdempotencyKey()
-    setCheckoutState({ stage: 'EditableCart' })
-  }
-
   const handleNewSale = () => {
     setCart([])
     setCustomer(undefined)
@@ -232,7 +352,7 @@ export function SalesPage() {
     setCheckoutState({ stage: 'CheckoutInProgress', request: requestToSubmit })
     sessionStorage.setItem(
       STORAGE_IN_FLIGHT_KEY,
-      JSON.stringify({ request: requestToSubmit, idempotencyKey: requestToSubmit.idempotencyKey })
+      JSON.stringify({ storeLocationId: requestToSubmit.storeLocationId, recoveryKey: requestToSubmit.idempotencyKey })
     )
 
     try {
@@ -261,7 +381,7 @@ export function SalesPage() {
 
   const checkoutNow = async () => {
     if (!storeId || cart.length === 0) return
-    if (checkoutState.stage === 'CheckoutInProgress' || checkoutState.stage === 'RecoveryInProgress') {
+    if (isCheckoutLocked) {
       return
     }
 
@@ -291,6 +411,7 @@ export function SalesPage() {
       customerId: customer?.id ?? null,
       idempotencyKey: idempotencyKey.current,
       notes: notes.trim() || null,
+      cashReceivedText,
       lines: cart.map((line) => ({
         productId: line.item.product.id,
         unitDefinitionId: line.unitDefinitionId!,
@@ -313,10 +434,21 @@ export function SalesPage() {
   const handleRecover = async () => {
     if (checkoutState.stage !== 'UnknownNetworkResult') return
     const { request, recoveryKey } = checkoutState
-    setCheckoutState({ stage: 'RecoveryInProgress', recoveryKey })
+    setCheckoutState({ stage: 'RecoveryInProgress', recoveryKey, request })
 
     try {
-      // Re-submit identical request with same idempotency key
+      if (!request) {
+        const result = await salesApi.recoveryStatus(recoveryKey, storeId)
+        if (result.status === 'POSTED' && result.sale) {
+          sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
+          setLastSale(result.sale)
+          setCheckoutState({ stage: 'ConfirmedSuccess', response: result.sale })
+          setReceiptOpen(true)
+        } else {
+          setCheckoutState({ stage: 'UnknownNetworkResult', recoveryKey, message: result.message })
+        }
+        return
+      }
       const result = await checkout.mutateAsync(request)
       sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
       setLastSale(result)
@@ -345,9 +477,9 @@ export function SalesPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'F9' || (event.ctrlKey && event.key === 'Enter')) {
         event.preventDefault()
+        if (document.querySelector('[role="dialog"]')) return
         if (
-          checkoutState.stage !== 'CheckoutInProgress' &&
-          checkoutState.stage !== 'RecoveryInProgress' &&
+          !isCheckoutLocked &&
           cart.length > 0
         ) {
           void checkoutNow()
@@ -356,7 +488,7 @@ export function SalesPage() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cart, checkoutState, isAllocationsValid, notes, allocations, storeId])
+  }, [cart, checkoutState, isCheckoutLocked, isAllocationsValid, notes, allocations, storeId])
 
   const columns: ColumnDef<CartLine>[] = [
     {
@@ -399,7 +531,7 @@ export function SalesPage() {
             label: `${price.unitNameAr} — ${price.priceText} ج.م`,
           }))}
           placeholder="اختر الوحدة والسعر"
-          disabled={checkoutState.stage === 'CheckoutInProgress'}
+          disabled={isCheckoutLocked}
         />
       ),
     },
@@ -421,7 +553,7 @@ export function SalesPage() {
                 )
               )
             }}
-            disabled={compareExact(row.quantityText, '1') <= 0 || checkoutState.stage === 'CheckoutInProgress'}
+            disabled={compareExact(row.quantityText, '1') <= 0 || isCheckoutLocked}
             aria-label="تقليل الكمية"
           >
             <Minus className="size-3.5" />
@@ -437,7 +569,7 @@ export function SalesPage() {
               )
             }}
             inputMode="decimal"
-            disabled={checkoutState.stage === 'CheckoutInProgress'}
+            disabled={isCheckoutLocked}
           />
 
           <Button
@@ -452,7 +584,7 @@ export function SalesPage() {
                 )
               )
             }
-            disabled={checkoutState.stage === 'CheckoutInProgress'}
+            disabled={isCheckoutLocked}
             aria-label="زيادة الكمية"
           >
             <Plus className="size-3.5" />
@@ -482,7 +614,7 @@ export function SalesPage() {
                 description: stock.expiryDate ? `صلاحية: ${stock.expiryDate}` : undefined,
               }))}
               placeholder="اختر رصيد البيع"
-              disabled={checkoutState.stage === 'CheckoutInProgress'}
+              disabled={isCheckoutLocked}
             />
           )
         }
@@ -520,7 +652,7 @@ export function SalesPage() {
           size="sm"
           className="size-8 p-0 text-destructive hover:bg-destructive/10"
           onClick={() => updateCart((lines) => lines.filter((line) => line.key !== row.key))}
-          disabled={checkoutState.stage === 'CheckoutInProgress'}
+          disabled={isCheckoutLocked}
           aria-label="حذف الصنف"
         >
           <Trash2 className="size-4" />
@@ -601,18 +733,6 @@ export function SalesPage() {
               <RefreshCw className="size-3.5" />
               <span>استعادة النتيجة وتأكيد الاعتماد بأمان</span>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="text-xs"
-              onClick={() => {
-                sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
-                setCheckoutState({ stage: 'EditableCart' })
-              }}
-            >
-              تجاهل ومتابعة
-            </Button>
           </div>
         </div>
       )}
@@ -633,7 +753,7 @@ export function SalesPage() {
                   size="sm"
                   onClick={() => setSearchOpen(true)}
                   className="text-xs font-semibold gap-1.5"
-                  disabled={checkoutState.stage === 'CheckoutInProgress'}
+                  disabled={isCheckoutLocked}
                 >
                   <Search className="size-3.5" />
                   <span>بحث في الدليل</span>
@@ -646,6 +766,7 @@ export function SalesPage() {
                 busy={resolve.isPending}
                 error={scannerError}
                 autoFocus={checkoutState.stage === 'EditableCart'}
+                disabled={isCheckoutLocked}
               />
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <Badge variant="info">F9 تأكيد البيع الفوري</Badge>
@@ -674,7 +795,7 @@ export function SalesPage() {
                       size="sm"
                       className="text-xs text-destructive h-7 px-2"
                       onClick={() => updateCart(() => [])}
-                      disabled={checkoutState.stage === 'CheckoutInProgress'}
+                      disabled={isCheckoutLocked}
                     >
                       تفريغ السلة
                     </Button>
@@ -711,69 +832,134 @@ export function SalesPage() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="text-xs text-muted-foreground h-7 px-2"
-                    onClick={() => {
-                      setCustomer(undefined)
-                      resetIdempotencyKey()
-                    }}
-                    disabled={checkoutState.stage === 'CheckoutInProgress'}
+                    className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 h-7 px-2 font-bold gap-1 cursor-pointer"
+                    onClick={() => handleSelectCustomer(null)}
+                    disabled={isCheckoutLocked}
                   >
-                    مسح
+                    <Trash2 className="size-3" />
+                    <span>مسح</span>
                   </Button>
                 )}
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              {/* Inline Searchable Combobox */}
+              <div className="space-y-1.5">
+                <Combobox
+                  value={customer?.id ?? null}
+                  onChange={handleSelectCustomer}
+                  options={customerOptions}
+                  asyncSearch={handleCustomerAsyncSearch}
+                  isLoading={customersList.isLoading}
+                  placeholder="ابحث واختر العميل (كود أو اسم أو هاتف)..."
+                  searchPlaceholder="اكتب اسم العميل، الكود، أو رقم التليفون..."
+                  emptyMessage="لا يوجد عميل مطابق للبحث"
+                  startIcon={<Contact className="size-4 text-primary" />}
+                  clearable={true}
+                  disabled={isCheckoutLocked}
+                  className="w-full"
+                />
+              </div>
+
               {customer ? (
-                <div className="rounded-xl border border-primary/20 bg-primary-muted/20 p-3 space-y-2">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100">{customer.nameAr}</h4>
-                      <p className="text-xs text-muted-foreground font-mono">
-                        {customer.code} {customer.phone ? `· ${customer.phone}` : ''}
-                      </p>
+                <div className="rounded-xl border border-primary/20 bg-primary-muted/15 p-3.5 space-y-3 animate-in fade-in zoom-in-95">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <h4 className="font-extrabold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                        <span>{customer.nameAr}</span>
+                      </h4>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-mono font-bold bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
+                          كود: <BidiText>{customer.code}</BidiText>
+                        </span>
+                        {customer.phone && (
+                          <span className="font-mono text-muted-foreground" dir="ltr">
+                            <BidiText>{customer.phone}</BidiText>
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <Badge variant={customer.creditEligible ? 'info' : 'secondary'} className="text-[11px]">
-                      {customer.creditEligible ? 'مؤهل للآجل' : 'نقدي فقط'}
+                    <Badge
+                      variant={customer.creditEligible ? 'info' : 'secondary'}
+                      className="text-[11px] shrink-0 font-bold"
+                    >
+                      {customer.creditEligible ? 'مؤهل للبيع الآجل' : 'نقدي فقط'}
                     </Badge>
                   </div>
+
+                  {/* سعر الفلوس الي عليه (المديونية / الحساب الآجل) */}
+                  {customerReceivablesQuery.isLoading ? (
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 p-2.5 flex items-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                      <span>جاري فحص رصيد مديونية العميل...</span>
+                    </div>
+                  ) : compareExact(outstandingDebtText, '0') > 0 ? (
+                    <div className="rounded-xl border border-rose-200/90 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/40 p-3 space-y-1.5 shadow-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                          <AlertCircle className="size-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                          <span>الفلوس المستحقة عليه (المديونية):</span>
+                        </span>
+                        <MoneyDisplay
+                          value={outstandingDebtText}
+                          currency="EGP"
+                          size="md"
+                          className="font-black text-rose-700 dark:text-rose-300"
+                        />
+                      </div>
+                      {unpaidInvoicesCount > 0 && (
+                        <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium pe-5">
+                          يوجد {unpaidInvoicesCount} {unpaidInvoicesCount === 1 ? 'فاتورة آجلة مستحقة' : 'فواتير آجلة مستحقة'} مسجلة على حساب العميل.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/80 dark:bg-emerald-950/40 p-2.5 flex items-center justify-between text-xs">
+                      <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>رصيد المديونية المستحقة:</span>
+                      </span>
+                      <span className="font-extrabold text-emerald-700 dark:text-emerald-300 font-mono">
+                        0.00 ج.م (الحساب خالص)
+                      </span>
+                    </div>
+                  )}
+
+                  {customer.creditEligible && customer.creditLimitText && (
+                    <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+                      <span>الحد الائتماني المسموح:</span>
+                      <MoneyDisplay value={customer.creditLimitText} currency="EGP" size="sm" />
+                    </div>
+                  )}
+
                   <div className="flex gap-2 pt-1">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="text-xs h-8 flex-1"
+                      className="text-xs h-8 flex-1 font-bold gap-1.5"
                       onClick={() => setReceivablesOpen(true)}
                       disabled={!permissionSet.has('customers.financial.view')}
                     >
-                      كشف حساب وتحصيل
+                      <Receipt className="size-3.5" />
+                      <span>كشف حساب وتحصيل</span>
                     </Button>
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="text-xs h-8 text-destructive"
-                      onClick={() => {
-                        setCustomer(undefined)
-                        resetIdempotencyKey()
-                      }}
-                      disabled={checkoutState.stage === 'CheckoutInProgress'}
+                      className="text-xs h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold"
+                      onClick={() => handleSelectCustomer(null)}
+                      disabled={isCheckoutLocked}
                     >
-                      تغيير
+                      تغيير العميل
                     </Button>
                   </div>
                 </div>
               ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full text-xs font-semibold gap-2 h-10 border-dashed"
-                  onClick={() => setCustomerOpen(true)}
-                  disabled={checkoutState.stage === 'CheckoutInProgress'}
-                >
-                  <Contact className="size-4 text-primary" />
-                  <span>اختيار عميل (نقدي اختياري / آجل إجباري)</span>
-                </Button>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  البيع الافتراضي نقدي مباشر. لاختيار عميل مسجل أو البيع بالآجل، اختر العميل أعلاه بالكود أو الاسم.
+                </p>
               )}
             </CardContent>
           </Card>
@@ -785,11 +971,12 @@ export function SalesPage() {
             customerName={customer?.nameAr}
             customerCreditEligible={customer?.creditEligible}
             totalText={totalText}
-            onChange={(newAllocations, isValid) => {
+            onChange={(newAllocations, isValid, receivedText) => {
               setAllocations(newAllocations)
               setIsAllocationsValid(isValid)
+              setCashReceivedText(receivedText ?? null)
             }}
-            disabled={cart.length === 0 || checkoutState.stage === 'CheckoutInProgress'}
+            disabled={cart.length === 0 || isCheckoutLocked}
           />
 
           {/* Summary & Final Confirm Card */}
@@ -809,7 +996,7 @@ export function SalesPage() {
                     resetIdempotencyKey()
                   }}
                   placeholder="ملاحظة داخلية للكاشير"
-                  disabled={checkoutState.stage === 'CheckoutInProgress'}
+                  disabled={isCheckoutLocked}
                 />
               </label>
 
@@ -818,8 +1005,7 @@ export function SalesPage() {
                 className="h-12 w-full text-base font-extrabold bg-primary hover:bg-primary-hover text-white shadow-md cursor-pointer"
                 onClick={() => void checkoutNow()}
                 disabled={
-                  checkoutState.stage === 'CheckoutInProgress' ||
-                  checkoutState.stage === 'RecoveryInProgress' ||
+                  isCheckoutLocked ||
                   cart.length === 0 ||
                   !isAllocationsValid
                 }
@@ -844,13 +1030,6 @@ export function SalesPage() {
         storeId={storeId}
         onOpenChange={setSearchOpen}
         onSelect={addProduct}
-      />
-
-      <CustomerPickerDialog
-        open={customerOpen}
-        onOpenChange={setCustomerOpen}
-        onSelect={chooseCustomer}
-        canCreate={permissionSet.has('customers.create')}
       />
 
       <CustomerReceivablesDialog

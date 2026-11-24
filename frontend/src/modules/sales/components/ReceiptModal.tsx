@@ -16,6 +16,20 @@ import { escapeHtml, escapeHtmlWithBreaks, openPrintDocument } from '@/common/pr
 import { salesApi } from '../services/sales.api'
 import type { SaleCheckoutResponse } from '../types/sales.types'
 
+function readReceiptSnapshot(value: string): { receiptPharmacyName?: string; receiptPharmacyPhone?: string; headerText?: string; footerText?: string } {
+  try {
+    const parsed = JSON.parse(value) as Record<string, unknown>
+    return {
+      receiptPharmacyName: typeof parsed.receiptPharmacyName === 'string' ? parsed.receiptPharmacyName : undefined,
+      receiptPharmacyPhone: typeof parsed.receiptPharmacyPhone === 'string' ? parsed.receiptPharmacyPhone : undefined,
+      headerText: typeof parsed.headerText === 'string' ? parsed.headerText : undefined,
+      footerText: typeof parsed.footerText === 'string' ? parsed.footerText : undefined,
+    }
+  } catch {
+    return {}
+  }
+}
+
 interface ReceiptModalProps {
   readonly open: boolean
   readonly sale: SaleCheckoutResponse | null
@@ -32,9 +46,13 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
   const handlePrint = async () => {
     setIsPrinting(true)
     try {
+      const snapshot = readReceiptSnapshot(sale.receiptSnapshotJson)
+      const pharmacyName = snapshot.receiptPharmacyName?.trim() || 'اسم الصيدلية غير مضبوط'
       const content = `
         <section class="print-receipt" dir="rtl" style="font-family: sans-serif; padding: 12px; max-width: 300px; margin: 0 auto; text-align: center;">
-          <h2 style="font-size: 16px; margin: 0 0 4px 0;">PharmaCore</h2>
+          <h2 style="font-size: 16px; margin: 0 0 4px 0;">${escapeHtml(pharmacyName)}</h2>
+          ${snapshot.receiptPharmacyPhone ? `<p style="font-size: 11px; margin: 0 0 4px 0;">${escapeHtml(snapshot.receiptPharmacyPhone)}</p>` : ''}
+          ${snapshot.headerText ? `<p style="font-size: 11px; margin: 0 0 8px 0; white-space: pre-line;">${escapeHtmlWithBreaks(snapshot.headerText)}</p>` : ''}
           <p style="font-size: 12px; margin: 0 0 8px 0; color: #555;">فاتورة بيع رقم: <strong>#${escapeHtml(String(sale.documentNumber))}</strong></p>
           <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;" />
           <div style="font-size: 11px; text-align: right; line-height: 1.6;">
@@ -49,7 +67,7 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
           </div>
           <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;" />
           <p style="font-size: 14px; font-weight: bold; margin: 8px 0;">الإجمالي: ${escapeHtml(sale.totalText)} ${escapeHtml(sale.currency)}</p>
-          <p style="font-size: 10px; color: #777; margin: 4px 0 0 0;">شكراً لتعاملكم معنا</p>
+          <p style="font-size: 10px; color: #777; margin: 4px 0 0 0;">${escapeHtml(snapshot.footerText?.trim() || 'شكراً لتعاملكم معنا')}</p>
         </section>
       `
       const printed = openPrintDocument({
@@ -155,6 +173,10 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
           </div>
           <MoneyDisplay value={sale.totalText} currency={sale.currency} size="xl" />
         </div>
+
+        {sale.changeText !== '0' && (
+          <p className="text-center text-sm font-bold text-emerald-700">الباقي للعميل: {sale.changeText} {sale.currency}</p>
+        )}
 
         {printStatus && (
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 text-center">

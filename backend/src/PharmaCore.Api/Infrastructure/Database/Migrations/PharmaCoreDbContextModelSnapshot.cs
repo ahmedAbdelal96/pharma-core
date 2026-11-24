@@ -2818,6 +2818,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_user_id");
 
+                    b.Property<string>("CashChangeText")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("cash_change_text");
+
+                    b.Property<string>("CashReceivedText")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("cash_received_text");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -3197,6 +3208,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Property<Guid?>("InventoryMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("inventory_movement_id");
+
+                    b.Property<bool>("NoRefund")
+                        .HasColumnType("boolean")
+                        .HasColumnName("no_refund");
 
                     b.Property<Guid>("OriginalSaleLineId")
                         .HasColumnType("uuid")

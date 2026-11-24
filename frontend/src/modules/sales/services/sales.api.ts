@@ -9,6 +9,7 @@ import type {
   SaleDetailResponse,
   SalesPage,
   CreateSalesReturnRequest,
+  PosRecoveryStatusResponse,
 } from '../types/sales.types'
 
 const queryString = (params: Record<string, string | number | undefined | null>) =>
@@ -17,6 +18,8 @@ const queryString = (params: Record<string, string | number | undefined | null>)
 export const salesApi = {
   context: () =>
     apiClient.get<PosContextResponse>('/sales/pos/context', { activity: 'background' }),
+  recoveryStatus: (idempotencyKey: string, storeLocationId: string) =>
+    apiClient.get<PosRecoveryStatusResponse>(`/sales/pos/recovery?${queryString({ idempotencyKey, storeLocationId })}`, { activity: 'user' }),
   checkoutContext: (storeLocationId: string) =>
     apiClient.get<CheckoutFinancialContext>(`/cash-financial/checkout-context/${storeLocationId}`, { activity: 'user' }),
   resolveIdentifier: (value: string, kind?: string) =>

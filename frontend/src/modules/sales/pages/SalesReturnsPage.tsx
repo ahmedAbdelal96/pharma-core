@@ -34,7 +34,7 @@ import type {
   SaleSummaryResponse,
   SaleTenderMethod,
 } from '../types/sales.types'
-import { compareExact, multiplyExact, sumExact } from '../utils/exact-money'
+import { compareExact, sumExact } from '../utils/exact-money'
 
 const dispositionOptions: { value: ReturnDisposition; label: string }[] = [
   { value: 'Available', label: 'صالح للبيع (يعود للمخزون)' },
@@ -55,6 +55,7 @@ export function SalesReturnsPage() {
   const [reason, setReason] = useState('')
   const [quantities, setQuantities] = useState<Record<string, string>>({})
   const [refundAmounts, setRefundAmounts] = useState<Record<string, string>>({})
+  const [noRefund, setNoRefund] = useState<Record<string, boolean>>({})
   const [dispositions, setDispositions] = useState<Record<string, ReturnDisposition>>({})
   const [refundMethod, setRefundMethod] = useState<SaleTenderMethod>('CashDrawer')
   const [refundAccountId, setRefundAccountId] = useState<string | null>(null)
@@ -85,20 +86,16 @@ export function SalesReturnsPage() {
 
   const lines = eligibility.data?.lines ?? []
 
-  // Calculate estimated total refund
+  // Only explicit amounts count as a financial refund. The server remains authoritative.
   const totalEstimatedRefund = useMemo(() => {
     return sumExact(
       lines.map((line) => {
+        if (noRefund[line.saleLineId]) return '0'
         const explicit = refundAmounts[line.saleLineId]
-        if (explicit && explicit.trim()) return explicit.trim()
-        const qty = quantities[line.saleLineId]
-        if (qty && qty.trim() && compareExact(qty, '0') > 0) {
-          return multiplyExact(qty.trim(), line.unitPriceText)
-        }
-        return '0'
+        return explicit?.trim() || '0'
       })
     )
-  }, [lines, refundAmounts, quantities])
+  }, [lines, refundAmounts, noRefund])
 
   const columns: ColumnDef<ReturnEligibilityLineResponse>[] = useMemo(
     () => [
@@ -159,11 +156,24 @@ export function SalesReturnsPage() {
                 const val = e.target.value
                 setRefundAmounts((current) => ({ ...current, [row.saleLineId]: val }))
               }}
-              placeholder="تلقائي حسب السعر"
+               placeholder="اكتب قيمة الرد صراحة"
               inputMode="decimal"
               className="text-xs h-7"
-              disabled={createReturn.isPending}
+               disabled={createReturn.isPending || noRefund[row.saleLineId]}
             />
+            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={noRefund[row.saleLineId] ?? false}
+                onChange={(event) => {
+                  const checked = event.target.checked
+                  setNoRefund((current) => ({ ...current, [row.saleLineId]: checked }))
+                  if (checked) setRefundAmounts((current) => ({ ...current, [row.saleLineId]: '' }))
+                }}
+                disabled={createReturn.isPending}
+              />
+              بدون رد مالي لهذا السطر
+            </label>
           </div>
         ),
       },
@@ -173,11 +183,11 @@ export function SalesReturnsPage() {
         cell: ({ row }) => (
           <div className="w-44">
             <Combobox
-              value={dispositions[row.saleLineId] ?? 'Available'}
+              value={dispositions[row.saleLineId] ?? 'Quarantine'}
               onChange={(value) =>
                 setDispositions((current) => ({
                   ...current,
-                  [row.saleLineId]: (value as ReturnDisposition) ?? 'Available',
+                  [row.saleLineId]: (value as ReturnDisposition) ?? 'Quarantine',
                 }))
               }
               options={dispositionOptions}
@@ -188,7 +198,7 @@ export function SalesReturnsPage() {
         ),
       },
     ],
-    [quantities, refundAmounts, dispositions, createReturn.isPending]
+    [quantities, refundAmounts, noRefund, dispositions, createReturn.isPending]
   )
 
   const handleSubmitReturn = () => {
@@ -205,12 +215,19 @@ export function SalesReturnsPage() {
       .map((line) => ({
         originalSaleLineId: line.saleLineId,
         quantityText: quantities[line.saleLineId].trim(),
-        disposition: dispositions[line.saleLineId] ?? 'Available',
-        refundAmountText: refundAmounts[line.saleLineId]?.trim() || null,
+        disposition: dispositions[line.saleLineId] ?? 'Quarantine',
+        refundAmountText: noRefund[line.saleLineId] ? null : refundAmounts[line.saleLineId]?.trim() || null,
+        noRefund: noRefund[line.saleLineId] ?? false,
       }))
 
     if (returnLines.length === 0) {
       setErrorMessage('حدد كمية مرتجعة أكبر من صفر لصنف واحد على الأقل.')
+      return
+    }
+
+    const missingRefund = returnLines.find((line) => !line.noRefund && !line.refundAmountText)
+    if (missingRefund) {
+      setErrorMessage('حدد قيمة الرد المالي صراحة لكل سطر، أو فعّل «بدون رد مالي» لهذا السطر.')
       return
     }
 
@@ -223,12 +240,13 @@ export function SalesReturnsPage() {
       }
     }
 
-    if ((refundMethod === 'InstaPay' || refundMethod === 'Wallet') && !refundAccountId) {
+    const hasFinancialRefund = returnLines.some((line) => !line.noRefund)
+    if (hasFinancialRefund && (refundMethod === 'InstaPay' || refundMethod === 'Wallet') && !refundAccountId) {
       setErrorMessage(`اختر حساب ${refundMethod === 'InstaPay' ? 'إنستا باي' : 'المحفظة'} لرد المبلغ.`)
       return
     }
 
-    if (refundMethod === 'Credit' && !selectedSale.customerId) {
+    if (hasFinancialRefund && refundMethod === 'Credit' && !selectedSale.customerId) {
       setErrorMessage('لا يمكن الرد كحساب آجل لأن الفاتورة الأصلية مسجلة كعميل نقدي عام.')
       return
     }
@@ -241,8 +259,8 @@ export function SalesReturnsPage() {
       idempotencyKey: crypto.randomUUID(),
       reason: reason.trim(),
       lines: returnLines,
-      refundMethod,
-      refundAccountId: refundAccountId ?? null,
+      refundMethod: hasFinancialRefund ? refundMethod : null,
+      refundAccountId: hasFinancialRefund ? refundAccountId ?? null : null,
     }
 
     createReturn.mutate(request, {
@@ -250,6 +268,7 @@ export function SalesReturnsPage() {
         setSuccessMessage(`تم تسجيل وإصدار إشعار مرتجع البيع بنجاح — رقم المستند #${result.documentNumber}.`)
         setQuantities({})
         setRefundAmounts({})
+        setNoRefund({})
         setReason('')
         void eligibility.refetch()
       },
@@ -295,6 +314,7 @@ export function SalesReturnsPage() {
                       setErrorMessage(undefined)
                       setQuantities({})
                       setRefundAmounts({})
+                      setNoRefund({})
                     }}
                     className={`flex w-full items-center justify-between p-3 rounded-xl border text-start transition-all cursor-pointer ${
                       selectedSale?.id === sale.id

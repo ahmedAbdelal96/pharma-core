@@ -69,6 +69,15 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         if (!TryMoney(request.TotalText, out var total) || total <= 0m) throw Validation("totalText", "إجمالي الفاتورة غير صالح."); if (string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("idempotencyKey", "مفتاح إعادة المحاولة مطلوب.");
         var allocations = request.Allocations?.ToList() ?? []; if (allocations.Count == 0) allocations.Add(new SaleSettlementAllocation(SaleTenderMethod.CashDrawer, request.TotalText));
         var parsed = allocations.Select((x, i) => (Allocation: x, Index: i, Amount: ParsePositiveMoney(x.AmountText, $"allocations[{i}].amountText"))).ToList(); if (parsed.Sum(x => x.Amount) != total) throw new ApplicationConflictException("مجموع طرق الدفع يجب أن يساوي إجمالي الفاتورة بدقة.");
+        var cashRows = parsed.Where(x => x.Allocation.Method == SaleTenderMethod.CashDrawer).ToList();
+        decimal change = 0m;
+        if (request.CashReceivedText is not null)
+        {
+            if (cashRows.Count != 1) throw new ApplicationConflictException("المبلغ المستلم يُستخدم فقط مع تحصيل نقدي واحد.");
+            var received = ParseNonNegativeMoney(request.CashReceivedText, "cashReceivedText");
+            if (received < cashRows[0].Amount) throw new ApplicationConflictException("المبلغ المستلم أقل من قيمة التحصيل النقدي؛ لم تتحول العملية إلى آجل.");
+            change = received - cashRows[0].Amount;
+        }
         IDbContextTransaction? owned = null; if (db.Database.CurrentTransaction is null) owned = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
         try
         {
@@ -97,7 +106,7 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
             var now = clock.UtcNow; foreach (var row in accountRows) { var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = row.Account.Id, MovementType = FinancialMovementType.SaleTender, Amount = row.Amount, AmountText = row.Amount.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "Sales", SourceDocumentId = request.SaleId.ToString(), SourceLineId = row.Index.ToString(CultureInfo.InvariantCulture), IdempotencyKey = $"{request.IdempotencyKey.Trim()}:{row.Index}", OperatorReference = Clean(row.Allocation.OperatorReference), ExternalReconciliationStatus = row.Allocation.Method == SaleTenderMethod.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = now, Account = row.Account }; db.AccountMovements.Add(movement); movementIds.Add(movement.Id); }
             Guid? receivableId = null; if (credit > 0m) { var receivable = new CustomerReceivable { Id = Guid.NewGuid(), CustomerId = request.CustomerId!.Value, SourceDocumentId = request.SaleId.ToString(), OriginalAmount = credit, OutstandingAmount = credit, OriginalAmountText = credit.ToString("0.####", CultureInfo.InvariantCulture), OutstandingAmountText = credit.ToString("0.####", CultureInfo.InvariantCulture), IdempotencyKey = $"{request.IdempotencyKey.Trim()}:credit", CreatedAtUtc = now, UpdatedAtUtc = now }; db.CustomerReceivables.Add(receivable); receivableId = receivable.Id; }
             audit.Record(new AuditEventData("CASH_SALE_SETTLEMENT_POSTED", "cash-financial", "sale_settlement_post", "SUCCESS", ResourceType: "sale", ResourceId: request.SaleId.ToString(), SourceReference: $"Sales:{request.SaleId}", After: AuditEvidence.Fields(("movementCount", movementIds.Count), ("collectedText", collected.ToString("0.####", CultureInfo.InvariantCulture)), ("creditText", credit.ToString("0.####", CultureInfo.InvariantCulture)), ("manualDigitalTransfer", parsed.Any(x => x.Allocation.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet)))));
-            await db.SaveChangesAsync(cancellationToken); if (owned is not null) await owned.CommitAsync(cancellationToken); return new SaleSettlementResult(movementIds, receivableId, collected.ToString("0.####", CultureInfo.InvariantCulture), credit.ToString("0.####", CultureInfo.InvariantCulture), "0", parsed.Any(x => x.Allocation.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet) ? "OPERATOR_ATTESTED" : "NOT_APPLICABLE");
+            await db.SaveChangesAsync(cancellationToken); if (owned is not null) await owned.CommitAsync(cancellationToken); return new SaleSettlementResult(movementIds, receivableId, collected.ToString("0.####", CultureInfo.InvariantCulture), credit.ToString("0.####", CultureInfo.InvariantCulture), change.ToString("0.####", CultureInfo.InvariantCulture), parsed.Any(x => x.Allocation.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet) ? "OPERATOR_ATTESTED" : "NOT_APPLICABLE");
         }
         catch { if (owned is not null) await owned.RollbackAsync(cancellationToken); throw; }
         finally { if (owned is not null) await owned.DisposeAsync(); }
@@ -226,5 +235,6 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
     private static string? Clean(string? x) => string.IsNullOrWhiteSpace(x) ? null : x.Trim();
     private static bool TryMoney(string? value, out decimal result) { result = 0m; return decimal.TryParse(value?.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result) && result >= 0m && decimal.GetBits(result)[3] >> 16 <= 4; }
     private static decimal ParsePositiveMoney(string? text, string field) { if (!TryMoney(text, out var result) || result <= 0m) throw Validation(field, "المبلغ يجب أن يكون موجبًا وبدقة لا تتجاوز 4 منازل، من غير تقريب."); return result; }
+    private static decimal ParseNonNegativeMoney(string? text, string field) { if (!TryMoney(text, out var result)) throw Validation(field, "المبلغ غير صالح أو يحتوي دقة غير مدعومة."); return result; }
     private static ApplicationValidationException Validation(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
 }

@@ -7,6 +7,7 @@ interface SalesScannerInputProps {
   readonly busy?: boolean
   readonly error?: string | null
   readonly autoFocus?: boolean
+  readonly disabled?: boolean
 }
 
 export function SalesScannerInput({
@@ -14,6 +15,7 @@ export function SalesScannerInput({
   busy = false,
   error,
   autoFocus = true,
+  disabled = false,
 }: SalesScannerInputProps) {
   const [value, setValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -28,6 +30,7 @@ export function SalesScannerInput({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F2') {
+        if (disabled || document.querySelector('[role="dialog"]')) return
         e.preventDefault()
         inputRef.current?.focus()
         inputRef.current?.select()
@@ -35,7 +38,7 @@ export function SalesScannerInput({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [disabled])
 
   const submit = async () => {
     const normalized = value.trim()
@@ -63,7 +66,7 @@ export function SalesScannerInput({
           }}
           placeholder="امسح الباركود أو اكتب كود الصنف ثم اضغط Enter (أو F2 للتركيز)"
           aria-label="بحث سريع بالباركود"
-          disabled={busy}
+          disabled={busy || disabled}
           startIcon={<ScanBarcode className="size-4 text-primary" />}
         />
         {value && (

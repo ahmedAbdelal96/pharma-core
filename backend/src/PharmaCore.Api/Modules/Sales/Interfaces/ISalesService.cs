@@ -7,6 +7,7 @@ public interface ISalesService
 {
     Task<ProductSaleResolutionResponse> ResolveIdentifierAsync(string value, string? kind, CancellationToken cancellationToken = default);
     Task<PosContextResponse> GetPosContextAsync(CancellationToken cancellationToken = default);
+    Task<PosRecoveryStatusResponse> GetRecoveryStatusAsync(string idempotencyKey, Guid storeLocationId, CancellationToken cancellationToken = default);
     Task<PagedResult<PosProductSearchResponse>> SearchPosProductsAsync(QueryPosProductsRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<SaleSummaryResponse>> QueryAsync(QuerySalesRequest request, CancellationToken cancellationToken = default);
     Task<SaleDetailResponse> GetAsync(Guid saleId, CancellationToken cancellationToken = default);

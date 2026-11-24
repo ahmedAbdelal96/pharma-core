@@ -95,6 +95,7 @@ export interface CheckoutRequest {
   customerId?: string | null
   idempotencyKey: string
   notes?: string | null
+  cashReceivedText?: string | null
   lines: CheckoutLineRequest[]
   allocations?: SaleSettlementAllocation[]
 }
@@ -131,6 +132,8 @@ export interface SaleCheckoutResponse {
   receivableId?: string | null
   inventoryStatus: string
   financialStatus: string
+  changeText: string
+  receiptSnapshotJson: string
   receiptAvailable: boolean
   recoveryKey: string
   postedAtUtc: string
@@ -173,9 +176,16 @@ export interface CreateSalesReturnRequest {
   originalSaleId: string
   idempotencyKey: string
   reason: string
-  lines: { originalSaleLineId: string; quantityText: string; disposition: ReturnDisposition; refundAmountText?: string | null }[]
+  lines: { originalSaleLineId: string; quantityText: string; disposition: ReturnDisposition; refundAmountText?: string | null; noRefund: boolean }[]
   refundMethod?: SaleTenderMethod | null
   refundAccountId?: string | null
+}
+
+export interface PosRecoveryStatusResponse {
+  status: 'POSTED' | 'PENDING' | 'NOT_FOUND' | string
+  recoveryKey: string
+  message: string
+  sale?: SaleCheckoutResponse | null
 }
 
 export type SalesPage = BackendPagedResult<SaleSummaryResponse>

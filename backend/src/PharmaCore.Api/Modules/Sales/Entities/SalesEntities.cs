@@ -16,6 +16,8 @@ public sealed class SaleDocument
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset? PostedAtUtc { get; set; }
     public string? Notes { get; set; }
+    public string? CashReceivedText { get; set; }
+    public string CashChangeText { get; set; } = "0";
     public string ReceiptSnapshotJson { get; set; } = "{}";
     public ICollection<SaleLine> Lines { get; set; } = [];
     public ICollection<SalePaymentAllocation> Payments { get; set; } = [];
@@ -82,6 +84,7 @@ public sealed class SaleReturnLine
     public ReturnDisposition Disposition { get; set; }
     public Guid? InventoryMovementId { get; set; }
     public string? RefundAmountText { get; set; }
+    public bool NoRefund { get; set; }
     public Guid? FinancialMovementId { get; set; }
     public SaleReturn SaleReturn { get; set; } = null!;
 }

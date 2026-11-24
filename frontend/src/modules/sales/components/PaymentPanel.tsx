@@ -12,7 +12,7 @@ interface PaymentPanelProps {
   readonly customerName?: string
   readonly customerCreditEligible?: boolean
   readonly totalText: string
-  readonly onChange: (allocations: SaleSettlementAllocation[], isValid: boolean) => void
+  readonly onChange: (allocations: SaleSettlementAllocation[], isValid: boolean, cashReceivedText?: string | null) => void
   readonly disabled?: boolean
 }
 
@@ -68,18 +68,25 @@ export function PaymentPanel({
   useEffect(() => {
     if (!context.data?.accounts) return
     const matching = context.data.accounts.filter((acc) => acc.type === singleMethod)
-    const defaultAcc = matching.find((acc) => acc.isDefault) ?? matching[0]
+    const defaults = matching.filter((acc) => acc.isDefault)
+    const defaultAcc = defaults.length === 1 ? defaults[0] : matching.length === 1 ? matching[0] : undefined
     setSingleAccountId(defaultAcc?.id ?? null)
   }, [singleMethod, context.data?.accounts])
 
   // Calculate change for cash
-  const changeDue = useMemo(() => {
-    if (singleMethod !== 'CashDrawer' || !tenderedCash.trim()) return null
-    if (compareExact(tenderedCash, totalText) >= 0) {
-      return subtractExact(tenderedCash, totalText)
+  const cashValidation = useMemo(() => {
+    if (singleMethod !== 'CashDrawer' || !tenderedCash.trim()) return { valid: true, insufficient: false }
+    try {
+      return { valid: true, insufficient: compareExact(tenderedCash, totalText) < 0 }
+    } catch {
+      return { valid: false, insufficient: false }
     }
-    return null
   }, [singleMethod, tenderedCash, totalText])
+
+  const changeDue = useMemo(() => {
+    if (singleMethod !== 'CashDrawer' || !tenderedCash.trim() || !cashValidation.valid || cashValidation.insufficient) return null
+    return subtractExact(tenderedCash, totalText)
+  }, [singleMethod, tenderedCash, totalText, cashValidation])
 
   // Mixed mode calculations
   const mixedSum = useMemo(() => {
@@ -97,17 +104,17 @@ export function PaymentPanel({
   // Propagate allocations to parent
   useEffect(() => {
     if (disabled || !totalText || totalText === '0') {
-      onChange([], true)
+      onChange([], true, null)
       return
     }
 
     if (!isMixed) {
       if (singleMethod === 'CashDrawer') {
         // Empty allocations array in backend signals full cash to default drawer
-        onChange([], true)
+        onChange([], cashValidation.valid && !cashValidation.insufficient, tenderedCash.trim() || null)
       } else if (singleMethod === 'Credit') {
         const isValid = Boolean(customerId && customerCreditEligible)
-        onChange([{ method: 'Credit', amountText: totalText }], isValid)
+        onChange([{ method: 'Credit', amountText: totalText }], isValid, null)
       } else {
         // Digital method: requires accountId
         const isValid = Boolean(singleAccountId)
@@ -120,7 +127,8 @@ export function PaymentPanel({
               operatorReference: singleReference.trim() || null,
             },
           ],
-          isValid
+          isValid,
+          null
         )
       }
     } else {
@@ -136,7 +144,7 @@ export function PaymentPanel({
         ...row,
         accountId: row.method === 'CashDrawer' || row.method === 'Credit' ? null : row.accountId,
       }))
-      onChange(sanitized, isValid)
+      onChange(sanitized, isValid, null)
     }
   }, [
     isMixed,
@@ -148,13 +156,16 @@ export function PaymentPanel({
     customerCreditEligible,
     mixedAllocations,
     isMixedBalanced,
+    cashValidation,
+    tenderedCash,
     disabled,
     onChange,
   ])
 
   const handleAddMixedRow = (targetMethod: SaleTenderMethod) => {
-    const defaultAcc = context.data?.accounts.find((acc) => acc.type === targetMethod && acc.isDefault)
-      ?? context.data?.accounts.find((acc) => acc.type === targetMethod)
+    const matching = context.data?.accounts.filter((acc) => acc.type === targetMethod) ?? []
+    const defaults = matching.filter((acc) => acc.isDefault)
+    const defaultAcc = defaults.length === 1 ? defaults[0] : matching.length === 1 ? matching[0] : undefined
 
     const remainingToAllocate = compareExact(mixedRemaining, '0') > 0 ? mixedRemaining : '0'
 
@@ -264,6 +275,8 @@ export function PaymentPanel({
                         <span className="text-muted-foreground font-normal">--</span>
                       )}
                     </div>
+                    {!cashValidation.valid && <p className="mt-1 text-[11px] font-bold text-destructive">اكتب مبلغًا نقديًا صحيحًا.</p>}
+                    {cashValidation.insufficient && <p className="mt-1 text-[11px] font-bold text-destructive">المبلغ المستلم أقل من الإجمالي.</p>}
                   </div>
                 </div>
               </div>

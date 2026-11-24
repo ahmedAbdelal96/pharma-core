@@ -13,6 +13,8 @@ public sealed class SalesController(ISalesService service) : ControllerBase
     public Task<ProductSaleResolutionResponse> ResolveIdentifier([FromQuery] string value, [FromQuery] string? kind, CancellationToken cancellationToken) => service.ResolveIdentifierAsync(value, kind, cancellationToken);
     [HttpGet("pos/context"), RequirePermission("sales.pos.access")]
     public Task<PosContextResponse> PosContext(CancellationToken cancellationToken) => service.GetPosContextAsync(cancellationToken);
+    [HttpGet("pos/recovery"), RequirePermission("sales.confirm")]
+    public Task<PosRecoveryStatusResponse> PosRecovery([FromQuery] string idempotencyKey, [FromQuery] Guid storeLocationId, CancellationToken cancellationToken) => service.GetRecoveryStatusAsync(idempotencyKey, storeLocationId, cancellationToken);
     [HttpGet("pos/products"), RequirePermission("sales.pos.access")]
     public Task<PagedResult<PosProductSearchResponse>> PosProducts([FromQuery] QueryPosProductsRequest request, CancellationToken cancellationToken) => service.SearchPosProductsAsync(request, cancellationToken);
     [HttpGet, RequirePermission("sales.receipt.reprint")]
