@@ -6,6 +6,9 @@ using PharmaCore.Api.Modules.SystemSettings.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
+using PharmaCore.Api.Modules.Customers.Entities;
+using PharmaCore.Api.Modules.CashFinancial.Entities;
+using PharmaCore.Api.Modules.Sales.Entities;
 
 namespace PharmaCore.Api.Infrastructure.Database;
 
@@ -53,6 +56,8 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
 
     public DbSet<ProductPackagingLevel> ProductPackagingLevels => Set<ProductPackagingLevel>();
 
+    public DbSet<ProductSalePrice> ProductSalePrices => Set<ProductSalePrice>();
+
     public DbSet<StoreLocation> StoreLocations => Set<StoreLocation>();
 
     public DbSet<StockIdentity> StockIdentities => Set<StockIdentity>();
@@ -77,6 +82,18 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
     public DbSet<PurchaseReturnDocument> PurchaseReturnDocuments => Set<PurchaseReturnDocument>();
     public DbSet<PurchaseReturnLine> PurchaseReturnLines => Set<PurchaseReturnLine>();
+
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<FinancialAccount> FinancialAccounts => Set<FinancialAccount>();
+    public DbSet<AccountMovement> AccountMovements => Set<AccountMovement>();
+    public DbSet<CustomerReceivable> CustomerReceivables => Set<CustomerReceivable>();
+    public DbSet<CustomerReceivableAdjustment> CustomerReceivableAdjustments => Set<CustomerReceivableAdjustment>();
+    public DbSet<SaleDocument> SaleDocuments => Set<SaleDocument>();
+    public DbSet<SaleLine> SaleLines => Set<SaleLine>();
+    public DbSet<SalePaymentAllocation> SalePaymentAllocations => Set<SalePaymentAllocation>();
+    public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
+    public DbSet<SaleReturnLine> SaleReturnLines => Set<SaleReturnLine>();
+    public DbSet<SalePrintAttempt> SalePrintAttempts => Set<SalePrintAttempt>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

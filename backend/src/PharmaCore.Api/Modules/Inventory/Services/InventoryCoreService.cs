@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Data;
 using System.Numerics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
@@ -423,7 +424,40 @@ public sealed class InventoryCoreService(
         }, allowFirstPurchaseReceipt: false, cancellationToken);
     }
 
-    private async Task<StockMovementResponse> PostMovementCoreAsync(PostStockMovementRequest request, bool allowFirstPurchaseReceipt, CancellationToken cancellationToken)
+    public Task<StockMovementResponse> PostSaleAsync(InventorySalePostingRequest request, CancellationToken cancellationToken = default)
+        => PostMovementCoreAsync(new PostStockMovementRequest
+        {
+            StockIdentityId = request.StockIdentityId,
+            UnitDefinitionId = request.UnitDefinitionId,
+            MovementType = StockMovementType.Sale,
+            QuantityText = request.QuantityText,
+            SourceModule = "Sales",
+            SourceDocumentId = request.SaleId.ToString(),
+            SourceLineId = request.SaleLineId.ToString(),
+            PostingVersion = request.PostingVersion,
+            IdempotencyKey = request.IdempotencyKey,
+            Reason = request.Reason
+        }, allowFirstPurchaseReceipt: false, cancellationToken, useExistingTransaction: true);
+
+    public Task<StockMovementResponse> PostSalesReturnAsync(InventorySalesReturnPostingRequest request, CancellationToken cancellationToken = default)
+        => PostMovementCoreAsync(new PostStockMovementRequest
+        {
+            StockIdentityId = request.StockIdentityId,
+            UnitDefinitionId = request.UnitDefinitionId,
+            MovementType = StockMovementType.SalesReturn,
+            QuantityText = request.QuantityText,
+            SourceModule = "Sales",
+            SourceDocumentId = request.ReturnId.ToString(),
+            SourceLineId = request.ReturnLineId.ToString(),
+            OriginalSourceLineId = request.OriginalSaleLineId.ToString(),
+            OriginalMovementId = request.OriginalMovementId,
+            ReturnDisposition = request.ReturnDisposition,
+            PostingVersion = request.PostingVersion,
+            IdempotencyKey = request.IdempotencyKey,
+            Reason = request.Reason
+        }, allowFirstPurchaseReceipt: false, cancellationToken, useExistingTransaction: true);
+
+    private async Task<StockMovementResponse> PostMovementCoreAsync(PostStockMovementRequest request, bool allowFirstPurchaseReceipt, CancellationToken cancellationToken, bool useExistingTransaction = false)
     {
         if (!ExactRational.TryParseDecimal(request.QuantityText, out var quantity) || quantity.IsZero) throw Validation("quantityText", "كمية الحركة يجب أن تكون رقمًا عشريًا نصيًا غير صفري.");
         if (string.IsNullOrWhiteSpace(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceDocumentId) || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("source", "مصدر الحركة ومفتاح إعادة المحاولة مطلوبان.");
@@ -440,7 +474,9 @@ public sealed class InventoryCoreService(
         var converted = await ConvertToIdentityUnitAsync(requested.CatalogProductId, request.UnitDefinitionId, requested.UnitDefinitionId, quantity, cancellationToken);
         var effect = SignedEffect(request.MovementType, converted.Value);
         StockMovement? originalReturn = null;
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        IDbContextTransaction? transaction = useExistingTransaction ? null : await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        try
+        {
         if (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn)
         {
             await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_movements WHERE id = {request.OriginalMovementId!.Value} FOR UPDATE", cancellationToken);
@@ -452,7 +488,7 @@ public sealed class InventoryCoreService(
         if (existing is not null)
         {
             if (!MatchesMovement(existing, request, converted, requested)) throw new ApplicationConflictException("مفتاح الحركة مستخدم بطلب مختلف.");
-            await transaction.CommitAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
             return MapMovement(existing);
         }
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {request.StockIdentityId} FOR UPDATE", cancellationToken);
@@ -460,7 +496,7 @@ public sealed class InventoryCoreService(
         if (identity.StoreLocation.Lifecycle != StoreLocationLifecycle.Active) throw new ApplicationBlockedException("المخزن غير نشط.", ["INV-D09"]);
         if (request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn)
         {
-            if (request.ReturnDisposition != ReturnStockDisposition.Available) throw new ApplicationBlockedException("المرتجع يحتاج مسار فحص/حجر مستقل قبل أن يؤثر في الرصيد المتاح.", ["INV-D11"]);
+            if (request.ReturnDisposition is not (ReturnStockDisposition.Available or ReturnStockDisposition.Quarantine or ReturnStockDisposition.Rejected)) throw new ApplicationBlockedException("حالة المرتجع غير معروفة.", ["INV-D11"]);
             if (!string.Equals(request.SourceModule, request.MovementType == StockMovementType.SalesReturn ? "Sales" : "Purchases", StringComparison.OrdinalIgnoreCase))
                 throw new ApplicationBlockedException("مصدر المرتجع لا يطابق حدود المستند المسموح بها.", ["INV-D11"]);
             if (identity.Provenance != "MODERN" || identity.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent))
@@ -500,22 +536,36 @@ public sealed class InventoryCoreService(
         }
         if (balance is null) throw new ApplicationConflictException("لا يوجد رصيد أساس معتمد لهوية المخزون.");
         var current = ReadExact(balance.ExactQuantityNumerator, balance.ExactQuantityDenominator, balance.Quantity);
-        var next = current.Add(effect);
+        var affectsAvailable = request.MovementType is not (StockMovementType.SalesReturn or StockMovementType.PurchaseReturn) || request.ReturnDisposition == ReturnStockDisposition.Available;
+        var next = affectsAvailable ? current.Add(effect) : current;
         if (next.IsNegative) throw new ApplicationConflictException("الرصيد غير كافٍ؛ لا يسمح المخزون السالب.");
         var now = clock.UtcNow;
         var movement = new StockMovement { Id = Guid.NewGuid(), StockIdentityId = identity.Id, CatalogProductId = identity.CatalogProductId, StoreLocationId = identity.StoreLocationId, UnitDefinitionId = request.UnitDefinitionId, PackagingDefinitionId = converted.DefinitionId, PackagingVersionNumber = converted.VersionNumber, ConversionOutcome = converted.Outcome, Quantity = ToOperationalDecimal(effect), ExactQuantityNumerator = effect.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = effect.Denominator.ToString(CultureInfo.InvariantCulture), RequestedQuantityText = request.QuantityText.Trim(), ReturnDisposition = request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn ? request.ReturnDisposition : null, ReturnOfMovementId = originalReturn?.Id, MovementType = request.MovementType, State = StockMovementState.Posted, SourceModule = request.SourceModule.Trim(), SourceDocumentId = request.SourceDocumentId.Trim(), SourceLineId = Clean(request.SourceLineId), PostingVersion = request.PostingVersion, IdempotencyKey = request.IdempotencyKey.Trim(), Reason = Clean(request.Reason), CorrelationId = Guid.NewGuid().ToString("N"), ActorUserId = currentUser.UserId, EffectiveAtUtc = now, CreatedAtUtc = now, PostedAtUtc = now };
         dbContext.StockMovements.Add(movement);
-        balance.ExactQuantityNumerator = next.Numerator.ToString(CultureInfo.InvariantCulture);
-        balance.ExactQuantityDenominator = next.Denominator.ToString(CultureInfo.InvariantCulture);
-        balance.Quantity = ToOperationalDecimal(next);
-        balance.Status = next.IsZero ? InventoryStockStatus.EstablishedZero : InventoryStockStatus.Available;
-        balance.EvidenceSource = "POSTED_MOVEMENTS";
-        balance.AsOfUtc = now;
-        balance.UpdatedAtUtc = now;
+        if (affectsAvailable)
+        {
+            balance.ExactQuantityNumerator = next.Numerator.ToString(CultureInfo.InvariantCulture);
+            balance.ExactQuantityDenominator = next.Denominator.ToString(CultureInfo.InvariantCulture);
+            balance.Quantity = ToOperationalDecimal(next);
+            balance.Status = next.IsZero ? InventoryStockStatus.EstablishedZero : InventoryStockStatus.Available;
+            balance.EvidenceSource = "POSTED_MOVEMENTS";
+            balance.AsOfUtc = now;
+            balance.UpdatedAtUtc = now;
+        }
         auditService.Record(new AuditEventData("INVENTORY_MOVEMENT_POSTED", "inventory", "movement_post", "SUCCESS", ResourceType: "stock_movement", ResourceId: movement.Id.ToString(), Reason: movement.Reason, SourceReference: $"{movement.SourceModule}:{movement.SourceDocumentId}:{movement.SourceLineId}", Before: Evidence(("exactNumerator", current.Numerator.ToString()), ("exactDenominator", current.Denominator.ToString())), After: Evidence(("exactNumerator", next.Numerator.ToString()), ("exactDenominator", next.Denominator.ToString()), ("movementType", movement.MovementType.ToString()))));
         await SaveAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return MapMovement(movement);
+        }
+        catch
+        {
+            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null) await transaction.DisposeAsync();
+        }
     }
 
     public async Task<StockMovementResponse> ReverseMovementAsync(Guid movementId, ReverseStockMovementRequest request, CancellationToken cancellationToken = default)

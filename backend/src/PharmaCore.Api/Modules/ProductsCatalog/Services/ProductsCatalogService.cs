@@ -165,6 +165,65 @@ public sealed class ProductsCatalogService(
         return new ProductIdentifierResolutionResponse(outcome, normalized, matches);
     }
 
+    public async Task<IReadOnlyList<ProductSalePriceResponse>> GetPricesAsync(Guid productId, CancellationToken cancellationToken = default)
+    {
+        _ = await dbContext.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == productId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
+        return await dbContext.ProductSalePrices.AsNoTracking()
+            .Include(x => x.UnitDefinition)
+            .Where(x => x.CatalogProductId == productId)
+            .OrderBy(x => x.UnitDefinitionId)
+            .ThenByDescending(x => x.EffectiveFromUtc)
+            .Select(x => new ProductSalePriceResponse(x.Id, x.CatalogProductId, x.UnitDefinitionId, x.UnitDefinition.NameAr,
+                x.Price.ToString("0.####", CultureInfo.InvariantCulture), x.Currency, x.Status, x.EffectiveFromUtc, x.EffectiveToUtc,
+                x.CreatedByUserId, x.CreatedAtUtc, EF.Property<uint>(x, "xmin")))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ProductSalePriceResponse> CreatePriceAsync(Guid productId, CreateProductSalePriceRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!currentUser.HasPermission("products.prices.edit")) throw new ApplicationForbiddenException();
+        if (!TryParseMoney(request.PriceText, out var price)) throw Validation("priceText", "السعر يجب أن يكون رقمًا عشريًا موجبًا حتى 4 منازل، من غير تقريب.");
+        if (!string.Equals(request.Currency?.Trim(), "EGP", StringComparison.OrdinalIgnoreCase)) throw Validation("currency", "العملة التشغيلية المعتمدة حاليًا هي الجنيه المصري فقط.");
+        var product = await dbContext.CatalogProducts.SingleOrDefaultAsync(x => x.Id == productId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
+        var unit = await dbContext.UnitDefinitions.SingleOrDefaultAsync(x => x.Id == request.UnitDefinitionId, cancellationToken) ?? throw new ApplicationNotFoundException("الوحدة غير موجودة.");
+        var packaging = await dbContext.ProductPackagingDefinitions.Include(x => x.Levels).Where(x => x.CatalogProductId == productId && x.Status == PackagingDefinitionStatus.Approved).SingleOrDefaultAsync(cancellationToken)
+            ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد لهذا الصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
+        if (!packaging.Levels.Any(x => x.UnitDefinitionId == unit.Id && x.Sellable)) throw Validation("unitDefinitionId", "الوحدة ليست وحدة بيع معتمدة للصنف.");
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var now = request.EffectiveFromUtc?.ToUniversalTime() ?? clock.UtcNow;
+        var active = await dbContext.ProductSalePrices.Where(x => x.CatalogProductId == productId && x.UnitDefinitionId == unit.Id && x.Status == SalePriceStatus.Active && x.EffectiveToUtc == null).ToListAsync(cancellationToken);
+        foreach (var old in active) { old.Status = SalePriceStatus.Retired; old.EffectiveToUtc = now; }
+        var entity = new ProductSalePrice { Id = Guid.NewGuid(), CatalogProductId = productId, UnitDefinitionId = unit.Id, Price = price, Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now, CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, CatalogProduct = product, UnitDefinition = unit };
+        dbContext.ProductSalePrices.Add(entity);
+        auditService.Record(new AuditEventData("PRODUCT_SALE_PRICE_CREATED", "products", "sale_price_create", "SUCCESS", ResourceType: "product_sale_price", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("productId", productId), ("unitDefinitionId", unit.Id), ("priceText", request.PriceText.Trim()), ("currency", "EGP"))));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new ProductSalePriceResponse(entity.Id, entity.CatalogProductId, entity.UnitDefinitionId, unit.NameAr, entity.Price.ToString("0.####", CultureInfo.InvariantCulture), entity.Currency, entity.Status, entity.EffectiveFromUtc, entity.EffectiveToUtc, entity.CreatedByUserId, entity.CreatedAtUtc, dbContext.Entry(entity).Property<uint>("xmin").CurrentValue);
+    }
+
+    public async Task<SellablePriceReferenceResponse> GetApprovedPriceAsync(Guid productId, Guid unitDefinitionId, Guid? priceId = null, CancellationToken cancellationToken = default)
+    {
+        var product = await dbContext.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == productId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
+        if (product.Lifecycle != ProductLifecycle.Active) throw new ApplicationBlockedException("الصنف غير نشط للبيع.", ["PRODUCT-INACTIVE"]);
+        var now = clock.UtcNow;
+        var packaging = await dbContext.ProductPackagingDefinitions.AsNoTracking().Include(x => x.Levels).ThenInclude(x => x.UnitDefinition).SingleOrDefaultAsync(x => x.CatalogProductId == productId && x.Status == PackagingDefinitionStatus.Approved, cancellationToken) ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد للصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
+        var level = packaging.Levels.SingleOrDefault(x => x.UnitDefinitionId == unitDefinitionId && x.Sellable) ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["unitDefinitionId"] = ["الوحدة ليست وحدة بيع معتمدة للصنف."] });
+        var priceQuery = dbContext.ProductSalePrices.AsNoTracking().Where(x => x.CatalogProductId == productId && x.UnitDefinitionId == unitDefinitionId && x.Status == SalePriceStatus.Active && x.EffectiveFromUtc <= now && (x.EffectiveToUtc == null || x.EffectiveToUtc > now));
+        if (priceId.HasValue) priceQuery = priceQuery.Where(x => x.Id == priceId.Value);
+        var price = await priceQuery.OrderByDescending(x => x.EffectiveFromUtc).FirstOrDefaultAsync(cancellationToken) ?? throw new ApplicationBlockedException("لا يوجد سعر بيع معتمد للوحدة المختارة.", ["PRODUCT-PRICE-MISSING"]);
+        return new SellablePriceReferenceResponse(price.Id, productId, unitDefinitionId, level.UnitDefinition.NameAr, price.Price.ToString("0.####", CultureInfo.InvariantCulture), price.Currency, packaging.Id, packaging.VersionNumber);
+    }
+
+    async Task<ProductIdentifierResolutionResponse> IProductsCatalogReader.ResolveIdentifierAsync(string value, string? kind, CancellationToken cancellationToken)
+        => await ResolveIdentifierAsync(value, kind, cancellationToken);
+
+    async Task<SellablePriceReferenceResponse> IProductsCatalogReader.GetApprovedPriceAsync(Guid productId, Guid unitDefinitionId, Guid? priceId, CancellationToken cancellationToken)
+        => await GetApprovedPriceAsync(productId, unitDefinitionId, priceId, cancellationToken);
+
+    async Task<IReadOnlyList<ProductSalePriceResponse>> IProductsCatalogReader.GetPricesAsync(Guid productId, CancellationToken cancellationToken)
+        => await GetPricesAsync(productId, cancellationToken);
+
     public async Task<IReadOnlyList<DuplicateProductCandidateResponse>> FindDuplicateCandidatesAsync(string? nameAr, string? nameEn, Guid? excludeId, CancellationToken cancellationToken = default)
     {
         var cleanAr = Clean(nameAr);
@@ -324,6 +383,16 @@ public sealed class ProductsCatalogService(
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static bool TryParseMoney(string? value, out decimal money)
+    {
+        money = 0m;
+        if (!decimal.TryParse(value?.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out money) || money <= 0m) return false;
+        return decimal.GetBits(money)[3] >> 16 <= 4;
+    }
+
+    private static ApplicationValidationException Validation(string field, string message)
+        => new(new Dictionary<string, string[]> { [field] = [message] });
 
     private static string NormalizeIdentifier(string value) => value.Trim().Normalize(NormalizationForm.FormC).ToUpperInvariant();
 

@@ -1,0 +1,24 @@
+using Microsoft.AspNetCore.Mvc;
+using PharmaCore.Api.Common.Authorization;
+using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Modules.Sales.DTOs;
+using PharmaCore.Api.Modules.Sales.Interfaces;
+
+namespace PharmaCore.Api.Modules.Sales.Controllers;
+
+[ApiController, Route("api/sales")]
+public sealed class SalesController(ISalesService service) : ControllerBase
+{
+    [HttpGet("resolve-identifier"), RequirePermission("sales.pos.access")]
+    public Task<ProductSaleResolutionResponse> ResolveIdentifier([FromQuery] string value, [FromQuery] string? kind, CancellationToken cancellationToken) => service.ResolveIdentifierAsync(value, kind, cancellationToken);
+    [HttpGet, RequirePermission("sales.receipt.reprint")]
+    public Task<PagedResult<SaleSummaryResponse>> Query([FromQuery] QuerySalesRequest request, CancellationToken cancellationToken) => service.QueryAsync(request, cancellationToken);
+    [HttpGet("{saleId:guid}"), RequirePermission("sales.receipt.reprint")]
+    public Task<SaleDetailResponse> Get(Guid saleId, CancellationToken cancellationToken) => service.GetAsync(saleId, cancellationToken);
+    [HttpPost("checkout"), RequirePermission("sales.confirm")]
+    public Task<SaleCheckoutResponse> Checkout(CheckoutRequest request, CancellationToken cancellationToken) => service.CheckoutAsync(request, cancellationToken);
+    [HttpPost("returns"), RequirePermission("sales.return")]
+    public Task<SalesReturnResponse> Return(CreateSalesReturnRequest request, CancellationToken cancellationToken) => service.CreateReturnAsync(request, cancellationToken);
+    [HttpPost("{saleId:guid}/print-attempts"), RequirePermission("sales.receipt.reprint")]
+    public Task<PrintAttemptRequest> PrintAttempt(Guid saleId, PrintAttemptRequest request, CancellationToken cancellationToken) => service.RecordPrintAttemptAsync(saleId, request, cancellationToken);
+}

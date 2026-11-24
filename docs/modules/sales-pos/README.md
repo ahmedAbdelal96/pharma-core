@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for شاشة البيع, sales documents, returns, cashier operations, customer attribution, payment intent, and reconciliation |
-| Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
+| Status | BACKEND FOUNDATION IMPLEMENTED — FRONTEND POS SCREENS NOT IN THIS SLICE |
 | Owning domain | Sales/POS |
 | Evidence date | 2026-11-24 revalidation; original aggregate study 2026-11-18 |
 | Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
@@ -12,11 +12,15 @@
 
 ## Scope and readiness
 
-This study defines the future Sales/POS architecture without implementing application features, PostgreSQL tables, migrations, APIs, frontend pages, or POS business logic. It separates exact aggregate evidence from inferred legacy meaning and proposed modern cashier workflows.
+The original study remains the legacy evidence and product contract. The approved modern backend slice is now implemented under `Modules/Sales`, `Modules/Customers`, `Modules/CashFinancial`, and the ProductsCatalog/Inventory public contracts. React/POS screens are intentionally not part of this delivery.
+
+Implemented backend boundaries include exact string quantities and money, approved product prices, customer credit policy, cash/default-drawer resolution, manual InstaPay/wallet attestation, credit and split settlement, immutable sale/return snapshots, receipt snapshots, real PostgreSQL idempotency/concurrency, and typed Inventory posting. The legacy import/reconciliation gate remains separate and blocked until its evidence and owner decisions are complete.
 
 The analysis reused the existing isolated LocalDB database after verifying the approved backup identity and restoring `READ_ONLY=True`. The aggregate profile discovered that earlier metadata counts were approximate/stale: exact `COUNT(*)` is 24,656 `Sales_header` rows and 39,747 `Sales_details` rows. The apparent 21-row detail gap is therefore a metadata-count discrepancy, not 21 orphan rows.
 
-The study is ready for owner review but implementation is blocked until product/unit, pricing, customer sentinel, payment, stock-posting, return, concurrency, and receipt decisions are approved.
+The legacy study is retained for review. The modern implementation uses the owner-approved scope: Cash, manual InstaPay, manual wallets, registered-customer credit, and split settlement; Visa/provider integrations are not implemented. Ordinary cash checkout omits an allocation and resolves exactly one active default cash drawer for the selected store.
+
+Money crosses the API as invariant decimal text and is stored as PostgreSQL `numeric(20,4)`; exact quantities retain rational numerator/denominator text. No rounding is performed. A non-terminating exact conversion is not silently made operational. Returns lock the original sale movement inside the PostgreSQL transaction, cap cumulative quantity, preserve attribution, and record an immutable refund or credit adjustment. Available returns affect available balance; Quarantine/Rejected returns remain posted evidence without increasing available stock.
 
 ## Study package
 

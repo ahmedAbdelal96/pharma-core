@@ -1,5 +1,6 @@
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Modules.Inventory.DTOs;
+using PharmaCore.Api.Modules.Inventory.Entities;
 
 namespace PharmaCore.Api.Modules.Inventory.Interfaces;
 
@@ -20,6 +21,8 @@ public interface IInventoryCoreService
     Task<StockMovementResponse> PostMovementAsync(PostStockMovementRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default);
+    Task<StockMovementResponse> PostSaleAsync(InventorySalePostingRequest request, CancellationToken cancellationToken = default);
+    Task<StockMovementResponse> PostSalesReturnAsync(InventorySalesReturnPostingRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> ReverseMovementAsync(Guid movementId, ReverseStockMovementRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostTransferAsync(PostInventoryTransferRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<StockCountSessionResponse>> QueryCountSessionsAsync(QueryStockCountSessionsRequest request, CancellationToken cancellationToken = default);
@@ -50,6 +53,29 @@ public sealed record InventoryPurchaseReturnPostingRequest(
     Guid ReturnLineId,
     Guid OriginalMovementId,
     Guid OriginalReceiptLineId,
+    int PostingVersion,
+    string IdempotencyKey,
+    string Reason);
+
+public sealed record InventorySalePostingRequest(
+    Guid StockIdentityId,
+    Guid UnitDefinitionId,
+    string QuantityText,
+    Guid SaleId,
+    Guid SaleLineId,
+    int PostingVersion,
+    string IdempotencyKey,
+    string Reason);
+
+public sealed record InventorySalesReturnPostingRequest(
+    Guid StockIdentityId,
+    Guid UnitDefinitionId,
+    string QuantityText,
+    Guid ReturnId,
+    Guid ReturnLineId,
+    Guid OriginalMovementId,
+    Guid OriginalSaleLineId,
+    ReturnStockDisposition ReturnDisposition,
     int PostingVersion,
     string IdempotencyKey,
     string Reason);

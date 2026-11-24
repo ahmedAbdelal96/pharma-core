@@ -22,4 +22,8 @@ public interface IProductsCatalogService
     Task<IReadOnlyList<DuplicateProductCandidateResponse>> FindDuplicateCandidatesAsync(string? nameAr, string? nameEn, Guid? excludeId, CancellationToken cancellationToken = default);
 
     Task<ProductHistoryResponse> GetHistoryAsync(Guid productId, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ProductSalePriceResponse>> GetPricesAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    Task<ProductSalePriceResponse> CreatePriceAsync(Guid productId, CreateProductSalePriceRequest request, CancellationToken cancellationToken = default);
 }

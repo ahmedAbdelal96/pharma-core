@@ -1,0 +1,105 @@
+namespace PharmaCore.Api.Modules.Sales.Entities;
+
+public sealed class SaleDocument
+{
+    public Guid Id { get; set; }
+    public long DocumentNumber { get; set; }
+    public Guid StoreLocationId { get; set; }
+    public Guid? CustomerId { get; set; }
+    public SaleDocumentStatus Status { get; set; } = SaleDocumentStatus.Posted;
+    public string Currency { get; set; } = "EGP";
+    public decimal Total { get; set; }
+    public string TotalText { get; set; } = string.Empty;
+    public string IdempotencyKey { get; set; } = string.Empty;
+    public string RequestFingerprint { get; set; } = string.Empty;
+    public Guid? ActorUserId { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset? PostedAtUtc { get; set; }
+    public string? Notes { get; set; }
+    public string ReceiptSnapshotJson { get; set; } = "{}";
+    public ICollection<SaleLine> Lines { get; set; } = [];
+    public ICollection<SalePaymentAllocation> Payments { get; set; } = [];
+}
+
+public sealed class SaleLine
+{
+    public Guid Id { get; set; }
+    public Guid SaleDocumentId { get; set; }
+    public int LineNumber { get; set; }
+    public Guid CatalogProductId { get; set; }
+    public Guid UnitDefinitionId { get; set; }
+    public Guid StockIdentityId { get; set; }
+    public Guid PriceId { get; set; }
+    public string ProductNameArSnapshot { get; set; } = string.Empty;
+    public string UnitNameArSnapshot { get; set; } = string.Empty;
+    public string QuantityText { get; set; } = string.Empty;
+    public string ExactQuantityNumerator { get; set; } = string.Empty;
+    public string ExactQuantityDenominator { get; set; } = string.Empty;
+    public decimal UnitPrice { get; set; }
+    public string UnitPriceText { get; set; } = string.Empty;
+    public decimal LineTotal { get; set; }
+    public string LineTotalText { get; set; } = string.Empty;
+    public Guid PackagingDefinitionId { get; set; }
+    public int PackagingVersionNumber { get; set; }
+    public Guid? InventoryMovementId { get; set; }
+    public SaleDocument SaleDocument { get; set; } = null!;
+}
+
+public sealed class SalePaymentAllocation
+{
+    public Guid Id { get; set; }
+    public Guid SaleDocumentId { get; set; }
+    public string Method { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string AmountText { get; set; } = string.Empty;
+    public Guid? AccountId { get; set; }
+    public string? OperatorReference { get; set; }
+    public SaleDocument SaleDocument { get; set; } = null!;
+}
+
+public sealed class SaleReturn
+{
+    public Guid Id { get; set; }
+    public long DocumentNumber { get; set; }
+    public Guid OriginalSaleId { get; set; }
+    public SaleReturnStatus Status { get; set; } = SaleReturnStatus.Posted;
+    public string IdempotencyKey { get; set; } = string.Empty;
+    public string RequestFingerprint { get; set; } = string.Empty;
+    public Guid? ActorUserId { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public ICollection<SaleReturnLine> Lines { get; set; } = [];
+}
+
+public sealed class SaleReturnLine
+{
+    public Guid Id { get; set; }
+    public Guid SaleReturnId { get; set; }
+    public Guid OriginalSaleLineId { get; set; }
+    public string QuantityText { get; set; } = string.Empty;
+    public string ExactQuantityNumerator { get; set; } = string.Empty;
+    public string ExactQuantityDenominator { get; set; } = string.Empty;
+    public ReturnDisposition Disposition { get; set; }
+    public Guid? InventoryMovementId { get; set; }
+    public string? RefundAmountText { get; set; }
+    public Guid? FinancialMovementId { get; set; }
+    public SaleReturn SaleReturn { get; set; } = null!;
+}
+
+public sealed class SalePrintAttempt
+{
+    public Guid Id { get; set; }
+    public Guid SaleDocumentId { get; set; }
+    public string Outcome { get; set; } = string.Empty;
+    public string? ClientReference { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum SaleDocumentStatus { Posted, Failed, Conflict, Cancelled }
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum SaleReturnStatus { Posted, Rejected }
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum ReturnDisposition { Available, Quarantine, Rejected }

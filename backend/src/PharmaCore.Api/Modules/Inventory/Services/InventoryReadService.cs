@@ -65,6 +65,17 @@ public sealed class InventoryReadService(
         return new InventoryStockDetailResponse(item, hasBalance ? "ESTABLISHED" : "NOT_ESTABLISHED", hasBalance ? "الرصيد المعروض من قراءة الرصيد المعتمد لكل هوية مخزون، بدون تجميع بين وحدات أو تشغيلات مختلفة." : "لا يوجد رصيد معتمد لكل هوية قبل اعتماد مصدر الرصيد وسياسة الوحدات.", packaging, positions.Select(position => MapPosition(position, positionTokens[position.Id], packaging)).ToList(), decisionGates);
     }
 
+    public async Task<StockIdentityResponse> ResolveSaleStockIdentityAsync(Guid productId, Guid storeLocationId, Guid unitDefinitionId, CancellationToken cancellationToken = default)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var candidates = await dbContext.StockIdentities.AsNoTracking().Include(x => x.StoreLocation).Include(x => x.Balance)
+            .Where(x => x.CatalogProductId == productId && x.StoreLocationId == storeLocationId && x.UnitDefinitionId == unitDefinitionId && x.Provenance == "MODERN" && x.StoreLocation.Lifecycle == StoreLocationLifecycle.Active && x.Balance != null && x.Balance.Status == InventoryStockStatus.Available && (x.ExpiryDate == null || x.ExpiryDate >= today) && (x.BatchIdentityStatus == BatchIdentityStatus.Verified || x.BatchIdentityStatus == BatchIdentityStatus.Absent))
+            .OrderBy(x => x.Id).ToListAsync(cancellationToken);
+        if (candidates.Count == 0) throw new ApplicationConflictException("لا توجد هوية مخزون واحدة مؤهلة للبيع في المخزن المختار.");
+        if (candidates.Count > 1) throw new ApplicationConflictException("يوجد أكثر من batch/صلاحية مؤهلة؛ يجب اختيار هوية المخزون صراحة قبل البيع.");
+        var item = candidates[0]; var packaging = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken); var token = await dbContext.StockIdentities.AsNoTracking().Where(x => x.Id == item.Id).Select(x => EF.Property<uint>(x, "xmin")).SingleAsync(cancellationToken); return MapPosition(item, token, packaging);
+    }
+
     private async Task<List<StockIdentity>> LoadPositionsAsync(Guid[] productIds, Guid? storeLocationId, CancellationToken cancellationToken)
     {
         var query = dbContext.StockIdentities.AsNoTracking().Include(item => item.StoreLocation).Include(item => item.Balance).Where(item => productIds.Contains(item.CatalogProductId));

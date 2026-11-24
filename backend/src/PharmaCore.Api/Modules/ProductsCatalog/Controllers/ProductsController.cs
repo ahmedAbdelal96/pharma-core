@@ -30,6 +30,14 @@ public sealed class ProductsController(IProductsCatalogService service) : Contro
     [RequirePermission("products.catalog.view")]
     public async Task<ActionResult<ProductHistoryResponse>> History(Guid productId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => Ok(await service.GetHistoryAsync(productId, page, pageSize, cancellationToken));
 
+    [HttpGet("{productId:guid}/prices")]
+    [RequirePermission("products.catalog.view")]
+    public async Task<ActionResult<IReadOnlyList<ProductSalePriceResponse>>> Prices(Guid productId, CancellationToken cancellationToken) => Ok(await service.GetPricesAsync(productId, cancellationToken));
+
+    [HttpPost("{productId:guid}/prices")]
+    [RequirePermission("products.prices.edit")]
+    public async Task<ActionResult<ProductSalePriceResponse>> CreatePrice(Guid productId, CreateProductSalePriceRequest request, CancellationToken cancellationToken) => Ok(await service.CreatePriceAsync(productId, request, cancellationToken));
+
     [HttpPost]
     [RequirePermission("products.create")]
     public async Task<ActionResult<ProductResponse>> Create(CreateProductRequest request, CancellationToken cancellationToken) { var product = await service.CreateAsync(request, cancellationToken); return CreatedAtAction(nameof(Get), new { productId = product.Id }, product); }

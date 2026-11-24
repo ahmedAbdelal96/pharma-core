@@ -8,4 +8,10 @@ public interface IProductsCatalogReader
     Task<PagedResult<ProductCatalogReferenceResponse>> SearchAsync(QueryProductsRequest request, CancellationToken cancellationToken = default);
 
     Task<ProductCatalogReferenceResponse> GetAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    Task<ProductIdentifierResolutionResponse> ResolveIdentifierAsync(string value, string? kind = null, CancellationToken cancellationToken = default);
+
+    Task<SellablePriceReferenceResponse> GetApprovedPriceAsync(Guid productId, Guid unitDefinitionId, Guid? priceId = null, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ProductSalePriceResponse>> GetPricesAsync(Guid productId, CancellationToken cancellationToken = default);
 }
