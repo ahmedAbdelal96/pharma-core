@@ -607,10 +607,11 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
     }, { uid: opUserId, pid: stockViewPerm.permissionId })
 
     // 4. Log in as operator using Playwright request context
+    const apiOrigin = `http://localhost:${process.env.PHARMACORE_E2E_API_PORT ?? '5080'}`
     const opContext = await playwright.request.newContext({
-      baseURL: 'http://localhost:5080',
+      baseURL: apiOrigin,
       extraHTTPHeaders: {
-        Origin: 'http://localhost:5080',
+        Origin: apiOrigin,
       },
     })
     const loginRes = await opContext.post('/api/auth/login', {
@@ -666,7 +667,7 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
     }, { uid: opUserId, pid: adjustPerm.permissionId })
 
     // Attempting adjustment as operator is blocked with 403 Forbidden
-    const adjustAttempt = await opContext.post('http://localhost:5080/api/inventory/movements', {
+    const adjustAttempt = await opContext.post('/api/inventory/movements', {
       data: {
         stockIdentityId: stockIdentityAId,
         unitDefinitionId: boxUnitId,

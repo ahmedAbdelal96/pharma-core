@@ -194,9 +194,9 @@ export function CustomerReceivablesDialog({ open, customer, storeId, onOpenChang
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="4xl">
       <DialogHeader onClose={() => onOpenChange(false)}>
-        <DialogTitle>حساب العميل الآجل: {customer?.nameAr ?? 'العميل'}</DialogTitle>
+        <DialogTitle>حساب وفواتير العميل: {customer?.nameAr ?? 'العميل'}</DialogTitle>
         <DialogDescription>
-          {customer ? `كود: ${customer.code} · ${customer.creditEligible ? 'مؤهل للآجل' : 'نقدي فقط'}` : ''} — الأرصدة والمديونيات موثقة داخل CashFinancial.
+          {customer ? `كود: ${customer.code} · ${customer.creditEligible ? 'مؤهل للبيع الآجل' : 'نقدي فقط'}` : ''} — عرض الفواتير الآجلة غير المسددة وسداد المديونية.
         </DialogDescription>
       </DialogHeader>
       <DialogContent className="space-y-4">

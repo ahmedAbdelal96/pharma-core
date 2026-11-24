@@ -9,7 +9,6 @@ import {
   Loader2,
   Minus,
   Plus,
-  Receipt,
   RefreshCw,
   Search,
   ShoppingCart,
@@ -35,9 +34,7 @@ import {
   PackQuantityDisplay,
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
-import { useCurrentUser } from '@/modules/identity'
 import {
-  CustomerReceivablesDialog,
   customersApi,
   useCustomerReceivables,
   useCustomers,
@@ -77,13 +74,11 @@ type PosCheckoutStage =
 
 export function SalesPage() {
   const context = usePosContext()
-  const user = useCurrentUser()
   const resolve = useResolveIdentifier()
   const checkout = useCheckout()
 
   const [cart, setCart] = useState<CartLine[]>([])
   const [customer, setCustomer] = useState<Customer>()
-  const [receivablesOpen, setReceivablesOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [scannerError, setScannerError] = useState<string>()
   const [allocations, setAllocations] = useState<SaleSettlementAllocation[]>([])
@@ -473,8 +468,6 @@ export function SalesPage() {
       }
     }
   }
-
-  const permissionSet = useMemo(() => new Set(user.data?.permissions ?? []), [user.data?.permissions])
 
   // Global F9 keyboard shortcut for 1-click checkout
   useEffect(() => {
@@ -938,27 +931,17 @@ export function SalesPage() {
                     </div>
                   )}
 
-                  <div className="flex gap-2 pt-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="text-xs h-8 flex-1 font-bold gap-1.5"
-                      onClick={() => setReceivablesOpen(true)}
-                      disabled={!permissionSet.has('customers.financial.view')}
-                    >
-                      <Receipt className="size-3.5" />
-                      <span>كشف حساب وتحصيل</span>
-                    </Button>
+                  <div className="flex justify-end pt-1">
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="text-xs h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold"
+                      className="text-xs h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold gap-1 cursor-pointer"
                       onClick={() => handleSelectCustomer(null)}
                       disabled={isCheckoutLocked}
                     >
-                      تغيير العميل
+                      <Trash2 className="size-3.5" />
+                      <span>تغيير / مسح العميل</span>
                     </Button>
                   </div>
                 </div>
@@ -1036,14 +1019,6 @@ export function SalesPage() {
         storeId={storeId}
         onOpenChange={setSearchOpen}
         onSelect={addProduct}
-      />
-
-      <CustomerReceivablesDialog
-        open={receivablesOpen}
-        customer={customer}
-        storeId={storeId}
-        onOpenChange={setReceivablesOpen}
-        canCollect={permissionSet.has('cash.payment.record')}
       />
 
       <ReceiptModal

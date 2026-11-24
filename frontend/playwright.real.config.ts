@@ -23,7 +23,10 @@ export default defineConfig({
     {
       command: apiCommand,
       url: `http://127.0.0.1:${apiPort}/health`,
-      reuseExistingServer: true,
+      // Never attach a real acceptance run to an already-running API. The
+      // preflight must verify the process that this run started, not merely
+      // the first process that happened to own the port.
+      reuseExistingServer: false,
       timeout: 120_000,
       env: {
         ConnectionStrings__PharmaCore:
@@ -31,13 +34,17 @@ export default defineConfig({
           'Host=localhost;Port=5432;Database=pharmacore_test;Username=postgres;Password=PostgreSQL123',
         PHARMACORE_DISPOSABLE_DATABASE: 'true',
         ASPNETCORE_ENVIRONMENT: 'Testing',
+        Frontend__Origin: `http://localhost:${frontendPort}`,
       },
     },
     {
       command: `npm run dev -- --host localhost --port ${frontendPort}`,
       url: `http://localhost:${frontendPort}`,
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: 120_000,
+      env: {
+        VITE_API_PROXY_TARGET: `http://localhost:${apiPort}`,
+      },
     },
   ],
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
