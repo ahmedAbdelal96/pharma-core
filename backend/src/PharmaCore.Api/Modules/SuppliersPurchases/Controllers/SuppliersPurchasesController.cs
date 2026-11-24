@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Modules.Inventory.DTOs;
 using PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
 using PharmaCore.Api.Modules.SuppliersPurchases.Interfaces;
 
@@ -86,6 +87,16 @@ public sealed class PurchasesController(ISuppliersPurchasesService service) : Co
     [HttpPost("{purchaseId:guid}/receipts/{receiptId:guid}/recover")]
     [RequirePermission("purchases.recovery")]
     public async Task<ActionResult<ReceiptResponse>> RecoverReceipt(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken) => Ok(await service.RecoverReceiptAsync(purchaseId, receiptId, cancellationToken));
+
+    [HttpPost("{purchaseId:guid}/stock-identities")]
+    [RequirePermission("purchases.receive")]
+    public async Task<ActionResult<StockIdentityResponse>> CreateStockIdentity(Guid purchaseId, CreatePurchaseStockIdentityRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreatePurchaseStockIdentityAsync(purchaseId, request, cancellationToken));
+
+    [HttpGet("{purchaseId:guid}/eligible-stock-identities")]
+    [RequirePermission("purchases.receive")]
+    public async Task<ActionResult<IReadOnlyList<StockIdentityResponse>>> GetEligibleStockIdentities(Guid purchaseId, CancellationToken cancellationToken)
+        => Ok(await service.GetEligibleStockIdentitiesAsync(purchaseId, cancellationToken));
 
     [HttpPost("{purchaseId:guid}/returns")]
     [RequirePermission("purchases.return")]

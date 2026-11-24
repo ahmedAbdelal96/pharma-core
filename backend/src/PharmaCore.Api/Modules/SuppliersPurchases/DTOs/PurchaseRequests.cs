@@ -80,3 +80,10 @@ public sealed class CreateReturnLineRequest
     [Required, StringLength(120)] public string QuantityText { get; set; } = string.Empty;
     public Guid? OriginalInventoryMovementId { get; set; }
 }
+
+public sealed class CreatePurchaseStockIdentityRequest
+{
+    [Required] public Guid PurchaseLineId { get; set; }
+    public DateOnly? ExpiryDate { get; set; }
+    [StringLength(120)] public string? BatchReference { get; set; }
+}

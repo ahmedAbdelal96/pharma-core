@@ -10,6 +10,8 @@ public interface IInventoryCoreService
     Task<StoreLocationResponse> ActivateStoreAsync(Guid storeId, uint concurrencyToken, CancellationToken cancellationToken = default);
     Task<PagedResult<StockIdentityResponse>> QueryStockIdentitiesAsync(QueryStockIdentitiesRequest request, CancellationToken cancellationToken = default);
     Task<StockIdentityResponse> CreateStockIdentityAsync(CreateStockIdentityRequest request, CancellationToken cancellationToken = default);
+    Task<StockIdentityResponse> CreatePurchaseReceivingStockIdentityAsync(InventoryPurchaseStockIdentityRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<StockIdentityResponse>> GetPurchaseEligibleStockIdentitiesAsync(Guid purchaseId, CancellationToken cancellationToken = default);
     Task<PagedResult<OpeningBaselineResponse>> QueryOpeningBaselinesAsync(QueryOpeningBaselinesRequest request, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> CreateOpeningBaselineAsync(CreateOpeningBaselineRequest request, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> ApproveOpeningBaselineAsync(Guid baselineId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default);
@@ -51,3 +53,9 @@ public sealed record InventoryPurchaseReturnPostingRequest(
     int PostingVersion,
     string IdempotencyKey,
     string Reason);
+
+public sealed record InventoryPurchaseStockIdentityRequest(
+    Guid PurchaseDocumentId,
+    Guid PurchaseLineId,
+    DateOnly? ExpiryDate,
+    string? BatchReference);

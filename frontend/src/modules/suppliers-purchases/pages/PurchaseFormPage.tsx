@@ -1,20 +1,28 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
-import { Plus, Trash2, ArrowRight, Save, Package, AlertCircle } from 'lucide-react'
+import { Plus, Trash2, ArrowRight, Save, Package, AlertCircle, AlertTriangle } from 'lucide-react'
 import { Button } from '@/common/components/ui/button'
 import { Input } from '@/common/components/ui/input'
 import { FormField } from '@/common/components/forms/form-field'
+import { Combobox, type ComboboxOption } from '@/common/components/primitives/combobox'
 import { useSuppliers, usePurchase, useCreatePurchase, useUpdatePurchase } from '../hooks/usePurchases'
 import { useInventoryStores } from '@/modules/inventory/hooks/use-inventory'
-import { useProducts } from '@/modules/products-catalog/hooks/use-products'
-import { usePackagingUnits, usePackagingDefinition } from '@/modules/products-catalog/hooks/use-packaging'
+import { productsApi } from '@/modules/products-catalog/services/products.api'
+import { usePackagingDefinition } from '@/modules/products-catalog/hooks/use-packaging'
 import type { CreatePurchaseLineRequest } from '../types/purchases.types'
 import { ApiError } from '@/common/api/api-error'
 import { MoneyDisplay } from '@/common/components/pharmacy/money-display'
+import {
+  isValidPositiveQuantity,
+  isValidNonNegativeQuantity,
+  calculateProvisionalSubtotal,
+  calculateProvisionalLineTotal,
+} from '../utils/purchases-arithmetic'
 
 interface EditableLine extends CreatePurchaseLineRequest {
   id: string // local client row id
   productName: string
+  unitName: string
   availableUnits: Array<{ id: string; nameAr: string; levelOrder: number }>
 }
 
@@ -22,6 +30,9 @@ export function PurchaseFormPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const isEditing = Boolean(id)
+
+  // Stable session idempotency key initialized once per form session, reused across retries
+  const [sessionKey] = useState(() => `purch-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
 
   const [supplierId, setSupplierId] = useState('')
   const [storeLocationId, setStoreLocationId] = useState('')
@@ -32,7 +43,7 @@ export function PurchaseFormPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   // Current line entry state
-  const [selectedProductId, setSelectedProductId] = useState('')
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
   const [selectedUnitId, setSelectedUnitId] = useState('')
   const [quantityText, setQuantityText] = useState('')
   const [bonusQuantityText, setBonusQuantityText] = useState('')
@@ -42,10 +53,14 @@ export function PurchaseFormPage() {
 
   const { data: suppliersData } = useSuppliers({ page: 1, pageSize: 100 })
   const { data: storesData } = useInventoryStores({ page: 1, pageSize: 50 })
-  const { data: productsData } = useProducts({ page: 1, pageSize: 200, search: '' })
-  const { data: unitsData } = usePackagingUnits()
-  const { data: packagingDef } = usePackagingDefinition(selectedProductId || undefined)
   const { data: existingPurchase, isLoading: isLoadingPurchase } = usePurchase(id)
+
+  // Query packaging definition specifically for selected medicine
+  const {
+    data: packagingDef,
+    isLoading: isLoadingPackaging,
+    isError: isPackagingError,
+  } = usePackagingDefinition(selectedProductId || undefined)
 
   const createMutation = useCreatePurchase()
   const updateMutation = useUpdatePurchase()
@@ -60,29 +75,27 @@ export function PurchaseFormPage() {
       setInvoiceDate(existingPurchase.invoiceDate)
       setNotes(existingPurchase.notes ?? '')
 
-      const mappedLines: EditableLine[] = existingPurchase.lines.map((l) => {
-        const prod = productsData?.items.find((p) => p.id === l.catalogProductId)
-        return {
-          id: l.id,
-          catalogProductId: l.catalogProductId,
-          unitDefinitionId: l.unitDefinitionId,
-          packagingDefinitionId: l.packagingDefinitionId,
-          packagingVersionNumber: l.packagingVersionNumber,
-          quantityText: l.quantityText,
-          bonusQuantityText: l.bonusQuantityText,
-          unitCost: l.unitCost,
-          packagingSnapshotJson: l.packagingSnapshotJson,
-          expiryDate: l.expiryDate,
-          batchReference: l.batchReference,
-          productName: prod?.nameAr ?? 'صنف مسجل',
-          availableUnits: [],
-        }
-      })
+      const mappedLines: EditableLine[] = existingPurchase.lines.map((l) => ({
+        id: l.id,
+        catalogProductId: l.catalogProductId,
+        unitDefinitionId: l.unitDefinitionId,
+        packagingDefinitionId: l.packagingDefinitionId,
+        packagingVersionNumber: l.packagingVersionNumber,
+        quantityText: l.quantityText,
+        bonusQuantityText: l.bonusQuantityText,
+        unitCost: l.unitCost,
+        packagingSnapshotJson: l.packagingSnapshotJson,
+        expiryDate: l.expiryDate,
+        batchReference: l.batchReference,
+        productName: `صنف #${l.lineNumber}`,
+        unitName: 'وحدة',
+        availableUnits: [],
+      }))
       setLines(mappedLines)
     }
-  }, [existingPurchase, isEditing, productsData])
+  }, [existingPurchase, isEditing])
 
-  // Set default store when stores load
+  // Set default active store when stores load
   useEffect(() => {
     if (!storeLocationId && storesData?.items.length) {
       const activeStore = storesData.items.find((s) => s.lifecycle === 'Active')
@@ -90,62 +103,131 @@ export function PurchaseFormPage() {
     }
   }, [storesData, storeLocationId])
 
-  // When product changes in line entry, update available units
-  const currentProduct = productsData?.items.find((p) => p.id === selectedProductId)
-  const availableUnits = (packagingDef?.levels && packagingDef.levels.length > 0)
-    ? packagingDef.levels.map((lvl) => ({
-        id: lvl.unit?.id ?? lvl.unitDefinitionId ?? '',
-        nameAr: lvl.unit?.nameAr ?? 'وحدة',
-        levelOrder: lvl.levelOrder,
-      }))
-    : (unitsData?.items ?? []).map((u, idx) => ({
-        id: u.id,
-        nameAr: u.nameAr,
-        levelOrder: idx + 1,
-      }))
+  // Known product options cache to preserve selection label across searches
+  const [knownOptions, setKnownOptions] = useState<ComboboxOption[]>([])
 
+  // Server-side searchable product fetcher for Combobox
+  const handleAsyncProductSearch = useCallback(async (query: string): Promise<readonly ComboboxOption[]> => {
+    try {
+      const res = await productsApi.list({
+        page: 1,
+        pageSize: 30,
+        search: query.trim() || undefined,
+        lifecycle: 'Active',
+      })
+      const opts = res.items.map((prod) => ({
+        value: prod.id,
+        label: prod.nameAr,
+        description: [prod.primaryIdentifier, prod.nameEn].filter(Boolean).join(' • '),
+      }))
+      setKnownOptions((prev) => {
+        const map = new Map(prev.map((o) => [o.value, o]))
+        opts.forEach((o) => map.set(o.value, o))
+        return Array.from(map.values())
+      })
+      return opts
+    } catch {
+      return []
+    }
+  }, [])
+
+  // Combobox options: preserve selected medicine so it remains visible
+  const productOptions = useMemo(() => {
+    if (selectedProductId) {
+      const found = knownOptions.find((o) => o.value === selectedProductId)
+      if (found) return [found]
+    }
+    return []
+  }, [selectedProductId, knownOptions])
+
+  // Determine approved purchasable units for selected medicine (PUR-D04)
+  const isApprovedPackaging = Boolean(packagingDef && packagingDef.status === 'Approved')
+  const purchasableLevels = useMemo(() => {
+    if (!packagingDef || !isApprovedPackaging || !packagingDef.levels) return []
+    return packagingDef.levels.filter((lvl) => lvl.purchasable)
+  }, [packagingDef, isApprovedPackaging])
+
+  const availableUnits = useMemo(() => {
+    return purchasableLevels.map((lvl) => ({
+      id: lvl.unit?.id ?? lvl.unitDefinitionId ?? '',
+      nameAr: lvl.unit?.nameAr ?? 'وحدة',
+      levelOrder: lvl.levelOrder,
+    }))
+  }, [purchasableLevels])
+
+  // Auto-select lowest order purchasable unit (e.g. علبة / reference unit)
   useEffect(() => {
-    if (availableUnits.length > 0 && !selectedUnitId) {
-      setSelectedUnitId(availableUnits[0].id)
+    if (availableUnits.length > 0) {
+      if (!selectedUnitId || !availableUnits.some((u) => u.id === selectedUnitId)) {
+        setSelectedUnitId(availableUnits[0].id)
+      }
+    } else {
+      setSelectedUnitId('')
     }
   }, [availableUnits, selectedUnitId])
 
   const handleAddLine = () => {
     setErrorMessage(null)
     if (!selectedProductId) {
-      setErrorMessage('يرجى اختيار الدواء / الصنف.')
+      setErrorMessage('يرجى اختيار الدواء / الصنف أولاً.')
       return
     }
+
+    if (!isApprovedPackaging || !packagingDef) {
+      setErrorMessage('لا يمكن إضافة الصنف: الصنف ليس له تعريف عبوات ووحدات معتمد (PUR-D04).')
+      return
+    }
+
+    if (availableUnits.length === 0) {
+      setErrorMessage('لا توجد وحدات شراء معتمدة ومصرح بشرائها لهذا الصنف.')
+      return
+    }
+
     if (!selectedUnitId) {
       setErrorMessage('يرجى اختيار وحدة الشراء المعتمدة.')
       return
     }
-    if (!quantityText.trim() || parseFloat(quantityText) <= 0) {
-      setErrorMessage('يرجى إدخال كمية صحيحة موجبة.')
+
+    if (!isValidPositiveQuantity(quantityText)) {
+      setErrorMessage('يرجى إدخال كمية شراء صحيحة وموجبة (مثال: 5 أو 0.5 أو 1/2).')
       return
     }
+
+    if (bonusQuantityText.trim() && !isValidNonNegativeQuantity(bonusQuantityText)) {
+      setErrorMessage('كمية البونص غير صحيحة، يرجى إدخال رقم موجب أو صفر.')
+      return
+    }
+
     const costNum = parseFloat(unitCost)
-    if (isNaN(costNum) || costNum < 0) {
-      setErrorMessage('يرجى إدخال سعر شراء صحيح.')
+    if (isNaN(costNum) || costNum < 0 || !unitCost.trim()) {
+      setErrorMessage('يرجى إدخال سعر شراء صحيح للصنف.')
       return
     }
+
+    const selectedUnitObj = availableUnits.find((u) => u.id === selectedUnitId)
+    const productLabel = knownOptions.find((o) => o.value === selectedProductId)?.label ?? 'صنف مسجل'
 
     const newLine: EditableLine = {
       id: `temp-${Date.now()}-${Math.random()}`,
       catalogProductId: selectedProductId,
       unitDefinitionId: selectedUnitId,
+      packagingDefinitionId: packagingDef.id,
+      packagingVersionNumber: packagingDef.versionNumber,
       quantityText: quantityText.trim(),
       bonusQuantityText: bonusQuantityText.trim() || null,
       unitCost: costNum,
+      packagingSnapshotJson: null,
       expiryDate: expiryDate.trim() || null,
       batchReference: batchReference.trim() || null,
-      productName: currentProduct?.nameAr ?? 'صنف دوائي',
+      productName: productLabel,
+      unitName: selectedUnitObj?.nameAr ?? 'وحدة',
       availableUnits,
     }
 
     setLines([...lines, newLine])
-    // Reset line fields
-    setSelectedProductId('')
+
+    // Reset line input state
+    setSelectedProductId(null)
     setSelectedUnitId('')
     setQuantityText('')
     setBonusQuantityText('')
@@ -158,13 +240,7 @@ export function PurchaseFormPage() {
     setLines(lines.filter((l) => l.id !== idToRemove))
   }
 
-  const calculateSubtotal = () => {
-    return lines.reduce((acc, line) => {
-      const qty = parseFloat(line.quantityText) || 0
-      const cost = line.unitCost || 0
-      return acc + qty * cost
-    }, 0)
-  }
+  const subtotal = calculateProvisionalSubtotal(lines)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -211,7 +287,7 @@ export function PurchaseFormPage() {
             storeLocationId,
             invoiceNumber: invoiceNumber.trim(),
             invoiceDate,
-            idempotencyKey: `purch-update-${existingPurchase.id}-${Date.now()}`,
+            idempotencyKey: `${sessionKey}-edit-${existingPurchase.id}`,
             notes: notes.trim() || null,
             lines: cleanLines,
             concurrencyToken: existingPurchase.concurrencyToken,
@@ -224,7 +300,7 @@ export function PurchaseFormPage() {
           storeLocationId,
           invoiceNumber: invoiceNumber.trim(),
           invoiceDate,
-          idempotencyKey: `purch-new-${invoiceNumber.trim()}-${Date.now()}`,
+          idempotencyKey: `${sessionKey}-new`,
           notes: notes.trim() || null,
           lines: cleanLines,
         })
@@ -242,8 +318,6 @@ export function PurchaseFormPage() {
   if (isLoadingPurchase && isEditing) {
     return <div className="p-8 text-center text-sm text-muted-foreground">جاري تحميل مسودة الفاتورة...</div>
   }
-
-  const subtotal = calculateSubtotal()
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto" dir="rtl">
@@ -344,68 +418,74 @@ export function PurchaseFormPage() {
           <div className="flex items-center justify-between border-b border-emerald-200/40 pb-2">
             <span className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
               <Package className="size-4 text-primary" />
-              <span>إضافة صنف للفاتورة (إدخال سريع ومباشر)</span>
+              <span>إضافة صنف للفاتورة (بحث خادم حي بالاسم أو الباركود)</span>
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end">
             <div className="lg:col-span-2">
               <label className="text-[11px] font-bold text-foreground block mb-1">الصنف الدوائي *</label>
-              <select
+              <Combobox
+                options={productOptions}
                 value={selectedProductId}
-                onChange={(e) => {
-                  setSelectedProductId(e.target.value)
-                  setSelectedUnitId('')
+                onChange={(val) => {
+                  setSelectedProductId(val)
+                  if (!val) {
+                    setSelectedUnitId('')
+                  }
                 }}
-                className="flex h-9 w-full rounded-md border border-input bg-white dark:bg-card px-2.5 py-1 text-xs font-medium shadow-xs"
-              >
-                <option value="">-- اختر الصنف من الكتالوج --</option>
-                {productsData?.items.map((prod) => (
-                  <option key={prod.id} value={prod.id}>
-                    {prod.nameAr}
-                  </option>
-                ))}
-              </select>
+                asyncSearch={async (q) => {
+                  const opts = await handleAsyncProductSearch(q)
+                  return opts
+                }}
+                placeholder="ابحث بالاسم أو الباركود..."
+                searchPlaceholder="اكتب اسم الدواء أو الباركود..."
+                emptyMessage="لم يتم العثور على أدوية مطابقة"
+                className="w-full text-xs font-medium"
+              />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-foreground block mb-1">وحدة الشراء *</label>
+              <label className="text-[11px] font-bold text-foreground block mb-1">وحدة الشراء المعتمدة *</label>
               <select
                 value={selectedUnitId}
                 onChange={(e) => setSelectedUnitId(e.target.value)}
-                className="flex h-9 w-full rounded-md border border-input bg-white dark:bg-card px-2.5 py-1 text-xs font-medium shadow-xs"
+                disabled={!selectedProductId || availableUnits.length === 0}
+                className="flex h-9 w-full rounded-md border border-input bg-white dark:bg-card px-2.5 py-1 text-xs font-medium shadow-xs disabled:opacity-50"
               >
-                {availableUnits.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.nameAr}
-                  </option>
-                ))}
+                {availableUnits.length === 0 ? (
+                  <option value="">لا توجد وحدات شراء</option>
+                ) : (
+                  availableUnits.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nameAr}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
             <div>
               <label className="text-[11px] font-bold text-foreground block mb-1">الكمية *</label>
               <Input
-                type="number"
-                step="any"
-                min="0.01"
+                type="text"
                 value={quantityText}
                 onChange={(e) => setQuantityText(e.target.value)}
-                placeholder="1"
+                placeholder="مثال: 5 أو 0.5"
                 className="h-9 bg-white dark:bg-card text-center font-bold"
+                dir="ltr"
               />
             </div>
 
             <div>
               <label className="text-[11px] font-bold text-foreground block mb-1">البونص (مجاني)</label>
               <Input
-                type="number"
-                step="any"
-                min="0"
+                type="text"
                 value={bonusQuantityText}
                 onChange={(e) => setBonusQuantityText(e.target.value)}
-                placeholder="0"
+                placeholder="0 (بونص)"
                 className="h-9 bg-white dark:bg-card text-center"
+                dir="ltr"
               />
             </div>
 
@@ -427,6 +507,7 @@ export function PurchaseFormPage() {
               <Button
                 type="button"
                 onClick={handleAddLine}
+                disabled={!selectedProductId || !isApprovedPackaging || availableUnits.length === 0}
                 className="w-full h-9 font-bold flex items-center justify-center gap-1"
               >
                 <Plus className="size-4" />
@@ -434,6 +515,34 @@ export function PurchaseFormPage() {
               </Button>
             </div>
           </div>
+
+          {/* PUR-D04 Packaging Compliance Feedback */}
+          {selectedProductId && (
+            <div className="pt-1">
+              {isLoadingPackaging ? (
+                <p className="text-[11px] text-muted-foreground animate-pulse">جاري التحقق من تعريف العبوات المعتمد لهذا الصنف...</p>
+              ) : isPackagingError || !packagingDef ? (
+                <div className="flex items-center gap-2 p-2 bg-rose-50 text-rose-800 border border-rose-200 rounded-md text-xs font-bold">
+                  <AlertTriangle className="size-4 shrink-0 text-rose-600" />
+                  <span>تنبيه (PUR-D04): هذا الصنف لا يمتلك تعريف عبوات مسجل. يجب تعريف واعتماد العبوات أولاً من شاشة الكتالوج قبل تسجيل فاتورة شراء.</span>
+                </div>
+              ) : packagingDef.status !== 'Approved' ? (
+                <div className="flex items-center gap-2 p-2 bg-amber-50 text-amber-800 border border-amber-200 rounded-md text-xs font-bold">
+                  <AlertTriangle className="size-4 shrink-0 text-amber-600" />
+                  <span>تنبيه (PUR-D04): تعريف عبوات هذا الصنف بحالة ({packagingDef.status}) وغير معتمد. يقتصر التوريد على الأصناف ذات العبوات المعتمدة (Approved).</span>
+                </div>
+              ) : availableUnits.length === 0 ? (
+                <div className="flex items-center gap-2 p-2 bg-amber-50 text-amber-800 border border-amber-200 rounded-md text-xs font-bold">
+                  <AlertTriangle className="size-4 shrink-0 text-amber-600" />
+                  <span>تنبيه: لا توجد وحدات مصرح بشرائها (purchasable) في تعريف عبوات هذا الصنف المعتمد.</span>
+                </div>
+              ) : (
+                <p className="text-[11px] text-emerald-700 font-medium">
+                  ✓ تعريف العبوات معتمد (الإصدار {packagingDef.versionNumber}) — الوحدات المتاحة للشراء: {availableUnits.map((u) => u.nameAr).join('، ')}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-emerald-200/30">
             <div>
@@ -462,8 +571,8 @@ export function PurchaseFormPage() {
         <div className="bg-white dark:bg-card rounded-xl border border-border shadow-xs overflow-hidden">
           <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between">
             <span className="text-xs font-bold text-foreground">أصناف الفاتورة المسجلة ({lines.length})</span>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">إجمالي الفاتورة:</span>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-end">
+              <span className="text-xs font-semibold text-muted-foreground">الإجمالي التقديري المؤقت:</span>
               <span className="text-sm font-extrabold text-primary">
                 <MoneyDisplay value={subtotal} />
               </span>
@@ -476,10 +585,11 @@ export function PurchaseFormPage() {
                 <tr>
                   <th className="p-2.5 text-center w-12">#</th>
                   <th className="p-2.5 text-start">الصنف</th>
+                  <th className="p-2.5 text-center">الوحدة</th>
                   <th className="p-2.5 text-center">الكمية</th>
                   <th className="p-2.5 text-center">البونص</th>
                   <th className="p-2.5 text-center">سعر الشراء</th>
-                  <th className="p-2.5 text-center">الإجمالي</th>
+                  <th className="p-2.5 text-center">الإجمالي التقديري</th>
                   <th className="p-2.5 text-center">الصلاحية / التشغيلة</th>
                   <th className="p-2.5 text-center w-12">حذف</th>
                 </tr>
@@ -487,23 +597,23 @@ export function PurchaseFormPage() {
               <tbody className="divide-y divide-border">
                 {lines.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-6 text-center text-muted-foreground">
+                    <td colSpan={9} className="p-6 text-center text-muted-foreground">
                       لم يتم إدراج أي أصناف في الفاتورة بعد. استخدم شريط الإدخال السريع أعلاه لإضافة الأصناف.
                     </td>
                   </tr>
                 ) : (
                   lines.map((l, index) => {
-                    const qty = parseFloat(l.quantityText) || 0
-                    const lineTotal = qty * l.unitCost
+                    const lineTotal = calculateProvisionalLineTotal(l.quantityText, l.unitCost)
 
                     return (
                       <tr key={l.id} className="hover:bg-muted/40 transition-colors">
                         <td className="p-2.5 text-center font-mono font-bold text-muted-foreground">{index + 1}</td>
                         <td className="p-2.5 font-bold text-foreground">{l.productName}</td>
-                        <td className="p-2.5 text-center font-bold font-mono">
+                        <td className="p-2.5 text-center font-medium">{l.unitName}</td>
+                        <td className="p-2.5 text-center font-bold font-mono" dir="ltr">
                           {l.quantityText}
                         </td>
-                        <td className="p-2.5 text-center font-mono text-emerald-600 font-bold">
+                        <td className="p-2.5 text-center font-mono text-emerald-600 font-bold" dir="ltr">
                           {l.bonusQuantityText || '—'}
                         </td>
                         <td className="p-2.5 text-center font-mono">
@@ -532,6 +642,9 @@ export function PurchaseFormPage() {
                 )}
               </tbody>
             </table>
+          </div>
+          <div className="p-2 bg-muted/20 border-t border-border text-[11px] text-muted-foreground text-center">
+            * الإجمالي المعروض تقديري مؤقت أثناء الإدخال — الإجمالي النهائي المعتمد والمرحل يحسبه الخادم بدقة فور الحفظ.
           </div>
         </div>
 

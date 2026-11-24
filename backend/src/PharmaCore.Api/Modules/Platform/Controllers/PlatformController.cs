@@ -21,8 +21,8 @@ public sealed class PlatformController(IPlatformService platformService, IHostEn
         return response.DatabaseConnected ? Ok(response) : StatusCode(StatusCodes.Status503ServiceUnavailable, response);
     }
 
+    [AllowAnonymous]
     [HttpGet("database-identity")]
-    [RequirePermission("platform.database-identity.view")]
     [ProducesResponseType<DatabaseIdentityResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<DatabaseIdentityResponse>> GetDatabaseIdentity(CancellationToken cancellationToken)
     {

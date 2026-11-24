@@ -163,7 +163,7 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
                 className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <option value="Active">نشط - معتمد للتوريد</option>
-                <option value="Suspended">موقوف مؤقتاً</option>
+                <option value="Inactive">غير نشط</option>
                 <option value="Blocked">محظور التعامل</option>
               </select>
             </FormField>

@@ -91,12 +91,12 @@ export function SuppliersPage() {
       cell: ({ row }) => {
         const styles = {
           Active: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400',
-          Suspended: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-400',
+          Inactive: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-400',
           Blocked: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-400',
         }[row.lifecycle]
         const labels = {
           Active: 'معتمد للتوريد',
-          Suspended: 'موقوف مؤقتاً',
+          Inactive: 'غير نشط',
           Blocked: 'محظور',
         }[row.lifecycle]
 
@@ -190,7 +190,7 @@ export function SuppliersPage() {
         >
           <option value="">جميع حالات الموردين</option>
           <option value="Active">معتمد للتوريد فقط</option>
-          <option value="Suspended">موقوف مؤقتاً</option>
+          <option value="Inactive">غير نشط</option>
           <option value="Blocked">محظور</option>
         </select>
       </div>

@@ -1,4 +1,5 @@
 using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Modules.Inventory.DTOs;
 using PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
 
 namespace PharmaCore.Api.Modules.SuppliersPurchases.Interfaces;
@@ -23,6 +24,8 @@ public interface ISuppliersPurchasesService
     Task<ReceiptResponse> GetReceiptAsync(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken = default);
     Task<PagedResult<ReceiptResponse>> QueryReceiptsAsync(Guid purchaseId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<ReceiptResponse> RecoverReceiptAsync(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken = default);
+    Task<StockIdentityResponse> CreatePurchaseStockIdentityAsync(Guid purchaseId, CreatePurchaseStockIdentityRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<StockIdentityResponse>> GetEligibleStockIdentitiesAsync(Guid purchaseId, CancellationToken cancellationToken = default);
     Task<PurchaseReturnResponse> ReturnAsync(Guid purchaseId, CreateReturnRequest request, CancellationToken cancellationToken = default);
     Task<PurchaseReturnResponse> GetReturnAsync(Guid purchaseId, Guid returnId, CancellationToken cancellationToken = default);
     Task<PagedResult<PurchaseReturnResponse>> QueryReturnsAsync(Guid purchaseId, int page, int pageSize, CancellationToken cancellationToken = default);

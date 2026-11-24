@@ -7,6 +7,10 @@ import { useReturnPurchase, usePurchaseReceipts } from '../hooks/usePurchases'
 import type { PurchaseDocument, PurchaseLine } from '../types/purchases.types'
 import { ApiError } from '@/common/api/api-error'
 import { RotateCcw, AlertTriangle } from 'lucide-react'
+import {
+  isValidPositiveQuantity,
+  compareExactQuantities,
+} from '../utils/purchases-arithmetic'
 
 interface PurchaseReturnDialogProps {
   readonly open: boolean
@@ -21,6 +25,9 @@ export function PurchaseReturnDialog({
   purchase,
   targetLine,
 }: PurchaseReturnDialogProps) {
+  // Stable session idempotency key initialized on dialog open, preserved across retries
+  const [sessionKey, setSessionKey] = useState(() => `ret-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
+
   const [returnQuantity, setReturnQuantity] = useState('')
   const [reason, setReason] = useState('')
   const [selectedReceiptLineId, setSelectedReceiptLineId] = useState('')
@@ -46,6 +53,7 @@ export function PurchaseReturnDialog({
       setErrorMessage(null)
       setReturnQuantity('')
       setReason('')
+      setSessionKey(`ret-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
       if (availableReceiptLines.length > 0) {
         setSelectedReceiptLineId(availableReceiptLines[0].id)
       }
@@ -56,7 +64,9 @@ export function PurchaseReturnDialog({
   const relatedPurchaseLine = purchase.lines.find(
     (l) => l.id === selectedReceiptLine?.purchaseLineId
   )
-  const maxReturnable = relatedPurchaseLine?.returnableQuantityText ?? selectedReceiptLine?.quantityText ?? '0'
+
+  // Derive returnable quantity strictly from receipt-line level evidence
+  const maxReturnable = selectedReceiptLine?.returnableQuantityText ?? selectedReceiptLine?.quantityText ?? '0'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -67,15 +77,15 @@ export function PurchaseReturnDialog({
       return
     }
 
-    const qtyNum = parseFloat(returnQuantity)
-    if (isNaN(qtyNum) || qtyNum <= 0) {
-      setErrorMessage('كمية المرتجع يجب أن تكون رقماً موجباً.')
+    const trimmedQty = returnQuantity.trim()
+    if (!isValidPositiveQuantity(trimmedQty)) {
+      setErrorMessage('كمية المرتجع يجب أن تكون رقماً موجباً دقيقاً.')
       return
     }
 
-    const maxNum = parseFloat(maxReturnable)
-    if (qtyNum > maxNum) {
-      setErrorMessage(`كمية المرتجع (${qtyNum}) تتجاوز الكمية المتاحة للإرجاع (${maxNum}).`)
+    const cmp = compareExactQuantities(trimmedQty, maxReturnable)
+    if (cmp === 1) {
+      setErrorMessage(`كمية المرتجع (${trimmedQty}) تتجاوز الكمية المتاحة للإرجاع في هذا السطر (${maxReturnable}).`)
       return
     }
 
@@ -88,7 +98,7 @@ export function PurchaseReturnDialog({
       await returnMutation.mutateAsync({
         id: purchase.id,
         data: {
-          idempotencyKey: `return-${purchase.id}-${Date.now()}`,
+          idempotencyKey: `${sessionKey}-${purchase.id}`,
           reason: reason.trim(),
           lines: [
             {
@@ -96,7 +106,7 @@ export function PurchaseReturnDialog({
               originalReceiptLineId: selectedReceiptLine.id,
               stockIdentityId: selectedReceiptLine.stockIdentityId,
               unitDefinitionId: selectedReceiptLine.unitDefinitionId,
-              quantityText: returnQuantity.trim(),
+              quantityText: trimmedQty,
               originalInventoryMovementId: selectedReceiptLine.inventoryMovementId ?? undefined,
             },
           ],
@@ -140,32 +150,39 @@ export function PurchaseReturnDialog({
                 <select
                   value={selectedReceiptLineId}
                   onChange={(e) => setSelectedReceiptLineId(e.target.value)}
-                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-2.5 py-1 text-xs font-semibold shadow-xs"
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs font-semibold shadow-xs"
                   required
                 >
-                  {availableReceiptLines.map((rl) => (
-                    <option key={rl.id} value={rl.id}>
-                      كمية مستلمة: {rl.quantityText} ({new Date(rl.receiptCreatedAt).toLocaleDateString('ar-EG')})
-                    </option>
-                  ))}
+                  {availableReceiptLines.map((rl, index) => {
+                    const lineReturnable = rl.returnableQuantityText ?? rl.quantityText
+                    return (
+                      <option key={rl.id} value={rl.id}>
+                        محضر استلام #{index + 1} — مستلم: {rl.quantityText} (متاح للإرجاع: {lineReturnable})
+                      </option>
+                    )
+                  })}
                 </select>
               </FormField>
 
-              <div className="rounded-lg bg-rose-50/60 dark:bg-card border border-rose-200/50 p-2.5 text-xs flex justify-between items-center">
-                <span className="text-muted-foreground">أقصى كمية مسموح بإرجاعها:</span>
-                <span className="font-mono font-bold text-rose-700 dark:text-rose-400">{maxReturnable}</span>
+              <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">الكمية المستلمة في هذا السطر:</span>
+                  <span className="font-mono font-bold text-foreground" dir="ltr">{selectedReceiptLine?.quantityText ?? '—'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">أقصى كمية مسموح بإرجاعها من هذا السطر:</span>
+                  <span className="font-mono font-bold text-rose-600" dir="ltr">{maxReturnable}</span>
+                </div>
               </div>
 
               <FormField label="الكمية المراد إرجاعها للمورد *" required>
                 <Input
-                  type="number"
-                  step="any"
-                  min="0.01"
-                  max={parseFloat(maxReturnable) || undefined}
+                  type="text"
                   value={returnQuantity}
                   onChange={(e) => setReturnQuantity(e.target.value)}
-                  placeholder="مثال: 1 أو 2"
-                  className="h-9 font-bold font-mono text-center"
+                  placeholder={`أقصى كمية: ${maxReturnable}`}
+                  className="font-mono font-bold text-center"
+                  dir="ltr"
                   required
                 />
               </FormField>
@@ -174,20 +191,20 @@ export function PurchaseReturnDialog({
                 <Input
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="مثال: تالف أثناء النقل / خطأ في التشغيلة / قرب انتهاء الصلاحية"
+                  placeholder="مثال: عبوة تالفة / تاريخ صلاحية قريب / خطأ توريد"
                   required
                 />
               </FormField>
-
-              <DialogFooter className="pt-2">
-                <FormActions
-                  submitLabel="تأكيد إرجاع البضاعة للمورد"
-                  isSubmitting={returnMutation.isPending}
-                  onCancel={() => onOpenChange(false)}
-                />
-              </DialogFooter>
             </>
           )}
+
+          <DialogFooter className="pt-2">
+            <FormActions
+              submitLabel="تأكيد إرجاع البضاعة للمورد"
+              isSubmitting={returnMutation.isPending}
+              onCancel={() => onOpenChange(false)}
+            />
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

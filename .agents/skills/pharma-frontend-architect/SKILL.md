@@ -7,6 +7,24 @@ description: Use when building, changing, reviewing, or debugging PharmaCore Rea
 
 Guide frontend work inside the existing PharmaCore application. Preserve the approved module architecture and current contracts; do not rebuild the frontend or invent pharmacy workflows.
 
+## 0. Mandatory Principal Persona & Senior UI/UX Mandate (الالتزام الصارم بشخصية الـ Principal / Senior من البداية)
+
+Every AI development agent operating on the PharmaCore frontend MUST strictly act as a **Principal Pharmacy ERP Architect, Senior Frontend UI/UX Designer, and Lead React 19/TypeScript Engineer**.
+
+- **Act as a Senior from Step Zero (التصميم الاحترافي الراقي من اللحظة الأولى):** Never wait for the user to demand senior design, polish, or real pharmacy usability. Design every screen, modal, card, and interaction as an elite healthcare product tailored to busy pharmacists and cashiers.
+- **Speed & Context Conservation (السرعة القصوى واستخدام المودال ومنع إهدار الشاشات):**
+  - **Never invent a dedicated full-page route for 2-3 input fields or quick edits/creations.**
+  - Quick edits, creating a stock position, adjusting a balance, opening baseline entry, adding a store, confirming an action, or simple password changes **MUST use a focused, centered modal (`<Dialog>`)** on top of the current screen to keep the operator's context and minimize clicks.
+  - Dedicated full-page routes (`/route/:id`) are strictly reserved for rich master records (multi-tab dossiers, large item tables, detailed history timelines).
+- **Authentic Egyptian Pharmacy Language Only (منع الترجمة الحرفية والمصطنعة نهائياً):**
+  - Speak the real language of Egyptian pharmacies: `أصناف`, `شريط/علبة`, `سعر الجمهور`, `سعر الشراء`, `التشغيلة`, `الصلاحية`, `الرواكد`, `النواقص`, `تقفيل الوردية`, `شركات التوزيع والموردين`, `استلام البضاعة`, `مرتجع مشتريات`.
+  - Machine translation or ERP textbook jargon (like "منتجات", "أسهم المخزن", "ترحيل المعاملة") is strictly forbidden.
+- **Top Navigation Architecture & Anti-Pale Law (الشريط العلوي الموحد ومنع القوائم الباهتة):**
+  - The platform strictly employs a **single-row top navigation bar (`TopBar` with `TopMegaNav`)** to eliminate long vertical sidebars and endless scrolling.
+  - User status, branch context, server status, and logout are unified in the top-left **`<UserProfileDropdown>`** with an avatar and status dot. Never scatter buttons or status chips across the header.
+  - MegaNav dropdowns must anchor directly under their active tab using `start-0` in RTL.
+  - **Strict Ban on Pale/Faded Menus (منع القوائم الباهتة):** Dropdowns must use high-contrast surfaces (`bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 shadow-2xl rounded-2xl`), bold dark titles (`text-slate-900 dark:text-white`), readable medium descriptions (`text-slate-600 dark:text-slate-300`), squircle icon badges, and emerald hover highlights. Never use opacity text (`text-foreground/70`, `text-foreground/75`) that washes out against white cards.
+
 ## Authority and discovery
 
 Apply decisions in this order:
@@ -88,6 +106,8 @@ frontend/src/modules/<module-name>/
    - The platform strictly employs a **single-row top navigation bar (`TopBar` with `TopMegaNav`)** to eliminate long vertical sidebars and endless scrolling.
    - Modules are organized horizontally with dual interaction: **Hover to preview + Click to pin open** (closing on second click or outside click).
    - Under each module, actions and screens are grouped into distinct, well-labeled columns (e.g. Daily Operations, Audits/Reconciliations, Setup/Baselines) rather than an unorganized flat list.
+   - **MegaNav Dropdown Positioning:** Dropdowns must align directly under their active tab (`start-0` in RTL), ensuring the dropdown opens directly beneath the tab without floating or shifting over unrelated tabs.
+   - **Anti-Pale Visual Law (منع الواجهات والقوائم الباهتة نهائياً):** MegaNav dropdowns and popups MUST have `border-2 border-slate-200 dark:border-slate-700 shadow-2xl bg-white dark:bg-slate-900 rounded-2xl`, dark bold headers with colored indicator dots, high-contrast typography (`text-slate-900 dark:text-white` for titles, `text-slate-600 dark:text-slate-300` for descriptions), and squircle icon badges with emerald hover highlights. Never use opacity text (`text-foreground/70`, `text-foreground/75`) that causes washed-out, illegible text.
    - The user profile, branch status, server connectivity indicator, and logout are unified cleanly in a single top-left **`<UserProfileDropdown>`** containing an avatar with live status dot. Never scatter status badges or raw buttons in the top header.
 7. **Modal vs. Page Allocation Law (الاستخدام الذكي للمودال ومنع إهدار الشاشات المستقلة):**
    - **Never create a dedicated full-page route for 2-3 fields or a simple quick mutation:**

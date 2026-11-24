@@ -171,7 +171,7 @@ export function SupplierDetailPage() {
           <div>
             <span className="text-[11px] font-semibold text-muted-foreground">حالة المورد</span>
             <p className="text-xs font-bold text-foreground mt-0.5">
-              {supplier.lifecycle === 'Active' ? 'معتمد للتوريد والتعامل' : supplier.lifecycle === 'Suspended' ? 'موقوف مؤقتاً' : 'محظور'}
+              {supplier.lifecycle === 'Active' ? 'معتمد للتوريد والتعامل' : supplier.lifecycle === 'Inactive' ? 'غير نشط' : 'محظور'}
             </p>
           </div>
         </div>

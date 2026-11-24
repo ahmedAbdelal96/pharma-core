@@ -6,7 +6,7 @@ const productId = '33333333-3333-3333-3333-333333333333'
 const storeId = '44444444-4444-4444-4444-444444444444'
 const unitId = '55555555-5555-5555-5555-555555555555'
 
-let supplierState = {
+const supplierState = {
   id: supplierId,
   code: 'SUPP-001',
   nameAr: 'الشركة المصرية لتوزيع الأدوية',
@@ -283,7 +283,7 @@ test.beforeEach(async ({ page }) => {
   })
 
   await page.route(`**/api/purchases/${purchaseId}/submit`, async (route) => {
-    purchaseState = { ...purchaseState, status: 'UnderReview', concurrencyToken: purchaseState.concurrencyToken + 1 }
+    purchaseState = { ...purchaseState, status: 'Review', concurrencyToken: purchaseState.concurrencyToken + 1 }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -325,6 +325,14 @@ test.beforeEach(async ({ page }) => {
         pageSize: 20,
         totalPages: 0,
       }),
+    })
+  })
+
+  await page.route(`**/api/purchases/*/eligible-stock-identities*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([]),
     })
   })
 })
@@ -389,11 +397,12 @@ test('Purchases: Operator enters new purchase invoice with exact line calculatio
   // Enter supplier invoice number
   await page.getByPlaceholder(/INV-98234/).fill('INV-TEST-888')
 
-  // Select product for line entry
-  await page.locator('select').nth(2).selectOption(productId)
+  // Select product for line entry using Combobox
+  await page.getByText('ابحث بالاسم أو الباركود...').click()
+  await page.getByRole('option', { name: /أوجمنتين 1 جم أقراص/ }).click()
 
   // Fill line quantity and unit cost
-  await page.getByPlaceholder('1').fill('5')
+  await page.getByPlaceholder('مثال: 5 أو 0.5').fill('5')
   await page.getByPlaceholder('0.00').fill('120')
 
   // Add line

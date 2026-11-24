@@ -37,7 +37,7 @@ public sealed class SuppliersPurchasesService(
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var search = request.Search.Trim();
-            query = query.Where(x => x.Code.Contains(search) || x.NameAr.Contains(search) || (x.NameEn != null && x.NameEn.Contains(search)));
+            query = query.Where(x => EF.Functions.ILike(x.Code, $"%{search}%") || EF.Functions.ILike(x.NameAr, $"%{search}%") || (x.NameEn != null && EF.Functions.ILike(x.NameEn, $"%{search}%")));
         }
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(x => x.NameAr).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
@@ -345,7 +345,7 @@ public sealed class SuppliersPurchasesService(
     {
         Require("purchases.view");
         var receipt = await dbContext.GoodsReceipts.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == receiptId && x.PurchaseDocumentId == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("محضر الاستلام غير موجود.");
-        return MapReceipt(receipt);
+        return await MapReceiptAsync(receipt, cancellationToken);
     }
 
     public async Task<PagedResult<ReceiptResponse>> QueryReceiptsAsync(Guid purchaseId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
@@ -356,7 +356,29 @@ public sealed class SuppliersPurchasesService(
         var query = dbContext.GoodsReceipts.AsNoTracking().Where(x => x.PurchaseDocumentId == purchaseId);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.Include(x => x.Lines).OrderByDescending(x => x.CreatedAtUtc).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<ReceiptResponse>(items.Select(MapReceipt).ToList(), page.Page, page.PageSize, total);
+
+        var allLineIds = items.SelectMany(x => x.Lines).Select(l => l.Id).ToList();
+        var returnedRows = await dbContext.PurchaseReturnLines.AsNoTracking()
+            .Where(r => allLineIds.Contains(r.OriginalReceiptLineId) && r.PurchaseReturnDocument.Status == PurchaseReturnStatus.Posted)
+            .Select(r => new { r.OriginalReceiptLineId, r.QuantityText })
+            .ToListAsync(cancellationToken);
+
+        var responses = items.Select(x =>
+        {
+            var lines = x.Lines.Select(l =>
+            {
+                var received = ParsePositive(l.QuantityText, "quantityText");
+                var returned = returnedRows
+                    .Where(r => r.OriginalReceiptLineId == l.Id)
+                    .Select(r => ParsePositive(r.QuantityText, "quantityText"))
+                    .Aggregate(ExactRational.Zero, (sum, val) => sum.Add(val));
+                var returnable = x.Status == GoodsReceiptStatus.Posted ? received.Subtract(returned) : ExactRational.Zero;
+                return new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, FormatExact(returnable));
+            }).ToList();
+            return new ReceiptResponse(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, lines, x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
+        }).ToList();
+
+        return new PagedResult<ReceiptResponse>(responses, page.Page, page.PageSize, total);
     }
 
     public async Task<ReceiptResponse> RecoverReceiptAsync(Guid purchaseId, Guid receiptId, CancellationToken cancellationToken = default)
@@ -365,6 +387,20 @@ public sealed class SuppliersPurchasesService(
         var receipt = await dbContext.GoodsReceipts.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == receiptId && x.PurchaseDocumentId == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("محضر الاستلام غير موجود.");
         if (receipt.Status != GoodsReceiptStatus.PostingFailed) throw new ApplicationConflictException("محضر الاستلام ليس في حالة فشل قابلة لإعادة المحاولة.");
         return await ReceiveAsync(purchaseId, new CreateReceiptRequest { IdempotencyKey = receipt.IdempotencyKey, Lines = receipt.Lines.Select(x => new CreateReceiptLineRequest { PurchaseLineId = x.PurchaseLineId, StockIdentityId = x.StockIdentityId, UnitDefinitionId = x.UnitDefinitionId, QuantityText = x.QuantityText }).ToList() }, cancellationToken);
+    }
+
+    public async Task<StockIdentityResponse> CreatePurchaseStockIdentityAsync(Guid purchaseId, CreatePurchaseStockIdentityRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.receive");
+        return await inventory.CreatePurchaseReceivingStockIdentityAsync(
+            new InventoryPurchaseStockIdentityRequest(purchaseId, request.PurchaseLineId, request.ExpiryDate, Clean(request.BatchReference)),
+            cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<StockIdentityResponse>> GetEligibleStockIdentitiesAsync(Guid purchaseId, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.receive");
+        return await inventory.GetPurchaseEligibleStockIdentitiesAsync(purchaseId, cancellationToken);
     }
 
     public async Task<PurchaseReturnResponse> ReturnAsync(Guid purchaseId, CreateReturnRequest request, CancellationToken cancellationToken = default)
@@ -551,11 +587,33 @@ public sealed class SuppliersPurchasesService(
         return MapPurchase(item, lines, token, item.Lines.Count, receiptCount, returnCount);
     }
 
+    private async Task<ReceiptResponse> MapReceiptAsync(GoodsReceipt x, CancellationToken cancellationToken)
+    {
+        var lineIds = x.Lines.Select(l => l.Id).ToList();
+        var returnedRows = await dbContext.PurchaseReturnLines.AsNoTracking()
+            .Where(r => lineIds.Contains(r.OriginalReceiptLineId) && r.PurchaseReturnDocument.Status == PurchaseReturnStatus.Posted)
+            .Select(r => new { r.OriginalReceiptLineId, r.QuantityText })
+            .ToListAsync(cancellationToken);
+
+        var lines = x.Lines.Select(l =>
+        {
+            var received = ParsePositive(l.QuantityText, "quantityText");
+            var returned = returnedRows
+                .Where(r => r.OriginalReceiptLineId == l.Id)
+                .Select(r => ParsePositive(r.QuantityText, "quantityText"))
+                .Aggregate(ExactRational.Zero, (sum, val) => sum.Add(val));
+            var returnable = x.Status == GoodsReceiptStatus.Posted ? received.Subtract(returned) : ExactRational.Zero;
+            return new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, FormatExact(returnable));
+        }).ToList();
+
+        return new ReceiptResponse(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, lines, x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
+    }
+
     private static SupplierResponse MapSupplier(Supplier x, uint token = 0, int associationCount = 0) => new(x.Id, x.Code, x.NameAr, x.NameEn, x.Phone, x.Address, x.Lifecycle, x.CreatedAtUtc, x.UpdatedAtUtc, token, associationCount);
     private static SupplierAssociationResponse MapAssociation(SupplierProductAssociation x, uint token = 0) => new(x.Id, x.SupplierId, x.CatalogProductId, x.SupplierProductCode, x.LastBuyPrice, x.Notes, x.IsActive, x.UpdatedAtUtc, token);
     private static PurchaseResponse MapPurchase(PurchaseDocument x) => MapPurchase(x, x.Lines.OrderBy(l => l.LineNumber).Select(l => new PurchaseLineResponse(l.Id, l.LineNumber, l.CatalogProductId, l.UnitDefinitionId, l.QuantityText, l.BonusQuantityText, l.UnitCost, l.LineTotal, l.ExpiryDate, l.BatchReference, l.PackagingDefinitionId, l.PackagingVersionNumber, PackagingSnapshotJson: l.PackagingSnapshotJson)).ToList(), 0, x.Lines.Count);
     private static PurchaseResponse MapPurchase(PurchaseDocument x, IReadOnlyList<PurchaseLineResponse> lines, uint token, int lineCount, int receiptCount = 0, int returnCount = 0) => new(x.Id, x.SupplierId, x.StoreLocationId, x.InvoiceNumber, x.InvoiceDate, x.Status, x.Subtotal, x.DiscountTotal, x.ChargesTotal, x.GrandTotal, x.Notes, lines, x.CreatedAtUtc, x.UpdatedAtUtc, token, receiptCount, returnCount, x.LastPostingError);
-    private static ReceiptResponse MapReceipt(GoodsReceipt x) => new(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError)).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
+    private static ReceiptResponse MapReceipt(GoodsReceipt x) => new(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, x.Status == GoodsReceiptStatus.Posted ? l.QuantityText : "0")).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
     private static PurchaseReturnResponse MapReturn(PurchaseReturnDocument x) => new(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReturnLineResponse(l.Id, l.OriginalPurchaseLineId, l.OriginalReceiptLineId, l.QuantityText, l.InventoryMovementId, l.PostingError)).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
     private static string FormatExact(ExactRational value) => value.Denominator == System.Numerics.BigInteger.One ? value.Numerator.ToString(CultureInfo.InvariantCulture) : value.ToString();
     private uint GetConcurrencyToken<TEntity>(TEntity entity) where TEntity : class => dbContext.Entry(entity).Property<uint>("xmin").CurrentValue;

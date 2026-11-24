@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test'
 
+if (!process.env.PHARMACORE_DISPOSABLE_DATABASE) {
+  process.env.PHARMACORE_DISPOSABLE_DATABASE = 'true'
+}
+
 const apiPort = process.env.PHARMACORE_E2E_API_PORT ?? '5080'
 const frontendPort = process.env.PHARMACORE_E2E_FRONTEND_PORT ?? '5173'
 const apiCommand = process.env.PHARMACORE_E2E_API_COMMAND ?? `dotnet run --project ../backend/src/PharmaCore.Api/PharmaCore.Api.csproj --launch-profile http --urls http://localhost:${apiPort}`
@@ -21,6 +25,13 @@ export default defineConfig({
       url: `http://127.0.0.1:${apiPort}/health`,
       reuseExistingServer: true,
       timeout: 120_000,
+      env: {
+        ConnectionStrings__PharmaCore:
+          process.env.ConnectionStrings__PharmaCore ??
+          'Host=localhost;Port=5432;Database=pharmacore_test;Username=postgres;Password=PostgreSQL123',
+        PHARMACORE_DISPOSABLE_DATABASE: 'true',
+        ASPNETCORE_ENVIRONMENT: 'Testing',
+      },
     },
     {
       command: `npm run dev -- --host localhost --port ${frontendPort}`,

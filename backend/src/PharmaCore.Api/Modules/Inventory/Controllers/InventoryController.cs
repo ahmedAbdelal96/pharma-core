@@ -46,6 +46,7 @@ public sealed class InventoryCoreController(IInventoryCoreService service) : Con
         => Ok(await service.QueryStockIdentitiesAsync(request, cancellationToken));
 
     [HttpPost("stock-identities")]
+    [RequirePermission("inventory.reconcile")]
     public async Task<ActionResult<StockIdentityResponse>> CreateStockIdentity(CreateStockIdentityRequest request, CancellationToken cancellationToken)
         => StatusCode(StatusCodes.Status201Created, await service.CreateStockIdentityAsync(request, cancellationToken));
 

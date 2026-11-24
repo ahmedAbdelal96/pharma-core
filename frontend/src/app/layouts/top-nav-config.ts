@@ -54,7 +54,6 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
     id: 'purchases',
     title: 'المشتريات والتوريد',
     icon: ShoppingCart,
-    permission: 'purchases.view',
     columns: [
       {
         id: 'purchases-docs',
@@ -160,7 +159,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
           {
             id: 'inventory-expiry',
             title: 'الصلاحيات والتشغيلات',
-            path: '/inventory/expiry-batches',
+            path: '/inventory/expiry',
             description: 'متابعة تواريخ انتهاء الأدوية وأرقام التشغيلات',
             icon: CalendarClock,
             permission: 'inventory.stock.view',
@@ -177,7 +176,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
             path: '/inventory/stores',
             description: 'إدارة المخزن الرئيسي ورفوف البيع السريع وتفعيلها',
             icon: Warehouse,
-            permission: 'inventory.store.manage',
+            permission: 'inventory.stores.view',
           },
           {
             id: 'inventory-opening',

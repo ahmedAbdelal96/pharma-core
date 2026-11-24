@@ -15,6 +15,7 @@ using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.Inventory.Interfaces;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Interfaces;
+using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 
 namespace PharmaCore.Api.Modules.Inventory.Services;
 
@@ -109,8 +110,7 @@ public sealed class InventoryCoreService(
 
     public async Task<StockIdentityResponse> CreateStockIdentityAsync(CreateStockIdentityRequest request, CancellationToken cancellationToken = default)
     {
-        if (!currentUser.HasPermission("inventory.reconcile") && !currentUser.HasPermission("purchases.receive"))
-            throw new ApplicationForbiddenException("ليس لديك صلاحية إنشاء موضع مخزون.");
+        Require("inventory.reconcile");
         _ = await productsReader.GetAsync(request.CatalogProductId, cancellationToken);
         var store = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
         var unit = await dbContext.UnitDefinitions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.UnitDefinitionId, cancellationToken) ?? throw new ApplicationNotFoundException("وحدة المخزون غير موجودة.");
@@ -145,6 +145,103 @@ public sealed class InventoryCoreService(
         auditService.Record(new AuditEventData("INVENTORY_STOCK_IDENTITY_CREATED", "inventory", "stock_identity_create", "SUCCESS", ResourceType: "stock_identity", ResourceId: identity.Id.ToString(), StoreScopeId: null, After: Evidence(("productId", identity.CatalogProductId), ("storeLocationId", identity.StoreLocationId), ("unitDefinitionId", identity.UnitDefinitionId), ("expiryDate", identity.ExpiryDate), ("batchIdentityStatus", identity.BatchIdentityStatus.ToString()), ("legacyCounterId", identity.LegacyCounterId))));
         await SaveAsync(cancellationToken);
         return MapIdentity(identity, GetConcurrencyToken(identity));
+    }
+
+    public async Task<StockIdentityResponse> CreatePurchaseReceivingStockIdentityAsync(InventoryPurchaseStockIdentityRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.receive");
+        var purchase = await dbContext.PurchaseDocuments
+            .Include(x => x.Lines)
+            .SingleOrDefaultAsync(x => x.Id == request.PurchaseDocumentId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+
+        if (purchase.Status is not (PurchaseDocumentStatus.Approved or PurchaseDocumentStatus.Receiving or PurchaseDocumentStatus.PostingFailed))
+            throw new ApplicationConflictException("الفاتورة ليست في حالة تسمح بإنشاء موضع استلام.");
+
+        var line = purchase.Lines.SingleOrDefault(x => x.Id == request.PurchaseLineId)
+            ?? throw new ApplicationNotFoundException("سطر الشراء غير موجود في الفاتورة.");
+
+        var store = await dbContext.StoreLocations.SingleOrDefaultAsync(item => item.Id == purchase.StoreLocationId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("مخزن الاستلام غير موجود.");
+
+        if (store.Lifecycle != StoreLocationLifecycle.Active)
+            throw new ApplicationConflictException("مخزن الاستلام غير نشط.");
+
+        var unit = await dbContext.UnitDefinitions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == line.UnitDefinitionId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("وحدة المخزون غير موجودة.");
+
+        if (unit.Lifecycle != UnitDefinitionLifecycle.Active)
+            throw Validation("unitDefinitionId", "لا يمكن استخدام وحدة موقوفة في هوية مخزون.");
+
+        var batchReference = Clean(request.BatchReference);
+        var batchStatus = batchReference is not null ? BatchIdentityStatus.Verified : BatchIdentityStatus.NotSupplied;
+        var key = BuildIdentityKey(line.CatalogProductId, purchase.StoreLocationId, line.UnitDefinitionId, request.ExpiryDate, batchStatus, batchReference);
+
+        var existing = await dbContext.StockIdentities
+            .SingleOrDefaultAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken);
+
+        if (existing is not null)
+        {
+            var existingToken = await dbContext.StockIdentities.AsNoTracking()
+                .Where(x => x.Id == existing.Id)
+                .Select(x => EF.Property<uint>(x, "xmin"))
+                .SingleAsync(cancellationToken);
+            return MapIdentity(existing, existingToken);
+        }
+
+        var now = clock.UtcNow;
+        var identity = new StockIdentity
+        {
+            Id = Guid.NewGuid(),
+            CatalogProductId = line.CatalogProductId,
+            StoreLocationId = purchase.StoreLocationId,
+            UnitDefinitionId = line.UnitDefinitionId,
+            ExpiryDate = request.ExpiryDate,
+            BatchIdentityStatus = batchStatus,
+            BatchReference = batchReference,
+            StockIdentityKey = key,
+            Provenance = "MODERN",
+            CreatedByUserId = currentUser.UserId,
+            UpdatedByUserId = currentUser.UserId,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+            StoreLocation = store
+        };
+
+        dbContext.StockIdentities.Add(identity);
+        auditService.Record(new AuditEventData("PURCHASE_STOCK_IDENTITY_CREATED", "inventory", "purchase_stock_identity_create", "SUCCESS", ResourceType: "stock_identity", ResourceId: identity.Id.ToString(), StoreScopeId: null, After: Evidence(("productId", identity.CatalogProductId), ("storeLocationId", identity.StoreLocationId), ("unitDefinitionId", identity.UnitDefinitionId), ("expiryDate", identity.ExpiryDate), ("batchReference", batchReference), ("purchaseId", purchase.Id), ("purchaseLineId", line.Id))));
+        await SaveAsync(cancellationToken);
+        return MapIdentity(identity, GetConcurrencyToken(identity));
+    }
+
+    public async Task<IReadOnlyList<StockIdentityResponse>> GetPurchaseEligibleStockIdentitiesAsync(Guid purchaseId, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.receive");
+        var purchase = await dbContext.PurchaseDocuments.AsNoTracking()
+            .Include(x => x.Lines)
+            .SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+
+        var productIds = purchase.Lines.Select(l => l.CatalogProductId).Distinct().ToList();
+        var unitIds = purchase.Lines.Select(l => l.UnitDefinitionId).Distinct().ToList();
+
+        var items = await dbContext.StockIdentities.AsNoTracking()
+            .Include(item => item.StoreLocation)
+            .Include(item => item.Balance)
+            .Where(x => x.StoreLocationId == purchase.StoreLocationId &&
+                        productIds.Contains(x.CatalogProductId) &&
+                        unitIds.Contains(x.UnitDefinitionId) &&
+                        x.Provenance == "MODERN")
+            .OrderBy(x => x.CatalogProductId)
+            .ThenBy(x => x.ExpiryDate)
+            .ToListAsync(cancellationToken);
+
+        var tokens = await dbContext.StockIdentities.AsNoTracking()
+            .Where(item => items.Select(identity => identity.Id).Contains(item.Id))
+            .Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") })
+            .ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
+
+        return items.Select(item => MapIdentity(item, tokens[item.Id])).ToList();
     }
 
     public async Task<PagedResult<OpeningBaselineResponse>> QueryOpeningBaselinesAsync(QueryOpeningBaselinesRequest request, CancellationToken cancellationToken = default)

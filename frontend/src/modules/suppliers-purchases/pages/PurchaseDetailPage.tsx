@@ -77,7 +77,7 @@ export function PurchaseDetailPage() {
   const store = storesData?.items.find((st) => st.id === purchase.storeLocationId)
 
   const isDraft = purchase.status === 'Draft'
-  const isUnderReview = purchase.status === 'UnderReview'
+  const isReview = purchase.status === 'Review'
   const isApproved = purchase.status === 'Approved'
   const isReceiving = purchase.status === 'Receiving'
   const isPosted = purchase.status === 'Posted'
@@ -106,7 +106,7 @@ export function PurchaseDetailPage() {
                 className={cn(
                   'rounded-full border px-2.5 py-0.5 text-xs font-bold',
                   isDraft && 'bg-slate-100 text-slate-700 border-slate-300',
-                  isUnderReview && 'bg-blue-50 text-blue-700 border-blue-200',
+                  isReview && 'bg-blue-50 text-blue-700 border-blue-200',
                   isApproved && 'bg-emerald-50 text-emerald-700 border-emerald-200',
                   isReceiving && 'bg-amber-50 text-amber-700 border-amber-200',
                   isPosted && 'bg-teal-50 text-teal-700 border-teal-200',
@@ -116,7 +116,7 @@ export function PurchaseDetailPage() {
               >
                 {isDraft
                   ? 'مسودة'
-                  : isUnderReview
+                  : isReview
                   ? 'قيد المراجعة'
                   : isApproved
                   ? 'معتمدة - جاهزة للاستلام'
@@ -161,7 +161,7 @@ export function PurchaseDetailPage() {
           )}
 
           {/* Approve */}
-          {isUnderReview && canApprove && (
+          {isReview && canApprove && (
             <Button
               size="sm"
               disabled={approveMutation.isPending}
@@ -205,7 +205,7 @@ export function PurchaseDetailPage() {
           )}
 
           {/* Cancellation */}
-          {(isDraft || isUnderReview) && canCancel && (
+          {(isDraft || isReview) && canCancel && (
             <Button
               variant="ghost"
               size="sm"

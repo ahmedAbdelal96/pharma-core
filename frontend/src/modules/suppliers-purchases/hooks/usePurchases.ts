@@ -3,6 +3,7 @@ import { purchasesApi, suppliersApi } from '../services/purchases.api'
 import type {
   CancelPurchaseRequest,
   CreatePurchaseRequest,
+  CreatePurchaseStockIdentityRequest,
   CreateReceiptRequest,
   CreateReturnRequest,
   CreateSupplierAssociationRequest,
@@ -222,6 +223,27 @@ export function useReturnPurchase() {
       queryClient.invalidateQueries({ queryKey: purchasesKeys.purchaseDetail(variables.id) })
       queryClient.invalidateQueries({ queryKey: ['inventory', 'stock'] })
       queryClient.invalidateQueries({ queryKey: ['inventory', 'movements'] })
+    },
+  })
+}
+
+export function useEligibleStockIdentities(purchaseId?: string) {
+  return useQuery({
+    queryKey: ['purchases', 'eligible-stock-identities', purchaseId],
+    queryFn: () => purchasesApi.getEligibleStockIdentities(purchaseId!),
+    enabled: Boolean(purchaseId),
+  })
+}
+
+export function useCreatePurchaseStockIdentity() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ purchaseId, data }: { purchaseId: string; data: CreatePurchaseStockIdentityRequest }) =>
+      purchasesApi.createStockIdentity(purchaseId, data),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['purchases', 'eligible-stock-identities', variables.purchaseId] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', 'stock-identities'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', 'stock'] })
     },
   })
 }

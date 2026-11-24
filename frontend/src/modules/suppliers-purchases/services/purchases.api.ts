@@ -1,7 +1,9 @@
 import { apiClient } from '@/common/api/api-client'
+import type { StockIdentity } from '@/modules/inventory/types/inventory.types'
 import type {
   CancelPurchaseRequest,
   CreatePurchaseRequest,
+  CreatePurchaseStockIdentityRequest,
   CreateReceiptRequest,
   CreateReturnRequest,
   CreateSupplierAssociationRequest,
@@ -77,6 +79,12 @@ export const purchasesApi = {
   cancel: (id: string, data: CancelPurchaseRequest) => apiClient.post<PurchaseDocument>(`/purchases/${id}/cancel`, data),
 
   receive: (id: string, data: CreateReceiptRequest) => apiClient.post<GoodsReceipt>(`/purchases/${id}/receipts`, data),
+
+  createStockIdentity: (purchaseId: string, data: CreatePurchaseStockIdentityRequest) =>
+    apiClient.post<StockIdentity>(`/purchases/${purchaseId}/stock-identities`, data),
+
+  getEligibleStockIdentities: (purchaseId: string) =>
+    apiClient.get<StockIdentity[]>(`/purchases/${purchaseId}/eligible-stock-identities`),
 
   queryReceipts: (id: string, page = 1, pageSize = 25) =>
     apiClient.get<PagedResult<GoodsReceipt>>(`/purchases/${id}/receipts?page=${page}&pageSize=${pageSize}`),

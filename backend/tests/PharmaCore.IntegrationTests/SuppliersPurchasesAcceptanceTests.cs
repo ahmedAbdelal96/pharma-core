@@ -86,8 +86,26 @@ public sealed class SuppliersPurchasesAcceptanceTests
         Assert.Equal("Cancelled", (await cancelResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
         var changedPurchase = await client.PostAsJsonAsync("/api/purchases", new { supplierId, storeLocationId = storeId, invoiceNumber = "INV-PUR-CHANGED", invoiceDate = "2026-11-23", idempotencyKey = "purchase-001", lines = new[] { new { catalogProductId = productId, unitDefinitionId = unitId, quantityText = "3", unitCost = 12.5m } } });
         Assert.Equal(HttpStatusCode.Conflict, changedPurchase.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/purchases/{purchaseId}/submit", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/purchases/{purchaseId}/approve", null)).StatusCode);
+        var submitResponse = await client.PostAsync($"/api/purchases/{purchaseId}/submit", null);
+        Assert.Equal(HttpStatusCode.OK, submitResponse.StatusCode);
+        var reviewPurchase = await client.GetFromJsonAsync<JsonElement>($"/api/purchases/{purchaseId}");
+        Assert.Equal("Review", reviewPurchase.GetProperty("status").GetString());
+
+        var approveResponse = await client.PostAsync($"/api/purchases/{purchaseId}/approve", null);
+        Assert.Equal(HttpStatusCode.OK, approveResponse.StatusCode);
+
+        // Test scoped Purchases-to-Inventory stock identity creation
+        var scopedIdentityResponse = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/stock-identities", new { purchaseLineId, expiryDate = "2028-12-31", batchReference = "BATCH-PUR-01" });
+        Assert.Equal(HttpStatusCode.Created, scopedIdentityResponse.StatusCode);
+        var scopedIdentity = await scopedIdentityResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(storeId, scopedIdentity.GetProperty("storeLocationId").GetGuid());
+        Assert.Equal(productId, scopedIdentity.GetProperty("catalogProductId").GetGuid());
+        Assert.Equal(unitId, scopedIdentity.GetProperty("unitDefinitionId").GetGuid());
+
+        var eligibleIdentitiesResponse = await client.GetAsync($"/api/purchases/{purchaseId}/eligible-stock-identities");
+        Assert.Equal(HttpStatusCode.OK, eligibleIdentitiesResponse.StatusCode);
+        var eligibleIdentities = await eligibleIdentitiesResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(eligibleIdentities.GetArrayLength() >= 1);
 
         var identityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "Absent" });
         var identity = await identityResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -99,6 +117,7 @@ public sealed class SuppliersPurchasesAcceptanceTests
         var receiptId = receipt.GetProperty("id").GetGuid();
         var receiptLineId = receipt.GetProperty("lines")[0].GetProperty("id").GetGuid();
         Assert.NotEqual(Guid.Empty, receipt.GetProperty("lines")[0].GetProperty("inventoryMovementId").GetGuid());
+        Assert.Equal("2", receipt.GetProperty("lines")[0].GetProperty("returnableQuantityText").GetString());
         var repeatedReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-001", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "2" } } });
         Assert.Equal(HttpStatusCode.OK, repeatedReceipt.StatusCode);
         Assert.Equal(receiptId, (await repeatedReceipt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());

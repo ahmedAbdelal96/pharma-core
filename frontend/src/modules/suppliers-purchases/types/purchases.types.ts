@@ -2,10 +2,10 @@ import type { BackendPagedResult } from '@/common/types/grid.types'
 
 export type PagedResult<T> = BackendPagedResult<T>
 
-export type SupplierLifecycle = 'Active' | 'Suspended' | 'Blocked'
-export type PurchaseDocumentStatus = 'Draft' | 'UnderReview' | 'Approved' | 'Receiving' | 'Posted' | 'Cancelled' | 'PostingFailed'
-export type GoodsReceiptStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed'
-export type PurchaseReturnStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed'
+export type SupplierLifecycle = 'Active' | 'Inactive' | 'Blocked'
+export type PurchaseDocumentStatus = 'Draft' | 'Review' | 'Approved' | 'Receiving' | 'Posted' | 'PostingFailed' | 'Rejected' | 'Cancelled'
+export type GoodsReceiptStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed' | 'FinancialPostingPending' | 'Rejected'
+export type PurchaseReturnStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed' | 'FinancialPostingPending' | 'Rejected' | 'Cancelled'
 
 export interface SupplierSummary {
   readonly id: string
@@ -163,6 +163,13 @@ export interface ReceiptLine {
   readonly quantityText: string
   readonly inventoryMovementId?: string | null
   readonly postingError?: string | null
+  readonly returnableQuantityText?: string | null
+}
+
+export interface CreatePurchaseStockIdentityRequest {
+  purchaseLineId: string
+  expiryDate?: string | null
+  batchReference?: string | null
 }
 
 export interface GoodsReceipt {

@@ -83,8 +83,18 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
     )
   }
 
-  // Filter modules by user permissions
+  // Filter modules by user permissions:
+  // A module is visible if it has at least one permitted destination for the current user
+  const isItemPermitted = (item: MegaMenuItem) => !item.permission || permissions.includes(item.permission)
+
   const visibleModules = TOP_NAV_MODULES.filter((module) => {
+    if (module.columns && module.columns.length > 0) {
+      const hasPermittedChild = module.columns.some((col) => col.items.some(isItemPermitted))
+      if (module.permission) {
+        return permissions.includes(module.permission) || hasPermittedChild
+      }
+      return hasPermittedChild
+    }
     if (module.permission && !permissions.includes(module.permission)) {
       return false
     }
@@ -99,7 +109,7 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
     >
       {/* Top Bar Navigation Items - Single Row */}
       <nav className="flex items-center gap-1.5 h-full" aria-label="أقسام النظام الرئيسية">
-        {visibleModules.map((module, idx) => {
+        {visibleModules.map((module) => {
           const Icon = module.icon
           const hasColumns = Boolean(module.columns && module.columns.length > 0)
           const isOpen = activeModuleId === module.id
@@ -122,10 +132,6 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
               </NavLink>
             )
           }
-
-          // Positioning helper for RTL:
-          // Left-most items (like النظام والمنصة) should align to the left side or end to stay on screen
-          const isEndItem = idx >= visibleModules.length - 2
 
           return (
             <div key={module.id} className="relative flex items-center h-full">
@@ -153,7 +159,7 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                 />
               </button>
 
-              {/* Mega Menu Dropdown positioned directly under THIS tab */}
+              {/* Mega Menu Dropdown positioned directly under THIS tab (start-0 aligns with the tab's start in RTL) */}
               {isOpen && module.columns && module.columns.length > 0 && (
                 <div
                   onMouseEnter={() => {
@@ -163,8 +169,7 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                     }
                   }}
                   className={cn(
-                    'absolute top-[calc(100%+6px)] z-50 rounded-xl border border-border bg-white dark:bg-card p-4 shadow-2xl animate-in fade-in slide-in-from-top-1 duration-150',
-                    isEndItem ? 'end-0' : 'start-0',
+                    'absolute top-[calc(100%+6px)] start-0 z-50 rounded-2xl border-2 border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-2xl animate-in fade-in slide-in-from-top-1 duration-150 ring-1 ring-black/5 dark:ring-white/5',
                     module.columns.length === 1
                       ? 'w-84'
                       : module.columns.length === 2
@@ -190,8 +195,9 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
 
                       return (
                         <div key={col.id} className="space-y-2">
-                          <div className="border-b border-border/80 pb-1.5 mb-1">
-                            <h4 className="text-[11px] font-black uppercase tracking-wider text-foreground/70">
+                          <div className="border-b border-slate-200 dark:border-slate-800 pb-2 mb-1.5 flex items-center gap-1.5">
+                            <span className="size-2 rounded-full bg-primary shrink-0" />
+                            <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-slate-100">
                               {col.title}
                             </h4>
                           </div>
@@ -240,35 +246,35 @@ function MegaMenuLink({
       to={item.path}
       onClick={onClick}
       className={cn(
-        'group flex items-start gap-3 rounded-lg p-2.5 text-start transition-all border',
+        'group flex items-start gap-3 rounded-xl p-3 text-start transition-all border select-none',
         isExactActive
-          ? 'bg-primary-muted text-primary font-bold border-primary/30 shadow-2xs'
-          : 'border-transparent text-foreground hover:bg-muted/70 hover:border-border/60'
+          ? 'bg-primary-muted text-primary font-bold border-primary/40 shadow-xs ring-1 ring-primary/20'
+          : 'border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-800/40 text-slate-900 dark:text-slate-100 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:border-emerald-300 dark:hover:border-emerald-700 hover:shadow-xs'
       )}
     >
       <div
         className={cn(
-          'flex size-8.5 shrink-0 items-center justify-center rounded-lg border transition-colors shadow-2xs',
+          'flex size-9.5 shrink-0 items-center justify-center rounded-xl border transition-all duration-150 shadow-2xs',
           isExactActive
-            ? 'border-primary bg-primary text-primary-foreground'
-            : 'border-border/70 bg-card text-foreground/80 group-hover:border-primary group-hover:text-primary group-hover:bg-primary-muted/50'
+            ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 group-hover:border-emerald-500 group-hover:bg-emerald-600 group-hover:text-white group-hover:scale-105'
         )}
       >
-        <Icon className="size-4.5" />
+        <Icon className="size-5" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-extrabold text-foreground leading-tight">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-xs font-black text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors leading-snug">
             {item.title}
           </span>
           {item.hotkey && (
-            <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[9px] font-bold text-muted-foreground">
+            <kbd className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600 dark:text-slate-300 shadow-2xs">
               {item.hotkey}
             </kbd>
           )}
         </div>
         {item.description && (
-          <p className="mt-1 text-[11px] font-medium leading-relaxed text-foreground/75 line-clamp-2">
+          <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-2">
             {item.description}
           </p>
         )}

@@ -4,11 +4,14 @@ import { Input } from '@/common/components/ui/input'
 import { Button } from '@/common/components/ui/button'
 import { FormField } from '@/common/components/forms/form-field'
 import { FormActions } from '@/common/components/forms/form-actions'
-import { useReceivePurchase } from '../hooks/usePurchases'
-import { useStockIdentities, useCreateStockIdentity } from '@/modules/inventory/hooks/use-inventory'
+import { useReceivePurchase, useEligibleStockIdentities, useCreatePurchaseStockIdentity } from '../hooks/usePurchases'
 import type { PurchaseDocument, PurchaseLine } from '../types/purchases.types'
 import { ApiError } from '@/common/api/api-error'
 import { Package, Plus, AlertTriangle } from 'lucide-react'
+import {
+  isValidPositiveQuantity,
+  compareExactQuantities,
+} from '../utils/purchases-arithmetic'
 
 interface GoodsReceiptDialogProps {
   readonly open: boolean
@@ -23,7 +26,10 @@ export function GoodsReceiptDialog({
   purchase,
   targetLine,
 }: GoodsReceiptDialogProps) {
-  // Line receiving inputs: map of purchaseLineId -> { stockIdentityId, quantityText, unitDefinitionId }
+  // Stable session idempotency key initialized on dialog open, preserved across retries
+  const [sessionKey, setSessionKey] = useState(() => `rcpt-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
+
+  // Line receiving inputs: map of purchaseLineId -> { stockIdentityId, quantityText }
   const [selectedStockIdentities, setSelectedStockIdentities] = useState<Record<string, string>>({})
   const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -34,14 +40,17 @@ export function GoodsReceiptDialog({
   const [newBatch, setNewBatch] = useState('')
 
   const receiveMutation = useReceivePurchase()
-  const createStockPositionMutation = useCreateStockIdentity()
-  const { data: stockIdentitiesData, refetch: refetchIdentities } = useStockIdentities({ page: 1, pageSize: 200 })
+  const createPurchaseStockIdentityMutation = useCreatePurchaseStockIdentity()
+  const { data: eligibleIdentitiesData, refetch: refetchIdentities } = useEligibleStockIdentities(purchase.id)
 
   const linesToReceive = targetLine ? [targetLine] : purchase.lines
 
   useEffect(() => {
     if (open) {
       setErrorMessage(null)
+      // Reset session key for new dialog session
+      setSessionKey(`rcpt-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
+
       const initialQty: Record<string, string> = {}
       const initialIdentity: Record<string, string> = {}
 
@@ -49,35 +58,47 @@ export function GoodsReceiptDialog({
         const outstanding = line.outstandingQuantityText ?? line.quantityText
         initialQty[line.id] = outstanding
 
-        // Find existing matching stock identity in the destination store for this product and unit
-        const matching = stockIdentitiesData?.items.find(
+        const rawList = Array.isArray(eligibleIdentitiesData)
+          ? eligibleIdentitiesData
+          : (eligibleIdentitiesData as { items?: typeof eligibleIdentitiesData })?.items ?? []
+
+        // Find strictly matching stock position for this product, store, unit, and matching expiry/batch
+        const candidates = rawList.filter(
           (si) =>
             si.catalogProductId === line.catalogProductId &&
             si.storeLocationId === purchase.storeLocationId &&
-            si.unitDefinitionId === line.unitDefinitionId &&
-            si.provenance === 'MODERN'
+            si.unitDefinitionId === line.unitDefinitionId
         )
-        if (matching) {
-          initialIdentity[line.id] = matching.id
+
+        // Exact match with line batch and expiry
+        const exactMatch = candidates.find((si) => {
+          const matchExpiry = line.expiryDate ? si.expiryDate === line.expiryDate : true
+          const matchBatch = line.batchReference ? si.batchReference === line.batchReference : true
+          return matchExpiry && matchBatch
+        })
+
+        if (exactMatch) {
+          initialIdentity[line.id] = exactMatch.id
+        } else if (candidates.length === 1 && !line.expiryDate && !line.batchReference) {
+          initialIdentity[line.id] = candidates[0].id
         }
       })
 
       setReceiveQuantities(initialQty)
       setSelectedStockIdentities(initialIdentity)
     }
-  }, [open, purchase, targetLine, stockIdentitiesData])
+  }, [open, purchase, targetLine, eligibleIdentitiesData])
 
   const handleCreateStockIdentityForLine = async (line: PurchaseLine) => {
     setErrorMessage(null)
     try {
-      const created = await createStockPositionMutation.mutateAsync({
-        catalogProductId: line.catalogProductId,
-        storeLocationId: purchase.storeLocationId,
-        unitDefinitionId: line.unitDefinitionId,
-        batchIdentityStatus: newBatch.trim() ? 'Verified' : 'NotSupplied',
-        batchReference: newBatch.trim() || undefined,
-        expiryDate: newExpiry.trim() || undefined,
-        provenance: 'MODERN',
+      const created = await createPurchaseStockIdentityMutation.mutateAsync({
+        purchaseId: purchase.id,
+        data: {
+          purchaseLineId: line.id,
+          batchReference: newBatch.trim() || null,
+          expiryDate: newExpiry.trim() || null,
+        },
       })
       await refetchIdentities()
       setSelectedStockIdentities((prev) => ({ ...prev, [line.id]: created.id }))
@@ -97,23 +118,44 @@ export function GoodsReceiptDialog({
     e.preventDefault()
     setErrorMessage(null)
 
-    const payloadLines = linesToReceive
-      .filter((line) => {
-        const qty = parseFloat(receiveQuantities[line.id] || '0')
-        return qty > 0
+    const payloadLines: Array<{
+      purchaseLineId: string
+      stockIdentityId: string
+      unitDefinitionId: string
+      quantityText: string
+    }> = []
+
+    for (const line of linesToReceive) {
+      const rawQty = receiveQuantities[line.id]?.trim() ?? ''
+      if (!rawQty || rawQty === '0') continue
+
+      if (!isValidPositiveQuantity(rawQty)) {
+        setErrorMessage(`الكمية المدخلة بالسطر رقم ${line.lineNumber} غير صحيحة.`)
+        return
+      }
+
+      const outstanding = line.outstandingQuantityText ?? line.quantityText
+      const cmp = compareExactQuantities(rawQty, outstanding)
+      if (cmp === 1) {
+        setErrorMessage(
+          `كمية الاستلام (${rawQty}) بالسطر ${line.lineNumber} تتجاوز الكمية المتبقية للاستلام (${outstanding}).`
+        )
+        return
+      }
+
+      const identityId = selectedStockIdentities[line.id]
+      if (!identityId) {
+        setErrorMessage(`يرجى تحديد أو إنشاء موضع مخزون للصنف بالسطر ${line.lineNumber}.`)
+        return
+      }
+
+      payloadLines.push({
+        purchaseLineId: line.id,
+        stockIdentityId: identityId,
+        unitDefinitionId: line.unitDefinitionId,
+        quantityText: rawQty,
       })
-      .map((line) => {
-        const identityId = selectedStockIdentities[line.id]
-        if (!identityId) {
-          throw new Error(`يرجى تحديد أو إنشاء موضع مخزون للصنف بالسطر ${line.lineNumber}.`)
-        }
-        return {
-          purchaseLineId: line.id,
-          stockIdentityId: identityId,
-          unitDefinitionId: line.unitDefinitionId,
-          quantityText: receiveQuantities[line.id].trim(),
-        }
-      })
+    }
 
     if (payloadLines.length === 0) {
       setErrorMessage('يجب إدخال كمية استلام موجبة لصنف واحد على الأقل.')
@@ -124,7 +166,7 @@ export function GoodsReceiptDialog({
       await receiveMutation.mutateAsync({
         id: purchase.id,
         data: {
-          idempotencyKey: `receipt-${purchase.id}-${Date.now()}`,
+          idempotencyKey: `${sessionKey}-${purchase.id}`,
           lines: payloadLines,
         },
       })
@@ -170,12 +212,15 @@ export function GoodsReceiptDialog({
           <div className="space-y-3 max-h-[50vh] overflow-y-auto pe-1">
             {linesToReceive.map((line) => {
               const outstanding = line.outstandingQuantityText ?? line.quantityText
-              const matchingIdentities = stockIdentitiesData?.items.filter(
+              const rawList = Array.isArray(eligibleIdentitiesData)
+                ? eligibleIdentitiesData
+                : (eligibleIdentitiesData as { items?: typeof eligibleIdentitiesData })?.items ?? []
+              const matchingIdentities = rawList.filter(
                 (si) =>
                   si.catalogProductId === line.catalogProductId &&
                   si.storeLocationId === purchase.storeLocationId &&
-                  si.provenance === 'MODERN'
-              ) ?? []
+                  si.unitDefinitionId === line.unitDefinitionId
+              )
 
               const isCreatingForThis = creatingForLineId === line.id
 
@@ -190,19 +235,19 @@ export function GoodsReceiptDialog({
                         #{line.lineNumber}
                       </span>
                       <span className="text-xs font-black text-foreground">
-                        صنف رقم: <span className="font-mono">{line.catalogProductId.slice(0, 8)}...</span>
+                        صنف #{line.lineNumber}
                       </span>
                     </div>
                     <div className="text-xs">
                       <span className="text-muted-foreground">الكمية المطلوبة: </span>
-                      <span className="font-mono font-bold text-foreground">{line.quantityText}</span>
+                      <span className="font-mono font-bold text-foreground" dir="ltr">{line.quantityText}</span>
                       <span className="text-muted-foreground ms-2">المتبقي للاستلام: </span>
-                      <span className="font-mono font-bold text-primary">{outstanding}</span>
+                      <span className="font-mono font-bold text-primary" dir="ltr">{outstanding}</span>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                    <FormField label="موضع المخزون في المخزن المستلم" required>
+                    <FormField label="موضع المخزون (التشغيلة والصلاحية في المخزن)" required>
                       <div className="flex gap-2">
                         <select
                           value={selectedStockIdentities[line.id] ?? ''}
@@ -215,11 +260,12 @@ export function GoodsReceiptDialog({
                           className="flex h-9 w-full rounded-md border border-input bg-transparent px-2.5 py-1 text-xs font-semibold shadow-xs"
                           required
                         >
-                          <option value="">-- اختر موضع المخزون --</option>
+                          <option value="">-- اختر موضع المخزون والتشغيلة --</option>
                           {matchingIdentities.map((si) => (
                             <option key={si.id} value={si.id}>
                               {si.batchReference ? `تشغيلة: ${si.batchReference} ` : 'بدون تشغيلة '}
                               {si.expiryDate ? `(صلاحية: ${si.expiryDate})` : ''}
+                              {si.quantity ? ` [رصيد: ${si.quantity}]` : ''}
                             </option>
                           ))}
                         </select>
@@ -240,10 +286,7 @@ export function GoodsReceiptDialog({
 
                     <FormField label="الكمية المستلمة الآن في هذا المحضر" required>
                       <Input
-                        type="number"
-                        step="any"
-                        min="0"
-                        max={parseFloat(outstanding) || undefined}
+                        type="text"
                         value={receiveQuantities[line.id] ?? ''}
                         onChange={(e) =>
                           setReceiveQuantities({
@@ -252,6 +295,7 @@ export function GoodsReceiptDialog({
                           })
                         }
                         className="h-9 font-bold font-mono text-center"
+                        dir="ltr"
                         required
                       />
                     </FormField>
@@ -301,11 +345,11 @@ export function GoodsReceiptDialog({
                         <Button
                           type="button"
                           size="sm"
-                          disabled={createStockPositionMutation.isPending}
+                          disabled={createPurchaseStockIdentityMutation.isPending}
                           onClick={() => handleCreateStockIdentityForLine(line)}
                           className="h-7 text-xs font-bold"
                         >
-                          {createStockPositionMutation.isPending ? 'جاري الإنشاء...' : 'تثبيت موضع المخزون'}
+                          {createPurchaseStockIdentityMutation.isPending ? 'جاري الإنشاء...' : 'تثبيت موضع المخزون'}
                         </Button>
                       </div>
                     </div>
