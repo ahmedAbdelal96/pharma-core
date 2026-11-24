@@ -21,8 +21,8 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useQuery } from '@tanstack/react-query'
-import { salesApi } from '@/modules/sales/services/sales.api'
-import { sumExact } from '@/modules/sales/utils/exact-money'
+import { cashFinancialApi } from '@/modules/cash-financial'
+import { sumExact } from '@/common/utils/exact-money'
 import { customersApi } from '../services/customers.api'
 import { useCustomerReceivables } from '../hooks/use-customers'
 import type { Customer, CustomerReceivable } from '../types/customers.types'
@@ -57,7 +57,7 @@ export function CustomerReceivablesDialog({ open, customer, storeId, onOpenChang
 
   const checkoutContext = useQuery({
     queryKey: ['cash-financial', 'checkout-context', storeId],
-    queryFn: () => salesApi.checkoutContext(storeId),
+    queryFn: () => cashFinancialApi.checkoutContext(storeId),
     enabled: Boolean(storeId && open && method !== 'CashDrawer'),
   })
 

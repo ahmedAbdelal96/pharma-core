@@ -4,6 +4,7 @@ import { Badge, BidiText, MoneyDisplay } from '@/common/components'
 import { cn } from '@/common/utils/cn'
 import { salesApi } from '../services/sales.api'
 import type { PosProductSearchResponse } from '../types/sales.types'
+import { resolveEnterIntent } from '../utils/combobox-intent'
 
 interface SalesProductComboboxProps {
   readonly storeLocationId: string
@@ -34,6 +35,7 @@ export function SalesProductCombobox({
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const searchRequestIdRef = useRef(0)
+  const keyboardSelectionIntentRef = useRef(false)
 
   // Auto-focus on mount
   useEffect(() => {
@@ -128,6 +130,7 @@ export function SalesProductCombobox({
   const handleKeyDown = async (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
+      keyboardSelectionIntentRef.current = true
       if (!isOpen && items.length > 0) {
         setIsOpen(true)
         return
@@ -137,6 +140,7 @@ export function SalesProductCombobox({
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
+      keyboardSelectionIntentRef.current = true
       if (items.length > 0) {
         setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : items.length - 1))
       }
@@ -145,30 +149,23 @@ export function SalesProductCombobox({
       const trimmed = query.trim()
       if (!trimmed) return
 
-      // If user highlighted an option specifically from dropdown
-      if (isOpen && highlightedIndex >= 0 && highlightedIndex < items.length) {
-        selectItem(items[highlightedIndex])
-        return
-      }
-
-      // If there's an exact barcode match among search results
-      const exactBarcodeMatch = items.find(
-        (i) => i.product.primaryIdentifier && i.product.primaryIdentifier.toLowerCase() === trimmed.toLowerCase()
+      const intent = resolveEnterIntent(
+        trimmed,
+        items.map((item) => ({ primaryIdentifier: item.product.primaryIdentifier })),
+        highlightedIndex,
+        keyboardSelectionIntentRef.current,
       )
-      if (exactBarcodeMatch) {
-        selectItem(exactBarcodeMatch)
+      keyboardSelectionIntentRef.current = false
+      if (intent.kind === 'select') {
+        selectItem(items[intent.index])
         return
       }
+      if (intent.kind === 'noop') return
 
-      // If single item returned and user hits enter
-      if (items.length === 1) {
-        selectItem(items[0])
-        return
-      }
-
-      // Otherwise barcode scanner input or explicit code submit to server resolver
+      // Scanner input and unmatched identifiers go to the authoritative
+      // server resolver; the input is retained when that resolver fails.
       setIsOpen(false)
-      const success = await onBarcodeSubmit(trimmed)
+      const success = await onBarcodeSubmit(intent.value)
       if (success !== false) {
         setQuery('')
         setItems([])
@@ -196,6 +193,7 @@ export function SalesProductCombobox({
           type="text"
           value={query}
           onChange={(e) => {
+            keyboardSelectionIntentRef.current = false
             setQuery(e.target.value)
             setIsOpen(true)
           }}

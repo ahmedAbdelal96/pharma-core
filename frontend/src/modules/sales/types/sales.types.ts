@@ -182,7 +182,7 @@ export interface CreateSalesReturnRequest {
 }
 
 export interface PosRecoveryStatusResponse {
-  status: 'POSTED' | 'PENDING' | 'NOT_FOUND' | string
+  status: 'POSTED' | 'PROCESSING' | 'ESCALATION_REQUIRED' | 'REJECTED' | 'ABANDONED' | 'NOT_OBSERVED' | string
   recoveryKey: string
   message: string
   sale?: SaleCheckoutResponse | null

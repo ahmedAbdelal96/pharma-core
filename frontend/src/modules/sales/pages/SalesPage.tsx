@@ -34,6 +34,7 @@ import {
   PackQuantityDisplay,
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
+import { useCurrentUser } from '@/modules/identity'
 import {
   customersApi,
   useCustomerReceivables,
@@ -74,6 +75,7 @@ type PosCheckoutStage =
 
 export function SalesPage() {
   const context = usePosContext()
+  const user = useCurrentUser()
   const resolve = useResolveIdentifier()
   const checkout = useCheckout()
 
@@ -216,6 +218,9 @@ export function SalesPage() {
               setLastSale(result.sale)
               setCheckoutState({ stage: 'ConfirmedSuccess', response: result.sale })
               setReceiptOpen(true)
+            } else if (result.status === 'REJECTED' || result.status === 'ABANDONED') {
+              sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
+              setCheckoutState({ stage: 'KnownRejection', error: result.message })
             } else {
               setCheckoutState({ stage: 'UnknownNetworkResult', recoveryKey: parsed.recoveryKey, message: result.message })
             }
@@ -230,6 +235,7 @@ export function SalesPage() {
   }, [])
 
   const storeId = context.data?.storeLocationId ?? ''
+  const canResolveRecovery = user.data?.permissions.includes('sales.recovery.resolve') ?? false
 
   const totalText = useMemo(() => {
     return sumExact(
@@ -362,6 +368,14 @@ export function SalesPage() {
     )
 
     try {
+      const prepared = await salesApi.prepareRecoveryAttempt(requestToSubmit)
+      if (prepared.status === 'POSTED' && prepared.sale) {
+        sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
+        setLastSale(prepared.sale)
+        setCheckoutState({ stage: 'ConfirmedSuccess', response: prepared.sale })
+        setReceiptOpen(true)
+        return
+      }
       const result = await checkout.mutateAsync(requestToSubmit)
       sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
       setLastSale(result)
@@ -450,6 +464,9 @@ export function SalesPage() {
           setLastSale(result.sale)
           setCheckoutState({ stage: 'ConfirmedSuccess', response: result.sale })
           setReceiptOpen(true)
+        } else if (result.status === 'REJECTED' || result.status === 'ABANDONED') {
+          sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
+          setCheckoutState({ stage: 'KnownRejection', error: result.message })
         } else {
           setCheckoutState({ stage: 'UnknownNetworkResult', recoveryKey, message: result.message })
         }
@@ -473,6 +490,25 @@ export function SalesPage() {
           message: 'ما زال الاتصال بالخادم غير متاح. أعد المحاولة عند استقرار الشبكة.',
         })
       }
+    }
+  }
+
+  const resolveUnknownAttempt = async () => {
+    if (checkoutState.stage !== 'UnknownNetworkResult' || !canResolveRecovery) return
+    try {
+      const result = await salesApi.resolveRecovery(checkoutState.recoveryKey, storeId, 'مراجعة مشغل مصرح بها بعد انتهاء مهلة الاستعادة')
+      if (result.status === 'POSTED' && result.sale) {
+        sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
+        setLastSale(result.sale)
+        setCheckoutState({ stage: 'ConfirmedSuccess', response: result.sale })
+        setReceiptOpen(true)
+      } else if (result.status === 'ABANDONED') {
+        sessionStorage.removeItem(STORAGE_IN_FLIGHT_KEY)
+        setCheckoutState({ stage: 'KnownRejection', error: result.message })
+        setScannerError(result.message)
+      }
+    } catch (err) {
+      setScannerError(err instanceof ApiError ? err.message : 'تعذر تحرير محاولة البيع. ما زالت الشاشة مقفولة بأمان.')
     }
   }
 
@@ -737,6 +773,16 @@ export function SalesPage() {
               <RefreshCw className="size-3.5" />
               <span>استعادة النتيجة وتأكيد الاعتماد بأمان</span>
             </Button>
+            {canResolveRecovery && checkoutState.message.includes('مراجعة مصرح') && (
+              <Button
+                type="button"
+                variant="outline"
+                className="font-bold text-xs"
+                onClick={() => void resolveUnknownAttempt()}
+              >
+                تحرير بعد المراجعة
+              </Button>
+            )}
           </div>
         </div>
       )}

@@ -20,6 +20,10 @@ export const salesApi = {
     apiClient.get<PosContextResponse>('/sales/pos/context', { activity: 'background' }),
   recoveryStatus: (idempotencyKey: string, storeLocationId: string) =>
     apiClient.get<PosRecoveryStatusResponse>(`/sales/pos/recovery?${queryString({ idempotencyKey, storeLocationId })}`, { activity: 'user' }),
+  prepareRecoveryAttempt: (request: CheckoutRequest) =>
+    apiClient.post<PosRecoveryStatusResponse>('/sales/pos/recovery/attempt', request, { activity: 'user' }),
+  resolveRecovery: (idempotencyKey: string, storeLocationId: string, reason: string) =>
+    apiClient.post<PosRecoveryStatusResponse>(`/sales/pos/recovery/resolve?${queryString({ idempotencyKey, storeLocationId })}`, { reason }, { activity: 'user' }),
   checkoutContext: (storeLocationId: string) =>
     apiClient.get<CheckoutFinancialContext>(`/cash-financial/checkout-context/${storeLocationId}`, { activity: 'user' }),
   resolveIdentifier: (value: string, kind?: string) =>

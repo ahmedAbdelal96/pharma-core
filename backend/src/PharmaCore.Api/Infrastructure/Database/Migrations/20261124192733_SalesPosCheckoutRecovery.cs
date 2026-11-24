@@ -60,6 +60,20 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                 name: "IX_sale_checkout_attempts_store_location_id_actor_user_id_stat~",
                 table: "sale_checkout_attempts",
                 columns: new[] { "store_location_id", "actor_user_id", "status", "created_at_utc" });
+
+            // Existing installations do not rerun the one-time identity
+            // bootstrap seeder. Add the narrowly scoped escalation permission
+            // here, while fresh installs still receive it from the catalog.
+            migrationBuilder.Sql("""
+                INSERT INTO permissions (id, code, name_en, name_ar, module, sensitivity, is_active, created_at_utc, updated_at_utc)
+                VALUES ('09b9e6b8-7fb7-4ddc-d48d-8e34def7644c', 'sales.recovery.resolve', 'sales.recovery.resolve', 'تحرير عملية بيع غير محسومة بعد المراجعة', 'sales', 'High', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                ON CONFLICT (code) DO NOTHING;
+                INSERT INTO role_permissions (role_id, permission_id, granted_at_utc)
+                SELECT r.id, p.id, CURRENT_TIMESTAMP
+                FROM roles r CROSS JOIN permissions p
+                WHERE r.code IN ('OWNER', 'MANAGER') AND p.code = 'sales.recovery.resolve'
+                ON CONFLICT (role_id, permission_id) DO NOTHING;
+                """);
         }
 
         /// <inheritdoc />

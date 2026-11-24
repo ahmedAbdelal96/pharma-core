@@ -2,6 +2,7 @@ import { apiClient } from '@/common/api/api-client'
 import type { BackendPagedResult } from '@/common/types/grid.types'
 import type {
   AccountMovement,
+  CheckoutFinancialContext,
   CreateFinancialAccountRequest,
   FinancialAccount,
   UpdateFinancialAccountRequest,
@@ -15,6 +16,8 @@ const qs = (params: Record<string, string | number | undefined>) =>
   ).toString()
 
 export const cashFinancialApi = {
+  checkoutContext: (storeLocationId: string) =>
+    apiClient.get<CheckoutFinancialContext>(`/cash-financial/checkout-context/${storeLocationId}`),
   accounts: (params?: { storeLocationId?: string; page?: number; pageSize?: number }) =>
     apiClient.get<BackendPagedResult<FinancialAccount>>(`/cash-financial/accounts?${qs(params ?? {})}`),
 

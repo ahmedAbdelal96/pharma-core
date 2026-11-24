@@ -169,6 +169,19 @@ public sealed class SalesService(
 
     public async Task<SaleCheckoutResponse> CheckoutAsync(CheckoutRequest request, CancellationToken cancellationToken = default)
     {
+        try
+        {
+            return await CheckoutCoreAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is ApplicationBlockedException or ApplicationConflictException or ApplicationDataIntegrityException or ApplicationNotFoundException or ApplicationValidationException)
+        {
+            await TryMarkAttemptRejectedAsync(request, ex.Message, cancellationToken);
+            throw;
+        }
+    }
+
+    private async Task<SaleCheckoutResponse> CheckoutCoreAsync(CheckoutRequest request, CancellationToken cancellationToken = default)
+    {
         Require("sales.create"); Require("sales.confirm");
         var key = ValidateCheckoutRequest(request);
         var fingerprint = Fingerprint(request);
@@ -354,7 +367,11 @@ public sealed class SalesService(
 
     private async Task EnsureRecoveryAttemptAsync(CheckoutRequest request, string key, string fingerprint, CancellationToken cancellationToken)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        // The advisory key is the serialization boundary for this idempotency
+        // record. ReadCommitted avoids broad predicate-lock conflicts between
+        // different checkout keys while the unique key remains the database
+        // backstop for same-key races.
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
         var attempt = await db.SaleCheckoutAttempts.SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
         if (attempt is not null)
@@ -392,6 +409,32 @@ public sealed class SalesService(
         attempt.ResolvedAtUtc = clock.UtcNow;
         attempt.LastObservedAtUtc = clock.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task TryMarkAttemptRejectedAsync(CheckoutRequest request, string reason, CancellationToken cancellationToken)
+    {
+        var key = request.IdempotencyKey?.Trim();
+        if (string.IsNullOrWhiteSpace(key) || user.UserId is null) return;
+        try
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+            var attempt = await db.SaleCheckoutAttempts.SingleOrDefaultAsync(x => x.IdempotencyKey == key && x.ActorUserId == user.UserId.Value, cancellationToken);
+            if (attempt is not null && attempt.Status == SaleCheckoutAttemptStatus.Pending)
+            {
+                attempt.Status = SaleCheckoutAttemptStatus.Rejected;
+                attempt.ResolvedAtUtc = clock.UtcNow;
+                attempt.ResolutionReason = reason.Length > 500 ? reason[..500] : reason;
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            await tx.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            // The original business error remains authoritative. If this
+            // evidence write cannot complete, recovery stays conservatively
+            // locked rather than being treated as a safe rejection.
+        }
     }
 
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }

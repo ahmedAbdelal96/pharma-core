@@ -13,6 +13,7 @@ using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Identity.Services;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
+using PharmaCore.Api.Modules.Sales.Entities;
 
 namespace PharmaCore.IntegrationTests;
 
@@ -216,6 +217,90 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Checkout_recovery_is_durable_finite_and_changed_payloads_cannot_reuse_the_key()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var request = new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } },
+            idempotencyKey = "recovery-attempt-1"
+        };
+
+        using var prepared = await fixture.Client.PostAsJsonAsync("/api/sales/pos/recovery/attempt", request);
+        Assert.Equal(HttpStatusCode.OK, prepared.StatusCode);
+        Assert.Equal("PROCESSING", (await prepared.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+        using var changed = await fixture.Client.PostAsJsonAsync("/api/sales/pos/recovery/attempt", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "0.5" } },
+            idempotencyKey = "recovery-attempt-1"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+
+        using var invalid = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForRace, quantityText = "0" } },
+            idempotencyKey = "recovery-rejected"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var rejectedStatus = await fixture.Client.GetAsync($"/api/sales/pos/recovery?idempotencyKey=recovery-rejected&storeLocationId={fixture.StoreId}");
+        Assert.Equal("REJECTED", (await rejectedStatus.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var attempt = await db.SaleCheckoutAttempts.SingleAsync(x => x.IdempotencyKey == "recovery-attempt-1");
+            attempt.CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+        }
+
+        using var resolved = await fixture.Client.PostAsJsonAsync($"/api/sales/pos/recovery/resolve?idempotencyKey=recovery-attempt-1&storeLocationId={fixture.StoreId}", new { reason = "مراجعة قبول مصرح بها" });
+        Assert.True(resolved.StatusCode == HttpStatusCode.OK, $"{resolved.StatusCode}: {await resolved.Content.ReadAsStringAsync()}");
+        Assert.Equal("ABANDONED", (await resolved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(0, await verifyDb.SaleDocuments.CountAsync(x => x.IdempotencyKey == "recovery-attempt-1"));
+        Assert.Equal(SaleCheckoutAttemptStatus.Abandoned, await verifyDb.SaleCheckoutAttempts.Where(x => x.IdempotencyKey == "recovery-attempt-1").Select(x => x.Status).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Recovery_release_requires_the_explicit_escalation_permission()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var prepared = await fixture.Client.PostAsJsonAsync("/api/sales/pos/recovery/attempt", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } },
+            idempotencyKey = "recovery-unauthorized"
+        });
+        Assert.Equal(HttpStatusCode.OK, prepared.StatusCode);
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var owner = await db.UserAccounts.SingleAsync(x => x.Username == "sales-owner");
+            var permission = await db.Permissions.SingleAsync(x => x.Code == "sales.recovery.resolve");
+            db.UserPermissionOverrides.Add(new UserPermissionOverride
+            {
+                Id = Guid.NewGuid(), UserAccountId = owner.Id, PermissionId = permission.Id, IsGranted = false,
+                Reason = "اختبار منع تحرير محاولة البيع", GrantedByUserId = owner.Id, GrantedAtUtc = DateTimeOffset.UtcNow
+            });
+            var attempt = await db.SaleCheckoutAttempts.SingleAsync(x => x.IdempotencyKey == "recovery-unauthorized");
+            attempt.CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+        }
+
+        using var denied = await fixture.Client.PostAsJsonAsync($"/api/sales/pos/recovery/resolve?idempotencyKey=recovery-unauthorized&storeLocationId={fixture.StoreId}", new { reason = "محاولة بدون صلاحية" });
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(SaleCheckoutAttemptStatus.Pending, await verifyDb.SaleCheckoutAttempts.Where(x => x.IdempotencyKey == "recovery-unauthorized").Select(x => x.Status).SingleAsync());
+    }
+
+    [Fact]
     public async Task Customer_collection_allocates_one_payment_across_multiple_invoices_idempotently()
     {
         await using var fixture = await CreateFixtureAsync();
@@ -366,7 +451,7 @@ public sealed class SalesPosAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE sale_print_attempts, sale_return_lines, sale_returns, sale_payment_allocations, sale_lines, sale_documents, customer_collection_allocations, account_movements, customer_receivable_adjustments, customer_receivables, financial_accounts, stock_movements, stock_balances, stock_identities, store_locations, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, customers, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE sale_checkout_attempts, sale_print_attempts, sale_return_lines, sale_returns, sale_payment_allocations, sale_lines, sale_documents, customer_collection_allocations, account_movements, customer_receivable_adjustments, customer_receivables, financial_accounts, stock_movements, stock_balances, stock_identities, store_locations, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, customers, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IdentityCatalogSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("sales-owner", "مالك اختبار المبيعات", "Sales1234!"));
         var owner = await db.UserAccounts.SingleAsync(item => item.Username == "sales-owner");

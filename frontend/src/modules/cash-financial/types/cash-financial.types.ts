@@ -1,5 +1,11 @@
 export type FinancialAccountType = 'CashDrawer' | 'InstaPay' | 'Wallet'
 
+export interface CheckoutFinancialContext {
+  accounts: FinancialAccount[]
+  currency: string
+  policy: string
+}
+
 export interface FinancialAccount {
   id: string
   storeLocationId: string
