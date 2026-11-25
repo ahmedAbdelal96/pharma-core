@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -35,6 +36,50 @@ public sealed class LegacyImportService(
         return Task.FromResult<IReadOnlyList<LegacyBackupResponse>>(backups);
     }
 
+    public async Task<LegacyBackupResponse> UploadBackupAsync(IFormFile file, CancellationToken cancellationToken = default)
+    {
+        Require("legacy.import.initiate");
+        if (file is null || file.Length <= 0) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["file"] = ["اختار ملف backup صالح وغير فاضي."] });
+        var maxBytes = options.Value.MaxUploadBytes;
+        if (maxBytes <= 0 || file.Length > maxBytes) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["file"] = [$"حجم ملف النسخة أكبر من الحد المسموح ({maxBytes / 1024 / 1024:N0} MB)."] });
+        var originalName = Path.GetFileName(file.FileName ?? string.Empty);
+        if (string.IsNullOrWhiteSpace(originalName) || !originalName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(originalName, "[<>:\"|?*]"))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["file"] = ["اختار ملف SQL Server بصيغة .bak واسمه يكون آمن."] });
+
+        var root = GetBackupDirectory();
+        Directory.CreateDirectory(root);
+        var driveRoot = Path.GetPathRoot(root);
+        if (driveRoot is null || !new DriveInfo(driveRoot).IsReady || new DriveInfo(driveRoot).AvailableFreeSpace < file.Length)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["file"] = ["المساحة المتاحة على جهاز الـ API مش كفاية لحفظ النسخة."] });
+
+        var stem = Regex.Replace(Path.GetFileNameWithoutExtension(originalName), @"[^\p{L}\p{N}_-]", "-").Trim('-');
+        if (string.IsNullOrWhiteSpace(stem)) stem = "legacy-backup";
+        stem = stem.Length > 80 ? stem[..80] : stem;
+        var storedName = $"{stem}-{Guid.NewGuid():N}.bak";
+        var destination = Path.Combine(root, storedName);
+        var partial = destination + ".uploading";
+        try
+        {
+            await using (var input = file.OpenReadStream())
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await input.CopyToAsync(output, cancellationToken);
+            }
+            var saved = new FileInfo(partial);
+            if (saved.Length <= 0 || saved.Length > maxBytes) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["file"] = ["النسخة المرفوعة أكبر من الحد المسموح أو غير صالحة."] });
+            File.Move(partial, destination, overwrite: false);
+            return new LegacyBackupResponse(storedName, saved.Length, new DateTimeOffset(File.GetLastWriteTimeUtc(destination), TimeSpan.Zero), originalName);
+        }
+        catch (IOException)
+        {
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["file"] = ["تعذر حفظ النسخة؛ راجع المساحة وصلاحيات مجلد الاستيراد."] });
+        }
+        finally
+        {
+            if (File.Exists(partial)) File.Delete(partial);
+        }
+    }
+
     public async Task<LegacyImportRunResponse> RefreshAsync(RefreshLegacyBackupRequest request, CancellationToken cancellationToken = default)
     {
         Require("legacy.import.initiate");
@@ -44,9 +89,9 @@ public sealed class LegacyImportService(
         var mappingVersion = Clean(request.MappingVersion) ?? "legacy-products-inventory-v1";
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // Serialize the same source lineage/fingerprint so two operators cannot both pass
-        // the idempotency check and create duplicate staging runs.
-        var lockKey = $"{source.SourceLineageId}:{source.BackupFingerprint}";
+        // Serialize the whole source lineage. Different fingerprints must not calculate
+        // their baselines concurrently or allow an older backup to overwrite a newer one.
+        var lockKey = source.SourceLineageId;
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0));", cancellationToken);
         var existing = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(item => item.Run).SingleOrDefaultAsync(item => item.SourceLineageId == source.SourceLineageId && item.BackupFingerprint == source.BackupFingerprint, cancellationToken);
         if (existing is not null)
@@ -57,9 +102,17 @@ public sealed class LegacyImportService(
             return Map(existing.Run, source.BackupFingerprint, true);
         }
 
-        var previous = await db.LegacyImportSourceSnapshots.AsNoTracking().Where(item => item.SourceLineageId == source.SourceLineageId).OrderByDescending(item => item.CapturedAtUtc).FirstOrDefaultAsync(cancellationToken);
-        var previousProducts = previous is null ? new Dictionary<string, LegacyProductObservation>() : await db.LegacyProductObservations.AsNoTracking().Where(item => item.SourceSnapshotId == previous.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
-        var previousInventory = previous is null ? new Dictionary<string, LegacyInventoryObservation>() : await db.LegacyInventoryObservations.AsNoTracking().Where(item => item.SourceSnapshotId == previous.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
+        var currentBaseline = await db.LegacyImportSourceSnapshots.Where(item => item.SourceLineageId == source.SourceLineageId && item.IsCurrentBaseline).SingleOrDefaultAsync(cancellationToken);
+        var comparisonBaseline = currentBaseline is not null
+            ? currentBaseline
+            : await db.LegacyImportSourceSnapshots.AsNoTracking().Where(item => item.SourceLineageId == source.SourceLineageId)
+                .OrderByDescending(item => item.BackupStartedAtUtc.HasValue).ThenByDescending(item => item.BackupStartedAtUtc).ThenByDescending(item => item.CapturedAtUtc).FirstOrDefaultAsync(cancellationToken);
+        if (comparisonBaseline?.BackupStartedAtUtc is not null && source.BackupStartedAtUtc is not null && source.BackupStartedAtUtc == comparisonBaseline.BackupStartedAtUtc && !string.Equals(source.BackupFingerprint, comparisonBaseline.BackupFingerprint, StringComparison.Ordinal))
+            throw new ApplicationConflictException("النسخة لها نفس وقت إنشاء النسخة الحالية لكن fingerprint مختلف؛ تم إيقافها للمراجعة بدل تغيير baseline بشكل ملتبس.");
+        var isCurrentBaseline = ShouldBecomeBaseline(comparisonBaseline is not null, source.BackupStartedAtUtc, comparisonBaseline?.BackupStartedAtUtc);
+        if (isCurrentBaseline && currentBaseline is not null) currentBaseline.IsCurrentBaseline = false;
+        var previousProducts = comparisonBaseline is null ? new Dictionary<string, LegacyProductObservation>() : await db.LegacyProductObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
+        var previousInventory = comparisonBaseline is null ? new Dictionary<string, LegacyInventoryObservation>() : await db.LegacyInventoryObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
 
         var run = new LegacyImportRun
         {
@@ -71,7 +124,8 @@ public sealed class LegacyImportService(
         {
             Id = Guid.NewGuid(), RunId = run.Id, SourceLineageId = source.SourceLineageId, SourceDatabaseName = source.SourceDatabaseName,
             BackupFileName = source.BackupFileName, BackupFingerprint = source.BackupFingerprint, AnalysisDatabaseName = source.AnalysisDatabaseName,
-            SchemaFingerprint = source.SchemaFingerprint, IsReadOnlyVerified = source.IsReadOnlyVerified, BackupStartedAtUtc = source.BackupStartedAtUtc,
+            SchemaFingerprint = source.SchemaFingerprint, IsReadOnlyVerified = source.IsReadOnlyVerified, BackupSetPosition = source.BackupSetPosition, BackupStartedAtUtc = source.BackupStartedAtUtc,
+            IsCurrentBaseline = isCurrentBaseline,
             CapturedAtUtc = now, Run = run
         };
         run.Snapshot = snapshot;
@@ -90,15 +144,20 @@ public sealed class LegacyImportService(
         var mappingsByKey = mappings.ToDictionary(item => item.SourceRecordId, StringComparer.Ordinal);
         foreach (var product in products)
         {
+            var isNewMapping = false;
             if (!mappingsByKey.TryGetValue(product.SourceRecordId, out var mapping))
             {
-                mapping = new LegacyProductMapping { Id = Guid.NewGuid(), SourceLineageId = source.SourceLineageId, SourceTable = "Products", SourceRecordId = product.SourceRecordId, CreatedAtUtc = now };
+                mapping = new LegacyProductMapping { Id = Guid.NewGuid(), SourceLineageId = source.SourceLineageId, SourceTable = "Products", SourceRecordId = product.SourceRecordId, CreatedAtUtc = now, UpdatedAtUtc = now };
                 db.LegacyProductMappings.Add(mapping);
+                isNewMapping = true;
             }
-            mapping.Status = product.ChangeKind == LegacyImportChangeKind.NeedsReview ? LegacyMappingStatus.Ambiguous : LegacyMappingStatus.PendingReview;
-            mapping.CurrentFingerprint = product.RowFingerprint;
-            mapping.LastObservedSnapshotId = snapshot.Id;
-            mapping.UpdatedAtUtc = now;
+            if (isCurrentBaseline || isNewMapping)
+            {
+                mapping.Status = product.ChangeKind == LegacyImportChangeKind.NeedsReview ? LegacyMappingStatus.Ambiguous : LegacyMappingStatus.PendingReview;
+                mapping.CurrentFingerprint = product.RowFingerprint;
+                mapping.LastObservedSnapshotId = snapshot.Id;
+                mapping.UpdatedAtUtc = now;
+            }
         }
 
         db.LegacyProductObservations.AddRange(products);
@@ -123,7 +182,9 @@ public sealed class LegacyImportService(
     public async Task<LegacyImportRunResponse> GetLatestRunAsync(CancellationToken cancellationToken = default)
     {
         Require("legacy.staging.view");
-        var run = await db.LegacyImportRuns.AsNoTracking().OrderByDescending(item => item.StartedAtUtc).FirstOrDefaultAsync(cancellationToken) ?? throw new ApplicationNotFoundException("لسه مفيش نسخة احتياطية اتفحصت.");
+        var run = await db.LegacyImportRuns.AsNoTracking().Include(item => item.Snapshot).Where(item => item.Snapshot.IsCurrentBaseline).OrderByDescending(item => item.Snapshot.BackupStartedAtUtc).ThenByDescending(item => item.Snapshot.CapturedAtUtc).FirstOrDefaultAsync(cancellationToken)
+            ?? await db.LegacyImportRuns.AsNoTracking().Include(item => item.Snapshot).OrderByDescending(item => item.StartedAtUtc).FirstOrDefaultAsync(cancellationToken)
+            ?? throw new ApplicationNotFoundException("لسه مفيش نسخة احتياطية اتفحصت.");
         return Map(run, run.BackupFingerprint, false);
     }
 
@@ -191,8 +252,10 @@ public sealed class LegacyImportService(
         return changes;
     }
 
+    private static bool ShouldBecomeBaseline(bool hasBaseline, DateTimeOffset? candidate, DateTimeOffset? baseline)
+        => !hasBaseline || baseline is null ? candidate is not null || !hasBaseline : candidate is not null && candidate > baseline;
     private static LegacyImportChangeKind GetKind(string current, string? previous, bool needsReview) => needsReview ? LegacyImportChangeKind.NeedsReview : previous is null ? LegacyImportChangeKind.New : string.Equals(current, previous, StringComparison.Ordinal) ? LegacyImportChangeKind.Unchanged : LegacyImportChangeKind.Changed;
-    private LegacyImportRunResponse Map(LegacyImportRun run, string fingerprint, bool alreadyProcessed) => new(run.Id, run.Status.ToString(), run.BackupFileName, run.SourceDatabaseName, fingerprint, run.MappingVersion, run.ProductRowCount, run.InventoryRowCount, run.NewCount, run.ChangedCount, run.UnchangedCount, run.ReviewCount, run.MissingCount, run.StartedAtUtc, run.CompletedAtUtc, run.FailureReason, alreadyProcessed);
+    private LegacyImportRunResponse Map(LegacyImportRun run, string fingerprint, bool alreadyProcessed) => new(run.Id, run.Status.ToString(), run.BackupFileName, run.SourceDatabaseName, fingerprint, run.Snapshot?.BackupSetPosition ?? 0, run.Snapshot?.BackupStartedAtUtc, run.Snapshot?.CapturedAtUtc ?? run.StartedAtUtc, run.Snapshot?.IsCurrentBaseline ?? false, run.MappingVersion, run.ProductRowCount, run.InventoryRowCount, run.NewCount, run.ChangedCount, run.UnchangedCount, run.ReviewCount, run.MissingCount, run.StartedAtUtc, run.CompletedAtUtc, run.FailureReason, alreadyProcessed);
     private static LegacyImportChangeResponse Map(LegacyImportChange item) => new(item.Id, item.Domain, item.SourceTable, item.SourceRecordId, item.DisplayName, item.ChangeKind.ToString(), item.PreviousFingerprint, item.CurrentFingerprint, item.ReviewReason, item.CreatedAtUtc);
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
     private string GetBackupDirectory() => Path.GetFullPath(options.Value.BackupDirectory);

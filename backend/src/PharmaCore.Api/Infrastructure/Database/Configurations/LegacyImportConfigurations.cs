@@ -46,9 +46,12 @@ public sealed class LegacyImportSourceSnapshotConfiguration : IEntityTypeConfigu
         builder.Property(item => item.AnalysisDatabaseName).HasColumnName("analysis_database_name").HasMaxLength(128).IsRequired();
         builder.Property(item => item.SchemaFingerprint).HasColumnName("schema_fingerprint").HasMaxLength(64).IsRequired();
         builder.Property(item => item.IsReadOnlyVerified).HasColumnName("is_read_only_verified").IsRequired();
+        builder.Property(item => item.BackupSetPosition).HasColumnName("backup_set_position").IsRequired();
         builder.Property(item => item.BackupStartedAtUtc).HasColumnName("backup_started_at_utc");
+        builder.Property(item => item.IsCurrentBaseline).HasColumnName("is_current_baseline").IsRequired();
         builder.Property(item => item.CapturedAtUtc).HasColumnName("captured_at_utc").IsRequired();
         builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint }).IsUnique();
+        builder.HasIndex(item => new { item.SourceLineageId, item.IsCurrentBaseline }).IsUnique().HasFilter("is_current_baseline = TRUE");
     }
 }
 

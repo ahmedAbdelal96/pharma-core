@@ -2378,6 +2378,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("backup_fingerprint");
 
+                    b.Property<int>("BackupSetPosition")
+                        .HasColumnType("integer")
+                        .HasColumnName("backup_set_position");
+
                     b.Property<DateTimeOffset?>("BackupStartedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("backup_started_at_utc");
@@ -2385,6 +2389,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Property<DateTimeOffset>("CapturedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("captured_at_utc");
+
+                    b.Property<bool>("IsCurrentBaseline")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_current_baseline");
 
                     b.Property<bool>("IsReadOnlyVerified")
                         .HasColumnType("boolean")
@@ -2419,6 +2427,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("SourceLineageId", "BackupFingerprint")
                         .IsUnique();
+
+                    b.HasIndex("SourceLineageId", "IsCurrentBaseline")
+                        .IsUnique()
+                        .HasFilter("is_current_baseline = TRUE");
 
                     b.ToTable("legacy_import_source_snapshots", null, t =>
                         {

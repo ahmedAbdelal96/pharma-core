@@ -17,6 +17,7 @@ public sealed class LegacyImportSqlServerAcceptanceTests
         StartLocalDb(localDb);
         var suffix = Guid.NewGuid().ToString("N");
         var sourceDatabase = $"PharmaCoreLegacyFixture_{suffix}";
+        var unrelatedAnalysisDatabase = $"PharmaCoreLegacyImport_Unrelated_{suffix}";
         var root = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-reader-{suffix}");
         var backupDirectory = Path.Combine(root, "backups");
         var analysisDirectory = Path.Combine(root, "analysis");
@@ -25,9 +26,9 @@ public sealed class LegacyImportSqlServerAcceptanceTests
         var backupPath = Path.Combine(backupDirectory, "sanitized.bak");
         var localConnection = "Server=(localdb)\\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True";
         string? analysisDatabase = null;
-        await DropAnalysisDatabasesAsync(localConnection);
         try
         {
+            await ExecuteAsync(localConnection, "master", $"CREATE DATABASE [{unrelatedAnalysisDatabase}]");
             await ExecuteAsync(localConnection, "master", $"CREATE DATABASE [{sourceDatabase}]");
             await ExecuteAsync(localConnection, sourceDatabase, """
                 CREATE TABLE dbo.Products (product_id bigint NOT NULL PRIMARY KEY, product_name_ar nvarchar(200) NULL, product_code nvarchar(100) NULL, product_print_barcode nvarchar(100) NULL, sell_price decimal(18,3) NULL, buy_price decimal(18,3) NULL, tax_price decimal(18,3) NULL, active int NULL, deleted int NULL, product_has_expire int NULL);
@@ -36,6 +37,15 @@ public sealed class LegacyImportSqlServerAcceptanceTests
                 INSERT dbo.Product_Amount(pa_id, store_id, product_id, counter_id, amount, buy_price, sell_price, tax_price) VALUES (501, 1, 101, 1, 12.500, 10, 15, 0);
                 """);
             await ExecuteAsync(localConnection, "master", $"BACKUP DATABASE [{sourceDatabase}] TO DISK = N'{SqlLiteral(backupPath)}' WITH INIT, COPY_ONLY");
+            await ExecuteAsync(localConnection, sourceDatabase, "UPDATE dbo.Products SET product_name_ar = N'صنف fixture أحدث'");
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            await ExecuteAsync(localConnection, "master", $"BACKUP DATABASE [{sourceDatabase}] TO DISK = N'{SqlLiteral(backupPath)}' WITH NOINIT, COPY_ONLY");
+            var exportPath = Environment.GetEnvironmentVariable("PHARMACORE_EXPORT_LEGACY_FIXTURE_PATH");
+            if (!string.IsNullOrWhiteSpace(exportPath))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(exportPath)!);
+                File.Copy(backupPath, exportPath, overwrite: true);
+            }
 
             var reader = new SqlServerLegacySourceReader(Options.Create(new LegacyImportOptions
             {
@@ -47,11 +57,14 @@ public sealed class LegacyImportSqlServerAcceptanceTests
             var snapshot = await reader.ReadBackupAsync(backupPath);
 
             Assert.True(snapshot.IsReadOnlyVerified);
+            Assert.Equal(2, snapshot.BackupSetPosition);
             Assert.Single(snapshot.Products);
             Assert.Equal("101", snapshot.Products[0].SourceRecordId);
+            Assert.Equal("صنف fixture أحدث", snapshot.Products[0].NameAr);
             Assert.Single(snapshot.Inventory);
             Assert.Equal("12.500", snapshot.Inventory[0].RawQuantityText);
             Assert.StartsWith("PharmaCoreLegacyImport_", snapshot.AnalysisDatabaseName, StringComparison.Ordinal);
+            Assert.True(await DatabaseExistsAsync(localConnection, unrelatedAnalysisDatabase));
             analysisDatabase = snapshot.AnalysisDatabaseName;
         }
         finally
@@ -59,6 +72,7 @@ public sealed class LegacyImportSqlServerAcceptanceTests
             if (analysisDatabase is not null)
                 await ExecuteAsync(localConnection, "master", $"IF DB_ID('{analysisDatabase}') IS NOT NULL BEGIN ALTER DATABASE [{analysisDatabase}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{analysisDatabase}]; END");
             await ExecuteAsync(localConnection, "master", $"IF DB_ID('{sourceDatabase}') IS NOT NULL BEGIN ALTER DATABASE [{sourceDatabase}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{sourceDatabase}]; END");
+            await ExecuteAsync(localConnection, "master", $"IF DB_ID('{unrelatedAnalysisDatabase}') IS NOT NULL BEGIN ALTER DATABASE [{unrelatedAnalysisDatabase}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{unrelatedAnalysisDatabase}]; END");
             SqlConnection.ClearAllPools();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
@@ -79,12 +93,15 @@ public sealed class LegacyImportSqlServerAcceptanceTests
         await command.ExecuteNonQueryAsync();
     }
 
-    private static Task DropAnalysisDatabasesAsync(string connectionString) => ExecuteAsync(connectionString, "master", """
-        DECLARE @sql nvarchar(max) = N'';
-        SELECT @sql = @sql + N'ALTER DATABASE [' + REPLACE(name, N']', N']]') + N'] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [' + REPLACE(name, N']', N']]') + N'];'
-        FROM sys.databases WHERE name LIKE N'PharmaCoreLegacyImport[_]%';
-        IF LEN(@sql) > 0 EXEC sp_executesql @sql;
-        """);
+    private static async Task<bool> DatabaseExistsAsync(string connectionString, string database)
+    {
+        var builder = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master" };
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand("SELECT CASE WHEN DB_ID(@database) IS NULL THEN 0 ELSE 1 END", connection);
+        command.Parameters.AddWithValue("database", database);
+        return Convert.ToInt32(await command.ExecuteScalarAsync()) == 1;
+    }
 
     private static string SqlLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
 }

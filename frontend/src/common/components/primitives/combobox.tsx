@@ -56,6 +56,7 @@ export function Combobox({
   placeholder = 'اختر من القائمة...',
   searchPlaceholder = 'ابحث هنا...',
   emptyMessage = 'لا توجد نتائج مطابقة',
+  label,
   startIcon,
   clearable = true,
   disabled = false,
@@ -246,6 +247,7 @@ export function Combobox({
         type="button"
         id={comboboxId}
         role="combobox"
+        aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={listboxId}

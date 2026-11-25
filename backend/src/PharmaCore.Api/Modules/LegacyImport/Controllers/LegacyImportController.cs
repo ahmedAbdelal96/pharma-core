@@ -12,6 +12,9 @@ public sealed class LegacyImportController(ILegacyImportService service) : Contr
     [HttpGet("backups"), RequirePermission("legacy.staging.view")]
     public Task<IReadOnlyList<LegacyBackupResponse>> Backups(CancellationToken cancellationToken) => service.GetBackupsAsync(cancellationToken);
 
+    [HttpPost("upload"), RequirePermission("legacy.import.initiate")]
+    public Task<LegacyBackupResponse> Upload([FromForm] IFormFile file, CancellationToken cancellationToken) => service.UploadBackupAsync(file, cancellationToken);
+
     [HttpPost("refresh"), RequirePermission("legacy.import.initiate")]
     public Task<LegacyImportRunResponse> Refresh(RefreshLegacyBackupRequest request, CancellationToken cancellationToken) => service.RefreshAsync(request, cancellationToken);
 

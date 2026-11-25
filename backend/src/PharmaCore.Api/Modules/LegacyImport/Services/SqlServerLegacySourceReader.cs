@@ -16,6 +16,7 @@ public sealed class LegacyImportOptions
     public string SqlServerConnectionString { get; set; } = string.Empty;
     public string SourceLineageId { get; set; } = "legacy-pharmacy-sqlserver";
     public string AnalysisDatabasePrefix { get; set; } = "PharmaCoreLegacyImport";
+    public long MaxUploadBytes { get; set; } = 5L * 1024 * 1024 * 1024;
 }
 
 public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> options) : ILegacySourceReader
@@ -37,7 +38,7 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
 
         var header = await ReadBackupHeaderAsync(master, file.FullName, cancellationToken);
         if (!await DatabaseExistsAsync(master, databaseName, cancellationToken))
-            await RestoreDatabaseAsync(master, file.FullName, databaseName, fingerprint, cancellationToken);
+            await RestoreDatabaseAsync(master, file.FullName, databaseName, header, cancellationToken);
         await MarkDatabaseReadOnlyAsync(master, databaseName, cancellationToken);
 
         var sourceBuilder = new SqlConnectionStringBuilder(settings.SqlServerConnectionString) { InitialCatalog = databaseName };
@@ -65,6 +66,7 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             databaseName,
             schemaFingerprint,
             true,
+            header.Position,
             header.BackupStartedAtUtc,
             products,
             inventory);
@@ -100,9 +102,10 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
                 ["active"] = Value(reader, "active"), ["deleted"] = Value(reader, "deleted"), ["has_expiry"] = Value(reader, "has_expiry")
             };
             var key = Convert.ToString(values["product_id"], CultureInfo.InvariantCulture) ?? string.Empty;
+            var canonicalKey = JsonSerializer.Serialize(new Dictionary<string, object?> { ["product_id"] = key });
             var canonical = JsonSerializer.Serialize(values, new JsonSerializerOptions { WriteIndented = false });
             rows.Add(new LegacyProductSourceRow(
-                key, canonical, Hash(canonical), Text(values["name_ar"]), Text(values["name_en"]), Text(values["scientific_name"]),
+                key, canonicalKey, Hash(canonical), Text(values["name_ar"]), Text(values["name_en"]), Text(values["scientific_name"]),
                 Text(values["product_code"]), Text(values["fast_code"]), Text(values["internal_code"]), Text(values["barcode"]),
                 Long(values["company_id"]), Long(values["group_id"]), Long(values["description_id"]), Long(values["site_id"]),
                 Text(values["unit1"]), Text(values["unit2"]), Text(values["unit3"]), Text(values["unit1_part2"]), Text(values["unit1_part3"]),
@@ -153,17 +156,31 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         await using var command = new SqlCommand("RESTORE HEADERONLY FROM DISK = @path", connection);
         command.Parameters.AddWithValue("path", backupPath);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["ملف النسخة الاحتياطية لا يحتوي على backup set صالح."] });
-        var database = Text(Value(reader, "DatabaseName"));
-        var backupStarted = Value(reader, "BackupStartDate") is DateTime timestamp ? timestamp : (DateTime?)null;
-        return new BackupHeader(database, backupStarted.HasValue ? new DateTimeOffset(DateTime.SpecifyKind(backupStarted.Value, DateTimeKind.Utc)) : null);
+        var sets = new List<BackupHeader>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var position = Int(Value(reader, "Position"));
+            var backupType = Int(Value(reader, "BackupType"));
+            var database = Text(Value(reader, "DatabaseName"));
+            var started = Value(reader, "BackupStartDate") is DateTime timestamp ? new DateTimeOffset(DateTime.SpecifyKind(timestamp, DateTimeKind.Utc)) : (DateTimeOffset?)null;
+            var finished = Value(reader, "BackupFinishDate") is DateTime finish ? new DateTimeOffset(DateTime.SpecifyKind(finish, DateTimeKind.Utc)) : started;
+            if (position > 0 && backupType == 1 && !string.IsNullOrWhiteSpace(database)) sets.Add(new BackupHeader(position, database, started, finished));
+        }
+        if (sets.Count == 0) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["النسخة لا تحتوي على backup set كامل لقاعدة البيانات؛ differential/log-only غير مسموح."] });
+        var identities = sets.Select(item => item.DatabaseName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (identities.Count != 1) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["النسخة تحتوي على قواعد مصدر مختلفة؛ تم إيقافها بدل اختيار نسخة غير مؤكدة."] });
+        if (sets.Any(item => item.BackupStartedAtUtc is null)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["وقت إنشاء backup set غير موجود؛ لا يمكن اعتماد baseline يومي آمن."] });
+        var latest = sets.OrderByDescending(item => item.BackupFinishedAtUtc).ThenByDescending(item => item.Position).ToList();
+        if (latest.Count > 1 && latest[0].BackupFinishedAtUtc == latest[1].BackupFinishedAtUtc) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["فيه أكثر من backup set كامل بنفس التوقيت؛ اختار نسخة غير ملتبسة."] });
+        return latest[0];
     }
 
-    private async Task RestoreDatabaseAsync(SqlConnection master, string backupPath, string databaseName, string fingerprint, CancellationToken cancellationToken)
+    private async Task RestoreDatabaseAsync(SqlConnection master, string backupPath, string databaseName, BackupHeader header, CancellationToken cancellationToken)
     {
         var root = Path.GetFullPath(settings.AnalysisDirectory);
         Directory.CreateDirectory(root);
-        var files = await ReadFileListAsync(master, backupPath, cancellationToken);
+        await VerifyBackupAsync(master, backupPath, header.Position, cancellationToken);
+        var files = await ReadFileListAsync(master, backupPath, header.Position, cancellationToken);
         if (files.Count == 0) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["تعذر قراءة ملفات قاعدة SQL Server من النسخة الاحتياطية."] });
         var moves = new List<string>();
         var dataNumber = 0;
@@ -174,15 +191,22 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             var target = Path.Combine(root, databaseName + suffix);
             moves.Add($"MOVE N'{SqlLiteral(item.LogicalName)}' TO N'{SqlLiteral(target)}'");
         }
-        var sql = $"RESTORE DATABASE {QuoteIdentifier(databaseName)} FROM DISK = @path WITH {string.Join(", ", moves)}, RECOVERY, STATS = 5";
+        var sql = $"RESTORE DATABASE {QuoteIdentifier(databaseName)} FROM DISK = @path WITH FILE = {header.Position}, {string.Join(", ", moves)}, RECOVERY, STATS = 5";
         await using var command = new SqlCommand(sql, master) { CommandTimeout = 1800 };
         command.Parameters.AddWithValue("path", backupPath);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async Task<IReadOnlyList<BackupFile>> ReadFileListAsync(SqlConnection connection, string backupPath, CancellationToken cancellationToken)
+    private static async Task VerifyBackupAsync(SqlConnection connection, string backupPath, int position, CancellationToken cancellationToken)
     {
-        await using var command = new SqlCommand("RESTORE FILELISTONLY FROM DISK = @path", connection);
+        await using var command = new SqlCommand($"RESTORE VERIFYONLY FROM DISK = @path WITH FILE = {position}", connection) { CommandTimeout = 1800 };
+        command.Parameters.AddWithValue("path", backupPath);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<BackupFile>> ReadFileListAsync(SqlConnection connection, string backupPath, int position, CancellationToken cancellationToken)
+    {
+        await using var command = new SqlCommand($"RESTORE FILELISTONLY FROM DISK = @path WITH FILE = {position}", connection);
         command.Parameters.AddWithValue("path", backupPath);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var files = new List<BackupFile>();
@@ -234,6 +258,7 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
 
     private static string? Text(object? value) => value is null ? null : Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim();
     private static string? DecimalText(object? value) => value is null ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
+    private static int Int(object? value) => value is null || !int.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? 0 : parsed;
     private static long? Long(object? value) => value is null || !long.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? null : parsed;
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
     private static string ComputeSchemaFingerprint(params IReadOnlySet<string>[] sets) => Hash(string.Join("|", sets.SelectMany(item => item).OrderBy(item => item, StringComparer.OrdinalIgnoreCase)));
@@ -258,6 +283,6 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         return Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken)).ToLowerInvariant();
     }
 
-    private sealed record BackupHeader(string? DatabaseName, DateTimeOffset? BackupStartedAtUtc);
+    private sealed record BackupHeader(int Position, string DatabaseName, DateTimeOffset? BackupStartedAtUtc, DateTimeOffset? BackupFinishedAtUtc);
     private sealed record BackupFile(string LogicalName, string Type);
 }

@@ -36,7 +36,9 @@ No UI action may skip a state, treat `DomainVerified` as production approval, re
 
 ### Implemented first slice
 
-`/legacy-import` is the first operator screen. It is read-only by default and requires `legacy.staging.view`; the refresh action additionally requires `legacy.import.initiate`. The operator selects a `.bak` file from the configured local backup directory, clicks `فحص وتحديث البيانات`, and receives a run summary for `جديد`, `متغير`, `بدون تغيير`, `يحتاج مراجعة`, and `غير موجود في آخر نسخة`. The paged review table is server-backed and shows source table/key, domain, fingerprint change, and review reason.
+`/legacy-import` is the first operator screen. It is read-only by default and requires `legacy.staging.view`; upload and refresh additionally require `legacy.import.initiate`. The operator either selects a `.bak` file from the configured local backup directory or uses the bounded browser file picker, then clicks `فحص وتحديث البيانات`. The screen receives a run summary for `جديد`, `متغير`, `بدون تغيير`, `يحتاج مراجعة`, and `غير موجود في آخر نسخة`. The paged review table is server-backed and shows source table/key, domain, fingerprint change, and review reason.
+
+The upload is streamed into a generated safe filename, never overwrites an existing file, rejects non-`.bak` names and files above the configured size limit, removes incomplete files, and reports disk-space failures. The operator never supplies a filesystem path or SQL credential.
 
 The screen explicitly says that the result is `دليل مرحلي فقط`: no product, price, stock, invoice, payment, or balance is created. Missing/ambiguous product names, invalid quantities, and duplicate barcodes remain review evidence. A repeated backup fingerprint returns the original run instead of creating another staging snapshot.
 

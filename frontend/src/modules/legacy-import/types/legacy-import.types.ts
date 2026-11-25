@@ -2,6 +2,7 @@ export interface LegacyBackup {
   readonly fileName: string
   readonly sizeBytes: number
   readonly lastWriteTimeUtc: string
+  readonly originalFileName?: string | null
 }
 
 export interface LegacyImportRun {
@@ -10,6 +11,10 @@ export interface LegacyImportRun {
   readonly backupFileName: string
   readonly sourceDatabaseName: string
   readonly snapshotFingerprint: string
+  readonly backupSetPosition: number
+  readonly sourceBackupStartedAtUtc: string | null
+  readonly capturedAtUtc: string
+  readonly isCurrentBaseline: boolean
   readonly mappingVersion: string
   readonly productRowCount: number
   readonly inventoryRowCount: number

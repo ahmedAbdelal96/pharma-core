@@ -3,7 +3,7 @@ using PharmaCore.Api.Common.Pagination;
 
 namespace PharmaCore.Api.Modules.LegacyImport.DTOs;
 
-public sealed record LegacyBackupResponse(string FileName, long SizeBytes, DateTimeOffset LastWriteTimeUtc);
+public sealed record LegacyBackupResponse(string FileName, long SizeBytes, DateTimeOffset LastWriteTimeUtc, string? OriginalFileName = null);
 
 public sealed record RefreshLegacyBackupRequest(
     [param: Required] string BackupFileName,
@@ -15,6 +15,10 @@ public sealed record LegacyImportRunResponse(
     string BackupFileName,
     string SourceDatabaseName,
     string SnapshotFingerprint,
+    int BackupSetPosition,
+    DateTimeOffset? SourceBackupStartedAtUtc,
+    DateTimeOffset CapturedAtUtc,
+    bool IsCurrentBaseline,
     string MappingVersion,
     int ProductRowCount,
     int InventoryRowCount,

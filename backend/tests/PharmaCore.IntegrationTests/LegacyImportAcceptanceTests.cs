@@ -13,11 +13,16 @@ using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.DTOs;
 using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.LegacyImport.Interfaces;
+using Xunit.Abstractions;
 
 namespace PharmaCore.IntegrationTests;
 
 public sealed class LegacyImportAcceptanceTests
 {
+    private readonly ITestOutputHelper output;
+
+    public LegacyImportAcceptanceTests(ITestOutputHelper output) => this.output = output;
+
     [Fact]
     public async Task Refresh_is_repeatable_preserves_snapshots_and_never_promotes_operational_rows()
     {
@@ -37,6 +42,16 @@ public sealed class LegacyImportAcceptanceTests
 
             var backups = await client.GetFromJsonAsync<JsonElement>("/api/legacy-import/backups");
             Assert.Equal(3, backups.GetArrayLength());
+
+            using var uploadContent = new MultipartFormDataContent();
+            uploadContent.Add(new ByteArrayContent(Encoding.UTF8.GetBytes("sanitized uploaded backup placeholder")), "file", "owner supplied.bak");
+            var uploadResponse = await client.PostAsync("/api/legacy-import/upload", uploadContent);
+            Assert.Equal(HttpStatusCode.OK, uploadResponse.StatusCode);
+            var uploaded = await uploadResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("owner supplied.bak", uploaded.GetProperty("originalFileName").GetString());
+            var uploadedFileName = uploaded.GetProperty("fileName").GetString()!;
+            Assert.NotEqual("owner supplied.bak", uploadedFileName);
+            Assert.True(File.Exists(Path.Combine(factory.BackupDirectory, uploadedFileName)));
 
             var first = await RefreshAsync(client, "snapshot-a.bak");
             Assert.False(first.GetProperty("alreadyProcessed").GetBoolean());
@@ -77,11 +92,93 @@ public sealed class LegacyImportAcceptanceTests
         }
     }
 
+    [Fact]
+    public async Task Refresh_uses_source_backup_time_and_serializes_different_fingerprints()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-import-chronology-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            foreach (var name in new[] { "snapshot-old.bak", "snapshot-new.bak", "snapshot-equal.bak", "snapshot-concurrent-old.bak", "snapshot-concurrent-new.bak" })
+                await File.WriteAllTextAsync(Path.Combine(backupDirectory, name), name);
+
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+
+            var old = await RefreshAsync(client, "snapshot-old.bak");
+            Assert.True(old.GetProperty("isCurrentBaseline").GetBoolean());
+            var newer = await RefreshAsync(client, "snapshot-new.bak");
+            Assert.True(newer.GetProperty("isCurrentBaseline").GetBoolean());
+
+            var equalTimestamp = await client.PostAsJsonAsync("/api/legacy-import/refresh", new { backupFileName = "snapshot-equal.bak", mappingVersion = "fixture-v1" });
+            Assert.Equal(HttpStatusCode.Conflict, equalTimestamp.StatusCode);
+
+            var concurrent = await Task.WhenAll(
+                RefreshAsync(client, "snapshot-concurrent-old.bak"),
+                RefreshAsync(client, "snapshot-concurrent-new.bak"));
+            Assert.Equal(2, concurrent.Select(item => item.GetProperty("id").GetGuid()).Distinct().Count());
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var snapshots = await db.LegacyImportSourceSnapshots.AsNoTracking().OrderBy(item => item.BackupStartedAtUtc).ToListAsync();
+            Assert.Equal(4, snapshots.Count);
+            Assert.Single(snapshots, item => item.IsCurrentBaseline);
+            Assert.Equal(new DateTimeOffset(2026, 1, 4, 0, 0, 0, TimeSpan.Zero), snapshots.Single(item => item.IsCurrentBaseline).BackupStartedAtUtc!.Value);
+        }
+        finally
+        {
+            if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Refresh_representative_33551_products_and_9692_inventory_rows_stays_staged()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-import-performance-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(backupDirectory, "snapshot-performance.bak"), "performance fixture");
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var result = await RefreshAsync(client, "snapshot-performance.bak");
+            stopwatch.Stop();
+
+            Assert.Equal(33551, result.GetProperty("productRowCount").GetInt32());
+            Assert.Equal(9692, result.GetProperty("inventoryRowCount").GetInt32());
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(0, await db.CatalogProducts.CountAsync());
+            Assert.Equal(0, await db.StockBalances.CountAsync());
+            Assert.Equal(33551, await db.LegacyProductObservations.CountAsync());
+            Assert.Equal(9692, await db.LegacyInventoryObservations.CountAsync());
+            output.WriteLine($"Representative LegacyImport refresh: products=33551, inventory=9692, elapsed={stopwatch.Elapsed}");
+        }
+        finally
+        {
+            if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true);
+        }
+    }
+
     private static async Task<JsonElement> RefreshAsync(HttpClient client, string fileName)
     {
         var response = await client.PostAsJsonAsync("/api/legacy-import/refresh", new { backupFileName = fileName, mappingVersion = "fixture-v1" });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task LoginAsync(HttpClient client)
+    {
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/login", new LoginRequest("owner", "Owner1234!"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest("Owner1234!", "Owner1234!New", "Owner1234!New"))).StatusCode);
     }
 
     private static async Task ResetAsync(LegacyImportFixtureFactory factory)
@@ -95,12 +192,16 @@ public sealed class LegacyImportAcceptanceTests
     }
 }
 
-public sealed class LegacyImportFixtureFactory(string backupDirectory) : PharmaCoreWebApplicationFactory
+public sealed class LegacyImportFixtureFactory : PharmaCoreWebApplicationFactory
 {
+    public LegacyImportFixtureFactory(string backupDirectory) => BackupDirectory = backupDirectory;
+
+    public string BackupDirectory { get; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.UseSetting("LegacyImport:BackupDirectory", backupDirectory);
+        builder.UseSetting("LegacyImport:BackupDirectory", BackupDirectory);
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ILegacySourceReader>();
@@ -115,15 +216,26 @@ public sealed class DeterministicLegacySourceReader : ILegacySourceReader
     {
         var fileName = Path.GetFileName(backupFilePath);
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fileName))).ToLowerInvariant();
+        DateTimeOffset? backupStartedAtUtc = fileName switch
+        {
+            "snapshot-old.bak" => new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            "snapshot-new.bak" or "snapshot-equal.bak" => new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero),
+            "snapshot-concurrent-old.bak" => new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.Zero),
+            "snapshot-concurrent-new.bak" => new DateTimeOffset(2026, 1, 4, 0, 0, 0, TimeSpan.Zero),
+            _ => null
+        };
         IReadOnlyList<LegacyProductSourceRow> products = fileName switch
         {
             "snapshot-b.bak" => new List<LegacyProductSourceRow> { Product("1", "صنف اتغير", "2001", "fp-product-1-b"), Product("3", null, "1001", "fp-product-3-b") },
+            "snapshot-performance.bak" => Enumerable.Range(1, 33551).Select(id => Product(id.ToString(), $"صنف أداء {id}", $"PERF-{id}", $"fp-performance-product-{id}")).ToList(),
             _ => new List<LegacyProductSourceRow> { Product("1", "صنف ثابت", "1001", $"fp-product-1-{fileName}"), Product("2", "باركود مكرر", "1001", $"fp-product-2-{fileName}") }
         };
         IReadOnlyList<LegacyInventorySourceRow> inventory = fileName == "snapshot-b.bak"
             ? new List<LegacyInventorySourceRow>()
+            : fileName == "snapshot-performance.bak"
+                ? Enumerable.Range(1, 9692).Select(id => new LegacyInventorySourceRow(id.ToString(), $"{{\"store_id\":1,\"product_id\":{id},\"counter_id\":1}}", $"fp-performance-inventory-{id}", 1, id, 1, null, "10", "12.50", "15.00", null, null, null, null)).ToList()
             : new List<LegacyInventorySourceRow> { new("10", "{\"store_id\":1,\"product_id\":1,\"counter_id\":1}", $"fp-inventory-{fileName}", 1, 1, 1, null, "10", "12.50", "15.00", null, null, null, null) };
-        return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, null, products, inventory));
+        return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory));
     }
 
     private static LegacyProductSourceRow Product(string id, string? name, string barcode, string fingerprint) => new(id, $"{{\"product_id\":{id}}}", fingerprint, name, null, null, $"P-{id}", null, null, barcode, null, null, null, null, "علبة", "شريط", "قرص", "3", "30", null, "15.00", "10.00", null, "1", "0", "1");

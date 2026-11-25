@@ -37,7 +37,7 @@ The discovery architecture remains the authority for the full migration. A bound
 - All source and target field decisions are classified `VERIFIED`, `INFERRED`, or `UNKNOWN`.
 - The exact isolated source snapshot is reproducible and the 113-table checker passes.
 - The bounded LegacyImport backend, PostgreSQL migration, and frontend contracts are separately reviewed against this package.
-- Sanitized end-to-end rehearsal passes with evidence for reconciliation, security, restart, rejects, cutover, and recovery.
+- Sanitized end-to-end rehearsal passes with evidence for source backup-set selection, browser upload, chronology, reconciliation, security, restart, rejects, cutover, and recovery.
 - Production execution remains blocked until a final cutover authorization is bound to the final snapshot and manifest digest.
 
 ## 5. Related evidence

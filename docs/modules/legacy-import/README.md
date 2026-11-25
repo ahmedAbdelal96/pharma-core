@@ -11,7 +11,7 @@ Own isolated discovery, staging, mapping, validation, rehearsal, reconciliation,
 
 The first bounded vertical slice is now implemented: a permission-protected `/legacy-import` console can inspect `.bak` files from a configured local folder and refresh only ProductsCatalog/Inventory staging evidence. It does not authorize operational product/stock/finance mutations, legacy runtime connectivity, or production cutover.
 
-The implementation restores a selected backup only to a fingerprinted, read-only LocalDB/local SQL Server analysis database, records immutable source lineage and row fingerprints in PostgreSQL, and is idempotent for the same lineage/fingerprint. The source reader is intentionally limited to the verified `Products` and `Product_Amount` evidence contract. Other legacy tables remain governed by the discovery matrix and are not silently omitted from future migration scope.
+The implementation accepts either a file already present in the configured folder or a bounded browser upload, restores a selected backup set only to a fingerprinted, read-only LocalDB/local SQL Server analysis database, records immutable source lineage and row fingerprints in PostgreSQL, and is idempotent for the same lineage/fingerprint. Backup-set position and source creation time are preserved; the comparison baseline follows source chronology, not import time. The source reader is intentionally limited to the verified `Products` and `Product_Amount` evidence contract. Other legacy tables remain governed by the discovery matrix and are not silently omitted from future migration scope.
 
 ## Package index
 

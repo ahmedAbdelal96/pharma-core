@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { legacyImportApi } from '../services/legacy-import.api'
+import type { LegacyBackup } from '../types/legacy-import.types'
 
 export const legacyImportKeys = {
   backups: ['legacy-import', 'backups'] as const,
@@ -22,4 +23,9 @@ export function useLegacyImportChanges(runId: string | undefined, page: number) 
 export function useRefreshLegacyImport() {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: (backupFileName: string) => legacyImportApi.refresh(backupFileName), onSuccess: (data) => { queryClient.setQueryData(legacyImportKeys.latest, data); void queryClient.invalidateQueries({ queryKey: legacyImportKeys.backups }); void queryClient.invalidateQueries({ queryKey: ['legacy-import', 'changes', data.id] }) } })
+}
+
+export function useUploadLegacyImport() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: (file: File) => legacyImportApi.upload(file), onSuccess: (data) => { void queryClient.invalidateQueries({ queryKey: legacyImportKeys.backups }); queryClient.setQueryData(legacyImportKeys.backups, (items: readonly LegacyBackup[] | undefined) => [data, ...(items ?? [])]) } })
 }

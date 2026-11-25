@@ -61,7 +61,9 @@ public sealed class LegacyImportSourceSnapshot
     public string AnalysisDatabaseName { get; set; } = string.Empty;
     public string SchemaFingerprint { get; set; } = string.Empty;
     public bool IsReadOnlyVerified { get; set; }
+    public int BackupSetPosition { get; set; }
     public DateTimeOffset? BackupStartedAtUtc { get; set; }
+    public bool IsCurrentBaseline { get; set; }
     public DateTimeOffset CapturedAtUtc { get; set; }
 
     public LegacyImportRun Run { get; set; } = null!;

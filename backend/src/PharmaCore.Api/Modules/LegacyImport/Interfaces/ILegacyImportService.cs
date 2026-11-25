@@ -6,6 +6,7 @@ namespace PharmaCore.Api.Modules.LegacyImport.Interfaces;
 public interface ILegacyImportService
 {
     Task<IReadOnlyList<LegacyBackupResponse>> GetBackupsAsync(CancellationToken cancellationToken = default);
+    Task<LegacyBackupResponse> UploadBackupAsync(IFormFile file, CancellationToken cancellationToken = default);
     Task<LegacyImportRunResponse> RefreshAsync(RefreshLegacyBackupRequest request, CancellationToken cancellationToken = default);
     Task<LegacyImportRunResponse> GetLatestRunAsync(CancellationToken cancellationToken = default);
     Task<PagedResult<LegacyImportChangeResponse>> GetChangesAsync(Guid runId, QueryLegacyImportChangesRequest request, CancellationToken cancellationToken = default);
@@ -24,6 +25,7 @@ public sealed record LegacySourceSnapshotData(
     string AnalysisDatabaseName,
     string SchemaFingerprint,
     bool IsReadOnlyVerified,
+    int BackupSetPosition,
     DateTimeOffset? BackupStartedAtUtc,
     IReadOnlyList<LegacyProductSourceRow> Products,
     IReadOnlyList<LegacyInventorySourceRow> Inventory);

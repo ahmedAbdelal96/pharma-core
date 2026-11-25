@@ -10,7 +10,7 @@ async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...fetchInit,
     credentials: 'include',
-    headers: { Accept: 'application/json', ...(fetchInit.body ? { 'Content-Type': 'application/json' } : {}), ...(activity ? { 'X-PharmaCore-Activity': activity } : {}), ...fetchInit.headers },
+    headers: { Accept: 'application/json', ...(fetchInit.body && !(fetchInit.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), ...(activity ? { 'X-PharmaCore-Activity': activity } : {}), ...fetchInit.headers },
   })
 
   if (!response.ok) {
@@ -30,7 +30,7 @@ async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
 
 export const apiClient = {
   get: <T>(path: string, init?: ApiRequestInit) => request<T>(path, { ...init, method: 'GET' }),
-  post: <T>(path: string, body?: unknown, init?: ApiRequestInit) => request<T>(path, { ...init, method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }),
+  post: <T>(path: string, body?: unknown, init?: ApiRequestInit) => request<T>(path, { ...init, method: 'POST', body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body) }),
   put: <T>(path: string, body?: unknown, init?: ApiRequestInit) => request<T>(path, { ...init, method: 'PUT', body: body === undefined ? undefined : JSON.stringify(body) }),
   delete: <T>(path: string, init?: ApiRequestInit) => request<T>(path, { ...init, method: 'DELETE' }),
 }
