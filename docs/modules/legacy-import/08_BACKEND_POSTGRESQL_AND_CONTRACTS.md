@@ -1,6 +1,6 @@
 # Legacy Import — Backend, PostgreSQL, and Contract Design
 
-**Status:** Candidate design only — no code, entities, migrations, or APIs are authorized by this document
+**Status:** Candidate design plus implemented bounded Products/Inventory staging slice; promotion and cutover are not authorized
 
 ## 1. Module boundary
 
@@ -43,4 +43,14 @@ The following names describe future service seams, not approved endpoints: prepa
 ## 5. Testing boundary
 
 Future implementation requires PostgreSQL integration tests with isolated sanitized fixtures, deterministic replay tests, duplicate/idempotency tests, reject/retry tests, concurrency tests, approval-expiry tests, reconciliation tests, and recovery tests. EF Core InMemory is not an acceptable substitute.
+
+## 6. Implemented bounded contract
+
+The current implementation owns `legacy_import_runs`, immutable source snapshots, Products and Product_Amount observations, stable source mappings, and run change evidence. It exposes only backup listing, refresh, latest-run, and paged change-review endpoints under `/api/legacy-import/*`.
+
+- The backup path is configured outside the repository. The SQL Server reader accepts only local/LocalDB data sources, verifies the backup header/file list, restores into a fingerprint-derived analysis database, verifies `ONLINE` and `READ_ONLY`, and never connects to a live legacy server.
+- A PostgreSQL transaction takes a source-lineage/fingerprint advisory lock before the idempotency check. The unique database keys are the final backstop. Repeating the same backup is safe and returns the original run; a new fingerprint creates a new immutable snapshot and preserves the previous snapshot.
+- Product and inventory rows remain raw evidence with source IDs, canonical keys, fingerprints, review reasons, and status. No ProductsCatalog product, packaging, Inventory balance, movement, price, invoice, payment, or finance row is written by this slice.
+- `MissingFromLatestSnapshot` is evidence in the new run's change list; it does not delete or mutate an older snapshot. Duplicate barcodes and invalid quantities are explicit review outcomes.
+- The source contract currently covers only verified `Products` and `Product_Amount` columns. The complete 113-table migration plan, mapping approval, reconciliation, and promotion gates remain governed by the discovery documents and are intentionally deferred.
 

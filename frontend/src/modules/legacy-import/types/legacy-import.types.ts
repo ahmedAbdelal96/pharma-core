@@ -1,0 +1,46 @@
+export interface LegacyBackup {
+  readonly fileName: string
+  readonly sizeBytes: number
+  readonly lastWriteTimeUtc: string
+}
+
+export interface LegacyImportRun {
+  readonly id: string
+  readonly status: 'Processing' | 'Completed' | 'Failed'
+  readonly backupFileName: string
+  readonly sourceDatabaseName: string
+  readonly snapshotFingerprint: string
+  readonly mappingVersion: string
+  readonly productRowCount: number
+  readonly inventoryRowCount: number
+  readonly newCount: number
+  readonly changedCount: number
+  readonly unchangedCount: number
+  readonly reviewCount: number
+  readonly missingCount: number
+  readonly startedAtUtc: string
+  readonly completedAtUtc: string | null
+  readonly failureReason: string | null
+  readonly alreadyProcessed: boolean
+}
+
+export interface LegacyImportChange {
+  readonly id: string
+  readonly domain: 'ProductsCatalog' | 'Inventory' | string
+  readonly sourceTable: string
+  readonly sourceRecordId: string
+  readonly displayName: string | null
+  readonly changeKind: 'New' | 'Changed' | 'Unchanged' | 'NeedsReview' | 'MissingFromLatestSnapshot' | string
+  readonly previousFingerprint: string | null
+  readonly currentFingerprint: string | null
+  readonly reviewReason: string
+  readonly createdAtUtc: string
+}
+
+export interface PagedLegacyImportChanges {
+  readonly items: readonly LegacyImportChange[]
+  readonly page: number
+  readonly pageSize: number
+  readonly totalCount: number
+  readonly totalPages: number
+}

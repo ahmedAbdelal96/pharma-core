@@ -1,6 +1,6 @@
 # Legacy Import Module Brief
 
-**Status:** `READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED`
+**Status:** `BOUNDED STAGING SLICE IMPLEMENTED — CUTOVER BLOCKED`
 **Evidence date:** 2026-11-18
 **Owner:** LegacyImport / Migration Operations
 **Authority:** [legacy inventory](../../database/legacy-schema-inventory.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md), [coverage checker](../../../scripts/check-legacy-table-coverage.ps1)
@@ -9,7 +9,9 @@
 
 Own isolated discovery, staging, mapping, validation, rehearsal, reconciliation, and controlled cutover evidence. It is an operational migration capability, not a runtime dependency on the legacy database and not a general-purpose integration bus.
 
-This package is discovery and architecture only. It does not authorize import executables, EF entities, migrations, APIs, frontend pages, production cutover, or connection of runtime code to SQL Server.
+The first bounded vertical slice is now implemented: a permission-protected `/legacy-import` console can inspect `.bak` files from a configured local folder and refresh only ProductsCatalog/Inventory staging evidence. It does not authorize operational product/stock/finance mutations, legacy runtime connectivity, or production cutover.
+
+The implementation restores a selected backup only to a fingerprinted, read-only LocalDB/local SQL Server analysis database, records immutable source lineage and row fingerprints in PostgreSQL, and is idempotent for the same lineage/fingerprint. The source reader is intentionally limited to the verified `Products` and `Product_Amount` evidence contract. Other legacy tables remain governed by the discovery matrix and are not silently omitted from future migration scope.
 
 ## Package index
 
@@ -46,4 +48,4 @@ Use source IDs and natural keys for deterministic/idempotent transforms. Preserv
 
 Approve source access protocol, sanitized restore format, retention, credential transition, cutover/rollback, branch/store sequencing, and acceptance thresholds. No implementation is ready until each domain brief has approved mappings.
 
-**Readiness:** `READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED`. The design is coherent enough for owner review, but no rehearsal or production import has been executed and unresolved domain decisions remain blocking.
+**Readiness:** The bounded staging slice is available for sanitized rehearsal. Domain mapping approval, complete-table coverage, reconciliation, cutover authorization, and any promotion into operational ProductsCatalog/Inventory remain blocking gates.

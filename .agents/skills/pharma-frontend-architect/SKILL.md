@@ -287,3 +287,12 @@ Report the user-visible result, module/API contracts used, files changed, tests 
 - Tender Allocation Safety: Cashier tender allocations for `CashDrawer` must pass `accountId: null` (cash always maps to store default cash drawer). Digital allocations (`InstaPay`, `Wallet`) must strictly filter accounts by `account.type === allocation.method`. Positive exact decimal arithmetic: guard quantity decrements from negative numbers and fractional transitions.
 - Multi-Store Workstation Context: When multiple active stores exist, POS presents a clear workstation store selection card, storing choice in workstation storage (`localStorage['pharmacore_pos_store_id']`) and passing `?storeLocationId=...` to enter `READY`.
 
+## LegacyImport permanent rules
+
+- The `/legacy-import` screen is an Arabic RTL staging console, not a product or stock administration screen. Use the shared `Combobox`, `DataTable`, `Pagination`, `EmptyState`, `ErrorState`, `Badge`, and `FormActions`; never use raw tables, ad-hoc selects, or direct `fetch` from the page.
+- Gate the page with `legacy.staging.view` and the refresh action with `legacy.import.initiate`, while keeping the backend authoritative. The copy must clearly say `دليل مرحلي فقط` and never imply that a refresh created products, prices, balances, invoices, payments, or finance effects.
+- Show backup filename, source lineage/database, immutable snapshot fingerprint, run status, counts for `جديد`/`متغير`/`بدون تغيير`/`يحتاج مراجعة`/`غير موجود في آخر نسخة`, and server-paged source changes. Request the selected page from the API; do not paginate only the browser's current array.
+- Render duplicate identifiers/barcodes, invalid quantities, missing names, and unavailable mappings as explicit review states. Do not silently select a mapping, normalize legacy values, or treat a staged observation as an approved domain record.
+- LegacyImport data is evidence: source keys, fingerprints, raw decimal text, and dates must be rendered as received. Never calculate authoritative pharmacy quantities with JavaScript floating point, `toFixed`, or `Number()`; the importer does not authorize stock posting.
+- Frontend tests cover permission denial, empty backup directory, refresh loading/error/success, repeated fingerprint response, review badges, server pagination, RTL keyboard flow, and the honest no-operational-mutation message. A mocked browser interaction is not real import E2E; real Chromium must run against the API and PostgreSQL when that gate is claimed.
+

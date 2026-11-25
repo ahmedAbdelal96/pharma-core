@@ -1,0 +1,165 @@
+namespace PharmaCore.Api.Modules.LegacyImport.Entities;
+
+public enum LegacyImportRunStatus
+{
+    Processing,
+    Completed,
+    Failed
+}
+
+public enum LegacyImportChangeKind
+{
+    New,
+    Changed,
+    Unchanged,
+    NeedsReview,
+    MissingFromLatestSnapshot
+}
+
+public enum LegacyMappingStatus
+{
+    PendingReview,
+    Mapped,
+    Ambiguous,
+    Deferred
+}
+
+public sealed class LegacyImportRun
+{
+    public Guid Id { get; set; }
+    public string BackupFileName { get; set; } = string.Empty;
+    public string SourceLineageId { get; set; } = string.Empty;
+    public string SourceDatabaseName { get; set; } = string.Empty;
+    public string BackupFingerprint { get; set; } = string.Empty;
+    public string MappingVersion { get; set; } = string.Empty;
+    public LegacyImportRunStatus Status { get; set; }
+    public string? FailureReason { get; set; }
+    public int ProductRowCount { get; set; }
+    public int InventoryRowCount { get; set; }
+    public int NewCount { get; set; }
+    public int ChangedCount { get; set; }
+    public int UnchangedCount { get; set; }
+    public int ReviewCount { get; set; }
+    public int MissingCount { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public DateTimeOffset StartedAtUtc { get; set; }
+    public DateTimeOffset? CompletedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+
+    public LegacyImportSourceSnapshot Snapshot { get; set; } = null!;
+    public ICollection<LegacyImportChange> Changes { get; set; } = [];
+}
+
+public sealed class LegacyImportSourceSnapshot
+{
+    public Guid Id { get; set; }
+    public Guid RunId { get; set; }
+    public string SourceLineageId { get; set; } = string.Empty;
+    public string SourceDatabaseName { get; set; } = string.Empty;
+    public string BackupFileName { get; set; } = string.Empty;
+    public string BackupFingerprint { get; set; } = string.Empty;
+    public string AnalysisDatabaseName { get; set; } = string.Empty;
+    public string SchemaFingerprint { get; set; } = string.Empty;
+    public bool IsReadOnlyVerified { get; set; }
+    public DateTimeOffset? BackupStartedAtUtc { get; set; }
+    public DateTimeOffset CapturedAtUtc { get; set; }
+
+    public LegacyImportRun Run { get; set; } = null!;
+    public ICollection<LegacyProductObservation> Products { get; set; } = [];
+    public ICollection<LegacyInventoryObservation> Inventory { get; set; } = [];
+}
+
+public sealed class LegacyProductMapping
+{
+    public Guid Id { get; set; }
+    public string SourceLineageId { get; set; } = string.Empty;
+    public string SourceTable { get; set; } = string.Empty;
+    public string SourceRecordId { get; set; } = string.Empty;
+    public Guid? TargetProductId { get; set; }
+    public LegacyMappingStatus Status { get; set; }
+    public string? CurrentFingerprint { get; set; }
+    public Guid? LastObservedSnapshotId { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+public sealed class LegacyProductObservation
+{
+    public Guid Id { get; set; }
+    public Guid SourceSnapshotId { get; set; }
+    public string SourceTable { get; set; } = "Products";
+    public string SourceRecordId { get; set; } = string.Empty;
+    public string CanonicalSourceKeyJson { get; set; } = string.Empty;
+    public string RowFingerprint { get; set; } = string.Empty;
+    public string? NameAr { get; set; }
+    public string? NameEn { get; set; }
+    public string? ScientificName { get; set; }
+    public string? ProductCode { get; set; }
+    public string? FastCode { get; set; }
+    public string? InternalCode { get; set; }
+    public string? Barcode { get; set; }
+    public long? CompanyId { get; set; }
+    public long? GroupId { get; set; }
+    public long? DescriptionId { get; set; }
+    public long? SiteId { get; set; }
+    public string? Unit1Raw { get; set; }
+    public string? Unit2Raw { get; set; }
+    public string? Unit3Raw { get; set; }
+    public string? Unit1Part2Raw { get; set; }
+    public string? Unit1Part3Raw { get; set; }
+    public string? SaleUnitRaw { get; set; }
+    public string? SellPriceText { get; set; }
+    public string? BuyPriceText { get; set; }
+    public string? TaxPriceText { get; set; }
+    public string? ActiveRaw { get; set; }
+    public string? DeletedRaw { get; set; }
+    public string? HasExpiryRaw { get; set; }
+    public string ReviewReason { get; set; } = string.Empty;
+    public LegacyImportChangeKind ChangeKind { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public LegacyImportSourceSnapshot SourceSnapshot { get; set; } = null!;
+}
+
+public sealed class LegacyInventoryObservation
+{
+    public Guid Id { get; set; }
+    public Guid SourceSnapshotId { get; set; }
+    public string SourceTable { get; set; } = "Product_Amount";
+    public string SourceRecordId { get; set; } = string.Empty;
+    public string CanonicalSourceKeyJson { get; set; } = string.Empty;
+    public string RowFingerprint { get; set; } = string.Empty;
+    public long? LegacyStoreId { get; set; }
+    public long? LegacyProductId { get; set; }
+    public long? LegacyCounterId { get; set; }
+    public long? LegacyVendorId { get; set; }
+    public string RawQuantityText { get; set; } = string.Empty;
+    public string? RawBuyPriceText { get; set; }
+    public string? RawSellPriceText { get; set; }
+    public string? RawTaxPriceText { get; set; }
+    public string? RawExpiryText { get; set; }
+    public string? RawInsertDateText { get; set; }
+    public string? RawUpdateDateText { get; set; }
+    public string ReviewReason { get; set; } = string.Empty;
+    public LegacyImportChangeKind ChangeKind { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public LegacyImportSourceSnapshot SourceSnapshot { get; set; } = null!;
+}
+
+public sealed class LegacyImportChange
+{
+    public Guid Id { get; set; }
+    public Guid RunId { get; set; }
+    public string Domain { get; set; } = string.Empty;
+    public string SourceTable { get; set; } = string.Empty;
+    public string SourceRecordId { get; set; } = string.Empty;
+    public string? DisplayName { get; set; }
+    public LegacyImportChangeKind ChangeKind { get; set; }
+    public string? PreviousFingerprint { get; set; }
+    public string? CurrentFingerprint { get; set; }
+    public string ReviewReason { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public LegacyImportRun Run { get; set; } = null!;
+}

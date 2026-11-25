@@ -1,0 +1,23 @@
+using Microsoft.AspNetCore.Mvc;
+using PharmaCore.Api.Common.Authorization;
+using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Modules.LegacyImport.DTOs;
+using PharmaCore.Api.Modules.LegacyImport.Interfaces;
+
+namespace PharmaCore.Api.Modules.LegacyImport.Controllers;
+
+[ApiController, Route("api/legacy-import")]
+public sealed class LegacyImportController(ILegacyImportService service) : ControllerBase
+{
+    [HttpGet("backups"), RequirePermission("legacy.staging.view")]
+    public Task<IReadOnlyList<LegacyBackupResponse>> Backups(CancellationToken cancellationToken) => service.GetBackupsAsync(cancellationToken);
+
+    [HttpPost("refresh"), RequirePermission("legacy.import.initiate")]
+    public Task<LegacyImportRunResponse> Refresh(RefreshLegacyBackupRequest request, CancellationToken cancellationToken) => service.RefreshAsync(request, cancellationToken);
+
+    [HttpGet("runs/latest"), RequirePermission("legacy.staging.view")]
+    public Task<LegacyImportRunResponse> Latest(CancellationToken cancellationToken) => service.GetLatestRunAsync(cancellationToken);
+
+    [HttpGet("runs/{runId:guid}/changes"), RequirePermission("legacy.staging.view")]
+    public Task<PagedResult<LegacyImportChangeResponse>> Changes(Guid runId, [FromQuery] QueryLegacyImportChangesRequest request, CancellationToken cancellationToken) => service.GetChangesAsync(runId, request, cancellationToken);
+}

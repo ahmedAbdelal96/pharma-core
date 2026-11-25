@@ -14,6 +14,7 @@ using PharmaCore.Api.Modules.SuppliersPurchases;
 using PharmaCore.Api.Modules.Customers;
 using PharmaCore.Api.Modules.CashFinancial;
 using PharmaCore.Api.Modules.Sales;
+using PharmaCore.Api.Modules.LegacyImport;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -33,6 +34,7 @@ builder.Services.AddSuppliersPurchasesModule();
 builder.Services.AddCustomersModule();
 builder.Services.AddCashFinancialModule();
 builder.Services.AddSalesModule();
+builder.Services.AddLegacyImportModule(builder.Configuration);
 builder.Services.AddCors(options =>
 {
     var frontendOrigin = builder.Configuration["Frontend:Origin"] ?? "http://localhost:5173";

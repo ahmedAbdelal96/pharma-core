@@ -1,6 +1,6 @@
 # Legacy Import — Run Lifecycle and Operator UX
 
-**Status:** Discovery contract — implementation blocked
+**Status:** Discovery contract plus bounded staging workflow implemented; promotion/cutover remains blocked
 **Owner:** LegacyImport module with Platform, Identity, and each receiving domain
 **Scope:** A controlled migration run, not a background synchronization service
 
@@ -33,6 +33,12 @@ The UI is an RTL operational console using Egyptian pharmacy terminology. It mus
 No UI action may skip a state, treat `DomainVerified` as production approval, retry a partially promoted domain without idempotency evidence, or turn a reject into a silent default. Retry creates a new attempt under the same run and records the reason, source watermark, mapping version, and affected domain. Before operational writes, recovery is `RolledBackPreActivation`; after operational writes, it is `ForwardRecoveryRequired`, not destructive rollback.
 
 ## 3. Screens and states
+
+### Implemented first slice
+
+`/legacy-import` is the first operator screen. It is read-only by default and requires `legacy.staging.view`; the refresh action additionally requires `legacy.import.initiate`. The operator selects a `.bak` file from the configured local backup directory, clicks `فحص وتحديث البيانات`, and receives a run summary for `جديد`, `متغير`, `بدون تغيير`, `يحتاج مراجعة`, and `غير موجود في آخر نسخة`. The paged review table is server-backed and shows source table/key, domain, fingerprint change, and review reason.
+
+The screen explicitly says that the result is `دليل مرحلي فقط`: no product, price, stock, invoice, payment, or balance is created. Missing/ambiguous product names, invalid quantities, and duplicate barcodes remain review evidence. A repeated backup fingerprint returns the original run instead of creating another staging snapshot.
 
 1. **Run list:** filters by state, source snapshot, operator, date, and environment; includes a clear empty state and a permission-denied state.
 2. **Run creation:** validates source identity and snapshot metadata before allowing a manifest to be saved; the operator must acknowledge that the source is an isolated read-only restore.

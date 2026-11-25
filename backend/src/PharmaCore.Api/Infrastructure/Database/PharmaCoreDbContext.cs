@@ -9,6 +9,7 @@ using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 using PharmaCore.Api.Modules.Customers.Entities;
 using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
+using PharmaCore.Api.Modules.LegacyImport.Entities;
 
 namespace PharmaCore.Api.Infrastructure.Database;
 
@@ -96,6 +97,13 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<SaleReturnLine> SaleReturnLines => Set<SaleReturnLine>();
     public DbSet<SalePrintAttempt> SalePrintAttempts => Set<SalePrintAttempt>();
     public DbSet<SaleCheckoutAttempt> SaleCheckoutAttempts => Set<SaleCheckoutAttempt>();
+
+    public DbSet<LegacyImportRun> LegacyImportRuns => Set<LegacyImportRun>();
+    public DbSet<LegacyImportSourceSnapshot> LegacyImportSourceSnapshots => Set<LegacyImportSourceSnapshot>();
+    public DbSet<LegacyProductMapping> LegacyProductMappings => Set<LegacyProductMapping>();
+    public DbSet<LegacyProductObservation> LegacyProductObservations => Set<LegacyProductObservation>();
+    public DbSet<LegacyInventoryObservation> LegacyInventoryObservations => Set<LegacyInventoryObservation>();
+    public DbSet<LegacyImportChange> LegacyImportChanges => Set<LegacyImportChange>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

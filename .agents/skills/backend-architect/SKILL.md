@@ -229,3 +229,12 @@ The modern Suppliers/Purchases slice owns supplier master data, supplier-product
 ## Final report
 
 Report the outcome in the user's language, changed files, contracts or decisions, exact commands and status, database environment, and remaining limitations. Never claim authorization, migration, or real-database verification from a build alone.
+
+## LegacyImport permanent rules
+
+- LegacyImport reads only an isolated, dated local SQL Server/LocalDB backup restore. Runtime code must reject live/non-local SQL Server data sources, never store a `.bak` in the repository, and must verify the restored analysis database is `ONLINE` and read-only before reading it.
+- Stable source identity is `(source_lineage_id, source_table, source_record_id/canonical_source_key)`; a backup fingerprint and immutable snapshot bind every observation. Preserve raw source text, raw identifiers, and row fingerprints. A new fingerprint creates a new snapshot; an identical lineage/fingerprint refresh is idempotent.
+- The initial slice stages evidence only. It must not insert or mutate ProductsCatalog products, packaging, Inventory balances/movements, prices, invoices, payments, finance, or credentials. Receiving domains own any later promotion and their invariants.
+- PostgreSQL must enforce non-empty source identity, snapshot/run uniqueness, observation uniqueness, and review/status constraints. Serialize same-lineage/fingerprint refreshes with a transaction-scoped advisory lock before the idempotency check; unique indexes remain the final backstop.
+- Missing rows, duplicate identifiers/barcodes, invalid quantities, and unknown relationships are explicit review evidence, never silent defaults. Historical snapshots are immutable; `MissingFromLatestSnapshot` is a change outcome, not a delete.
+- Required LegacyImport regression coverage uses real PostgreSQL and sanitized source fixtures for first refresh, unchanged replay, changed fingerprint, missing source rows, duplicate/review outcomes, concurrent same-backup refresh, authorization, and zero operational-table mutations. A real SQL Server restore is reported separately from a deterministic reader fixture and is never replaced by a mocked Playwright claim.

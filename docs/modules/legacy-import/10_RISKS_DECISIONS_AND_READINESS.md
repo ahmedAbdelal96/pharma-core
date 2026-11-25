@@ -1,11 +1,11 @@
 # Legacy Import — Risks, Decisions, and Readiness
 
-**Status:** `READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED`
+**Status:** `BOUNDED STAGING SLICE AVAILABLE — DOMAIN PROMOTION/CUTOVER BLOCKED`
 **Evidence baseline:** 2026-11-18, isolated aggregate-only legacy profiling and repository discovery
 
 ## 1. Current readiness verdict
 
-The discovery architecture is ready for owner review. Implementation remains blocked until the owner approves the unresolved product and migration decisions below, the receiving domain contracts are approved, and a sanitized rehearsal proves the full path. This package does not authorize APIs, entities, migrations, import executables, frontend production screens, or a production cutover.
+The discovery architecture remains the authority for the full migration. A bounded staging implementation now exists for sanitized local `.bak` refreshes of verified Products/Product_Amount evidence. It does not promote target domain facts, activate stock, or authorize production cutover. The full path remains blocked until the unresolved product and migration decisions below, receiving-domain contracts, and a sanitized rehearsal prove the required gates.
 
 ## 2. Critical risks
 
@@ -36,7 +36,7 @@ The discovery architecture is ready for owner review. Implementation remains blo
 - Owner decisions above are recorded in `docs/decisions/DECISION_REGISTER.md`.
 - All source and target field decisions are classified `VERIFIED`, `INFERRED`, or `UNKNOWN`.
 - The exact isolated source snapshot is reproducible and the 113-table checker passes.
-- The LegacyImport backend, PostgreSQL migration, and frontend contracts are separately reviewed against this package.
+- The bounded LegacyImport backend, PostgreSQL migration, and frontend contracts are separately reviewed against this package.
 - Sanitized end-to-end rehearsal passes with evidence for reconciliation, security, restart, rejects, cutover, and recovery.
 - Production execution remains blocked until a final cutover authorization is bound to the final snapshot and manifest digest.
 

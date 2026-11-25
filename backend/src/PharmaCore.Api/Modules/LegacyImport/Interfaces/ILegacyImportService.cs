@@ -1,0 +1,73 @@
+using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Modules.LegacyImport.DTOs;
+
+namespace PharmaCore.Api.Modules.LegacyImport.Interfaces;
+
+public interface ILegacyImportService
+{
+    Task<IReadOnlyList<LegacyBackupResponse>> GetBackupsAsync(CancellationToken cancellationToken = default);
+    Task<LegacyImportRunResponse> RefreshAsync(RefreshLegacyBackupRequest request, CancellationToken cancellationToken = default);
+    Task<LegacyImportRunResponse> GetLatestRunAsync(CancellationToken cancellationToken = default);
+    Task<PagedResult<LegacyImportChangeResponse>> GetChangesAsync(Guid runId, QueryLegacyImportChangesRequest request, CancellationToken cancellationToken = default);
+}
+
+public interface ILegacySourceReader
+{
+    Task<LegacySourceSnapshotData> ReadBackupAsync(string backupFilePath, CancellationToken cancellationToken = default);
+}
+
+public sealed record LegacySourceSnapshotData(
+    string SourceLineageId,
+    string SourceDatabaseName,
+    string BackupFileName,
+    string BackupFingerprint,
+    string AnalysisDatabaseName,
+    string SchemaFingerprint,
+    bool IsReadOnlyVerified,
+    DateTimeOffset? BackupStartedAtUtc,
+    IReadOnlyList<LegacyProductSourceRow> Products,
+    IReadOnlyList<LegacyInventorySourceRow> Inventory);
+
+public sealed record LegacyProductSourceRow(
+    string SourceRecordId,
+    string CanonicalSourceKeyJson,
+    string RowFingerprint,
+    string? NameAr,
+    string? NameEn,
+    string? ScientificName,
+    string? ProductCode,
+    string? FastCode,
+    string? InternalCode,
+    string? Barcode,
+    long? CompanyId,
+    long? GroupId,
+    long? DescriptionId,
+    long? SiteId,
+    string? Unit1Raw,
+    string? Unit2Raw,
+    string? Unit3Raw,
+    string? Unit1Part2Raw,
+    string? Unit1Part3Raw,
+    string? SaleUnitRaw,
+    string? SellPriceText,
+    string? BuyPriceText,
+    string? TaxPriceText,
+    string? ActiveRaw,
+    string? DeletedRaw,
+    string? HasExpiryRaw);
+
+public sealed record LegacyInventorySourceRow(
+    string SourceRecordId,
+    string CanonicalSourceKeyJson,
+    string RowFingerprint,
+    long? LegacyStoreId,
+    long? LegacyProductId,
+    long? LegacyCounterId,
+    long? LegacyVendorId,
+    string RawQuantityText,
+    string? RawBuyPriceText,
+    string? RawSellPriceText,
+    string? RawTaxPriceText,
+    string? RawExpiryText,
+    string? RawInsertDateText,
+    string? RawUpdateDateText);
