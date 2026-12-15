@@ -35,6 +35,12 @@ public sealed class CatalogProduct
 
     public string? LegacyProductMadeRaw { get; set; }
 
+    public string? LegacyPrintBarcodeFlagRaw { get; set; }
+
+    public string LegacyOperationalStatus { get; set; } = "UNASSESSED";
+
+    public string? LegacyOperationalReviewReason { get; set; }
+
     // Unit-like legacy values are preserved without enabling a conversion.
     public string? LegacyUnit1Raw { get; set; }
 
@@ -73,6 +79,10 @@ public sealed class CatalogProduct
     public string? LegacyBuyPriceCandidate { get; set; }
 
     public string? LegacyTaxPriceCandidate { get; set; }
+
+    public string? LegacyUnit2SellPriceCandidate { get; set; }
+
+    public string? LegacyUnit3SellPriceCandidate { get; set; }
 
     public UnitEvidenceStatus UnitEvidenceStatus { get; set; } = UnitEvidenceStatus.Unresolved;
 

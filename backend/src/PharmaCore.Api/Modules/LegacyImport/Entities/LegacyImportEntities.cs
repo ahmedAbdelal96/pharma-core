@@ -58,6 +58,7 @@ public sealed class LegacyImportSourceSnapshot
     public string SourceDatabaseName { get; set; } = string.Empty;
     public string BackupFileName { get; set; } = string.Empty;
     public string BackupFingerprint { get; set; } = string.Empty;
+    public string MappingVersion { get; set; } = string.Empty;
     public string AnalysisDatabaseName { get; set; } = string.Empty;
     public string SchemaFingerprint { get; set; } = string.Empty;
     public bool IsReadOnlyVerified { get; set; }
@@ -95,6 +96,7 @@ public sealed class LegacyCatalogReferenceCandidate
     public string SourceRecordId { get; set; } = string.Empty;
     public string? NameAr { get; set; }
     public string? NameEn { get; set; }
+    public string? SourceStatusRaw { get; set; }
     public string RowFingerprint { get; set; } = string.Empty;
     public string ReviewState { get; set; } = "UNREVIEWED";
     public DateTimeOffset CreatedAtUtc { get; set; }
@@ -115,7 +117,7 @@ public sealed class LegacyProductObservation
     public string? ProductCode { get; set; }
     public string? FastCode { get; set; }
     public string? InternalCode { get; set; }
-    public string? Barcode { get; set; }
+    public string? PrintBarcodeFlagRaw { get; set; }
     public long? CompanyId { get; set; }
     public long? GroupId { get; set; }
     public long? DescriptionId { get; set; }
@@ -127,6 +129,8 @@ public sealed class LegacyProductObservation
     public string? Unit1Part3Raw { get; set; }
     public string? SaleUnitRaw { get; set; }
     public string? SellPriceText { get; set; }
+    public string? Unit2SellPriceText { get; set; }
+    public string? Unit3SellPriceText { get; set; }
     public string? BuyPriceText { get; set; }
     public string? TaxPriceText { get; set; }
     public string? ActiveRaw { get; set; }

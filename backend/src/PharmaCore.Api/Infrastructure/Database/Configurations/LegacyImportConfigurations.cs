@@ -26,7 +26,7 @@ public sealed class LegacyImportRunConfiguration : IEntityTypeConfiguration<Lega
         builder.Property(item => item.StartedAtUtc).HasColumnName("started_at_utc").IsRequired();
         builder.Property(item => item.CompletedAtUtc).HasColumnName("completed_at_utc");
         builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
-        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint }).IsUnique();
+        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint, item.MappingVersion }).IsUnique();
         builder.HasOne(item => item.Snapshot).WithOne(item => item.Run).HasForeignKey<LegacyImportSourceSnapshot>(item => item.RunId).OnDelete(DeleteBehavior.Cascade);
     }
 }
@@ -43,6 +43,7 @@ public sealed class LegacyImportSourceSnapshotConfiguration : IEntityTypeConfigu
         builder.Property(item => item.SourceDatabaseName).HasColumnName("source_database_name").HasMaxLength(200).IsRequired();
         builder.Property(item => item.BackupFileName).HasColumnName("backup_file_name").HasMaxLength(260).IsRequired();
         builder.Property(item => item.BackupFingerprint).HasColumnName("backup_fingerprint").HasMaxLength(64).IsRequired();
+        builder.Property(item => item.MappingVersion).HasColumnName("mapping_version").HasMaxLength(100).IsRequired();
         builder.Property(item => item.AnalysisDatabaseName).HasColumnName("analysis_database_name").HasMaxLength(128).IsRequired();
         builder.Property(item => item.SchemaFingerprint).HasColumnName("schema_fingerprint").HasMaxLength(64).IsRequired();
         builder.Property(item => item.IsReadOnlyVerified).HasColumnName("is_read_only_verified").IsRequired();
@@ -50,7 +51,7 @@ public sealed class LegacyImportSourceSnapshotConfiguration : IEntityTypeConfigu
         builder.Property(item => item.BackupStartedAtUtc).HasColumnName("backup_started_at_utc");
         builder.Property(item => item.IsCurrentBaseline).HasColumnName("is_current_baseline").IsRequired();
         builder.Property(item => item.CapturedAtUtc).HasColumnName("captured_at_utc").IsRequired();
-        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint }).IsUnique();
+        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint, item.MappingVersion }).IsUnique();
         builder.HasIndex(item => new { item.SourceLineageId, item.IsCurrentBaseline }).IsUnique().HasFilter("is_current_baseline = TRUE");
     }
 }
@@ -94,6 +95,7 @@ public sealed class LegacyCatalogReferenceCandidateConfiguration : IEntityTypeCo
         builder.Property(item => item.SourceRecordId).HasColumnName("source_record_id").HasMaxLength(120).IsRequired();
         builder.Property(item => item.NameAr).HasColumnName("name_ar").HasMaxLength(200);
         builder.Property(item => item.NameEn).HasColumnName("name_en").HasMaxLength(200);
+        builder.Property(item => item.SourceStatusRaw).HasColumnName("source_status_raw").HasMaxLength(50);
         builder.Property(item => item.RowFingerprint).HasColumnName("row_fingerprint").HasMaxLength(64).IsRequired();
         builder.Property(item => item.ReviewState).HasColumnName("review_state").HasMaxLength(20).IsRequired();
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
@@ -121,7 +123,7 @@ public sealed class LegacyProductObservationConfiguration : IEntityTypeConfigura
         builder.Property(item => item.ProductCode).HasColumnName("product_code").HasMaxLength(100);
         builder.Property(item => item.FastCode).HasColumnName("fast_code").HasMaxLength(100);
         builder.Property(item => item.InternalCode).HasColumnName("internal_code").HasMaxLength(100);
-        builder.Property(item => item.Barcode).HasColumnName("barcode").HasMaxLength(100);
+        builder.Property(item => item.PrintBarcodeFlagRaw).HasColumnName("print_barcode_flag_raw").HasMaxLength(50);
         builder.Property(item => item.Unit1Raw).HasColumnName("unit1_raw").HasMaxLength(100);
         builder.Property(item => item.Unit2Raw).HasColumnName("unit2_raw").HasMaxLength(100);
         builder.Property(item => item.Unit3Raw).HasColumnName("unit3_raw").HasMaxLength(100);
@@ -129,6 +131,8 @@ public sealed class LegacyProductObservationConfiguration : IEntityTypeConfigura
         builder.Property(item => item.Unit1Part3Raw).HasColumnName("unit1_part3_raw").HasMaxLength(100);
         builder.Property(item => item.SaleUnitRaw).HasColumnName("sale_unit_raw").HasMaxLength(100);
         builder.Property(item => item.SellPriceText).HasColumnName("sell_price_text").HasMaxLength(120);
+        builder.Property(item => item.Unit2SellPriceText).HasColumnName("unit2_sell_price_text").HasMaxLength(120);
+        builder.Property(item => item.Unit3SellPriceText).HasColumnName("unit3_sell_price_text").HasMaxLength(120);
         builder.Property(item => item.BuyPriceText).HasColumnName("buy_price_text").HasMaxLength(120);
         builder.Property(item => item.TaxPriceText).HasColumnName("tax_price_text").HasMaxLength(120);
         builder.Property(item => item.ActiveRaw).HasColumnName("active_raw").HasMaxLength(50);
@@ -153,7 +157,6 @@ public sealed class LegacyProductObservationConfiguration : IEntityTypeConfigura
         builder.Property(item => item.ChangeKind).HasColumnName("change_kind").HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
         builder.HasIndex(item => new { item.SourceSnapshotId, item.SourceTable, item.SourceRecordId }).IsUnique();
-        builder.HasIndex(item => item.Barcode);
         builder.HasOne(item => item.SourceSnapshot).WithMany(item => item.Products).HasForeignKey(item => item.SourceSnapshotId).OnDelete(DeleteBehavior.Cascade);
     }
 }

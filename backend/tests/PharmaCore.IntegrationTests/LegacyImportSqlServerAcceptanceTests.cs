@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using PharmaCore.Api.Modules.LegacyImport.Services;
@@ -34,9 +35,11 @@ public sealed class LegacyImportSqlServerAcceptanceTests
             await ExecuteAsync(localConnection, "master", $"CREATE DATABASE [{unrelatedAnalysisDatabase}]");
             await ExecuteAsync(localConnection, "master", $"CREATE DATABASE [{sourceDatabase}]");
             await ExecuteAsync(localConnection, sourceDatabase, """
-                CREATE TABLE dbo.Products (product_id bigint NOT NULL PRIMARY KEY, product_name_ar nvarchar(200) NULL, product_code nvarchar(100) NULL, product_print_barcode nvarchar(100) NULL, sell_price decimal(18,3) NULL, buy_price decimal(18,3) NULL, tax_price decimal(18,3) NULL, active int NULL, deleted int NULL, product_has_expire int NULL);
+                CREATE TABLE dbo.Products (product_id bigint NOT NULL PRIMARY KEY, product_name_ar nvarchar(200) NULL, product_code nvarchar(100) NULL, product_print_barcode int NULL, product_unit1 bigint NULL, product_unit2 bigint NULL, product_unit3 bigint NULL, product_unit1_2 decimal(18,3) NULL, product_unit1_3 decimal(18,3) NULL, sell_price decimal(18,3) NULL, unit2_sell_price decimal(18,3) NULL, unit3_sell_price decimal(18,3) NULL, buy_price decimal(18,3) NULL, tax_price decimal(18,3) NULL, active int NULL, deleted int NULL, product_has_expire int NULL);
                 CREATE TABLE dbo.Product_Amount (pa_id bigint NOT NULL PRIMARY KEY, store_id bigint NOT NULL, product_id bigint NOT NULL, counter_id bigint NOT NULL, amount decimal(18,3) NULL, buy_price decimal(18,3) NULL, sell_price decimal(18,3) NULL, tax_price decimal(18,3) NULL);
-                INSERT dbo.Products(product_id, product_name_ar, product_code, product_print_barcode, sell_price, buy_price, tax_price, active, deleted, product_has_expire) VALUES (101, N'صنف fixture', N'FX-101', N'622100000101', 15, 10, 0, 1, 0, 1);
+                CREATE TABLE dbo.Product_units (unit_id bigint NOT NULL PRIMARY KEY, unit_name_ar nvarchar(200) NOT NULL, unit_name_en nvarchar(200) NULL, deleted int NULL);
+                INSERT dbo.Product_units(unit_id, unit_name_ar, unit_name_en, deleted) VALUES (1, N'علبة', N'Box', 1);
+                INSERT dbo.Products(product_id, product_name_ar, product_code, product_print_barcode, product_unit1, sell_price, unit2_sell_price, unit3_sell_price, buy_price, tax_price, active, deleted, product_has_expire) VALUES (101, N'صنف fixture', N'FX-101', 1, 1, 15, 5, 1, 10, 0, 1, 0, 1);
                 INSERT dbo.Product_Amount(pa_id, store_id, product_id, counter_id, amount, buy_price, sell_price, tax_price) VALUES (501, 1, 101, 1, 12.500, 10, 15, 0);
                 """);
             await ExecuteAsync(localConnection, "master", $"BACKUP DATABASE [{sourceDatabase}] TO DISK = N'{SqlLiteral(backupPath)}' WITH INIT, COPY_ONLY");
@@ -50,6 +53,8 @@ public sealed class LegacyImportSqlServerAcceptanceTests
                 File.Copy(backupPath, exportPath, overwrite: true);
             }
 
+            var backupHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(backupPath))).ToLowerInvariant();
+            analysisDatabase = $"PharmaCoreLegacyImport_{backupHash[..16]}";
             var reader = new SqlServerLegacySourceReader(Options.Create(new LegacyImportOptions
             {
                 BackupDirectory = backupDirectory,

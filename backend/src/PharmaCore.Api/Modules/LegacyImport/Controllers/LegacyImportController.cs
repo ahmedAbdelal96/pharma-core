@@ -24,6 +24,10 @@ public sealed class LegacyImportController(ILegacyImportService service) : Contr
     [HttpGet("runs/{runId:guid}/changes"), RequirePermission("legacy.staging.view")]
     public Task<PagedResult<LegacyImportChangeResponse>> Changes(Guid runId, [FromQuery] QueryLegacyImportChangesRequest request, CancellationToken cancellationToken) => service.GetChangesAsync(runId, request, cancellationToken);
 
+    [HttpGet("runs/{runId:guid}/products/readiness"), RequirePermission("legacy.staging.view")]
+    public Task<PagedResult<LegacyProductReadinessResponse>> ProductReadiness(Guid runId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, [FromQuery] string? status = "REVIEW", CancellationToken cancellationToken = default)
+        => service.GetProductReadinessAsync(runId, page, pageSize, status, cancellationToken);
+
     [HttpPost("runs/{runId:guid}/products"), RequirePermission("legacy.import.initiate")]
     public Task<LegacyProductPromotionResponse> PromoteProducts(Guid runId, CancellationToken cancellationToken) => service.PromoteProductsAsync(runId, cancellationToken);
 }

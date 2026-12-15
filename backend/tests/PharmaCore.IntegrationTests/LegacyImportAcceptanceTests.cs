@@ -62,8 +62,11 @@ public sealed class LegacyImportAcceptanceTests
             var replay = await RefreshAsync(client, "snapshot-a.bak");
             Assert.True(replay.GetProperty("alreadyProcessed").GetBoolean());
             Assert.Equal(first.GetProperty("id").GetGuid(), replay.GetProperty("id").GetGuid());
-            var mappingConflict = await client.PostAsJsonAsync("/api/legacy-import/refresh", new { backupFileName = "snapshot-a.bak", mappingVersion = "fixture-v2" });
-            Assert.Equal(HttpStatusCode.Conflict, mappingConflict.StatusCode);
+            var mappingUpgrade = await client.PostAsJsonAsync("/api/legacy-import/refresh", new { backupFileName = "snapshot-a.bak", mappingVersion = "fixture-v2" });
+            Assert.Equal(HttpStatusCode.OK, mappingUpgrade.StatusCode);
+            var upgradedRun = await mappingUpgrade.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("fixture-v2", upgradedRun.GetProperty("mappingVersion").GetString());
+            Assert.NotEqual(first.GetProperty("id").GetGuid(), upgradedRun.GetProperty("id").GetGuid());
 
             var changed = await RefreshAsync(client, "snapshot-b.bak");
             Assert.False(changed.GetProperty("alreadyProcessed").GetBoolean());
@@ -79,8 +82,8 @@ public sealed class LegacyImportAcceptanceTests
 
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
-            Assert.Equal(3, await db.LegacyImportRuns.CountAsync());
-            Assert.Equal(3, await db.LegacyImportSourceSnapshots.CountAsync());
+            Assert.Equal(4, await db.LegacyImportRuns.CountAsync());
+            Assert.Equal(4, await db.LegacyImportSourceSnapshots.CountAsync());
             Assert.Equal(0, await db.CatalogProducts.CountAsync());
             Assert.Equal(0, await db.StockBalances.CountAsync());
             Assert.Equal(0, await db.StockMovements.CountAsync());
@@ -93,7 +96,7 @@ public sealed class LegacyImportAcceptanceTests
     }
 
     [Fact]
-    public async Task Product_promotion_is_bulk_idempotent_and_keeps_unapproved_catalog_data_in_draft()
+    public async Task Product_promotion_activates_verified_primary_package_without_treating_print_flags_as_barcodes()
     {
         var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-promotion-{Guid.NewGuid():N}");
         Directory.CreateDirectory(backupDirectory);
@@ -109,13 +112,21 @@ public sealed class LegacyImportAcceptanceTests
             var run = await RefreshAsync(client, "snapshot-a.bak");
             var runId = run.GetProperty("id").GetGuid();
             var firstResponse = await client.PostAsync($"/api/legacy-import/runs/{runId}/products", null);
-            Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+            Assert.True(firstResponse.StatusCode == HttpStatusCode.OK, await firstResponse.Content.ReadAsStringAsync());
             var first = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(2, first.GetProperty("importedCount").GetInt32());
             Assert.Equal(2, first.GetProperty("sourceProductCount").GetInt32());
             Assert.Equal(2, first.GetProperty("identifierCollisionCount").GetInt32());
-            Assert.Equal(0, first.GetProperty("packagingDefinitionCount").GetInt32());
-            Assert.Equal(0, first.GetProperty("activePriceCount").GetInt32());
+            Assert.Equal(2, first.GetProperty("packagingDefinitionCount").GetInt32());
+            Assert.Equal(2, first.GetProperty("activePriceCount").GetInt32());
+
+            var ambiguous = await client.GetFromJsonAsync<JsonElement>("/api/products/resolve?value=1001&kind=InternalCode");
+            Assert.Equal("AMBIGUOUS_MATCHES", ambiguous.GetProperty("outcome").GetString());
+            Assert.Equal(2, ambiguous.GetProperty("matches").GetArrayLength());
+            var posCollisionSearch = await client.GetFromJsonAsync<JsonElement>("/api/products?search=1001&identifierKind=InternalCode&lifecycle=Active");
+            Assert.Equal(0, posCollisionSearch.GetProperty("totalCount").GetInt32());
+            var primaryCodeSearch = await client.GetFromJsonAsync<JsonElement>("/api/products?search=P-1&identifierKind=ProductCode&lifecycle=Active");
+            Assert.Equal(1, primaryCodeSearch.GetProperty("totalCount").GetInt32());
 
             var replayResponse = await client.PostAsync($"/api/legacy-import/runs/{runId}/products", null);
             Assert.Equal(HttpStatusCode.OK, replayResponse.StatusCode);
@@ -128,15 +139,17 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(2, await db.CatalogProducts.CountAsync());
             Assert.All(await db.CatalogProducts.ToListAsync(), item =>
             {
-                Assert.Equal(PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductLifecycle.Draft, item.Lifecycle);
-                Assert.Equal(PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitEvidenceStatus.Unresolved, item.UnitEvidenceStatus);
+                Assert.Equal(PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductLifecycle.Active, item.Lifecycle);
+                Assert.Equal(PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitEvidenceStatus.Approved, item.UnitEvidenceStatus);
+                Assert.Equal("READY", item.LegacyOperationalStatus);
                 Assert.Equal("15.00", item.LegacySellPriceCandidate);
                 Assert.Null(item.UpdatedByUserId);
             });
             Assert.Equal(4, await db.ProductIdentifiers.CountAsync());
-            Assert.All(await db.ProductIdentifiers.Where(item => item.Kind == "PrintBarcode").ToListAsync(), item => Assert.Equal("COLLISION", item.ReviewState));
-            Assert.Equal(0, await db.ProductPackagingDefinitions.CountAsync());
-            Assert.Equal(0, await db.ProductSalePrices.CountAsync());
+            Assert.Equal(0, await db.ProductIdentifiers.CountAsync(item => item.Kind == "PrintBarcode"));
+            Assert.Equal(2, await db.ProductIdentifiers.CountAsync(item => item.Kind == "InternalCode" && item.ReviewState == "COLLISION"));
+            Assert.Equal(2, await db.ProductPackagingDefinitions.CountAsync());
+            Assert.Equal(2, await db.ProductSalePrices.CountAsync());
             Assert.Equal(0, await db.StockBalances.CountAsync());
             Assert.Equal(0, await db.StockMovements.CountAsync());
         }
@@ -289,8 +302,9 @@ public sealed class DeterministicLegacySourceReader : ILegacySourceReader
             : fileName == "snapshot-performance.bak"
                 ? Enumerable.Range(1, 9692).Select(id => new LegacyInventorySourceRow(id.ToString(), $"{{\"store_id\":1,\"product_id\":{id},\"counter_id\":1}}", $"fp-performance-inventory-{id}", 1, id, 1, null, "10", "12.50", "15.00", null, null, null, null)).ToList()
             : new List<LegacyInventorySourceRow> { new("10", "{\"store_id\":1,\"product_id\":1,\"counter_id\":1}", $"fp-inventory-{fileName}", 1, 1, 1, null, "10", "12.50", "15.00", null, null, null, null) };
-        return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory));
+        var units = new List<LegacyUnitSourceRow> { new("1", "علبة", null, "1"), new("2", "شريط", null, "1"), new("3", "قرص", null, "1") };
+        return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory, units));
     }
 
-    private static LegacyProductSourceRow Product(string id, string? name, string barcode, string fingerprint) => new(id, $"{{\"product_id\":{id}}}", fingerprint, name, null, null, $"P-{id}", null, null, barcode, null, null, null, null, "علبة", "شريط", "قرص", "3", "30", null, "15.00", "10.00", null, "1", "0", "1");
+    private static LegacyProductSourceRow Product(string id, string? name, string internalCode, string fingerprint) => new(id, $"{{\"product_id\":{id}}}", fingerprint, name, null, null, $"P-{id}", null, internalCode, "1", null, null, null, null, "1", "2", "3", "3", "30", null, "15.00", "10.00", null, "1", "1", "1");
 }

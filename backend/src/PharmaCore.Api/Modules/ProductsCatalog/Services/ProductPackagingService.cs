@@ -21,6 +21,196 @@ public sealed class ProductPackagingService(
     ICurrentUserContext currentUser,
     IClock clock) : IProductPackagingService, IProductPackagingReader
 {
+    public async Task<LegacyCatalogReadinessResult> OperationalizeLegacyProductsAsync(
+        IReadOnlyList<LegacyCatalogUnitCandidate> units,
+        IReadOnlyList<LegacyCatalogProductCandidate> products,
+        CancellationToken cancellationToken = default)
+    {
+        var now = clock.UtcNow;
+        var sourceSystem = await dbContext.CatalogProducts.Where(item => products.Select(candidate => candidate.ProductId).Contains(item.Id)).Select(item => item.LegacySourceSystem).FirstOrDefaultAsync(cancellationToken) ?? "legacy-pharmacy-sqlserver";
+        var sourceUnits = units.ToDictionary(item => item.SourceRecordId, StringComparer.Ordinal);
+        var existingUnits = await dbContext.UnitDefinitions
+            .Where(item => item.LegacySourceSystem == sourceSystem && item.LegacySourceTable == "Product_units" && item.LegacySourceId != null)
+            .ToDictionaryAsync(item => item.LegacySourceId!, StringComparer.Ordinal, cancellationToken);
+        foreach (var candidate in units)
+        {
+            if (string.IsNullOrWhiteSpace(candidate.NameAr)) continue;
+            if (existingUnits.TryGetValue(candidate.SourceRecordId, out var existing))
+            {
+                if (existing.LegacyDeletedRaw != candidate.DeletedRaw) existing.LegacyDeletedRaw = candidate.DeletedRaw;
+                if (candidate.IsReferenced) existing.Lifecycle = UnitDefinitionLifecycle.Active;
+                continue;
+            }
+            var unit = new UnitDefinition
+            {
+                Id = Guid.NewGuid(), NameAr = candidate.NameAr.Trim(), NameEn = string.IsNullOrWhiteSpace(candidate.NameEn) ? null : candidate.NameEn.Trim(),
+                Lifecycle = candidate.IsReferenced ? UnitDefinitionLifecycle.Active : UnitDefinitionLifecycle.Inactive,
+                Provenance = "LEGACY", LegacySourceSystem = sourceSystem, LegacySourceTable = "Product_units",
+                LegacySourceId = candidate.SourceRecordId, LegacyDeletedRaw = candidate.DeletedRaw, CreatedAtUtc = now, UpdatedAtUtc = now
+            };
+            dbContext.UnitDefinitions.Add(unit);
+            existingUnits.Add(candidate.SourceRecordId, unit);
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var productIds = products.Select(item => item.ProductId).Distinct().ToArray();
+        var productRows = await dbContext.CatalogProducts.Where(item => productIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
+        var definitionsByProduct = await dbContext.ProductPackagingDefinitions.Include(item => item.Levels)
+            .Where(item => productIds.Contains(item.CatalogProductId) && item.Status == PackagingDefinitionStatus.Approved)
+            .ToDictionaryAsync(item => item.CatalogProductId, cancellationToken);
+        var versionsByProduct = await dbContext.ProductPackagingDefinitions.Where(item => productIds.Contains(item.CatalogProductId))
+            .GroupBy(item => item.CatalogProductId).Select(group => new { ProductId = group.Key, Version = group.Max(item => item.VersionNumber) })
+            .ToDictionaryAsync(item => item.ProductId, item => item.Version, cancellationToken);
+        var activePrices = await dbContext.ProductSalePrices.Where(item => productIds.Contains(item.CatalogProductId) && item.Status == SalePriceStatus.Active && item.EffectiveToUtc == null)
+            .ToDictionaryAsync(item => (item.CatalogProductId, item.UnitDefinitionId), cancellationToken);
+        var ready = 0; var unresolved = 0; var packagingCount = 0; var priceCount = 0; var secondaryReview = 0;
+        var definitionsToSupersede = new List<ProductPackagingDefinition>();
+        var definitionsToAdd = new List<ProductPackagingDefinition>();
+        var productOperationalChangeCount = 0;
+        foreach (var candidate in products)
+        {
+            if (!productRows.TryGetValue(candidate.ProductId, out var product)) { unresolved++; continue; }
+            var previousLifecycle = product.Lifecycle;
+            var previousUnitEvidenceStatus = product.UnitEvidenceStatus;
+            var previousOperationalStatus = product.LegacyOperationalStatus;
+            var previousReviewReason = product.LegacyOperationalReviewReason;
+            if (product.UpdatedByUserId.HasValue || product.LegacyOperationalStatus == "MANUAL")
+            {
+                if (product.Lifecycle == ProductLifecycle.Active) ready++; else unresolved++;
+                continue;
+            }
+            var activeSource = candidate.ActiveRaw == "1" && candidate.DeletedRaw == "1";
+            var unitIds = new[] { candidate.Unit1SourceId, candidate.Unit2SourceId, candidate.Unit3SourceId };
+            UnitDefinition? baseUnit = null;
+            var hasUnit = candidate.Unit1SourceId is not null && sourceUnits.TryGetValue(candidate.Unit1SourceId, out var baseSource) && baseSource.IsApproved
+                && existingUnits.TryGetValue(candidate.Unit1SourceId, out baseUnit);
+            var baseValid = activeSource && candidate.HasUniqueProductCode && hasUnit && Decimal(candidate.Price1Raw) is > 0;
+            if (!baseValid || product.NameAr.Trim().Length == 0)
+            {
+                product.Lifecycle = ProductLifecycle.Draft;
+                product.LegacyOperationalStatus = activeSource ? "REVIEW" : "INACTIVE";
+                product.LegacyOperationalReviewReason = !activeSource ? "Legacy lifecycle flags do not establish current active eligibility." : "Missing unique product code, approved base unit, or explicit positive base selling price.";
+                unresolved++;
+                continue;
+            }
+
+            definitionsByProduct.TryGetValue(product.Id, out var existingDefinition);
+            if (existingDefinition is not null && existingDefinition.Provenance != "LEGACY_VERIFIED")
+            {
+                product.LegacyOperationalStatus = "MANUAL";
+                product.LegacyOperationalReviewReason = "Existing manually approved packaging is preserved; review product lifecycle and price readiness separately.";
+                if (product.Lifecycle == ProductLifecycle.Active) ready++; else unresolved++;
+                continue;
+            }
+
+            var desiredLevels = new List<(UnitDefinition Unit, decimal Factor, decimal? Price, bool Sellable)>
+            {
+                (baseUnit!, 1m, Decimal(candidate.Price1Raw), true)
+            };
+            var secondaryNeedsReview = false;
+            var previousUnits = new HashSet<Guid> { baseUnit!.Id };
+            var slot2Present = HasUnitSlot(candidate.Unit2SourceId);
+            var slot3Present = HasUnitSlot(candidate.Unit3SourceId);
+            if (slot2Present)
+            {
+                if (TrySecondary(2, candidate.Unit2SourceId, candidate.Factor2Raw, candidate.Price2Raw, sourceUnits, existingUnits, out var level2))
+                {
+                    desiredLevels.Add(level2);
+                    previousUnits.Add(level2.Unit.Id);
+                    if (!level2.Price.HasValue) secondaryNeedsReview = true;
+                }
+                else secondaryNeedsReview = true;
+            }
+            if (slot3Present)
+            {
+                if (slot2Present && desiredLevels.Count == 2 && TrySecondary(3, candidate.Unit3SourceId, candidate.Factor3Raw, candidate.Price3Raw, sourceUnits, existingUnits, out var level3)
+                    && !previousUnits.Contains(level3.Unit.Id))
+                {
+                    desiredLevels.Add(level3);
+                    if (!level3.Price.HasValue) secondaryNeedsReview = true;
+                }
+                else secondaryNeedsReview = true;
+            }
+            if (secondaryNeedsReview) secondaryReview++;
+
+            var definitionChanged = existingDefinition is null || !HasSameLevels(existingDefinition, desiredLevels);
+            if (definitionChanged)
+            {
+                if (existingDefinition is not null)
+                {
+                    existingDefinition.Status = PackagingDefinitionStatus.Superseded;
+                    existingDefinition.EffectiveToUtc = now;
+                    existingDefinition.UpdatedByUserId = currentUser.UserId;
+                    existingDefinition.UpdatedAtUtc = now;
+                    definitionsToSupersede.Add(existingDefinition);
+                }
+                var definition = new ProductPackagingDefinition
+                {
+                    Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = versionsByProduct.GetValueOrDefault(product.Id) + 1,
+                    Status = PackagingDefinitionStatus.Approved, ValidationStatus = PackagingValidationStatus.Valid, Provenance = "LEGACY_VERIFIED",
+                    EffectiveFromUtc = now, ApprovedByUserId = currentUser.UserId, CreatedByUserId = currentUser.UserId, UpdatedByUserId = currentUser.UserId,
+                    CreatedAtUtc = now, UpdatedAtUtc = now, ApprovalReason = "Verified source unit IDs, conversion factors, and direct selling prices imported from a read-only legacy backup.",
+                    Levels = desiredLevels.Select((level, index) => new ProductPackagingLevel
+                    {
+                        Id = Guid.NewGuid(), LevelOrder = index + 1, UnitDefinitionId = level.Unit.Id, UnitsPerReferenceUnit = level.Factor,
+                        Sellable = level.Sellable, Purchasable = false, SourceEvidenceStatus = level.Price.HasValue ? "LEGACY_FACTOR_PRICE_VERIFIED" : "LEGACY_FACTOR_PRICE_REVIEW"
+                    }).ToList()
+                };
+                definitionsToAdd.Add(definition);
+                definitionsByProduct[product.Id] = definition;
+                versionsByProduct[product.Id] = definition.VersionNumber;
+            }
+
+            foreach (var level in desiredLevels.Where(item => item.Sellable && item.Price.HasValue))
+            {
+                if (activePrices.ContainsKey((product.Id, level.Unit.Id))) continue;
+                var activePrice = new ProductSalePrice { Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = level.Unit.Id, Price = level.Price!.Value, Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now, CreatedAtUtc = now, CreatedByUserId = currentUser.UserId };
+                dbContext.ProductSalePrices.Add(activePrice);
+                activePrices.Add((product.Id, level.Unit.Id), activePrice);
+                priceCount++;
+            }
+
+            product.Lifecycle = ProductLifecycle.Active;
+            product.UnitEvidenceStatus = UnitEvidenceStatus.Approved;
+            product.LegacyOperationalStatus = "READY";
+            product.LegacyOperationalReviewReason = secondaryNeedsReview ? "Primary unit and price are ready; a secondary source unit, factor, or explicit price requires review." : null;
+            if (product.Lifecycle != previousLifecycle || product.UnitEvidenceStatus != previousUnitEvidenceStatus
+                || product.LegacyOperationalStatus != previousOperationalStatus || product.LegacyOperationalReviewReason != previousReviewReason)
+                productOperationalChangeCount++;
+            ready++;
+        }
+        if (definitionsToSupersede.Count > 0) await dbContext.SaveChangesAsync(cancellationToken);
+        dbContext.ProductPackagingDefinitions.AddRange(definitionsToAdd);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        var operationalChangeCount = definitionsToAdd.Count + priceCount + productOperationalChangeCount;
+        packagingCount = await dbContext.ProductPackagingDefinitions.CountAsync(item => productIds.Contains(item.CatalogProductId) && item.Status == PackagingDefinitionStatus.Approved, cancellationToken);
+        priceCount = await dbContext.ProductSalePrices.CountAsync(item => productIds.Contains(item.CatalogProductId) && item.Status == SalePriceStatus.Active && item.EffectiveFromUtc <= now && (item.EffectiveToUtc == null || item.EffectiveToUtc > now), cancellationToken);
+        return new LegacyCatalogReadinessResult(ready, unresolved, packagingCount, priceCount, existingUnits.Count, secondaryReview, 0, products.Count(item => item.UsesEnglishNameFallback), operationalChangeCount);
+    }
+
+    private static bool TrySecondary(int levelOrder, string? sourceUnitId, string? factorRaw, string? priceRaw,
+        IReadOnlyDictionary<string, LegacyCatalogUnitCandidate> sourceUnits, IReadOnlyDictionary<string, UnitDefinition> targetUnits,
+        out (UnitDefinition Unit, decimal Factor, decimal? Price, bool Sellable) level)
+    {
+        level = default;
+        if (!HasUnitSlot(sourceUnitId) || !decimal.TryParse(factorRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out var factor) || factor <= 0
+            || !sourceUnits.TryGetValue(sourceUnitId!, out var sourceUnit) || !sourceUnit.IsApproved
+            || !targetUnits.TryGetValue(sourceUnitId!, out var unit) || unit.Lifecycle != UnitDefinitionLifecycle.Active) return false;
+        var price = Decimal(priceRaw);
+        level = (unit, factor, price is > 0 ? price : null, price is > 0);
+        return true;
+    }
+
+    private static bool HasSameLevels(ProductPackagingDefinition definition, IReadOnlyList<(UnitDefinition Unit, decimal Factor, decimal? Price, bool Sellable)> levels)
+    {
+        var existing = definition.Levels.OrderBy(item => item.LevelOrder).ToArray();
+        return existing.Length == levels.Count && existing.Select((item, index) => item.LevelOrder == index + 1
+            && item.UnitDefinitionId == levels[index].Unit.Id && item.UnitsPerReferenceUnit == levels[index].Factor
+            && item.Sellable == levels[index].Sellable && !item.Purchasable).All(item => item);
+    }
+
+    private static bool HasUnitSlot(string? sourceUnitId) => !string.IsNullOrWhiteSpace(sourceUnitId) && !string.Equals(sourceUnitId.Trim(), "0", StringComparison.Ordinal);
+    private static decimal? Decimal(string? raw) => decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
     public async Task<PagedResult<UnitDefinitionResponse>> QueryUnitsAsync(QueryUnitDefinitionsRequest request, CancellationToken cancellationToken = default)
     {
         var query = dbContext.UnitDefinitions.AsNoTracking();

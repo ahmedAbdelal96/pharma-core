@@ -14,7 +14,9 @@ using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.LegacyImport.DTOs;
 using PharmaCore.Api.Modules.LegacyImport.Entities;
 using PharmaCore.Api.Modules.LegacyImport.Interfaces;
+using PharmaCore.Api.Modules.ProductsCatalog.DTOs;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
+using PharmaCore.Api.Modules.ProductsCatalog.Interfaces;
 
 namespace PharmaCore.Api.Modules.LegacyImport.Services;
 
@@ -24,7 +26,8 @@ public sealed class LegacyImportService(
     IAuditService audit,
     IClock clock,
     ILegacySourceReader sourceReader,
-    IOptions<LegacyImportOptions> options) : ILegacyImportService
+    IOptions<LegacyImportOptions> options,
+    IProductPackagingService packagingService) : ILegacyImportService
 {
     public Task<IReadOnlyList<LegacyBackupResponse>> GetBackupsAsync(CancellationToken cancellationToken = default)
     {
@@ -91,18 +94,16 @@ public sealed class LegacyImportService(
         var backupPath = ResolveBackupPath(request.BackupFileName);
         var source = await sourceReader.ReadBackupAsync(backupPath, cancellationToken);
         var now = clock.UtcNow;
-        var mappingVersion = Clean(request.MappingVersion) ?? "legacy-products-inventory-v1";
+        var mappingVersion = Clean(request.MappingVersion) ?? "legacy-products-operational-v2";
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Serialize the whole source lineage. Different fingerprints must not calculate
         // their baselines concurrently or allow an older backup to overwrite a newer one.
         var lockKey = source.SourceLineageId;
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0));", cancellationToken);
-        var existing = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(item => item.Run).SingleOrDefaultAsync(item => item.SourceLineageId == source.SourceLineageId && item.BackupFingerprint == source.BackupFingerprint, cancellationToken);
+        var existing = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(item => item.Run).SingleOrDefaultAsync(item => item.SourceLineageId == source.SourceLineageId && item.BackupFingerprint == source.BackupFingerprint && item.MappingVersion == mappingVersion, cancellationToken);
         if (existing is not null)
         {
-            if (!string.Equals(existing.Run.MappingVersion, mappingVersion, StringComparison.Ordinal))
-                throw new ApplicationConflictException("النسخة دي اتفحصت بإصدار mapping مختلف؛ استخدم إصدارًا جديدًا للمصدر بدل تغيير نتيجة snapshot ثابتة.");
             await transaction.CommitAsync(cancellationToken);
             return Map(existing.Run, source.BackupFingerprint, true);
         }
@@ -114,7 +115,7 @@ public sealed class LegacyImportService(
                 .OrderByDescending(item => item.BackupStartedAtUtc.HasValue).ThenByDescending(item => item.BackupStartedAtUtc).ThenByDescending(item => item.CapturedAtUtc).FirstOrDefaultAsync(cancellationToken);
         if (comparisonBaseline?.BackupStartedAtUtc is not null && source.BackupStartedAtUtc is not null && source.BackupStartedAtUtc == comparisonBaseline.BackupStartedAtUtc && !string.Equals(source.BackupFingerprint, comparisonBaseline.BackupFingerprint, StringComparison.Ordinal))
             throw new ApplicationConflictException("النسخة لها نفس وقت إنشاء النسخة الحالية لكن fingerprint مختلف؛ تم إيقافها للمراجعة بدل تغيير baseline بشكل ملتبس.");
-        var isCurrentBaseline = ShouldBecomeBaseline(comparisonBaseline is not null, source.BackupStartedAtUtc, comparisonBaseline?.BackupStartedAtUtc);
+        var isCurrentBaseline = comparisonBaseline is null || string.Equals(comparisonBaseline.BackupFingerprint, source.BackupFingerprint, StringComparison.Ordinal) || ShouldBecomeBaseline(true, source.BackupStartedAtUtc, comparisonBaseline.BackupStartedAtUtc);
         if (isCurrentBaseline && currentBaseline is not null) currentBaseline.IsCurrentBaseline = false;
         var previousProducts = comparisonBaseline is null ? new Dictionary<string, LegacyProductObservation>() : await db.LegacyProductObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
         var previousInventory = comparisonBaseline is null ? new Dictionary<string, LegacyInventoryObservation>() : await db.LegacyInventoryObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
@@ -129,6 +130,7 @@ public sealed class LegacyImportService(
         {
             Id = Guid.NewGuid(), RunId = run.Id, SourceLineageId = source.SourceLineageId, SourceDatabaseName = source.SourceDatabaseName,
             BackupFileName = source.BackupFileName, BackupFingerprint = source.BackupFingerprint, AnalysisDatabaseName = source.AnalysisDatabaseName,
+            MappingVersion = mappingVersion,
             SchemaFingerprint = source.SchemaFingerprint, IsReadOnlyVerified = source.IsReadOnlyVerified, BackupSetPosition = source.BackupSetPosition, BackupStartedAtUtc = source.BackupStartedAtUtc,
             IsCurrentBaseline = isCurrentBaseline,
             CapturedAtUtc = now, Run = run
@@ -137,10 +139,12 @@ public sealed class LegacyImportService(
         db.LegacyImportRuns.Add(run);
         db.LegacyImportSourceSnapshots.Add(snapshot);
 
+        await SyncUnitReferenceCandidatesAsync(source, now, cancellationToken);
+
         var products = BuildProductObservations(source.Products, snapshot.Id, previousProducts, now);
         var inventory = BuildInventoryObservations(source.Inventory, snapshot.Id, previousInventory, now);
         var productReviewKeys = products.Where(item => item.ChangeKind == LegacyImportChangeKind.NeedsReview).Select(item => item.SourceRecordId).ToHashSet(StringComparer.Ordinal);
-        MarkAmbiguousBarcodes(products, productReviewKeys);
+        MarkAmbiguousIdentifiers(products, productReviewKeys);
         var changes = BuildChanges(run.Id, products, inventory, previousProducts, previousInventory, now);
         var productSourceIds = products.Select(row => row.SourceRecordId).ToHashSet(StringComparer.Ordinal);
         var mappings = productSourceIds.Count == 0
@@ -194,6 +198,50 @@ public sealed class LegacyImportService(
         return Map(run, run.BackupFingerprint, false);
     }
 
+    private async Task SyncUnitReferenceCandidatesAsync(LegacySourceSnapshotData source, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var existing = await db.LegacyCatalogReferenceCandidates
+            .Where(item => item.SourceLineageId == source.SourceLineageId && item.SourceTable == "Product_units")
+            .ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
+        foreach (var unit in source.Units)
+        {
+            var fingerprintInput = JsonSerializer.Serialize(new { unit.NameAr, unit.NameEn, unit.DeletedRaw });
+            var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(fingerprintInput))).ToLowerInvariant();
+            var hasName = !string.IsNullOrWhiteSpace(unit.NameAr) || !string.IsNullOrWhiteSpace(unit.NameEn);
+            if (!existing.TryGetValue(unit.SourceRecordId, out var mapping))
+            {
+                mapping = new LegacyCatalogReferenceCandidate
+                {
+                    Id = Guid.NewGuid(), SourceLineageId = source.SourceLineageId, ReferenceKind = "Unit", SourceTable = "Product_units",
+                    SourceRecordId = unit.SourceRecordId, NameAr = unit.NameAr, NameEn = unit.NameEn, SourceStatusRaw = unit.DeletedRaw,
+                    RowFingerprint = fingerprint, ReviewState = hasName ? "APPROVED" : "UNREVIEWED", CreatedAtUtc = now, UpdatedAtUtc = now
+                };
+                db.LegacyCatalogReferenceCandidates.Add(mapping);
+                existing.Add(unit.SourceRecordId, mapping);
+                continue;
+            }
+
+            if (!string.Equals(mapping.RowFingerprint, fingerprint, StringComparison.Ordinal))
+            {
+                if (mapping.ReviewState == "APPROVED") mapping.ReviewState = "CONFLICT";
+                else
+                {
+                    mapping.NameAr = unit.NameAr;
+                    mapping.NameEn = unit.NameEn;
+                    mapping.SourceStatusRaw = unit.DeletedRaw;
+                    mapping.ReviewState = hasName ? "APPROVED" : "UNREVIEWED";
+                }
+                mapping.RowFingerprint = fingerprint;
+                mapping.UpdatedAtUtc = now;
+            }
+            else if (hasName && mapping.ReviewState == "UNREVIEWED")
+            {
+                mapping.ReviewState = "APPROVED";
+                mapping.UpdatedAtUtc = now;
+            }
+        }
+    }
+
     public async Task<LegacyProductPromotionResponse> PromoteProductsAsync(Guid runId, CancellationToken cancellationToken = default)
     {
         Require("legacy.import.initiate");
@@ -211,6 +259,9 @@ public sealed class LegacyImportService(
         var identifierOccurrences = candidatesByProduct.SelectMany(product => product.Value.Select(candidate => new { product.Key, Candidate = candidate }))
             .GroupBy(item => IdentifierKey(item.Candidate.Kind, NormalizeIdentifier(item.Candidate.RawValue)), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Select(item => item.Key).Distinct(StringComparer.Ordinal).Count(), StringComparer.Ordinal);
+        var ambiguousSourceIdentifiers = candidatesByProduct.SelectMany(product => product.Value.Select(candidate => new { ProductId = product.Key, candidate.Kind, Normalized = NormalizeIdentifier(candidate.RawValue) }))
+            .Where(item => identifierOccurrences.GetValueOrDefault(IdentifierKey(item.Kind, item.Normalized)) > 1).ToList();
+        var ambiguousSourceProductCount = ambiguousSourceIdentifiers.Select(item => item.ProductId).Distinct(StringComparer.Ordinal).Count();
         var mappedIds = mappings.Values.Where(item => item.TargetProductId.HasValue).Select(item => item.TargetProductId!.Value).ToArray();
         var targets = mappedIds.Length == 0 ? new Dictionary<Guid, CatalogProduct>() : await db.CatalogProducts.Where(item => mappedIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
         var identifiersByProduct = mappedIds.Length == 0 ? [] : await db.ProductIdentifiers.Where(item => mappedIds.Contains(item.CatalogProductId)).ToListAsync(cancellationToken);
@@ -229,6 +280,7 @@ public sealed class LegacyImportService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({run.SourceLineageId}, 0));", cancellationToken);
         var sourceReferences = observations.SelectMany(ReferenceCandidates)
+            .Where(item => item.Kind != "Unit")
             .Where(item => !string.IsNullOrWhiteSpace(item.SourceRecordId))
             .GroupBy(item => $"{item.SourceTable}:{item.SourceRecordId}", StringComparer.Ordinal).ToList();
         var referenceMappings = await db.LegacyCatalogReferenceCandidates.Where(item => item.SourceLineageId == run.SourceLineageId)
@@ -239,6 +291,7 @@ public sealed class LegacyImportService(
             var first = records[0];
             var uniqueNames = records.Select(item => $"{item.NameAr}\u001f{item.NameEn}").Distinct(StringComparer.Ordinal).ToArray();
             var conflict = uniqueNames.Length > 1;
+            var hasDisplayName = !string.IsNullOrWhiteSpace(first.NameAr) || !string.IsNullOrWhiteSpace(first.NameEn);
             var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("|", uniqueNames.Order(StringComparer.Ordinal))))).ToLowerInvariant();
             if (!referenceMappings.TryGetValue(sourceReference.Key, out var reference))
             {
@@ -246,7 +299,7 @@ public sealed class LegacyImportService(
                 {
                     Id = Guid.NewGuid(), SourceLineageId = run.SourceLineageId, ReferenceKind = first.Kind, SourceTable = first.SourceTable,
                     SourceRecordId = first.SourceRecordId!, NameAr = conflict ? null : first.NameAr, NameEn = conflict ? null : first.NameEn,
-                    RowFingerprint = fingerprint, ReviewState = conflict ? "CONFLICT" : "UNREVIEWED", CreatedAtUtc = now, UpdatedAtUtc = now
+                    RowFingerprint = fingerprint, ReviewState = conflict ? "CONFLICT" : hasDisplayName ? "APPROVED" : "UNREVIEWED", CreatedAtUtc = now, UpdatedAtUtc = now
                 };
                 db.LegacyCatalogReferenceCandidates.Add(reference);
                 referenceMappings.Add(sourceReference.Key, reference);
@@ -258,9 +311,14 @@ public sealed class LegacyImportService(
                 {
                     reference.NameAr = conflict ? null : first.NameAr;
                     reference.NameEn = conflict ? null : first.NameEn;
-                    reference.ReviewState = conflict ? "CONFLICT" : "UNREVIEWED";
+                    reference.ReviewState = conflict ? "CONFLICT" : hasDisplayName ? "APPROVED" : "UNREVIEWED";
                 }
                 reference.RowFingerprint = fingerprint;
+                reference.UpdatedAtUtc = now;
+            }
+            else if (!conflict && hasDisplayName && reference.ReviewState == "UNREVIEWED")
+            {
+                reference.ReviewState = "APPROVED";
                 reference.UpdatedAtUtc = now;
             }
             if (conflict) referenceConflictCount++;
@@ -273,7 +331,7 @@ public sealed class LegacyImportService(
                 db.LegacyProductMappings.Add(mapping);
                 mappings.Add(observation.SourceRecordId, mapping);
             }
-            if (string.IsNullOrWhiteSpace(observation.NameAr))
+            if (string.IsNullOrWhiteSpace(observation.NameAr) && string.IsNullOrWhiteSpace(observation.NameEn))
             {
                 missingName++;
                 review++;
@@ -296,11 +354,18 @@ public sealed class LegacyImportService(
             }
             if (wasMapped && (product!.UpdatedByUserId.HasValue || product.Lifecycle != ProductLifecycle.Draft))
             {
-                manualConflicts++;
-                review++;
-                mapping.CurrentFingerprint = observation.RowFingerprint;
-                mapping.LastObservedSnapshotId = run.Snapshot.Id;
-                mapping.UpdatedAtUtc = now;
+                if (mapping.LastPromotedFingerprint == observation.RowFingerprint)
+                {
+                    unchanged++;
+                }
+                else
+                {
+                    manualConflicts++;
+                    review++;
+                    mapping.CurrentFingerprint = observation.RowFingerprint;
+                    mapping.LastObservedSnapshotId = run.Snapshot.Id;
+                    mapping.UpdatedAtUtc = now;
+                }
                 continue;
             }
 
@@ -310,7 +375,7 @@ public sealed class LegacyImportService(
                 product = new CatalogProduct
                 {
                     Id = Guid.NewGuid(), LegacySourceSystem = run.SourceLineageId, LegacySourceTable = "Products", LegacySourceId = observation.SourceRecordId,
-                    NameAr = observation.NameAr.Trim(), Lifecycle = ProductLifecycle.Draft, UnitEvidenceStatus = UnitEvidenceStatus.Unresolved,
+                    NameAr = (string.IsNullOrWhiteSpace(observation.NameAr) ? observation.NameEn : observation.NameAr)!.Trim(), NameEn = observation.NameEn, Lifecycle = ProductLifecycle.Draft, UnitEvidenceStatus = UnitEvidenceStatus.Unresolved,
                     CreatedAtUtc = now, UpdatedAtUtc = now
                 };
                 db.CatalogProducts.Add(product);
@@ -339,15 +404,18 @@ public sealed class LegacyImportService(
                 });
                 productIdentifiers.Add(new ProductIdentifier { Kind = candidate.Kind, NormalizedValue = normalized, SourceField = candidate.SourceField, RawValue = candidate.RawValue, LegacySourceId = observation.SourceRecordId });
                 identifierCount++;
-                if (collision) identifierCollisionCount++;
+            }
+            foreach (var placeholder in productIdentifiers.Where(item => item.Provenance == "LEGACY" && item.SourceField == "product_print_barcode" && item.ReviewState != "REJECTED"))
+            {
+                placeholder.ReviewState = "REJECTED";
+                placeholder.UpdatedAtUtc = now;
             }
             mapping.Status = LegacyMappingStatus.Mapped;
             mapping.CurrentFingerprint = observation.RowFingerprint;
             mapping.LastPromotedFingerprint = observation.RowFingerprint;
             mapping.LastObservedSnapshotId = run.Snapshot.Id;
             mapping.UpdatedAtUtc = now;
-            // Unit and price meanings are unresolved across the source; imported records stay drafts.
-            if (product.UnitEvidenceStatus != UnitEvidenceStatus.Approved || product.LegacySellPriceCandidate is null) review++;
+            if (string.IsNullOrWhiteSpace(observation.NameAr)) product.LegacyOperationalReviewReason = "English name is used as the display fallback; no Arabic translation was inferred.";
 
             if ((imported + updated + unchanged) % 500 == 0)
             {
@@ -356,18 +424,44 @@ public sealed class LegacyImportService(
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        audit.Record(new AuditEventData("LEGACY_PRODUCTS_PROMOTED", "legacy-import", "products_promote", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Bulk legacy catalog import; unit, lifecycle, and price evidence remain unapproved", After: AuditEvidence.Fields(("sourceProducts", observations.Count), ("imported", imported), ("updated", updated), ("unchanged", unchanged), ("review", review), ("identifiers", identifierCount), ("identifierCollisions", identifierCollisionCount))));
+        var referencedUnitIds = observations.SelectMany(item => new[] { item.Unit1Raw, item.Unit2Raw, item.Unit3Raw })
+            .Where(item => !string.IsNullOrWhiteSpace(item)).ToHashSet(StringComparer.Ordinal);
+        var unitReferences = await db.LegacyCatalogReferenceCandidates.AsNoTracking()
+            .Where(item => item.SourceLineageId == run.SourceLineageId && item.SourceTable == "Product_units")
+            .ToListAsync(cancellationToken);
+        var unitCandidates = unitReferences.Select(item => new LegacyCatalogUnitCandidate(item.SourceRecordId, item.NameAr, item.NameEn, item.SourceStatusRaw, referencedUnitIds.Contains(item.SourceRecordId), item.ReviewState == "APPROVED")).ToList();
+        var operationalCandidates = observations.Select(observation =>
+        {
+            var mapping = mappings[observation.SourceRecordId];
+            var uniqueCode = !string.IsNullOrWhiteSpace(observation.ProductCode) && identifierOccurrences.GetValueOrDefault(IdentifierKey("ProductCode", NormalizeIdentifier(observation.ProductCode))) == 1;
+            return mapping.TargetProductId is Guid productId && mapping.LastPromotedFingerprint == observation.RowFingerprint
+                ? new LegacyCatalogProductCandidate(productId, observation.SourceRecordId, uniqueCode, string.IsNullOrWhiteSpace(observation.NameAr), observation.ActiveRaw, observation.DeletedRaw,
+                    observation.Unit1Raw, observation.Unit2Raw, observation.Unit3Raw, observation.Unit1Part2Raw, observation.Unit1Part3Raw,
+                    observation.SellPriceText, observation.Unit2SellPriceText, observation.Unit3SellPriceText, now)
+                : null;
+        }).Where(item => item is not null).Cast<LegacyCatalogProductCandidate>().ToList();
+        var operationalProductIds = operationalCandidates.Select(item => item.ProductId).Distinct().ToArray();
+        var previouslyReadyCount = await db.CatalogProducts.AsNoTracking().CountAsync(item => operationalProductIds.Contains(item.Id)
+            && item.Lifecycle == ProductLifecycle.Active && (item.LegacyOperationalStatus == "READY" || item.LegacyOperationalStatus == "MANUAL"), cancellationToken);
+        var readiness = await packagingService.OperationalizeLegacyProductsAsync(unitCandidates, operationalCandidates, cancellationToken);
+        identifierCollisionCount = ambiguousSourceIdentifiers.Count;
+        audit.Record(new AuditEventData("LEGACY_PRODUCTS_PROMOTED", "legacy-import", "products_promote", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Bulk legacy catalog import; primary unit and direct selling price operationalized from verified source evidence", After: AuditEvidence.Fields(("sourceProducts", observations.Count), ("imported", imported), ("updated", updated), ("unchanged", unchanged), ("review", review), ("identifiers", identifierCount), ("identifierCollisions", identifierCollisionCount), ("operationalReady", readiness.OperationalReadyCount))));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         stopwatch.Stop();
-        return new LegacyProductPromotionResponse(runId, imported == 0 && updated == 0, observations.Count, imported, updated, unchanged, review, missingName, manualConflicts, identifierCount,
+        var alreadyProcessed = imported == 0 && updated == 0 && readiness.OperationalChangeCount == 0
+            && (operationalCandidates.Count == 0 || previouslyReadyCount >= readiness.OperationalReadyCount);
+        return new LegacyProductPromotionResponse(runId, alreadyProcessed, observations.Count, imported, updated, unchanged, review + readiness.UnresolvedProductCount + ambiguousSourceProductCount, missingName, manualConflicts, identifierCount,
             identifierCollisionCount, sourceReferences.Count(item => item.First().Kind == "Company"), sourceReferences.Count(item => item.First().Kind is "Group" or "Description"),
-            sourceReferences.Count(item => item.First().Kind == "Unit"), referenceConflictCount, 0, 0, stopwatch.ElapsedMilliseconds);
+            unitCandidates.Count, referenceConflictCount, readiness.ApprovedPackagingDefinitionCount, readiness.EffectivePriceCount, stopwatch.ElapsedMilliseconds,
+            readiness.OperationalReadyCount, readiness.UnresolvedProductCount, readiness.UnitDictionaryCount, readiness.SecondaryLevelReviewCount,
+            readiness.EnglishNameFallbackCount, await db.ProductIdentifiers.CountAsync(item => item.Kind == "PrintBarcode" && item.ReviewState == "COLLISION", cancellationToken),
+            sourceReferences.Count + unitCandidates.Count(item => item.IsReferenced), readiness.OperationalChangeCount);
     }
 
     private static void ApplyLegacyCatalogEvidence(CatalogProduct product, LegacyProductObservation source)
     {
-        product.NameAr = source.NameAr!.Trim();
+        product.NameAr = (string.IsNullOrWhiteSpace(source.NameAr) ? source.NameEn : source.NameAr)!.Trim();
         product.NameEn = source.NameEn;
         product.ScientificNameCandidate = source.ScientificName;
         product.LegacyActiveRaw = source.ActiveRaw;
@@ -377,6 +471,7 @@ public sealed class LegacyImportService(
         product.LegacyAmountZeroRaw = source.AmountZeroRaw;
         product.LegacyProductMinusRaw = source.MinusRaw;
         product.LegacyProductMadeRaw = source.MadeRaw;
+        product.LegacyPrintBarcodeFlagRaw = source.PrintBarcodeFlagRaw;
         product.LegacyUnit1Raw = source.Unit1Raw;
         product.LegacyUnit2Raw = source.Unit2Raw;
         product.LegacyUnit3Raw = source.Unit3Raw;
@@ -398,6 +493,8 @@ public sealed class LegacyImportService(
         product.LegacyDescriptionNameEnCandidate = source.DescriptionNameEnCandidate;
         product.LegacySiteId = source.SiteId;
         product.LegacySellPriceCandidate = source.SellPriceText;
+        product.LegacyUnit2SellPriceCandidate = source.Unit2SellPriceText;
+        product.LegacyUnit3SellPriceCandidate = source.Unit3SellPriceText;
         product.LegacyBuyPriceCandidate = source.BuyPriceText;
         product.LegacyTaxPriceCandidate = source.TaxPriceText;
         product.UnitEvidenceStatus = UnitEvidenceStatus.Unresolved;
@@ -416,7 +513,6 @@ public sealed class LegacyImportService(
         Add("ProductCode", "product_code", observation.ProductCode);
         Add("FastCode", "product_fast_code", observation.FastCode);
         Add("InternalCode", "product_int_code", observation.InternalCode);
-        Add("PrintBarcode", "product_print_barcode", observation.Barcode, ignoreZero: true);
         return fallback;
         void Add(string kind, string field, string? value, bool ignoreZero = false)
         {
@@ -454,14 +550,39 @@ public sealed class LegacyImportService(
         return new PagedResult<LegacyImportChangeResponse>(items.Select(Map).ToList(), page.Page, page.PageSize, total);
     }
 
+    public async Task<PagedResult<LegacyProductReadinessResponse>> GetProductReadinessAsync(Guid runId, int page, int pageSize, string? status, CancellationToken cancellationToken = default)
+    {
+        Require("legacy.staging.view");
+        var run = await db.LegacyImportRuns.AsNoTracking().SingleOrDefaultAsync(item => item.Id == runId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("عملية فحص النسخة غير موجودة.");
+        var pageRequest = new PageRequest(page, pageSize);
+        var query = from mapping in db.LegacyProductMappings.AsNoTracking()
+                    join product in db.CatalogProducts.AsNoTracking() on mapping.TargetProductId equals product.Id
+                    where mapping.SourceLineageId == run.SourceLineageId && mapping.SourceTable == "Products"
+                    select new { mapping.SourceRecordId, Product = product };
+        var normalizedStatus = Clean(status)?.ToUpperInvariant();
+        if (normalizedStatus is not null) query = query.Where(item => item.Product.LegacyOperationalStatus == normalizedStatus);
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.OrderBy(item => item.Product.LegacyOperationalStatus).ThenBy(item => item.Product.NameAr).ThenBy(item => item.SourceRecordId)
+            .Skip(pageRequest.Skip).Take(pageRequest.PageSize)
+            .Select(item => new LegacyProductReadinessResponse(item.Product.Id, item.SourceRecordId,
+                db.ProductIdentifiers.Where(identifier => identifier.CatalogProductId == item.Product.Id && identifier.Kind == "ProductCode" && identifier.ReviewState != "REJECTED").Select(identifier => identifier.RawValue).FirstOrDefault(),
+                item.Product.NameAr, item.Product.NameEn,
+                item.Product.Lifecycle.ToString(), item.Product.LegacyOperationalStatus, item.Product.LegacyOperationalReviewReason,
+                item.Product.LegacyUnit1Raw, item.Product.LegacyUnit1Part2Raw, item.Product.LegacyUnit1Part3Raw,
+                item.Product.LegacySellPriceCandidate, item.Product.LegacyUnit2SellPriceCandidate, item.Product.LegacyUnit3SellPriceCandidate))
+            .ToListAsync(cancellationToken);
+        return new PagedResult<LegacyProductReadinessResponse>(items, pageRequest.Page, pageRequest.PageSize, total);
+    }
+
     private List<LegacyProductObservation> BuildProductObservations(IReadOnlyList<LegacyProductSourceRow> rows, Guid snapshotId, IReadOnlyDictionary<string, LegacyProductObservation> previous, DateTimeOffset now)
         => rows.Select(row => new LegacyProductObservation
         {
             Id = Guid.NewGuid(), SourceSnapshotId = snapshotId, SourceRecordId = row.SourceRecordId, CanonicalSourceKeyJson = row.CanonicalSourceKeyJson,
             RowFingerprint = row.RowFingerprint, NameAr = row.NameAr, NameEn = row.NameEn, ScientificName = row.ScientificName, ProductCode = row.ProductCode,
-            FastCode = row.FastCode, InternalCode = row.InternalCode, Barcode = row.Barcode, CompanyId = row.CompanyId, GroupId = row.GroupId,
+            FastCode = row.FastCode, InternalCode = row.InternalCode, PrintBarcodeFlagRaw = row.PrintBarcodeFlagRaw, CompanyId = row.CompanyId, GroupId = row.GroupId,
             DescriptionId = row.DescriptionId, SiteId = row.SiteId, Unit1Raw = row.Unit1Raw, Unit2Raw = row.Unit2Raw, Unit3Raw = row.Unit3Raw,
-            Unit1Part2Raw = row.Unit1Part2Raw, Unit1Part3Raw = row.Unit1Part3Raw, SaleUnitRaw = row.SaleUnitRaw, SellPriceText = row.SellPriceText,
+            Unit1Part2Raw = row.Unit1Part2Raw, Unit1Part3Raw = row.Unit1Part3Raw, SaleUnitRaw = row.SaleUnitRaw, SellPriceText = row.SellPriceText, Unit2SellPriceText = row.Unit2SellPriceText, Unit3SellPriceText = row.Unit3SellPriceText,
             BuyPriceText = row.BuyPriceText, TaxPriceText = row.TaxPriceText, ActiveRaw = row.ActiveRaw, DeletedRaw = row.DeletedRaw,
             HasExpiryRaw = row.HasExpiryRaw, ReviewReason = string.IsNullOrWhiteSpace(row.NameAr) && string.IsNullOrWhiteSpace(row.NameEn) ? "MissingProductName" : string.Empty,
             IdentifierCandidatesJson = JsonSerializer.Serialize(row.IdentifierCandidates),
@@ -488,12 +609,17 @@ public sealed class LegacyImportService(
             };
         }).ToList();
 
-    private static void MarkAmbiguousBarcodes(List<LegacyProductObservation> products, HashSet<string> reviewKeys)
+    private static void MarkAmbiguousIdentifiers(List<LegacyProductObservation> products, HashSet<string> reviewKeys)
     {
-        foreach (var group in products.Where(item => !string.IsNullOrWhiteSpace(item.Barcode)).GroupBy(item => item.Barcode!.Trim(), StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1))
-            foreach (var product in group)
+        var collisions = products.SelectMany(product => ReadIdentifierCandidates(product).Select(candidate => (Product: product, Candidate: candidate, Normalized: NormalizeIdentifier(candidate.RawValue))))
+            .Where(item => item.Normalized.Length > 0)
+            .GroupBy(item => IdentifierKey(item.Candidate.Kind, item.Normalized), StringComparer.Ordinal)
+            .Where(group => group.Select(item => item.Product.SourceRecordId).Distinct(StringComparer.Ordinal).Count() > 1);
+        foreach (var collision in collisions)
+            foreach (var occurrence in collision)
             {
-                product.ReviewReason = string.IsNullOrWhiteSpace(product.ReviewReason) ? "AmbiguousBarcode" : product.ReviewReason + ";AmbiguousBarcode";
+                var product = occurrence.Product;
+                product.ReviewReason = string.IsNullOrWhiteSpace(product.ReviewReason) ? $"AmbiguousIdentifier:{occurrence.Candidate.Kind}" : product.ReviewReason + $";AmbiguousIdentifier:{occurrence.Candidate.Kind}";
                 product.ChangeKind = LegacyImportChangeKind.NeedsReview;
                 reviewKeys.Add(product.SourceRecordId);
             }

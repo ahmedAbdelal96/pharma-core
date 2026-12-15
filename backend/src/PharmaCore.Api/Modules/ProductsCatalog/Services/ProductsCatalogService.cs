@@ -40,11 +40,11 @@ public sealed class ProductsCatalogService(
                 (item.NameEn != null && EF.Functions.ILike(item.NameEn, $"%{search}%")) ||
                 (item.ScientificNameCandidate != null && EF.Functions.ILike(item.ScientificNameCandidate, $"%{search}%")) ||
                 item.LegacySourceId == search ||
-                item.Identifiers.Any(identifier => identifier.NormalizedValue == normalized || EF.Functions.ILike(identifier.RawValue, $"%{search}%")));
+                item.Identifiers.Any(identifier => identifier.ReviewState != "REJECTED" && identifier.ReviewState != "COLLISION" && (identifier.NormalizedValue == normalized || EF.Functions.ILike(identifier.RawValue, $"%{search}%"))));
         }
 
         if (request.Lifecycle.HasValue) query = query.Where(item => item.Lifecycle == request.Lifecycle.Value);
-        if (!string.IsNullOrWhiteSpace(request.IdentifierKind)) query = query.Where(item => item.Identifiers.Any(identifier => identifier.Kind == request.IdentifierKind));
+        if (!string.IsNullOrWhiteSpace(request.IdentifierKind)) query = query.Where(item => item.Identifiers.Any(identifier => identifier.ReviewState != "REJECTED" && identifier.ReviewState != "COLLISION" && identifier.Kind == request.IdentifierKind));
 
         var page = new PageRequest(request.Page, request.PageSize);
         var total = await query.CountAsync(cancellationToken);
@@ -205,7 +205,7 @@ public sealed class ProductsCatalogService(
         var raw = Clean(value) ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["value"] = [ProductsCatalogErrors.EmptyIdentifier] });
         var normalized = NormalizeIdentifier(raw);
         var canonicalKind = NormalizeKind(kind, allowNull: true);
-        var query = dbContext.ProductIdentifiers.AsNoTracking().Where(item => item.NormalizedValue == normalized);
+        var query = dbContext.ProductIdentifiers.AsNoTracking().Where(item => item.NormalizedValue == normalized && item.ReviewState != "REJECTED");
         if (canonicalKind is not null) query = query.Where(item => item.Kind == canonicalKind);
         var matches = await query.Join(dbContext.CatalogProducts.AsNoTracking(), identifier => identifier.CatalogProductId, product => product.Id, (identifier, product) => new ProductIdentifierMatchResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, identifier.Kind, identifier.RawValue, product.LegacySourceId)).ToListAsync(cancellationToken);
         matches = matches.GroupBy(item => new { item.ProductId, item.Kind, item.RawValue }).Select(group => group.First()).OrderBy(item => item.NameAr).ThenBy(item => item.ProductId).ToList();
@@ -488,7 +488,7 @@ public sealed class ProductsCatalogService(
             .SingleAsync(cancellationToken)).Token;
 
     private async Task<IReadOnlyDictionary<string, int>> GetCollisionCountsAsync(IReadOnlyList<string> normalizedValues, CancellationToken cancellationToken)
-        => await dbContext.ProductIdentifiers.AsNoTracking().Where(item => normalizedValues.Contains(item.NormalizedValue)).GroupBy(item => item.NormalizedValue).Select(group => new { group.Key, Count = group.Select(item => item.CatalogProductId).Distinct().Count() }).ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken);
+        => await dbContext.ProductIdentifiers.AsNoTracking().Where(item => normalizedValues.Contains(item.NormalizedValue) && item.ReviewState != "REJECTED").GroupBy(item => item.NormalizedValue).Select(group => new { group.Key, Count = group.Select(item => item.CatalogProductId).Distinct().Count() }).ToDictionaryAsync(item => item.Key, item => item.Count, cancellationToken);
 
     private async Task SaveWithConcurrencyAsync(CancellationToken cancellationToken)
     {

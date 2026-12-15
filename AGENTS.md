@@ -94,7 +94,7 @@ An explicit owner task may authorize a bounded implementation that advances an o
 - Only one approved packaging version may exist per product. Approval supersedes the prior version, preserves history, records allowlisted audit evidence, and uses PostgreSQL `xmin` only as a model-only concurrency token (never as a physical column).
 - Inventory consumes only the public `IProductPackagingReader` snapshot contract. It must not copy packaging entities, calculate stock, or display a zero/quantity when the opening balance and store scope are not established.
 
-System Settings now provides the bounded browser-safe profile, receipt display, barcode-label display, device guidance, and scanner-test slice. Future Sales consumes its public receipt-template reader and snapshots the template for posted transactions; it must not query private settings entities. Legacy print/barcode/operational flags remain unmapped evidence until verified.
+System Settings now provides the bounded browser-safe profile, receipt display, barcode-label display, device guidance, and scanner-test slice. Future Sales consumes its public receipt-template reader and snapshots the template for posted transactions; it must not query private settings entities. Legacy `product_print_barcode` is verified as a print flag, not a barcode; preserve it as raw evidence and do not use it as a POS identifier.
 
 ## Canonical Module Blueprint (Strict Uniform Architecture)
 
@@ -154,3 +154,10 @@ backend/src/PharmaCore.Api/Modules/<ModuleName>/
 - Use both skills for a full-stack change and verify the real backend-to-frontend flow.
 - Read only the references relevant to the current task. Project code and approved docs override generic defaults in a skill.
 - Do not use skills to initialize or overwrite this repository, add unapproved pharmacy workflows, create GitHub automation, or connect to the legacy production database.
+
+## Legacy catalog operational readiness
+
+- Own an explicitly requested migration slice through code, data reconciliation, tests, and delivery. Resolve ordinary technical choices autonomously; stop only for a genuine external blocker or an unresolved business meaning that cannot be isolated safely.
+- Refresh from a dated read-only local restore. Activate a legacy product only when its source identity, lifecycle evidence, unique primary code, referenced unit ID, display name, and direct positive primary price meet the documented rule. Use the ProductsCatalog service and preserve manual corrections on later refreshes.
+- Keep unverified secondary conversions, missing prices, and ambiguous identifiers visible for review. Never treat `product_print_barcode` as a barcode. Do not activate legacy stock or historical sale, purchase, or financial effects in the product-catalog task.
+- Use only a verified `pharmacore_test` / `pharmacore_test_*` database for fixtures and integration cleanup. Keep original legacy databases and backup files untouched.

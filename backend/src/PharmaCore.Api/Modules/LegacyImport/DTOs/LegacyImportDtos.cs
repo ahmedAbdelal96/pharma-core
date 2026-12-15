@@ -46,6 +46,22 @@ public sealed record LegacyImportChangeResponse(
     string ReviewReason,
     DateTimeOffset CreatedAtUtc);
 
+public sealed record LegacyProductReadinessResponse(
+    Guid ProductId,
+    string SourceProductId,
+    string? ProductCode,
+    string NameAr,
+    string? NameEn,
+    string Lifecycle,
+    string OperationalStatus,
+    string? ReviewReason,
+    string? Unit1SourceId,
+    string? Factor2Raw,
+    string? Factor3Raw,
+    string? Price1Raw,
+    string? Price2Raw,
+    string? Price3Raw);
+
 public sealed record LegacyProductPromotionResponse(
     Guid RunId,
     bool AlreadyProcessed,
@@ -64,4 +80,12 @@ public sealed record LegacyProductPromotionResponse(
     int ReferenceConflictCount,
     int PackagingDefinitionCount,
     int ActivePriceCount,
-    long ElapsedMilliseconds);
+    long ElapsedMilliseconds,
+    int OperationalReadyCount,
+    int UnresolvedProductCount,
+    int UnitDictionaryCount,
+    int SecondaryLevelReviewCount,
+    int EnglishNameFallbackCount,
+    int BarcodeConflictCount,
+    int MappedReferenceCount,
+    int OperationalChangeCount);

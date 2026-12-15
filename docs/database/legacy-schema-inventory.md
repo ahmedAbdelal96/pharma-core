@@ -20,6 +20,10 @@ The object/column inventory metadata was generated from the dated `PharmaCoreLeg
 
 The restore contains 113 user tables. The source declares 0 foreign keys. Primary keys, indexes, defaults, identity columns, and nullability are inventoried below.
 
+### Reconciliation check (2026-12-15)
+
+The current exact restore of backup SHA-256 `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` contains 113 non-system tables (`sys.tables`, `is_ms_shipped = 0`). The reported 114-table count was not reproducible. `Account_Tree` is one table with 114 rows; that row count is not a table count. The coverage checker still confirms all 113 source tables occur exactly once in the matrix.
+
 ## Tables
 
 | schema_name | table_name | approximate_rows | create_date | modify_date |

@@ -61,8 +61,10 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         var groupColumns = await ReadColumnsAsync(source, "Product_groups", cancellationToken);
         var descriptionColumns = await ReadColumnsAsync(source, "Product_description", cancellationToken);
         var unitColumns = await ReadColumnsAsync(source, "Product_units", cancellationToken);
+        EnsureRequiredColumn(unitColumns, "unit_id", "Product_units");
         var products = await ReadProductsAsync(source, productColumns, companyColumns, groupColumns, descriptionColumns, unitColumns, cancellationToken);
         var inventory = await ReadInventoryAsync(source, inventoryColumns, cancellationToken);
+        var units = await ReadUnitDefinitionsAsync(source, unitColumns, cancellationToken);
         var schemaFingerprint = ComputeSchemaFingerprint(productColumns, inventoryColumns, companyColumns, groupColumns, descriptionColumns, unitColumns);
         var sourceDatabaseName = header.DatabaseName ?? databaseName;
 
@@ -77,7 +79,8 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             header.Position,
             header.BackupStartedAtUtc,
             products,
-            inventory);
+            inventory,
+            units);
     }
 
     private async Task CleanupExpiredAnalysisDatabasesAsync(SqlConnection connection, string currentDatabaseName, CancellationToken cancellationToken)
@@ -105,10 +108,10 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         {
             ["product_id"] = "product_id", ["product_name_ar"] = "name_ar", ["product_name_en"] = "name_en",
             ["product_scientific_name"] = "scientific_name", ["product_code"] = "product_code", ["product_fast_code"] = "fast_code",
-            ["product_int_code"] = "internal_code", ["product_print_barcode"] = "barcode", ["company_id"] = "company_id",
+            ["product_int_code"] = "internal_code", ["product_print_barcode"] = "print_barcode_flag_raw", ["company_id"] = "company_id",
             ["group_id"] = "group_id", ["pd_id"] = "description_id", ["site_id"] = "site_id", ["product_unit1"] = "unit1",
             ["product_unit2"] = "unit2", ["product_unit3"] = "unit3", ["product_unit1_2"] = "unit1_part2", ["product_unit1_3"] = "unit1_part3",
-            ["product_sale_unit"] = "sale_unit", ["sell_price"] = "sell_price", ["buy_price"] = "buy_price", ["tax_price"] = "tax_price",
+            ["product_sale_unit"] = "sale_unit", ["sell_price"] = "sell_price", ["unit2_sell_price"] = "unit2_sell_price", ["unit3_sell_price"] = "unit3_sell_price", ["buy_price"] = "buy_price", ["tax_price"] = "tax_price",
             ["active"] = "active", ["deleted"] = "deleted", ["product_has_expire"] = "has_expiry",
             ["product_unit1_sale"] = "unit1_sale", ["product_drug"] = "drug", ["amount_zero"] = "amount_zero",
             ["product_minus"] = "minus", ["product_made"] = "made"
@@ -132,11 +135,11 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             {
                 ["product_id"] = Value(reader, "product_id"), ["name_ar"] = Value(reader, "name_ar"), ["name_en"] = Value(reader, "name_en"),
                 ["scientific_name"] = Value(reader, "scientific_name"), ["product_code"] = Value(reader, "product_code"), ["fast_code"] = Value(reader, "fast_code"),
-                ["internal_code"] = Value(reader, "internal_code"), ["barcode"] = Value(reader, "barcode"), ["company_id"] = Value(reader, "company_id"),
+                ["internal_code"] = Value(reader, "internal_code"), ["print_barcode_flag_raw"] = Value(reader, "print_barcode_flag_raw"), ["company_id"] = Value(reader, "company_id"),
                 ["group_id"] = Value(reader, "group_id"), ["description_id"] = Value(reader, "description_id"), ["site_id"] = Value(reader, "site_id"),
                 ["unit1"] = Value(reader, "unit1"), ["unit2"] = Value(reader, "unit2"), ["unit3"] = Value(reader, "unit3"),
                 ["unit1_part2"] = Value(reader, "unit1_part2"), ["unit1_part3"] = Value(reader, "unit1_part3"), ["sale_unit"] = Value(reader, "sale_unit"),
-                ["sell_price"] = Value(reader, "sell_price"), ["buy_price"] = Value(reader, "buy_price"), ["tax_price"] = Value(reader, "tax_price"),
+                ["sell_price"] = Value(reader, "sell_price"), ["unit2_sell_price"] = Value(reader, "unit2_sell_price"), ["unit3_sell_price"] = Value(reader, "unit3_sell_price"), ["buy_price"] = Value(reader, "buy_price"), ["tax_price"] = Value(reader, "tax_price"),
                 ["active"] = Value(reader, "active"), ["deleted"] = Value(reader, "deleted"), ["has_expiry"] = Value(reader, "has_expiry"),
                 ["unit1_sale"] = Value(reader, "unit1_sale"), ["drug"] = Value(reader, "drug"), ["amount_zero"] = Value(reader, "amount_zero"),
                 ["minus"] = Value(reader, "minus"), ["made"] = Value(reader, "made"),
@@ -150,7 +153,6 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             AddIdentifier(identifierCandidates, "FastCode", "product_fast_code", values["fast_code"]);
             AddIdentifier(identifierCandidates, "InternalCode", "product_int_code", values["internal_code"]);
             for (var codeIndex = 1; codeIndex <= 14; codeIndex++) AddIdentifier(identifierCandidates, "InternalCode", $"product_int_code{codeIndex}", Value(reader, $"internal_code{codeIndex}"));
-            AddIdentifier(identifierCandidates, "PrintBarcode", "product_print_barcode", values["barcode"], ignoreZero: true);
             values["identifier_candidates"] = identifierCandidates;
             foreach (var keyName in new[] { "company_name_ar", "company_name_en", "group_name_ar", "group_name_en", "description_name_ar", "description_name_en", "unit1_name", "unit2_name", "unit3_name", "unit1_sale", "drug", "amount_zero", "minus", "made" })
                 values[keyName] = values.GetValueOrDefault(keyName);
@@ -159,7 +161,7 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             var canonical = JsonSerializer.Serialize(values, new JsonSerializerOptions { WriteIndented = false });
             rows.Add(new LegacyProductSourceRow(
                 key, canonicalKey, Hash(canonical), Text(values["name_ar"]), Text(values["name_en"]), Text(values["scientific_name"]),
-                Text(values["product_code"]), Text(values["fast_code"]), Text(values["internal_code"]), Text(values["barcode"]),
+                Text(values["product_code"]), Text(values["fast_code"]), Text(values["internal_code"]), Text(values["print_barcode_flag_raw"]),
                 Long(values["company_id"]), Long(values["group_id"]), Long(values["description_id"]), Long(values["site_id"]),
                 Text(values["unit1"]), Text(values["unit2"]), Text(values["unit3"]), Text(values["unit1_part2"]), Text(values["unit1_part3"]),
                 Text(values["sale_unit"]), DecimalText(values["sell_price"]), DecimalText(values["buy_price"]), DecimalText(values["tax_price"]),
@@ -171,7 +173,8 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
                 DescriptionNameAr = Text(values["description_name_ar"]), DescriptionNameEn = Text(values["description_name_en"]),
                 Unit1Name = Text(values["unit1_name"]), Unit2Name = Text(values["unit2_name"]), Unit3Name = Text(values["unit3_name"]),
                 Unit1SaleRaw = Text(values["unit1_sale"]), DrugRaw = Text(values["drug"]), AmountZeroRaw = Text(values["amount_zero"]),
-                MinusRaw = Text(values["minus"]), MadeRaw = Text(values["made"])
+                MinusRaw = Text(values["minus"]), MadeRaw = Text(values["made"]),
+                Unit2SellPriceText = DecimalText(values["unit2_sell_price"]), Unit3SellPriceText = DecimalText(values["unit3_sell_price"])
             });
         }
         return rows;
@@ -200,6 +203,25 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             }
             else extraProjection.Add($"CAST(NULL AS nvarchar(200)) AS [{output}]");
         }
+    }
+
+    private static async Task<IReadOnlyList<LegacyUnitSourceRow>> ReadUnitDefinitionsAsync(SqlConnection connection, IReadOnlySet<string> columns, CancellationToken cancellationToken)
+    {
+        var projection = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["unit_id"] = "unit_id", ["unit_name_ar"] = "name_ar", ["unit_name_en"] = "name_en", ["deleted"] = "deleted"
+        };
+        var sql = $"SELECT {BuildProjection(columns, projection)} FROM [dbo].[Product_units] ORDER BY [unit_id]";
+        await using var command = new SqlCommand(sql, connection) { CommandTimeout = 60 };
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var rows = new List<LegacyUnitSourceRow>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var sourceId = Convert.ToString(Value(reader, "unit_id"), CultureInfo.InvariantCulture)?.Trim();
+            if (string.IsNullOrWhiteSpace(sourceId)) continue;
+            rows.Add(new LegacyUnitSourceRow(sourceId, Text(Value(reader, "name_ar")), Text(Value(reader, "name_en")), Text(Value(reader, "deleted"))));
+        }
+        return rows;
     }
 
     private async Task<IReadOnlyList<LegacyInventorySourceRow>> ReadInventoryAsync(SqlConnection connection, IReadOnlySet<string> columns, CancellationToken cancellationToken)

@@ -10,6 +10,7 @@ public interface ILegacyImportService
     Task<LegacyImportRunResponse> RefreshAsync(RefreshLegacyBackupRequest request, CancellationToken cancellationToken = default);
     Task<LegacyImportRunResponse> GetLatestRunAsync(CancellationToken cancellationToken = default);
     Task<PagedResult<LegacyImportChangeResponse>> GetChangesAsync(Guid runId, QueryLegacyImportChangesRequest request, CancellationToken cancellationToken = default);
+    Task<PagedResult<LegacyProductReadinessResponse>> GetProductReadinessAsync(Guid runId, int page, int pageSize, string? status, CancellationToken cancellationToken = default);
     Task<LegacyProductPromotionResponse> PromoteProductsAsync(Guid runId, CancellationToken cancellationToken = default);
 }
 
@@ -29,7 +30,10 @@ public sealed record LegacySourceSnapshotData(
     int BackupSetPosition,
     DateTimeOffset? BackupStartedAtUtc,
     IReadOnlyList<LegacyProductSourceRow> Products,
-    IReadOnlyList<LegacyInventorySourceRow> Inventory);
+    IReadOnlyList<LegacyInventorySourceRow> Inventory,
+    IReadOnlyList<LegacyUnitSourceRow> Units);
+
+public sealed record LegacyUnitSourceRow(string SourceRecordId, string? NameAr, string? NameEn, string? DeletedRaw);
 
 public sealed record LegacyProductSourceRow(
     string SourceRecordId,
@@ -41,7 +45,7 @@ public sealed record LegacyProductSourceRow(
     string? ProductCode,
     string? FastCode,
     string? InternalCode,
-    string? Barcode,
+    string? PrintBarcodeFlagRaw,
     long? CompanyId,
     long? GroupId,
     long? DescriptionId,
@@ -60,6 +64,8 @@ public sealed record LegacyProductSourceRow(
     string? HasExpiryRaw)
 {
     public IReadOnlyList<LegacyIdentifierSourceValue> IdentifierCandidates { get; init; } = [];
+    public string? Unit2SellPriceText { get; init; }
+    public string? Unit3SellPriceText { get; init; }
     public string? CompanyNameAr { get; init; }
     public string? CompanyNameEn { get; init; }
     public string? GroupNameAr { get; init; }

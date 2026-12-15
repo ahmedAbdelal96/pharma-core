@@ -2233,6 +2233,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("source_record_id");
 
+                    b.Property<string>("SourceStatusRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("source_status_raw");
+
                     b.Property<string>("SourceTable")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -2420,7 +2425,7 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SourceLineageId", "BackupFingerprint")
+                    b.HasIndex("SourceLineageId", "BackupFingerprint", "MappingVersion")
                         .IsUnique();
 
                     b.ToTable("legacy_import_runs", null, t =>
@@ -2476,6 +2481,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_read_only_verified");
 
+                    b.Property<string>("MappingVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("mapping_version");
+
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid")
                         .HasColumnName("run_id");
@@ -2503,12 +2514,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("RunId")
                         .IsUnique();
 
-                    b.HasIndex("SourceLineageId", "BackupFingerprint")
-                        .IsUnique();
-
                     b.HasIndex("SourceLineageId", "IsCurrentBaseline")
                         .IsUnique()
                         .HasFilter("is_current_baseline = TRUE");
+
+                    b.HasIndex("SourceLineageId", "BackupFingerprint", "MappingVersion")
+                        .IsUnique();
 
                     b.ToTable("legacy_import_source_snapshots", null, t =>
                         {
@@ -2713,11 +2724,6 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("amount_zero_raw");
 
-                    b.Property<string>("Barcode")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("barcode");
-
                     b.Property<string>("BuyPriceText")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)")
@@ -2828,6 +2834,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name_en");
 
+                    b.Property<string>("PrintBarcodeFlagRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("print_barcode_flag_raw");
+
                     b.Property<string>("ProductCode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -2919,6 +2930,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("unit2_raw");
 
+                    b.Property<string>("Unit2SellPriceText")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("unit2_sell_price_text");
+
                     b.Property<string>("Unit3NameCandidate")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -2929,9 +2945,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("unit3_raw");
 
-                    b.HasKey("Id");
+                    b.Property<string>("Unit3SellPriceText")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("unit3_sell_price_text");
 
-                    b.HasIndex("Barcode");
+                    b.HasKey("Id");
 
                     b.HasIndex("SourceSnapshotId", "SourceTable", "SourceRecordId")
                         .IsUnique();
@@ -3058,6 +3077,24 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("legacy_group_name_en_candidate");
 
+                    b.Property<string>("LegacyOperationalReviewReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("legacy_operational_review_reason");
+
+                    b.Property<string>("LegacyOperationalStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("UNASSESSED")
+                        .HasColumnName("legacy_operational_status");
+
+                    b.Property<string>("LegacyPrintBarcodeFlagRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_print_barcode_flag_raw");
+
                     b.Property<string>("LegacyProductDrugRaw")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -3147,6 +3184,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("legacy_unit2_raw");
 
+                    b.Property<string>("LegacyUnit2SellPriceCandidate")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_unit2_sell_price_candidate");
+
                     b.Property<string>("LegacyUnit3NameCandidate")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -3156,6 +3198,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("legacy_unit3_raw");
+
+                    b.Property<string>("LegacyUnit3SellPriceCandidate")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("legacy_unit3_sell_price_candidate");
 
                     b.Property<string>("Lifecycle")
                         .IsRequired()
@@ -3224,6 +3271,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.ToTable("catalog_products", null, t =>
                         {
+                            t.HasCheckConstraint("ck_catalog_products_legacy_operational_status_valid", "legacy_operational_status IN ('UNASSESSED', 'READY', 'REVIEW', 'INACTIVE', 'MANUAL')");
+
                             t.HasCheckConstraint("ck_catalog_products_lifecycle_valid", "lifecycle IN ('Draft', 'Active', 'Retired')");
 
                             t.HasCheckConstraint("ck_catalog_products_name_ar_non_empty", "btrim(name_ar) <> ''");

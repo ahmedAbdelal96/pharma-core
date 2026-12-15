@@ -47,7 +47,7 @@ PharmaCore is a large, evolving product, not a collection of isolated screens. A
 - Verify the actual affected boundary: typecheck/lint/unit tests for frontend contracts, rendered/E2E checks for interaction or responsive changes, and real backend/PostgreSQL verification for full-stack behavior. Inspect the final diff and report exact checks, skipped checks, and unresolved product decisions.
 - Resolve ordinary UI implementation choices from the approved contracts and existing patterns. If an external product decision is genuinely required, complete independent work and report the smallest unresolved decision; never fill a contract gap with fake data.
 
-The current foundation has the technical Platform, Identity & Access, and Employees application slices. The approved product order is database foundation, Identity/Users & Permissions, System Settings, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or legacy import without approved requirements and mapping evidence.
+Implement the user's explicitly requested module work within its stated boundary. Use verified source evidence to drive deterministic behavior, show unresolved business meaning as reviewable evidence, and preserve separate gates for stock and financial effects. Resolve ordinary UI and engineering decisions autonomously.
 
 ## Fixed stack and ownership
 
@@ -226,6 +226,7 @@ The ProductsCatalog UI is an Arabic-first RTL catalog at `/products` with a full
 - Show packaging status as `مسودة`, `معتمدة`, `نسخة سابقة`, or `مرفوضة`; distinguish validation warnings from errors; expose the exact fraction when the backend returns `EXACT_RATIONAL`; never format a null numeric value with `toFixed` or imply that a conversion proves stock exists.
 - The frontend gates edit/approve actions with `products.packaging.edit`/`products.packaging.approve`, but the backend remains authoritative. Inventory may render the approved packaging snapshot as reference only while its stock state remains `NOT_ESTABLISHED`.
 - Packaging factors and quantities are controlled decimal strings in form state and API requests; the page must not call `Number()` for authoritative quantities. Render backend `decimalQuantity` strings or `exactNumerator/exactDenominator` strings as received, and never use JavaScript floating-point conversion for pharmacy quantities.
+- Legacy catalog readiness is backend-provided. Show eligible, unresolved, and inactive counts; render source IDs, raw package factors, direct source prices, and the backend review reason. `product_print_barcode` is only a legacy print flag, not a barcode. Do not create translations or infer missing prices/conversions in the client.
 - The conversion direction is `quantity × toFactor ÷ fromFactor`; the UI must show independent examples consistently (علبة→شريط 3, علبة→قرص 30, شريط→قرص 10, and reverse fractions) without implying that a mathematical preview posts stock.
 - After saving a draft, select the returned draft ID and show its `مسودة` status. History rows select their definition ID, approval submits that selected definition's concurrency token, and pagination changes must refetch the requested server page. Keep the approved definition visible in history and handle `409` approval conflicts with a reload/review message.
 

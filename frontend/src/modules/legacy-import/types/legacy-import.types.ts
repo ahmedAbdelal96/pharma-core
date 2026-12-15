@@ -48,6 +48,14 @@ export interface LegacyProductPromotion {
   readonly packagingDefinitionCount: number
   readonly activePriceCount: number
   readonly elapsedMilliseconds: number
+  readonly operationalReadyCount: number
+  readonly unresolvedProductCount: number
+  readonly unitDictionaryCount: number
+  readonly secondaryLevelReviewCount: number
+  readonly englishNameFallbackCount: number
+  readonly barcodeConflictCount: number
+  readonly mappedReferenceCount: number
+  readonly operationalChangeCount: number
 }
 
 export interface LegacyImportChange {
@@ -65,6 +73,31 @@ export interface LegacyImportChange {
 
 export interface PagedLegacyImportChanges {
   readonly items: readonly LegacyImportChange[]
+  readonly page: number
+  readonly pageSize: number
+  readonly totalCount: number
+  readonly totalPages: number
+}
+
+export interface LegacyProductReadiness {
+  readonly productId: string
+  readonly sourceProductId: string
+  readonly productCode: string | null
+  readonly nameAr: string
+  readonly nameEn: string | null
+  readonly lifecycle: string
+  readonly operationalStatus: string
+  readonly reviewReason: string | null
+  readonly unit1SourceId: string | null
+  readonly factor2Raw: string | null
+  readonly factor3Raw: string | null
+  readonly price1Raw: string | null
+  readonly price2Raw: string | null
+  readonly price3Raw: string | null
+}
+
+export interface PagedLegacyProductReadiness {
+  readonly items: readonly LegacyProductReadiness[]
   readonly page: number
   readonly pageSize: number
   readonly totalCount: number

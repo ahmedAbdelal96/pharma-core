@@ -17,6 +17,11 @@ public interface IProductPackagingService
 
     Task<ProductPackagingDefinitionResponse> ApproveAsync(Guid productId, Guid definitionId, ApprovePackagingDefinitionRequest request, CancellationToken cancellationToken = default);
 
+    Task<LegacyCatalogReadinessResult> OperationalizeLegacyProductsAsync(
+        IReadOnlyList<LegacyCatalogUnitCandidate> units,
+        IReadOnlyList<LegacyCatalogProductCandidate> products,
+        CancellationToken cancellationToken = default);
+
     Task<PackagingConversionResponse> PreviewAsync(Guid productId, PackagingConversionRequest request, CancellationToken cancellationToken = default);
 }
 

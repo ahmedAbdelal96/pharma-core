@@ -6,6 +6,7 @@ export const legacyImportKeys = {
   backups: ['legacy-import', 'backups'] as const,
   latest: ['legacy-import', 'latest'] as const,
   changes: (runId: string, page: number) => ['legacy-import', 'changes', runId, page] as const,
+  productReadiness: (runId: string, page: number, status: string) => ['legacy-import', 'product-readiness', runId, page, status] as const,
 }
 
 export function useLegacyBackups() {
@@ -18,6 +19,10 @@ export function useLatestLegacyImport() {
 
 export function useLegacyImportChanges(runId: string | undefined, page: number) {
   return useQuery({ queryKey: runId ? legacyImportKeys.changes(runId, page) : ['legacy-import', 'changes', 'empty'], queryFn: () => legacyImportApi.changes(runId!, page, 25), enabled: Boolean(runId), retry: false })
+}
+
+export function useLegacyProductReadiness(runId: string | undefined, page: number, status: string) {
+  return useQuery({ queryKey: runId ? legacyImportKeys.productReadiness(runId, page, status) : ['legacy-import', 'product-readiness', 'empty'], queryFn: () => legacyImportApi.productReadiness(runId!, page, 25, status), enabled: Boolean(runId), retry: false })
 }
 
 export function useRefreshLegacyImport() {

@@ -13,6 +13,7 @@ public sealed class CatalogProductConfiguration : IEntityTypeConfiguration<Catal
             table.HasCheckConstraint("ck_catalog_products_name_ar_non_empty", "btrim(name_ar) <> ''");
             table.HasCheckConstraint("ck_catalog_products_lifecycle_valid", "lifecycle IN ('Draft', 'Active', 'Retired')");
             table.HasCheckConstraint("ck_catalog_products_unit_evidence_valid", "unit_evidence_status IN ('Unresolved', 'Approved')");
+            table.HasCheckConstraint("ck_catalog_products_legacy_operational_status_valid", "legacy_operational_status IN ('UNASSESSED', 'READY', 'REVIEW', 'INACTIVE', 'MANUAL')");
         });
 
         builder.HasKey(item => item.Id);
@@ -32,6 +33,9 @@ public sealed class CatalogProductConfiguration : IEntityTypeConfiguration<Catal
         builder.Property(item => item.LegacyAmountZeroRaw).HasColumnName("legacy_amount_zero_raw").HasMaxLength(50);
         builder.Property(item => item.LegacyProductMinusRaw).HasColumnName("legacy_product_minus_raw").HasMaxLength(50);
         builder.Property(item => item.LegacyProductMadeRaw).HasColumnName("legacy_product_made_raw").HasMaxLength(50);
+        builder.Property(item => item.LegacyPrintBarcodeFlagRaw).HasColumnName("legacy_print_barcode_flag_raw").HasMaxLength(50);
+        builder.Property(item => item.LegacyOperationalStatus).HasColumnName("legacy_operational_status").HasMaxLength(20).HasDefaultValue("UNASSESSED").IsRequired();
+        builder.Property(item => item.LegacyOperationalReviewReason).HasColumnName("legacy_operational_review_reason").HasMaxLength(1000);
         builder.Property(item => item.LegacyUnit1Raw).HasColumnName("legacy_unit1_raw").HasMaxLength(100);
         builder.Property(item => item.LegacyUnit2Raw).HasColumnName("legacy_unit2_raw").HasMaxLength(100);
         builder.Property(item => item.LegacyUnit3Raw).HasColumnName("legacy_unit3_raw").HasMaxLength(100);
@@ -51,6 +55,8 @@ public sealed class CatalogProductConfiguration : IEntityTypeConfiguration<Catal
         builder.Property(item => item.LegacySellPriceCandidate).HasColumnName("legacy_sell_price_candidate").HasMaxLength(100);
         builder.Property(item => item.LegacyBuyPriceCandidate).HasColumnName("legacy_buy_price_candidate").HasMaxLength(100);
         builder.Property(item => item.LegacyTaxPriceCandidate).HasColumnName("legacy_tax_price_candidate").HasMaxLength(100);
+        builder.Property(item => item.LegacyUnit2SellPriceCandidate).HasColumnName("legacy_unit2_sell_price_candidate").HasMaxLength(100);
+        builder.Property(item => item.LegacyUnit3SellPriceCandidate).HasColumnName("legacy_unit3_sell_price_candidate").HasMaxLength(100);
         builder.Property(item => item.UnitEvidenceStatus).HasColumnName("unit_evidence_status").HasConversion<string>().HasMaxLength(20).HasDefaultValue(UnitEvidenceStatus.Unresolved).IsRequired();
         builder.Property(item => item.LegacyCompanyId).HasColumnName("legacy_company_id");
         builder.Property(item => item.LegacyGroupId).HasColumnName("legacy_group_id");
