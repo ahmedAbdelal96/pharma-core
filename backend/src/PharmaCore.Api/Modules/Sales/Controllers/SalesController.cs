@@ -7,8 +7,12 @@ using PharmaCore.Api.Modules.Sales.Interfaces;
 namespace PharmaCore.Api.Modules.Sales.Controllers;
 
 [ApiController, Route("api/sales")]
-public sealed class SalesController(ISalesService service) : ControllerBase
+public sealed class SalesController(ISalesService service, ILegacySalesArchive legacy) : ControllerBase
 {
+    [HttpGet("legacy"), RequirePermission("sales.receipt.reprint")]
+    public Task<PagedResult<LegacySalesSummaryResponse>> QueryLegacy([FromQuery] QueryLegacySalesRequest request, CancellationToken cancellationToken) => legacy.QueryAsync(request, cancellationToken);
+    [HttpGet("legacy/{id:guid}"), RequirePermission("sales.receipt.reprint")]
+    public Task<LegacySalesDetailResponse> GetLegacy(Guid id, CancellationToken cancellationToken) => legacy.GetAsync(id, cancellationToken);
     [HttpGet("resolve-identifier"), RequirePermission("sales.pos.access")]
     public Task<ProductSaleResolutionResponse> ResolveIdentifier([FromQuery] string value, [FromQuery] string? kind, CancellationToken cancellationToken) => service.ResolveIdentifierAsync(value, kind, cancellationToken);
     [HttpGet("pos/context"), RequirePermission("sales.pos.access")]

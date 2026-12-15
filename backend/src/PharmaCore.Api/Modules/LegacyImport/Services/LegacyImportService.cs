@@ -123,7 +123,7 @@ public sealed class LegacyImportService(
             existing.Run.SupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Vendor");
             existing.Run.CompanyRowCount = source.BusinessRows.Count(item => item.SourceTable == "Companys");
             existing.Run.ProductSupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Product_Vendor");
-            existing.Run.FinancialEvidenceRowCount = source.BusinessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors");
+            existing.Run.FinancialEvidenceRowCount = source.BusinessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial");
             if (backfilled || existing.Run.CustomerRowCount > 0) await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Map(existing.Run, source.BackupFingerprint, true);
@@ -209,7 +209,7 @@ public sealed class LegacyImportService(
         run.SupplierRowCount = businessRows.Count(item => item.SourceTable == "Vendor");
         run.CompanyRowCount = businessRows.Count(item => item.SourceTable == "Companys");
         run.ProductSupplierRowCount = businessRows.Count(item => item.SourceTable == "Product_Vendor");
-        run.FinancialEvidenceRowCount = businessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors");
+        run.FinancialEvidenceRowCount = businessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial");
         run.NewCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.New);
         run.ChangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Changed);
         run.UnchangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Unchanged);
@@ -674,9 +674,13 @@ public sealed class LegacyImportService(
     {
         "Customer" or "Gedo_customers" => "Customers",
         "Vendor" or "Gedo_Vendors" => "Suppliers",
+        "Employee" => "Employees",
+        "Sale_classes" => "Sales",
+        "Gedo_Financial" => "CashFinancial",
         "Companys" => "CompanyReferences",
         "Product_Vendor" => "ProductSuppliers",
         "Purchase_header" or "Purchase_details" or "Back_purchase_header" or "Back_purchase_details" or "Temp_Purchase_header" or "Temp_Purchase_details" => "Purchases",
+        "Sales_header" or "Sales_details" or "Back_sales_header" or "Back_Sales_details" => "Sales",
         _ => "LegacyBusiness"
     };
 

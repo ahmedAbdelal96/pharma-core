@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for شاشة البيع, sales documents, returns, cashier operations, customer attribution, payment intent, and reconciliation |
-| Status | POS FRONTEND IMPLEMENTED AGAINST THE APPROVED BACKEND SLICE — LEGACY CUTOVER REMAINS BLOCKED |
+| Status | POS FRONTEND IMPLEMENTED — LEGACY SALES HISTORY ARCHIVED READ-ONLY; STOCK AND FINANCIAL CUTOVER DEFERRED |
 | Owning domain | Sales/POS |
 | Evidence date | 2026-11-24 revalidation; original aggregate study 2026-11-18 |
 | Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |

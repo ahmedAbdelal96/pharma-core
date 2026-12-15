@@ -3935,6 +3935,164 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.LegacySalesEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CashierEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CashierSourceId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CustomerAttribution")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DocumentKind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("HistoricalStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTimeOffset>("ImportedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("InsertActorEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InsertActorSourceId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("MappingReviewJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RawHeaderJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset?>("SourceDocumentDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SourceDocumentNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("SourceInsertedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SourceLineageId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("SourceRecordId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<string>("SourceTable")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("StoreLocationId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("StoreLocationId");
+
+                    b.HasIndex("SourceDocumentDate", "DocumentKind");
+
+                    b.HasIndex("SourceLineageId", "SourceTable", "SourceRecordId")
+                        .IsUnique();
+
+                    b.ToTable("legacy_sales_evidence", (string)null);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.LegacySalesLineEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CatalogProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("MappingReviewJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("OriginalDetailsSourceId")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("OriginalSaleDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OriginalSaleLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OriginalSalesSourceId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RawLineJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SourceRecordId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<string>("SourceTable")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("UnitStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogProductId");
+
+                    b.HasIndex("OriginalSalesSourceId", "OriginalDetailsSourceId");
+
+                    b.HasIndex("DocumentId", "SourceTable", "SourceRecordId")
+                        .IsUnique();
+
+                    b.ToTable("legacy_sales_line_evidence", (string)null);
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.SaleCheckoutAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5792,6 +5950,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("UnitDefinition");
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.LegacySalesLineEvidence", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Sales.Entities.LegacySalesEvidence", "Document")
+                        .WithMany("Lines")
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.SaleCheckoutAttempt", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.Sales.Entities.SaleDocument", null)
@@ -6088,6 +6257,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitDefinition", b =>
                 {
                     b.Navigation("PackagingLevels");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.LegacySalesEvidence", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.SaleDocument", b =>

@@ -13,6 +13,8 @@ using PharmaCore.Api.Modules.LegacyImport.Entities;
 using PharmaCore.Api.Modules.LegacyImport.Interfaces;
 using PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
 using PharmaCore.Api.Modules.SuppliersPurchases.Interfaces;
+using PharmaCore.Api.Modules.Sales.DTOs;
+using PharmaCore.Api.Modules.Sales.Interfaces;
 
 namespace PharmaCore.Api.Modules.LegacyImport.Services;
 
@@ -22,7 +24,8 @@ public sealed class LegacyBusinessImportService(
     ILegacySupplierImporter supplierImporter,
     ICurrentUserContext user,
     IAuditService audit,
-    ILegacyPurchaseImporter purchaseImporter) : ILegacyBusinessImportService
+    ILegacyPurchaseImporter purchaseImporter,
+    ILegacySalesArchive salesArchive) : ILegacyBusinessImportService
 {
     public Task<LegacyBusinessImportResponse> PreviewAsync(Guid runId, CancellationToken cancellationToken = default)
     {
@@ -63,19 +66,22 @@ public sealed class LegacyBusinessImportService(
         var customerResult = await customerImporter.ImportAsync(customers, apply, cancellationToken);
         var supplierResult = await supplierImporter.ImportAsync(suppliers, productSuppliers, apply, cancellationToken);
         var purchaseResult = await purchaseImporter.ImportAsync(snapshot.SourceLineageId, rows, apply, cancellationToken);
+        var salesResult = await salesArchive.ImportAsync(snapshot.SourceLineageId, rows, apply, cancellationToken);
         var exceptions = customerResult.Exceptions.Select(item => new LegacyBusinessImportException("Customer", item.SourceRecordId, item.Reason))
             .Concat(supplierResult.Exceptions.Select(item => new LegacyBusinessImportException(item.SourceTable, item.SourceRecordId, item.Reason)))
+            .Concat(salesResult.ExceptionDetails.Select(item => new LegacyBusinessImportException(item.SourceTable, item.SourceRecordId, item.Reason)))
             .OrderBy(item => item.SourceTable, StringComparer.Ordinal).ThenBy(item => item.SourceRecordId, StringComparer.Ordinal).ToList();
         var companyCount = rows.Count(item => item.SourceTable == "Companys");
-        var financialCount = rows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors");
+        var financialCount = rows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial");
         if (apply)
         {
             audit.Record(new AuditEventData("LEGACY_PURCHASE_EVIDENCE_IMPORTED", "legacy-import", "business_import", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Imported historical purchase evidence without posting stock or financial effects", After: AuditEvidence.Fields(("purchaseDocuments", purchaseResult.PurchaseDocuments), ("returnDocuments", purchaseResult.ReturnDocuments), ("lines", purchaseResult.LinesImported), ("exceptions", purchaseResult.Exceptions))));
+            audit.Record(new AuditEventData("LEGACY_SALES_EVIDENCE_IMPORTED", "legacy-import", "business_import", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Imported historical sale and return evidence without stock or financial postings", After: AuditEvidence.Fields(("saleDocuments", salesResult.SaleDocuments), ("returnDocuments", salesResult.ReturnDocuments), ("lines", salesResult.LinesImported), ("exceptions", salesResult.Exceptions))));
             audit.Record(new AuditEventData("LEGACY_CUSTOMERS_SUPPLIERS_IMPORTED", "legacy-import", "business_import", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Imported source identities without posting legacy balances or effects", After: AuditEvidence.Fields(("customerRows", customers.Count), ("supplierRows", suppliers.Count), ("productSupplierRows", productSuppliers.Count), ("companyReferences", companyCount), ("financialEvidenceRows", financialCount), ("exceptions", exceptions.Count))));
             await db.SaveChangesAsync(cancellationToken);
             await transaction!.CommitAsync(cancellationToken);
         }
-        return new(runId, apply, companyCount, financialCount, customerResult, supplierResult, exceptions.Count, exceptions, purchaseResult);
+        return new(runId, apply, companyCount, financialCount, customerResult, supplierResult, exceptions.Count, exceptions, purchaseResult, salesResult);
     }
 
     private static LegacyCustomerImportRow ToCustomer(string lineage, LegacyBusinessObservation row) => new(

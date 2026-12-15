@@ -1,7 +1,7 @@
 # Legacy Import Module Brief
 
-**Status:** `PRODUCT READINESS AND LOCAL OPENING STOCK IMPORT AVAILABLE`
-**Evidence date:** 2026-12-15
+**Status:** `PRODUCT, OPENING STOCK, PURCHASE AND SALES HISTORY AVAILABLE`
+**Evidence date:** 2026-12-16
 **Owner:** LegacyImport / Migration Operations
 **Authority:** [legacy inventory](../../database/legacy-schema-inventory.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md), [coverage checker](../../../scripts/check-legacy-table-coverage.ps1)
 
@@ -86,6 +86,12 @@ Of the imported catalog, 26,153 products now have approved source-backed level-1
 
 The source backup remains unchanged. The local development database contains the migrated product catalog, 9,691 current opening stock positions, historical purchase/return evidence, and required system foundations. Historical purchase snapshots are unposted and did not create stock movements, modern purchase receipts, sales, payables, or payments. The isolated integration test database is separate from `pharmacore_dev`.
 
-**Readiness:** Product readiness, opening-stock snapshot import, source-backed customers/suppliers/associations, and read-only historical purchases/returns are implemented and repeatable. Customer activity remains unresolved where source evidence is ambiguous; eligible suppliers follow explicit source lifecycle flags, and missing names remain blocked. `Companys` stays separate from `Vendor`; source commercial prices and deferred financial references remain evidence. The historical archive contains 811 purchases/13,555 lines and 3 returns/61 lines, with all 13,616 purchase units flagged unresolved. It does not post stock or financial effects. Inventory refresh rejects old baselines, locks the same stock identities as posting, and protects positions with modern movements.
+## Historical sales and returns archive — 2026-12-16
+
+The same isolated, read-only source backup supplied `Sales_header` (24,656), `Sales_details` (39,747), `Back_sales_header` (1,183), and `Back_Sales_details` (1,388). PharmaCore keeps these as Sales-owned, read-only historical evidence. The local import reconciled 25,839 headers and 41,135 lines; all 1,388 return lines resolve to their original sales line by the verified `(sales_id, details_id)` pair. The 12 excess repeated pair occurrences are retained and flagged for review.
+
+Customer ID 0 remains anonymous cash-sale attribution; 40 registered-customer sales map to existing customer identities. Store, product, and employee attribution resolved for all documents using stable source IDs; only five employee source records were staged through an explicit safe projection that excludes credentials and permission data. Missing invoice/date values remain source evidence; the UI labels insertion-time date fallback. `Sale_classes` (2 rows) and `Gedo_Financial` (25,866 rows) are retained as classification/deferred financial evidence. Reimport created no duplicate archive rows. Historical imports do not post stock, payments, refunds, receivables, cash movements, or other financial effects. Browser automation was unavailable in the execution environment; the authenticated history API and integration coverage were verified.
+
+**Readiness:** Product readiness, opening-stock snapshot import, source-backed customers/suppliers/associations, and read-only historical purchase and sales archives are implemented and repeatable. Customer activity remains unresolved where source evidence is ambiguous; eligible suppliers follow explicit source lifecycle flags, and missing names remain blocked. `Companys` stays separate from `Vendor`; source commercial prices and deferred financial references remain evidence. The historical purchase archive contains 811 purchases/13,555 lines and 3 returns/61 lines; the sales archive contains 24,656 sales/39,747 lines and 1,183 returns/1,388 lines. Neither archive posts stock or financial effects. Inventory refresh rejects old baselines, locks the same stock identities as posting, and protects positions with modern movements.
 
 Customer and supplier import counts, exceptions, field ownership, and reconciliation contract are documented in [`11_CUSTOMER_SUPPLIER_IMPORT.md`](11_CUSTOMER_SUPPLIER_IMPORT.md).

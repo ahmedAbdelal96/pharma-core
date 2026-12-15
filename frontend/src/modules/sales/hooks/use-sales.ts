@@ -39,6 +39,12 @@ export function useCheckout() {
 export function useSales(params: { page: number; pageSize: number; search?: string }) {
   return useQuery({ queryKey: salesKeys.list(params), queryFn: () => salesApi.list(params) })
 }
+export function useLegacySales(params: { page: number; pageSize: number; search?: string; kind?: string; from?: string; to?: string; customerSearch?: string }) {
+  return useQuery({ queryKey: ['sales', 'legacy', params], queryFn: () => salesApi.legacyList(params) })
+}
+export function useLegacySale(id?: string) {
+  return useQuery({ queryKey: ['sales', 'legacy-detail', id], queryFn: () => salesApi.legacyDetail(id!), enabled: Boolean(id) })
+}
 export function useSale(id?: string) {
   return useQuery({ queryKey: salesKeys.detail(id), queryFn: () => salesApi.detail(id!), enabled: Boolean(id) })
 }

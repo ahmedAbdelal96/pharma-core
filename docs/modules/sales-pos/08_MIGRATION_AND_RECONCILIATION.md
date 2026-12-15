@@ -1,5 +1,31 @@
 # Sales and POS Migration and Reconciliation
 
+## Local implementation and execution (2026-12-16)
+
+The source snapshot has been imported into `pharmacore_dev` as read-only historical evidence. The Sales module exposes server-paged history, filters, document details, and return-to-original-sale navigation. Repeating the same snapshot inserts no duplicate documents or lines.
+
+| Check | Actual local result |
+|---|---:|
+| Historical sale headers / lines | 24,656 / 39,747 |
+| Historical return headers / lines | 1,183 / 1,388 |
+| Total headers / lines | 25,839 / 41,135 |
+| Walk-in/sentinel sale headers | 24,616; no synthetic customer created |
+| Registered-customer sale headers mapped | 40/40 |
+| Stores mapped | 25,839/25,839 |
+| Products mapped | 41,135/41,135 |
+| Source cashier and insert-actor IDs/names mapped to safe historical employee evidence | 25,839 headers each; five source employee records, with no credentials or permissions imported |
+| Return lines linked by exact `(sales_id, details_id)` | 1,388/1,388 |
+| Repeated original-line excess occurrences | 12; every source return row is retained |
+| Sale classification references retained | 2 `Sale_classes` rows; code meanings remain opaque |
+| Historical source financial evidence staged | 25,866 `Gedo_Financial` rows; no postings |
+| Import exceptions | 12 duplicate original-sale-line review flags |
+| Repeat import | 0 added documents, 0 added lines |
+| Stock / financial integrity | Opening balances unchanged; 0 stock movements, modern sales/returns, receivables, or account movements created |
+
+All 24,656 headers have a missing invoice number and business date in this backup; the UI labels the source insertion timestamp separately when present. Header money, status/classification, unit, quantity, conversion, price, discount, expiry, payment references, cashier IDs, and notes remain unmodified evidence. Temporary and financial evidence is not promoted into operational effects.
+
+The isolated read-only LocalDB restore and original `.bak` are unchanged. The source reader selects only `emp_id`, `emp_code`, `emp_name_ar`, `emp_name_en`, and `job_id` from Employee; authentication, authorization, salary, and contact fields are never staged.
+
 ## Source coverage
 
 | Source | Exact rows | Treatment |

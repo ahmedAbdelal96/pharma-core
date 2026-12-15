@@ -70,12 +70,19 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             ("Product_Vendor", ["PV_id", "product_id", "vendor_id"], []),
             ("Gedo_customers", ["gc_id"], []),
             ("Gedo_Vendors", ["gv_id"], []),
+            ("Gedo_Financial", ["gf_id"], []),
             ("Purchase_header", ["purchase_id"], ["bill_number"]),
             ("Purchase_details", ["details_id", "purchase_id"], []),
             ("Back_purchase_header", ["back_purchase_id"], ["bill_number"]),
             ("Back_purchase_details", ["back_purchase_id", "details_id"], []),
             ("Temp_Purchase_header", ["temp_purchase_id"], ["bill_number"]),
-            ("Temp_Purchase_details", ["details_id", "temp_purchase_id"], [])
+            ("Temp_Purchase_details", ["details_id", "temp_purchase_id"], []),
+            ("Sales_header", ["sales_id"], ["bill_number"]),
+            ("Sales_details", ["sales_id", "details_id"], []),
+            ("Back_sales_header", ["back_sales_id"], ["bill_number"]),
+            ("Back_Sales_details", ["back_sales_details_id"], []),
+            ("Sale_classes", ["sale_class_id"], ["sale_class_name"]),
+            ("Employee", ["emp_id"], ["emp_name_ar", "emp_name_en"])
         };
         var businessColumns = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in businessTables)
@@ -123,6 +130,8 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             {
                 "Customer" => $"SELECT c.*, (SELECT COUNT_BIG(*) FROM dbo.Sales_header sh WHERE sh.customer_id=c.customer_id) AS legacy_sales_header_count FROM dbo.Customer c ORDER BY {string.Join(", ", keys.Select(key => "c." + QuoteIdentifier(key)))}",
                 "Vendor" => $"SELECT v.*, (SELECT COUNT_BIG(*) FROM dbo.Purchase_header ph WHERE ph.vendor_id=v.vendor_id) AS legacy_purchase_header_count FROM dbo.Vendor v ORDER BY {string.Join(", ", keys.Select(key => "v." + QuoteIdentifier(key)))}",
+                // Historical attribution only. Never stage employee passwords, usernames, permissions, salary, or contact data.
+                "Employee" => "SELECT emp_id, emp_code, emp_name_ar, emp_name_en, job_id FROM dbo.Employee ORDER BY emp_id",
                 _ => $"SELECT * FROM [dbo].{QuoteIdentifier(table)} ORDER BY {string.Join(", ", keys.Select(QuoteIdentifier))}"
             };
             await using var command = new SqlCommand(select, connection) { CommandTimeout = 120 };

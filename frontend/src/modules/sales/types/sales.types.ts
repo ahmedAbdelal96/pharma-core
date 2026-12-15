@@ -189,5 +189,24 @@ export interface PosRecoveryStatusResponse {
 }
 
 export type SalesPage = BackendPagedResult<SaleSummaryResponse>
+
+export interface LegacySalesSummary {
+  readonly id: string; readonly documentKind: 'Sale' | 'SalesReturn' | string; readonly sourceTable: string; readonly sourceRecordId: string
+  readonly sourceDocumentNumber: string | null; readonly displayDate: string | null; readonly dateBasis: string; readonly customerAttribution: string
+  readonly customerNameAr: string | null; readonly storeNameAr: string | null; readonly cashierNameAr: string | null; readonly historicalStatus: string; readonly displayTotal: string
+  readonly lineCount: number; readonly exceptionCount: number; readonly originalSaleDocumentId: string | null; readonly sourceReference: string
+}
+export interface LegacySalesLine {
+  readonly sourceRecordId: string; readonly productNameAr: string | null; readonly productCode: string | null; readonly quantity: string | null
+  readonly unit: string | null; readonly unitConversion: string | null; readonly unitPrice: string | null; readonly lineTotal: string | null
+  readonly discount: string | null; readonly expiry: string | null; readonly originalSaleDocumentId: string | null; readonly originalSaleSourceId: string | null
+  readonly evidence: Readonly<Record<string, string | null>>; readonly reviewReasons: readonly string[]
+}
+export interface LegacySalesDetail extends Omit<LegacySalesSummary, 'lineCount' | 'exceptionCount' | 'sourceReference'> {
+  readonly sourceInsertedAt: string | null; readonly cashierNameAr: string | null; readonly insertActorNameAr: string | null
+  readonly evidence: Readonly<Record<string, string | null>>; readonly reviewReasons: readonly string[]; readonly originalSaleDocumentId: string | null
+  readonly lines: readonly LegacySalesLine[]
+}
+export type LegacySalesPage = BackendPagedResult<LegacySalesSummary>
 export type PosProductPage = BackendPagedResult<PosProductSearchResponse>
 export type StockSelection = StockIdentity

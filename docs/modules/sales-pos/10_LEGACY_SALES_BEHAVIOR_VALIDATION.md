@@ -1,6 +1,6 @@
 # Sales/POS Legacy Behavior Validation
 
-Status: `VERIFIED AGGREGATE EVIDENCE — IMPLEMENTATION BLOCKED`
+Status: `VERIFIED SOURCE EVIDENCE — HISTORICAL ARCHIVE IMPLEMENTED; OPERATIONAL EFFECTS DEFERRED`
 
 Evidence revalidation: 2026-11-24 (Africa/Cairo)
 
@@ -149,4 +149,4 @@ No legacy column is promoted to tax, discount precedence, tender, customer credi
 
 LegacyImport must stage every source row with its source tuple, raw values, source snapshot, and reconciliation status. A historical sale/return remains `HistoricalUnclassified` or `HistoricalUnposted` unless both Inventory and CashFinancial lineage are proven and explicitly approved. No source row may create a live stock movement, payment, refund, customer balance, or receipt merely because a matching ID exists.
 
-The next implementation task may design the modern synthetic Sales/POS vertical slice only after the owner decisions in D-026 through D-035 are resolved. It must not reopen or modify the original SQL Server backup.
+The historical evidence archive is implemented in the Sales module; see [08_MIGRATION_AND_RECONCILIATION.md](08_MIGRATION_AND_RECONCILIATION.md) for local reconciliation. The owner decisions in D-026 through D-035 still govern interpretation and operational posting. Historical rows do not authorize stock replay, payment/refund creation, customer balances, or decoding of raw class values. The original SQL Server backup remains unchanged.

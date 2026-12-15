@@ -96,6 +96,8 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<SaleLine> SaleLines => Set<SaleLine>();
     public DbSet<SalePaymentAllocation> SalePaymentAllocations => Set<SalePaymentAllocation>();
     public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
+    public DbSet<LegacySalesEvidence> LegacySalesEvidence => Set<LegacySalesEvidence>();
+    public DbSet<LegacySalesLineEvidence> LegacySalesLineEvidence => Set<LegacySalesLineEvidence>();
     public DbSet<SaleReturnLine> SaleReturnLines => Set<SaleReturnLine>();
     public DbSet<SalePrintAttempt> SalePrintAttempts => Set<SalePrintAttempt>();
     public DbSet<SaleCheckoutAttempt> SaleCheckoutAttempts => Set<SaleCheckoutAttempt>();

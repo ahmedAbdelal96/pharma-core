@@ -10,6 +10,8 @@ import type {
   SalesPage,
   CreateSalesReturnRequest,
   PosRecoveryStatusResponse,
+  LegacySalesPage,
+  LegacySalesDetail,
 } from '../types/sales.types'
 
 const queryString = (params: Record<string, string | number | undefined | null>) =>
@@ -34,6 +36,9 @@ export const salesApi = {
     apiClient.post<import('../types/sales.types').SaleCheckoutResponse>('/sales/checkout', request, { activity: 'user' }),
   list: (params: { page: number; pageSize: number; search?: string }) =>
     apiClient.get<SalesPage>(`/sales?${queryString(params)}`, { activity: 'background' }),
+  legacyList: (params: { page: number; pageSize: number; search?: string; kind?: string; from?: string; to?: string; customerSearch?: string }) =>
+    apiClient.get<LegacySalesPage>(`/sales/legacy?${queryString(params)}`, { activity: 'background' }),
+  legacyDetail: (id: string) => apiClient.get<LegacySalesDetail>(`/sales/legacy/${id}`, { activity: 'background' }),
   detail: (saleId: string) =>
     apiClient.get<SaleDetailResponse>(`/sales/${saleId}`, { activity: 'background' }),
   returnEligibility: (saleId: string) =>

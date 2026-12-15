@@ -264,18 +264,28 @@ public sealed class LegacyImportAcceptanceTests
             using var promote = await client.PostAsync($"/api/legacy-import/runs/{runId}/products", null);
             Assert.True(promote.StatusCode == HttpStatusCode.OK, await promote.Content.ReadAsStringAsync());
             using var preview = await client.GetAsync($"/api/legacy-import/runs/{runId}/business");
-            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+            Assert.True(preview.StatusCode == HttpStatusCode.OK, await preview.Content.ReadAsStringAsync());
             var previewResult = await preview.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(1, previewResult.GetProperty("customers").GetProperty("readyRows").GetInt32());
             Assert.Equal(1, previewResult.GetProperty("suppliers").GetProperty("supplierReadyRows").GetInt32());
             Assert.Equal(1, previewResult.GetProperty("suppliers").GetProperty("productSupplierReadyRows").GetInt32());
             Assert.Equal(1, previewResult.GetProperty("companyReferencesPreserved").GetInt32());
-            Assert.Equal(2, previewResult.GetProperty("financialEvidenceRowsPreserved").GetInt32());
+            Assert.Equal(3, previewResult.GetProperty("financialEvidenceRowsPreserved").GetInt32());
             Assert.Equal(1, previewResult.GetProperty("purchases").GetProperty("purchaseDocuments").GetInt32());
             Assert.Equal(1, previewResult.GetProperty("purchases").GetProperty("returnDocuments").GetInt32());
             Assert.Equal(2, previewResult.GetProperty("purchases").GetProperty("linesImported").GetInt32());
             Assert.Equal(2, previewResult.GetProperty("purchases").GetProperty("unresolvedUnits").GetInt32());
             Assert.Equal(0, previewResult.GetProperty("purchases").GetProperty("unlinkedLines").GetInt32());
+            Assert.Equal(2, previewResult.GetProperty("sales").GetProperty("saleDocuments").GetInt32());
+            Assert.Equal(1, previewResult.GetProperty("sales").GetProperty("returnDocuments").GetInt32());
+            Assert.Equal(4, previewResult.GetProperty("sales").GetProperty("linesImported").GetInt32());
+            Assert.Equal(1, previewResult.GetProperty("sales").GetProperty("anonymousWalkInSales").GetInt32());
+            Assert.Equal(2, previewResult.GetProperty("sales").GetProperty("linkedReturnLines").GetInt32());
+            Assert.Equal(1, previewResult.GetProperty("sales").GetProperty("duplicateOriginalLineReferences").GetInt32());
+            Assert.Equal(2, previewResult.GetProperty("sales").GetProperty("classificationsPreserved").GetInt32());
+            Assert.Equal(1, previewResult.GetProperty("sales").GetProperty("historicalEmployeeRecordsPreserved").GetInt32());
+            Assert.Equal(3, previewResult.GetProperty("sales").GetProperty("mappedCashiers").GetInt32());
+            Assert.Equal(3, previewResult.GetProperty("sales").GetProperty("mappedInsertActors").GetInt32());
 
             using var imported = await client.PostAsync($"/api/legacy-import/runs/{runId}/business", null);
             Assert.True(imported.StatusCode == HttpStatusCode.OK, await imported.Content.ReadAsStringAsync());
@@ -286,6 +296,11 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(2, result.GetProperty("purchases").GetProperty("documentsImported").GetInt32());
             Assert.Equal(1, result.GetProperty("purchases").GetProperty("temporaryHeadersPreserved").GetInt32());
             Assert.Equal(1, result.GetProperty("purchases").GetProperty("temporaryLinesPreserved").GetInt32());
+            Assert.Equal(3, result.GetProperty("sales").GetProperty("documentsImported").GetInt32());
+            Assert.Equal(1, result.GetProperty("sales").GetProperty("mappedCustomers").GetInt32());
+            Assert.Equal(1, result.GetProperty("sales").GetProperty("anonymousWalkInSales").GetInt32());
+            Assert.Equal(2, result.GetProperty("sales").GetProperty("linkedReturnLines").GetInt32());
+            Assert.Equal(1, result.GetProperty("sales").GetProperty("financialEvidenceRowsPreserved").GetInt32());
 
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
@@ -314,6 +329,37 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(2, await db.LegacyPurchaseLineEvidence.CountAsync());
             Assert.Equal(1, await db.LegacyPurchaseEvidence.CountAsync(item => item.DocumentKind == "PurchaseReturn" && item.HistoricalStatus == "HistoricalUnposted"));
             Assert.Contains("back_number", (await db.LegacyPurchaseEvidence.SingleAsync(item => item.DocumentKind == "Purchase")).RawHeaderJson, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(3, await db.LegacySalesEvidence.CountAsync());
+            Assert.Equal(4, await db.LegacySalesLineEvidence.CountAsync());
+            Assert.Equal(0, await db.SaleDocuments.CountAsync());
+            Assert.Equal(0, await db.SaleReturns.CountAsync());
+            Assert.Equal(0, await db.AccountMovements.CountAsync());
+            var snapshotIdForEmployee = await db.LegacyImportSourceSnapshots.Where(snapshot => snapshot.RunId == runId).Select(snapshot => snapshot.Id).SingleAsync();
+            var employeeEvidence = await db.LegacyBusinessObservations.SingleAsync(item => item.SourceSnapshotId == snapshotIdForEmployee && item.SourceTable == "Employee");
+            Assert.DoesNotContain("pass", employeeEvidence.RawDataJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("username", employeeEvidence.RawDataJson, StringComparison.OrdinalIgnoreCase);
+            var saleArchive = await db.LegacySalesEvidence.SingleAsync(item => item.SourceTable == "Sales_header" && item.SourceRecordId == "sales_id=100");
+            var anonymousArchive = await db.LegacySalesEvidence.SingleAsync(item => item.SourceTable == "Sales_header" && item.SourceRecordId == "sales_id=101");
+            Assert.Equal("RegisteredCustomer", saleArchive.CustomerAttribution);
+            Assert.Equal("WalkInCashSale", anonymousArchive.CustomerAttribution);
+            Assert.Equal("0", JsonDocument.Parse(anonymousArchive.RawHeaderJson).RootElement.GetProperty("customer_id").GetString());
+            var archivedReturns = await db.LegacySalesEvidence.Include(item => item.Lines).SingleAsync(item => item.SourceTable == "Back_sales_header");
+            Assert.Equal(2, archivedReturns.Lines.Count(item => item.OriginalSaleLineId.HasValue));
+            Assert.All(archivedReturns.Lines, line => { Assert.Equal("100", line.OriginalSalesSourceId); Assert.Equal("10", line.OriginalDetailsSourceId); });
+
+            using var salesHistory = await client.GetAsync("/api/sales/legacy?page=1&pageSize=10&kind=SalesReturn&from=2026-03-01&to=2026-03-01&customerSearch=نقد");
+            Assert.Equal(HttpStatusCode.OK, salesHistory.StatusCode);
+            var returnArchive = await salesHistory.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(1, returnArchive.GetProperty("totalCount").GetInt32());
+            var returnArchiveId = returnArchive.GetProperty("items")[0].GetProperty("id").GetGuid();
+            using var returnDetailResponse = await client.GetAsync($"/api/sales/legacy/{returnArchiveId}");
+            Assert.Equal(HttpStatusCode.OK, returnDetailResponse.StatusCode);
+            var returnDetail = await returnDetailResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(2, returnDetail.GetProperty("lines").GetArrayLength());
+            Assert.All(returnDetail.GetProperty("lines").EnumerateArray(), line => Assert.True(line.GetProperty("originalSaleDocumentId").GetGuid() != Guid.Empty));
+            using var salesSearch = await client.GetAsync("/api/sales/legacy?page=1&pageSize=10&search=100");
+            Assert.Equal(HttpStatusCode.OK, salesSearch.StatusCode);
+            Assert.True((await salesSearch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("totalCount").GetInt32() >= 1);
 
             using var history = await client.GetAsync("/api/purchases/legacy?page=1&pageSize=10&kind=PurchaseReturn");
             Assert.Equal(HttpStatusCode.OK, history.StatusCode);
@@ -335,8 +381,12 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(1, replay.GetProperty("suppliers").GetProperty("productSuppliersUnchanged").GetInt32());
             Assert.Equal(0, replay.GetProperty("purchases").GetProperty("documentsImported").GetInt32());
             Assert.Equal(2, replay.GetProperty("purchases").GetProperty("linesImported").GetInt32());
+            Assert.Equal(0, replay.GetProperty("sales").GetProperty("documentsImported").GetInt32());
+            Assert.Equal(4, replay.GetProperty("sales").GetProperty("linesImported").GetInt32());
             Assert.Equal(2, await db.LegacyPurchaseEvidence.CountAsync());
             Assert.Equal(2, await db.LegacyPurchaseLineEvidence.CountAsync());
+            Assert.Equal(3, await db.LegacySalesEvidence.CountAsync());
+            Assert.Equal(4, await db.LegacySalesLineEvidence.CountAsync());
             Assert.Equal(1, await db.Customers.CountAsync(item => item.LegacySourceSystem == "fixture-lineage"));
             Assert.Equal(1, await db.Suppliers.CountAsync(item => item.LegacySourceSystem == "fixture-lineage"));
             Assert.Equal(1, await db.SupplierProductAssociations.CountAsync(item => item.LegacySourceSystem == "fixture-lineage"));
@@ -497,7 +547,7 @@ public sealed class LegacyImportAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_purchase_line_evidence, legacy_purchase_evidence, legacy_stock_snapshots, opening_stock_baselines, legacy_business_observations, legacy_store_observations, legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, stock_identities, store_locations, supplier_product_associations, suppliers, customers, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, financial_accounts, sale_documents, sale_lines, sale_payment_allocations, sale_print_attempts, sale_checkout_attempts, purchase_documents, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_sales_line_evidence, legacy_sales_evidence, legacy_purchase_line_evidence, legacy_purchase_evidence, legacy_stock_snapshots, opening_stock_baselines, legacy_business_observations, legacy_store_observations, legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, stock_identities, store_locations, supplier_product_associations, suppliers, customers, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, financial_accounts, sale_returns, sale_return_lines, sale_documents, sale_lines, sale_payment_allocations, sale_print_attempts, sale_checkout_attempts, purchase_documents, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("owner", "مالك استيراد الاختبار", "Owner1234!"));
     }
 }
@@ -557,12 +607,23 @@ public sealed class DeterministicLegacySourceReader : ILegacySourceReader
             Business("Product_Vendor", "PV_id=1|product_id=1|vendor_id=1", new Dictionary<string, string?> { ["PV_id"] = "1", ["product_id"] = "1", ["vendor_id"] = "1", ["PV_code"] = businessUpdate ? "V-P-2" : "V-P-1", ["buy_price"] = businessUpdate ? "13.00" : "12.50", ["tax_price"] = "0", ["sell_price"] = "15.00", ["product_disc1"] = "5", ["product_disc2"] = "0", ["product_disc3"] = "0" }),
             Business("Gedo_customers", "1", new Dictionary<string, string?> { ["gc_id"] = "1", ["customer_id"] = "1", ["gf_id"] = "100", ["total"] = "125.50" }),
             Business("Gedo_Vendors", "1", new Dictionary<string, string?> { ["gv_id"] = "1", ["vendor_id"] = "1", ["gf_id"] = "101", ["total"] = "250.00" }),
+            Business("Gedo_Financial", "gf_id=100", new Dictionary<string, string?> { ["gf_id"] = "100", ["sale_id"] = "100", ["amount"] = "15.00", ["type"] = "0" }),
+            Business("Sale_classes", "sale_class_id=0", new Dictionary<string, string?> { ["sale_class_id"] = "0", ["sale_class_code"] = "0", ["sale_class_name"] = "تصنيف تاريخي غير مفكوك" }),
+            Business("Sale_classes", "sale_class_id=1", new Dictionary<string, string?> { ["sale_class_id"] = "1", ["sale_class_code"] = "1", ["sale_class_name"] = "تصنيف تاريخي آخر غير مفكوك" }),
+            Business("Employee", "4", new Dictionary<string, string?> { ["emp_id"] = "4", ["emp_code"] = "E-4", ["emp_name_ar"] = "كاشير تاريخي", ["emp_name_en"] = "Historical Cashier", ["job_id"] = "2" }),
             Business("Purchase_header", "purchase_id=500", new Dictionary<string, string?> { ["purchase_id"] = "500", ["vendor_id"] = "1", ["store_id"] = "1", ["bill_number"] = "INV-500", ["bill_date"] = "2026-01-01T00:00:00.0000000", ["total_bill"] = "12.50", ["back_number"] = "0", ["insert_uid"] = "4" }),
             Business("Purchase_details", "details_id=10|purchase_id=500", new Dictionary<string, string?> { ["details_id"] = "10", ["purchase_id"] = "500", ["product_id"] = "1", ["amount"] = "1.25", ["bouns"] = "0", ["counter_id"] = "9", ["buy_price"] = "10.00", ["sell_price"] = "15.00", ["exp_date"] = "2028-01-01T00:00:00.0000000" }),
             Business("Back_purchase_header", "back_purchase_id=900", new Dictionary<string, string?> { ["back_purchase_id"] = "900", ["vendor_id"] = "1", ["store_id"] = "1", ["bill_number"] = "RET-900", ["insert_date"] = "2026-02-01T00:00:00.0000000", ["total"] = "10.00", ["gf_id"] = "101" }),
             Business("Back_purchase_details", "back_purchase_id=900|details_id=10", new Dictionary<string, string?> { ["back_purchase_id"] = "900", ["details_id"] = "10", ["product_id"] = "1", ["amount"] = "1", ["counter_id"] = "9", ["buy_price"] = "10.00", ["exp_date"] = "2028-01-01T00:00:00.0000000" }),
             Business("Temp_Purchase_header", "temp_purchase_id=700", new Dictionary<string, string?> { ["temp_purchase_id"] = "700", ["vendor_id"] = "1", ["store_id"] = "1", ["bill_number"] = "TEMP-700" }),
             Business("Temp_Purchase_details", "details_id=1|temp_purchase_id=700", new Dictionary<string, string?> { ["details_id"] = "1", ["temp_purchase_id"] = "700", ["product_id"] = "1", ["amount"] = "1" })
+            ,Business("Sales_header", "sales_id=100", new Dictionary<string, string?> { ["sales_id"] = "100", ["customer_id"] = "1", ["store_id"] = "1", ["bill_number"] = null, ["bill_date"] = null, ["insert_date"] = "2026-03-01T11:30:00.0000000", ["cashier_id"] = "4", ["insert_uid"] = "4", ["class"] = "1", ["total_bill"] = "15.00" })
+            ,Business("Sales_details", "sales_id=100|details_id=10", new Dictionary<string, string?> { ["sales_id"] = "100", ["details_id"] = "10", ["product_id"] = "1", ["amount"] = "1", ["sale_unit"] = "3", ["sale_unit_change"] = "30", ["sell_price"] = "15.00", ["total_sell"] = "15.00" })
+            ,Business("Sales_header", "sales_id=101", new Dictionary<string, string?> { ["sales_id"] = "101", ["customer_id"] = "0", ["store_id"] = "1", ["bill_number"] = null, ["bill_date"] = null, ["insert_date"] = "2026-03-01T11:45:00.0000000", ["cashier_id"] = "4", ["insert_uid"] = "4", ["class"] = "0", ["total_bill"] = "15.00" })
+            ,Business("Sales_details", "sales_id=101|details_id=11", new Dictionary<string, string?> { ["sales_id"] = "101", ["details_id"] = "11", ["product_id"] = "1", ["amount"] = "1", ["sale_unit"] = "3", ["sale_unit_change"] = "30", ["sell_price"] = "15.00", ["total_sell"] = "15.00" })
+            ,Business("Back_sales_header", "back_sales_id=200", new Dictionary<string, string?> { ["back_sales_id"] = "200", ["customer_id"] = "0", ["store_id"] = "1", ["bill_number"] = null, ["bill_date"] = null, ["insert_date"] = "2026-03-01T12:00:00.0000000", ["cashier_id"] = "4", ["insert_uid"] = "4" })
+            ,Business("Back_Sales_details", "back_sales_details_id=1", new Dictionary<string, string?> { ["back_sales_details_id"] = "1", ["back_sales_id"] = "200", ["sales_id"] = "100", ["details_id"] = "10", ["product_id"] = "1", ["back_amount"] = "0.5", ["back_unit"] = "3", ["back_unit_change"] = "30", ["sell_price"] = "15.00", ["exp_date"] = null })
+            ,Business("Back_Sales_details", "back_sales_details_id=2", new Dictionary<string, string?> { ["back_sales_details_id"] = "2", ["back_sales_id"] = "200", ["sales_id"] = "100", ["details_id"] = "10", ["product_id"] = "1", ["back_amount"] = "0.5", ["back_unit"] = "3", ["back_unit_change"] = "30", ["sell_price"] = "15.00", ["exp_date"] = null })
         ];
         return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory, units, stores, businessRows));
     }

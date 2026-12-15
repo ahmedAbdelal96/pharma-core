@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
+using PharmaCore.Api.Modules.Sales.Entities;
 
 namespace PharmaCore.Api.Infrastructure.Database.Configurations;
 
@@ -203,5 +204,47 @@ public sealed class LegacyPurchaseLineEvidenceConfiguration : IEntityTypeConfigu
         b.Property(x => x.MappingReviewJson).HasColumnType("jsonb").IsRequired();
         b.HasIndex(x => new { x.DocumentId, x.SourceRecordId }).IsUnique();
         b.HasIndex(x => x.CatalogProductId);
+    }
+}
+
+public sealed class LegacySalesEvidenceConfiguration : IEntityTypeConfiguration<LegacySalesEvidence>
+{
+    public void Configure(EntityTypeBuilder<LegacySalesEvidence> b)
+    {
+        b.ToTable("legacy_sales_evidence");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SourceLineageId).HasMaxLength(120).IsRequired();
+        b.Property(x => x.SourceTable).HasMaxLength(120).IsRequired();
+        b.Property(x => x.SourceRecordId).HasMaxLength(240).IsRequired();
+        b.Property(x => x.SourceFingerprint).HasMaxLength(64).IsRequired();
+        b.Property(x => x.DocumentKind).HasMaxLength(30).IsRequired();
+        b.Property(x => x.HistoricalStatus).HasMaxLength(40).IsRequired();
+        b.Property(x => x.SourceDocumentNumber).HasMaxLength(200);
+        b.Property(x => x.CustomerAttribution).HasMaxLength(40).IsRequired();
+        b.Property(x => x.RawHeaderJson).HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.MappingReviewJson).HasColumnType("jsonb").IsRequired();
+        b.HasIndex(x => new { x.SourceLineageId, x.SourceTable, x.SourceRecordId }).IsUnique();
+        b.HasIndex(x => new { x.SourceDocumentDate, x.DocumentKind });
+        b.HasIndex(x => x.CustomerId);
+        b.HasIndex(x => x.StoreLocationId);
+        b.HasMany(x => x.Lines).WithOne(x => x.Document).HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class LegacySalesLineEvidenceConfiguration : IEntityTypeConfiguration<LegacySalesLineEvidence>
+{
+    public void Configure(EntityTypeBuilder<LegacySalesLineEvidence> b)
+    {
+        b.ToTable("legacy_sales_line_evidence");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SourceTable).HasMaxLength(120).IsRequired();
+        b.Property(x => x.SourceRecordId).HasMaxLength(240).IsRequired();
+        b.Property(x => x.SourceFingerprint).HasMaxLength(64).IsRequired();
+        b.Property(x => x.UnitStatus).HasMaxLength(50).IsRequired();
+        b.Property(x => x.RawLineJson).HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.MappingReviewJson).HasColumnType("jsonb").IsRequired();
+        b.HasIndex(x => new { x.DocumentId, x.SourceTable, x.SourceRecordId }).IsUnique();
+        b.HasIndex(x => x.CatalogProductId);
+        b.HasIndex(x => new { x.OriginalSalesSourceId, x.OriginalDetailsSourceId });
     }
 }
