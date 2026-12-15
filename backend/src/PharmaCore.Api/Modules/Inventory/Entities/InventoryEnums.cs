@@ -17,7 +17,8 @@ public enum BatchIdentityStatus
     Verified,
     Absent,
     Unknown,
-    NotSupplied
+    NotSupplied,
+    ExpiryOnly
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

@@ -11,7 +11,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.DTOs;
+using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
+using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.LegacyImport.Interfaces;
 using Xunit.Abstractions;
 
@@ -160,6 +162,61 @@ public sealed class LegacyImportAcceptanceTests
     }
 
     [Fact]
+    public async Task Imported_opening_stock_is_available_to_pos_and_checkout_posts_a_sale_movement()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-stock-pos-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(backupDirectory, "snapshot-a.bak"), "sanitized stock fixture");
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+
+            var run = await RefreshAsync(client, "snapshot-a.bak");
+            var runId = run.GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/legacy-import/runs/{runId}/products", null)).StatusCode);
+            using var importResponse = await client.PostAsync($"/api/legacy-import/runs/{runId}/inventory", null);
+            Assert.True(importResponse.StatusCode == HttpStatusCode.OK, await importResponse.Content.ReadAsStringAsync());
+            var imported = await importResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(1, imported.GetProperty("sourceRows").GetInt32());
+            Assert.Equal(1, imported.GetProperty("importedRows").GetInt32());
+            Assert.Equal(0, imported.GetProperty("exceptionRows").GetInt32());
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var product = await db.CatalogProducts.SingleAsync(p => p.LegacySourceId == "1");
+            var store = await db.StoreLocations.SingleAsync(s => s.LegacySourceId == "1" && s.LegacySourceTable == "Stores");
+            var owner = await db.UserAccounts.SingleAsync(u => u.Username == "owner");
+            db.FinancialAccounts.Add(new FinancialAccount { Id = Guid.NewGuid(), StoreLocationId = store.Id, Type = FinancialAccountType.CashDrawer, Name = "Legacy POS test drawer", IsDefault = true, IsActive = true, Currency = "EGP", CreatedByUserId = owner.Id, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            Assert.True(store.IsPrimary);
+            var identity = await db.StockIdentities.SingleAsync(i => i.CatalogProductId == product.Id);
+            var unit = identity.UnitDefinitionId;
+            var pos = await client.GetAsync($"/api/sales/pos/products?productId={product.Id}&storeLocationId={store.Id}");
+            Assert.Equal(HttpStatusCode.OK, pos.StatusCode);
+            var posPayload = await pos.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("AVAILABLE", posPayload.GetProperty("items")[0].GetProperty("stock").GetProperty("item").GetProperty("stockStatus").GetString());
+
+            using var checkout = await client.PostAsJsonAsync("/api/sales/checkout", new { storeLocationId = store.Id, idempotencyKey = "legacy-import-pos-sale", lines = new[] { new { productId = product.Id, unitDefinitionId = unit, stockIdentityId = identity.Id, quantityText = "1" } } });
+            Assert.True(checkout.StatusCode == HttpStatusCode.OK, await checkout.Content.ReadAsStringAsync());
+            var after = await db.StockBalances.SingleAsync(b => b.StockIdentityId == identity.Id);
+            Assert.Equal("9", after.ExactQuantityNumerator);
+            Assert.Equal("1", after.ExactQuantityDenominator);
+            Assert.Equal(1, await db.StockMovements.CountAsync(m => m.StockIdentityId == identity.Id && m.MovementType == StockMovementType.Sale && m.State == StockMovementState.Posted));
+            using var refresh = await client.PostAsync($"/api/legacy-import/runs/{runId}/inventory", null);
+            Assert.True(refresh.StatusCode == HttpStatusCode.OK, await refresh.Content.ReadAsStringAsync());
+            var protectedRefresh = await refresh.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(0, protectedRefresh.GetProperty("importedRows").GetInt32());
+            Assert.Equal(1, protectedRefresh.GetProperty("movementProtectedPositions").GetInt32());
+            Assert.Equal("9", (await db.StockBalances.SingleAsync(b => b.StockIdentityId == identity.Id)).ExactQuantityNumerator);
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
+
+    [Fact]
     public async Task Refresh_uses_source_backup_time_and_serializes_different_fingerprints()
     {
         var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-import-chronology-{Guid.NewGuid():N}");
@@ -254,7 +311,7 @@ public sealed class LegacyImportAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, catalog_products, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_stock_snapshots, opening_stock_baselines, legacy_store_observations, legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, stock_identities, store_locations, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, financial_accounts, sale_documents, sale_lines, sale_payment_allocations, sale_print_attempts, sale_checkout_attempts, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("owner", "مالك استيراد الاختبار", "Owner1234!"));
     }
 }
@@ -301,9 +358,10 @@ public sealed class DeterministicLegacySourceReader : ILegacySourceReader
             ? new List<LegacyInventorySourceRow>()
             : fileName == "snapshot-performance.bak"
                 ? Enumerable.Range(1, 9692).Select(id => new LegacyInventorySourceRow(id.ToString(), $"{{\"store_id\":1,\"product_id\":{id},\"counter_id\":1}}", $"fp-performance-inventory-{id}", 1, id, 1, null, "10", "12.50", "15.00", null, null, null, null)).ToList()
-            : new List<LegacyInventorySourceRow> { new("10", "{\"store_id\":1,\"product_id\":1,\"counter_id\":1}", $"fp-inventory-{fileName}", 1, 1, 1, null, "10", "12.50", "15.00", null, null, null, null) };
+            : new List<LegacyInventorySourceRow> { new("10", "{\"store_id\":1,\"product_id\":1,\"counter_id\":1}", $"fp-inventory-{fileName}", 1, 1, 1, null, "10", "12.50", "15.00", null, "2028-01-01", null, null) };
         var units = new List<LegacyUnitSourceRow> { new("1", "علبة", null, "1"), new("2", "شريط", null, "1"), new("3", "قرص", null, "1") };
-        return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory, units));
+        var stores = new[] { new LegacyStoreSourceRow("1", "1", "صيدلية اختبار", null, "1", inventory.Count, 1, 1) };
+        return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory, units, stores));
     }
 
     private static LegacyProductSourceRow Product(string id, string? name, string internalCode, string fingerprint) => new(id, $"{{\"product_id\":{id}}}", fingerprint, name, null, null, $"P-{id}", null, internalCode, "1", null, null, null, null, "1", "2", "3", "3", "30", null, "15.00", "10.00", null, "1", "1", "1");

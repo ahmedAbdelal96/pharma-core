@@ -3,11 +3,12 @@ using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Modules.LegacyImport.DTOs;
 using PharmaCore.Api.Modules.LegacyImport.Interfaces;
+using PharmaCore.Api.Modules.Inventory.Interfaces;
 
 namespace PharmaCore.Api.Modules.LegacyImport.Controllers;
 
 [ApiController, Route("api/legacy-import")]
-public sealed class LegacyImportController(ILegacyImportService service) : ControllerBase
+public sealed class LegacyImportController(ILegacyImportService service, ILegacyOpeningStockImportService stockImport) : ControllerBase
 {
     [HttpGet("backups"), RequirePermission("legacy.staging.view")]
     public Task<IReadOnlyList<LegacyBackupResponse>> Backups(CancellationToken cancellationToken) => service.GetBackupsAsync(cancellationToken);
@@ -30,4 +31,10 @@ public sealed class LegacyImportController(ILegacyImportService service) : Contr
 
     [HttpPost("runs/{runId:guid}/products"), RequirePermission("legacy.import.initiate")]
     public Task<LegacyProductPromotionResponse> PromoteProducts(Guid runId, CancellationToken cancellationToken) => service.PromoteProductsAsync(runId, cancellationToken);
+
+    [HttpGet("runs/{runId:guid}/inventory"), RequirePermission("legacy.staging.view")]
+    public Task<LegacyOpeningStockImportResult> PreviewInventory(Guid runId, CancellationToken cancellationToken) => stockImport.PreviewAsync(runId, cancellationToken);
+
+    [HttpPost("runs/{runId:guid}/inventory"), RequirePermission("legacy.import.initiate")]
+    public Task<LegacyOpeningStockImportResult> ImportInventory(Guid runId, CancellationToken cancellationToken) => stockImport.ImportAsync(runId, cancellationToken);
 }

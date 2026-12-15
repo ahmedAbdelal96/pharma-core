@@ -104,6 +104,7 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<LegacyCatalogReferenceCandidate> LegacyCatalogReferenceCandidates => Set<LegacyCatalogReferenceCandidate>();
     public DbSet<LegacyProductObservation> LegacyProductObservations => Set<LegacyProductObservation>();
     public DbSet<LegacyInventoryObservation> LegacyInventoryObservations => Set<LegacyInventoryObservation>();
+    public DbSet<LegacyStoreObservation> LegacyStoreObservations => Set<LegacyStoreObservation>();
     public DbSet<LegacyImportChange> LegacyImportChanges => Set<LegacyImportChange>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -129,7 +129,9 @@ export function InventoryStockPage() {
         return (
           <div className="flex flex-col gap-1">
             {row.expiryDate && <ExpiryBadge expiryDate={row.expiryDate} />}
-            {row.batchIdentityStatus === 'Verified' ? (
+            {row.batchIdentityStatus === 'ExpiryOnly' ? (
+              <span className="text-[11px] text-sky-700">صلاحية فقط، بدون رقم تشغيلة</span>
+            ) : row.batchIdentityStatus === 'Verified' ? (
               <span className="text-[11px] font-medium text-emerald-700">تشغيلة موثقة</span>
             ) : row.batchIdentityStatus === 'Absent' ? (
               <span className="text-[11px] text-slate-400">بدون تشغيلة</span>

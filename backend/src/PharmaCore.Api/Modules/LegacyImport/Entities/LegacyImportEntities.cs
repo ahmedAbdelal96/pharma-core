@@ -70,6 +70,24 @@ public sealed class LegacyImportSourceSnapshot
     public LegacyImportRun Run { get; set; } = null!;
     public ICollection<LegacyProductObservation> Products { get; set; } = [];
     public ICollection<LegacyInventoryObservation> Inventory { get; set; } = [];
+    public ICollection<LegacyStoreObservation> Stores { get; set; } = [];
+}
+
+public sealed class LegacyStoreObservation
+{
+    public Guid Id { get; set; }
+    public Guid SourceSnapshotId { get; set; }
+    public string SourceRecordId { get; set; } = string.Empty;
+    public string RowFingerprint { get; set; } = string.Empty;
+    public string? Code { get; set; }
+    public string? NameAr { get; set; }
+    public string? NameEn { get; set; }
+    public string? ActiveRaw { get; set; }
+    public int InventoryRowCount { get; set; }
+    public int SalesHeaderCount { get; set; }
+    public int PurchaseHeaderCount { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public LegacyImportSourceSnapshot SourceSnapshot { get; set; } = null!;
 }
 
 public sealed class LegacyProductMapping

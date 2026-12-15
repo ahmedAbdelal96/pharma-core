@@ -43,7 +43,7 @@ public sealed class StockIdentityConfiguration : IEntityTypeConfiguration<StockI
         builder.ToTable("stock_identities", table =>
         {
             table.HasCheckConstraint("ck_stock_identities_key_non_empty", "btrim(stock_identity_key) <> ''");
-            table.HasCheckConstraint("ck_stock_identities_batch_status_valid", "batch_identity_status IN ('Verified', 'Absent', 'Unknown', 'NotSupplied')");
+            table.HasCheckConstraint("ck_stock_identities_batch_status_valid", "batch_identity_status IN ('Verified', 'Absent', 'Unknown', 'NotSupplied', 'ExpiryOnly')");
         });
         builder.HasKey(item => item.Id);
         builder.Property(item => item.Id).HasColumnName("id");
@@ -264,6 +264,10 @@ public sealed class LegacyStockSnapshotConfiguration : IEntityTypeConfiguration<
         builder.Property(item => item.LegacyCounterId).HasColumnName("legacy_counter_id");
         builder.Property(item => item.RawQuantityText).HasColumnName("raw_quantity_text").HasMaxLength(120).IsRequired();
         builder.Property(item => item.RawExpiryText).HasColumnName("raw_expiry_text").HasMaxLength(120);
+        builder.Property(item => item.RawBuyPriceText).HasColumnName("raw_buy_price_text").HasMaxLength(120);
+        builder.Property(item => item.RawSellPriceText).HasColumnName("raw_sell_price_text").HasMaxLength(120);
+        builder.Property(item => item.RawTaxPriceText).HasColumnName("raw_tax_price_text").HasMaxLength(120);
+        builder.Property(item => item.LegacyVendorId).HasColumnName("legacy_vendor_id");
         builder.Property(item => item.ParsedQuantity).HasColumnName("parsed_quantity").HasPrecision(38, 18);
         builder.Property(item => item.ParsedExpiryDate).HasColumnName("parsed_expiry_date");
         builder.Property(item => item.MappingVersion).HasColumnName("mapping_version").HasMaxLength(100).IsRequired();

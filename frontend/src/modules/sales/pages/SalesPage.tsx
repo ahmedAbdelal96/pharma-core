@@ -643,7 +643,7 @@ export function SalesPage() {
                   lines.map((line) => (line.key === row.key ? { ...line, stockIdentityId: value } : line))
                 )
               }
-              options={positions.map((stock) => ({
+              options={positions.filter((stock) => stock.stockStatus.toUpperCase() === 'AVAILABLE' && (!stock.expiryDate || stock.expiryDate >= new Date().toISOString().slice(0, 10))).map((stock) => ({
                 value: stock.id,
                 label: stock.batchReference
                   ? `تشغيلة: ${stock.batchReference} · ${stock.quantity ?? 'غير محدد'}`

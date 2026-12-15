@@ -81,7 +81,7 @@ export function InventoryStockDetailPage() {
             <BatchDisplay batchNumber={row.batchReference} expiryDate={row.expiryDate ?? undefined} />
           ) : (
             <span className="text-[11px] text-slate-400">
-              {row.batchIdentityStatus === 'Absent' ? 'بدون تشغيلة' : 'غير مسجلة'}
+              {row.batchIdentityStatus === 'ExpiryOnly' ? 'صلاحية فقط بدون رقم تشغيلة' : row.batchIdentityStatus === 'Absent' ? 'بدون تشغيلة' : 'غير مسجلة'}
             </span>
           )}
         </div>

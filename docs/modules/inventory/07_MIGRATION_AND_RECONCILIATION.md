@@ -2,19 +2,18 @@
 
 | Field | Value |
 |---|---|
-| Status | SAFE FOUNDATION IMPLEMENTED — CUTOVER BLOCKERS REMAIN |
+| Status | LOCAL LEGACY OPENING SNAPSHOT IMPORT VERIFIED — PRODUCTION CUTOVER NOT IN SCOPE |
 | Authority | [migration strategy](../../database/migration-and-reconciliation-strategy.md), [Products migration](../products-catalog/06_MIGRATION_AND_RECONCILIATION.md), [legacy discovery](01_LEGACY_DISCOVERY.md) |
-| Import status | No production import authorized or executed |
+| Import status | 9,691 of 9,692 source stock rows imported and reconciled in local `pharmacore_dev` on 2026-12-15; one expiry exception preserved |
 | Core rule | Do not double-count a legacy snapshot and replayed historical movements |
 
 ## Prerequisites
 
-1. Dated isolated read-only SQL Server restore and the required aggregate profile.
-2. Approved Products mapping: source product IDs, codes/barcode candidates, unit vocabulary, packaging conversion, and unresolved product rejects.
-3. Approved Stores mapping: source `store_id`, location/branch scope, active semantics, and target store identity.
-4. Approved quantity/unit policy: base unit, precision, rounding, fractional stock, negative stock, and batch/expiry grouping.
-5. A cutover timestamp and late-transaction policy.
-6. Isolated PostgreSQL rehearsal with migration run ID, mapping version, rejects, and rollback evidence.
+1. A dated isolated read-only SQL Server restore and exact row-count profile.
+2. Mapped active products with existing approved package level 1 and source unit1 mapping.
+3. Source stores staged by ID; primary store chosen from stock and transaction evidence.
+4. A valid nonnegative source quantity; expiry preserved when present and required expiry isolated when absent.
+5. Local opening import keyed by source group and mapping version; refresh protects identities with posted modern movement.
 
 ## Safe migration strategy
 
@@ -38,13 +37,23 @@ For each target stock identity, choose exactly one:
 - **Verified movement reconstruction:** replay only a subset whose operation semantics, ordering, coverage, and duplicate behavior are proven, then reconcile to a source snapshot.
 - **Preserved-only:** retain legacy evidence without loading an authoritative target quantity when mapping is unsafe.
 
-The default safe path for this evidence is snapshot baseline plus preserved history, not purchase-minus-sale reconstruction.
+The executed local path is the snapshot baseline plus preserved per-row evidence, not purchase-minus-sale reconstruction.
 
 ### Phase 5: Reconcile and cut over
 
 Reconcile per store/product/approved unit and, only when approved, expiry/batch grouping. Compare source snapshot quantity to target opening balance, list discrepancy reasons, approve thresholds, and record cutover/late-transaction handling. Do not start new posting until the target source of truth is declared active.
 
 ## Source mapping
+
+### Completed local snapshot run
+
+- Source backup SHA-256: `df38a911ce3d1908100e31462f64b11e89ba2c4979d56aca73d6ba7e9b54e358`; `Product_Amount` row count: 9,692.
+- Two stores were preserved by source ID. Store `1` (`الصيدلية`) is Active and primary because it contains all 9,692 stock rows, 24,656 sales headers, and 811 purchase headers; store `2` (`اكسبير`) remains Inactive because it has no stock or recorded sales/purchases.
+- 9,691 stock rows are mapped to 9,691 distinct product/store/unit/expiry positions with 9,691 activated LegacySnapshot baselines. One row (source `pa_id=1968`) is preserved as `MissingRequiredExpiry`; the product is marked expiry-controlled and the source expiry is null.
+- The source and target each total `7,693.044` in the source unit1. All 3,778 product/store/verified-unit groups reconcile exactly. The 9,691 imported source rows contain 6,306 zero quantities and 3,385 positive quantities; no negative quantities were imported.
+- Of the source rows, 9,451 have an expiry date, 240 have no expiry while their products are not expiry-controlled, and the single remaining null-expiry row is the exception. 1,982 positions are expired as of 2026-12-15; they remain visible for inventory/expiry review and are excluded from POS sale resolution. Raw buy/sell/tax price strings and vendor IDs are preserved on all 9,692 source snapshots and do not create valuation or financial postings.
+- Store 1 currently has 9,691 stock identities; store 2 has none. Repeating the same import refreshed all 9,691 baselines without adding identities, balances, baselines, or movements. A posted modern movement protects its identity and marks the source row discrepant for reconciliation.
+- A disposable PostgreSQL integration test refreshes the sanitized source fixture, promotes its product, imports its opening stock, finds it through POS, completes a sale, and verifies the posted stock movement and reduced balance.
 
 ### Preservation matrix for the current evidence set
 

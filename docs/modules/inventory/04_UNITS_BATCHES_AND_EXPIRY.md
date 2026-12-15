@@ -26,10 +26,11 @@
 - `Product_units.unit_id` appears in zero-row opening/transfer details and `product_unit` appears in change/update tables. These fields are not enough to prove that the same unit namespace is used across every workflow.
 - `Sales_details.sale_unit` is an `int`; `sale_unit_change` is decimal; purchase lines have `amount` and `bouns` but no explicit unit column in the documented schema. These differences make a direct universal conversion unsafe.
 - `counter_id` occurs in many line/stock records but is not evidenced as a batch, unit, shelf, or terminal. It remains an opaque source dimension.
+- The verified `Product_Amount` stock rows do not carry a unit column. All stocked products have a source `product_unit1` that resolves in `Product_units`; historical sales-unit conversion fields align with product unit/factor evidence on 39,685 of 39,747 sale lines. Snapshot fractions also corroborate unit1 without authorizing any quantity conversion. The imported quantity therefore remains exactly in source unit1 and must match approved packaging level 1.
 
 ## Required conversion representation
 
-The future design should use ProductsCatalog's approved product-specific packaging definition. Inventory consumes that public contract; it does not maintain a competing conversion table. A conversion is valid only when it identifies source unit, target/base unit, exact factor, rounding/fraction policy, evidence/provenance, and effective validity.
+Inventory consumes ProductsCatalog's approved product-specific packaging definition and does not maintain a competing conversion table. The local opening snapshot uses the unit1 reference level directly, so no conversion is applied. Other conversions remain valid only when they identify source unit, target/base unit, exact factor, rounding/fraction policy, evidence/provenance, and effective validity.
 
 Unresolved source values are represented as `UnresolvedUnitMapping`/reject evidence in the migration boundary, not coerced to one, rounded, or treated as tablets. A line cannot post until its quantity unit is approved and convertible to the stock base unit.
 
@@ -47,7 +48,7 @@ Unresolved source values are represented as `UnresolvedUnitMapping`/reject evide
 - A three-level example is 1 box = 3 strips = 30 tablets: 1 box → 3 strips, 1 box → 30 tablets, 1 strip → 10 tablets, 10 tablets → 1 strip, 1 strip → 1/3 box, and 1 tablet → 1/30 box.
 - Numerator/denominator is authoritative. `0.333` remains the source decimal `333/1000`; it is not rewritten to `1/3`. PostgreSQL `numeric(38,18)` is nullable operational/display scale, never an implicit rounding authority.
 
-The design should support a nullable expiry and an explicit `batch_identity_status` such as verified, absent, unknown, or not supplied. It must not infer a batch number from `counter_id` or create a synthetic batch that looks real.
+The design supports an explicit `batch_identity_status`. `ExpiryOnly` represents a legacy position with a recorded expiry but no evidenced batch number; it is eligible for sale only while unexpired, and still requires explicit position selection when multiple expiries exist. `Absent` means no batch and no expiry. `Verified` requires a real batch reference and expiry. The import never infers a batch number from `counter_id` or creates a synthetic batch that looks real.
 
 ## Expiry policy options
 

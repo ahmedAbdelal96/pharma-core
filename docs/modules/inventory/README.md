@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for pharmacy stock, quantities, expiry, movements, shortages, and reconciliation |
-| Status | MODERN POSTING PATH IMPLEMENTED — LEGACY CUTOVER GATED |
+| Status | MODERN POSTING PATH AND LOCAL LEGACY OPENING SNAPSHOT IMPORT IMPLEMENTED |
 | Owner | Inventory |
-| Evidence date | 2026-11-18 |
+| Evidence date | 2026-12-15 |
 | Source authority | [legacy inventory](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md) |
 | Related boundaries | [Products](../products-catalog/README.md), [Purchases](../suppliers-purchases/README.md), [Sales/POS](../sales-pos/README.md), [LegacyImport](../legacy-import/README.md) |
 
@@ -29,12 +29,16 @@ Products owns product identity and approved packaging definitions. Purchases and
 
 ## Readiness statement
 
-The design is internally coherent enough for owner review. The delivered foundation provides permission-protected product search, approved ProductsCatalog packaging snapshots, store/identity/baseline/count evidence, and stock-detail status. It deliberately returns `NOT_ESTABLISHED` with nullable quantity when no approved opening balance/store scope exists. It does not replay legacy movement rows or fabricate zero.
+Inventory provides permission-protected product search, approved ProductsCatalog packaging snapshots, store/identity/baseline/count evidence, and stock-detail status. Verified local Product_Amount balances are imported as opening snapshots through Inventory-owned services. Rows lacking reliable product, store, unit, quantity, or expiry evidence remain auditable exceptions; historical movement rows are not replayed and quantities are never fabricated.
 
-The modern approved-packaging path now supports opening activation, receipt/sale/adjustment/count/transfer/return/reversal posting with PostgreSQL locking, exact rational quantities, idempotency, audit, and no-negative-stock enforcement. Legacy snapshots, unresolved batch/store semantics, and production cutover remain blocked pending their mapping and owner gates.
+The modern approved-packaging path supports opening activation, receipt/sale/adjustment/count/transfer/return/reversal posting with PostgreSQL locking, exact rational quantities, idempotency, audit, and no-negative-stock enforcement. Local legacy import maps source stores and products by stable IDs, groups stock by product/store/unit/expiry, preserves counter-level evidence, and protects balances with posted modern movements during refresh.
 
 The reusable evidence script is [`scripts/profile-legacy-inventory.sql`](../../../scripts/profile-legacy-inventory.sql). It emits aggregate-only quantity transitions, expiry shape, reference coverage, and workflow populations; it does not decode legacy operation codes or authorize migration behavior.
 
 ## Sales/POS evidence correction — 2026-11-18
 
-The Sales/POS profile found 39,747 exact sale detail rows, all matching `Product_Amount` through the candidate `(store_id, product_id, counter_id)` key. This is snapshot coverage only; it is not evidence that a sale deducted stock. The 89 fractional sale quantities, opaque `sale_unit` buckets, 18 `counter_id` values, and 2,479 null sale expiries keep unit conversion, batch identity, FEFO, and stock-posting decisions open.
+The Sales/POS profile found 39,747 exact sale detail rows, all matching `Product_Amount` through the candidate `(store_id, product_id, counter_id)` key. This is snapshot coverage only; it does not prove historical sale deduction semantics. Unit1 is retained as the stock unit with no conversion; batch identity remains unknown, while source expiry is honored. FEFO and reconstructed history remain out of scope.
+
+## Local legacy inventory status — 2026-12-15
+
+The selected source backup contains 9,692 `Product_Amount` rows. The local migration imported 9,691 rows into 9,691 product/store/unit/expiry stock positions and activated 9,691 opening baselines. Source and target quantities both total 7,693.044, with exact reconciliation across 3,778 product/store/unit groups. Store 1 is active and primary; store 2 is preserved as inactive. One source row remains discrepant because an expiry-controlled product has no source expiry date. The `ExpiryOnly` state preserves dated stock without inventing a batch number. A disposable end-to-end acceptance test sold one imported fixture item through POS, confirmed its posted sale movement, then repeated the import and confirmed that the movement protected the remaining balance.

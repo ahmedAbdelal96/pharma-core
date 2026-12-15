@@ -56,6 +56,29 @@ public sealed class LegacyImportSourceSnapshotConfiguration : IEntityTypeConfigu
     }
 }
 
+public sealed class LegacyStoreObservationConfiguration : IEntityTypeConfiguration<LegacyStoreObservation>
+{
+    public void Configure(EntityTypeBuilder<LegacyStoreObservation> builder)
+    {
+        builder.ToTable("legacy_store_observations", table => table.HasCheckConstraint("ck_legacy_store_observations_source_non_empty", "btrim(source_record_id) <> ''"));
+        builder.HasKey(item => item.Id);
+        builder.Property(item => item.Id).HasColumnName("id");
+        builder.Property(item => item.SourceSnapshotId).HasColumnName("source_snapshot_id").IsRequired();
+        builder.Property(item => item.SourceRecordId).HasColumnName("source_record_id").HasMaxLength(120).IsRequired();
+        builder.Property(item => item.RowFingerprint).HasColumnName("row_fingerprint").HasMaxLength(64).IsRequired();
+        builder.Property(item => item.Code).HasColumnName("code").HasMaxLength(100);
+        builder.Property(item => item.NameAr).HasColumnName("name_ar").HasMaxLength(300);
+        builder.Property(item => item.NameEn).HasColumnName("name_en").HasMaxLength(300);
+        builder.Property(item => item.ActiveRaw).HasColumnName("active_raw").HasMaxLength(50);
+        builder.Property(item => item.InventoryRowCount).HasColumnName("inventory_row_count").IsRequired();
+        builder.Property(item => item.SalesHeaderCount).HasColumnName("sales_header_count").IsRequired();
+        builder.Property(item => item.PurchaseHeaderCount).HasColumnName("purchase_header_count").IsRequired();
+        builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+        builder.HasIndex(item => new { item.SourceSnapshotId, item.SourceRecordId }).IsUnique();
+        builder.HasOne(item => item.SourceSnapshot).WithMany(item => item.Stores).HasForeignKey(item => item.SourceSnapshotId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class LegacyProductMappingConfiguration : IEntityTypeConfiguration<LegacyProductMapping>
 {
     public void Configure(EntityTypeBuilder<LegacyProductMapping> builder)

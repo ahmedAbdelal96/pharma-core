@@ -36,6 +36,7 @@ const batchStatusOptions = [
   { value: 'NotSupplied', label: 'بدون رقم تشغيلة' },
   { value: 'Verified', label: 'تشغيلة مسجلة وموثقة' },
   { value: 'Absent', label: 'تشغيلة غير متوفرة' },
+  { value: 'ExpiryOnly', label: 'تاريخ صلاحية فقط' },
 ]
 
 export function CreateStockPositionDialog({

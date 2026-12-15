@@ -104,6 +104,13 @@ public sealed class LegacyImportService(
         var existing = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(item => item.Run).SingleOrDefaultAsync(item => item.SourceLineageId == source.SourceLineageId && item.BackupFingerprint == source.BackupFingerprint && item.MappingVersion == mappingVersion, cancellationToken);
         if (existing is not null)
         {
+            // A newer importer may add source domains to an already captured fingerprint.
+            // Backfill missing store evidence without creating another snapshot/run.
+            if (source.Stores.Count > 0 && !await db.LegacyStoreObservations.AnyAsync(item => item.SourceSnapshotId == existing.Id, cancellationToken))
+            {
+                db.LegacyStoreObservations.AddRange(BuildStoreObservations(source.Stores, existing.Id, clock.UtcNow));
+                await db.SaveChangesAsync(cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
             return Map(existing.Run, source.BackupFingerprint, true);
         }
@@ -143,6 +150,7 @@ public sealed class LegacyImportService(
 
         var products = BuildProductObservations(source.Products, snapshot.Id, previousProducts, now);
         var inventory = BuildInventoryObservations(source.Inventory, snapshot.Id, previousInventory, now);
+        var stores = BuildStoreObservations(source.Stores, snapshot.Id, now);
         var productReviewKeys = products.Where(item => item.ChangeKind == LegacyImportChangeKind.NeedsReview).Select(item => item.SourceRecordId).ToHashSet(StringComparer.Ordinal);
         MarkAmbiguousIdentifiers(products, productReviewKeys);
         var changes = BuildChanges(run.Id, products, inventory, previousProducts, previousInventory, now);
@@ -172,6 +180,7 @@ public sealed class LegacyImportService(
 
         db.LegacyProductObservations.AddRange(products);
         db.LegacyInventoryObservations.AddRange(inventory);
+        db.LegacyStoreObservations.AddRange(stores);
         db.LegacyImportChanges.AddRange(changes);
         run.ProductRowCount = products.Count;
         run.InventoryRowCount = inventory.Count;
@@ -607,6 +616,17 @@ public sealed class LegacyImportService(
                 RawTaxPriceText = row.RawTaxPriceText, RawExpiryText = row.RawExpiryText, RawInsertDateText = row.RawInsertDateText, RawUpdateDateText = row.RawUpdateDateText,
                 ReviewReason = review, ChangeKind = GetKind(row.RowFingerprint, previous.TryGetValue(row.SourceRecordId, out var old) ? old.RowFingerprint : null, review.Length > 0), CreatedAtUtc = now
             };
+        }).ToList();
+
+    private static List<LegacyStoreObservation> BuildStoreObservations(IReadOnlyList<LegacyStoreSourceRow> rows, Guid snapshotId, DateTimeOffset now)
+        => rows.Select(row => new LegacyStoreObservation
+        {
+            Id = Guid.NewGuid(), SourceSnapshotId = snapshotId, SourceRecordId = row.SourceRecordId,
+            RowFingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+                string.Join("|", row.SourceRecordId, row.Code, row.NameAr, row.NameEn, row.ActiveRaw, row.InventoryRowCount, row.SalesHeaderCount, row.PurchaseHeaderCount)))).ToLowerInvariant(),
+            Code = row.Code, NameAr = row.NameAr, NameEn = row.NameEn, ActiveRaw = row.ActiveRaw,
+            InventoryRowCount = row.InventoryRowCount, SalesHeaderCount = row.SalesHeaderCount,
+            PurchaseHeaderCount = row.PurchaseHeaderCount, CreatedAtUtc = now
         }).ToList();
 
     private static void MarkAmbiguousIdentifiers(List<LegacyProductObservation> products, HashSet<string> reviewKeys)

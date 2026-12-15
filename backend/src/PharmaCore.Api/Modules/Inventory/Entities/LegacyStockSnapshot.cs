@@ -11,6 +11,10 @@ public sealed class LegacyStockSnapshot
     public long? LegacyCounterId { get; set; }
     public string RawQuantityText { get; set; } = string.Empty;
     public string? RawExpiryText { get; set; }
+    public string? RawBuyPriceText { get; set; }
+    public string? RawSellPriceText { get; set; }
+    public string? RawTaxPriceText { get; set; }
+    public long? LegacyVendorId { get; set; }
     public decimal? ParsedQuantity { get; set; }
     public DateOnly? ParsedExpiryDate { get; set; }
     public string MappingVersion { get; set; } = string.Empty;

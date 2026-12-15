@@ -10,6 +10,7 @@ public static class DependencyInjection
     {
         services.AddScoped<IInventoryReadService, InventoryReadService>();
         services.AddScoped<IInventoryCoreService, InventoryCoreService>();
+        services.AddScoped<ILegacyOpeningStockImportService, LegacyOpeningStockImportService>();
         return services;
     }
 }

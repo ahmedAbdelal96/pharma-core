@@ -102,7 +102,7 @@ public sealed class InventoryReadService(
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
         var candidates = await dbContext.StockIdentities.AsNoTracking().Include(x => x.StoreLocation).Include(x => x.Balance)
-            .Where(x => x.CatalogProductId == productId && x.StoreLocationId == storeLocationId && x.UnitDefinitionId == unitDefinitionId && x.Provenance == "MODERN" && x.StoreLocation.Lifecycle == StoreLocationLifecycle.Active && x.Balance != null && x.Balance.Status == InventoryStockStatus.Available && (x.ExpiryDate == null || x.ExpiryDate >= today) && (x.BatchIdentityStatus == BatchIdentityStatus.Verified || x.BatchIdentityStatus == BatchIdentityStatus.Absent))
+            .Where(x => x.CatalogProductId == productId && x.StoreLocationId == storeLocationId && x.UnitDefinitionId == unitDefinitionId && x.Provenance == "MODERN" && x.StoreLocation.Lifecycle == StoreLocationLifecycle.Active && x.Balance != null && x.Balance.Status == InventoryStockStatus.Available && (x.ExpiryDate == null || x.ExpiryDate >= today) && (x.BatchIdentityStatus == BatchIdentityStatus.Verified || x.BatchIdentityStatus == BatchIdentityStatus.Absent || x.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly))
             .OrderBy(x => x.Id).ToListAsync(cancellationToken);
         if (candidates.Count == 0) throw new ApplicationConflictException("لا توجد هوية مخزون واحدة مؤهلة للبيع في المخزن المختار.");
         if (candidates.Count > 1) throw new ApplicationConflictException("يوجد أكثر من batch/صلاحية مؤهلة؛ يجب اختيار هوية المخزون صراحة قبل البيع.");
@@ -138,6 +138,16 @@ public sealed class InventoryReadService(
 
         if (positions.Count > 1)
         {
+            if (requestedStoreId.HasValue && distinctUnits == 1 && positions.All(p => p.StoreLocationId == requestedStoreId.Value))
+            {
+                var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+                var saleable = positions.Where(p => p.Provenance == "MODERN" && p.StoreLocation.Lifecycle == StoreLocationLifecycle.Active && p.Balance?.Status == InventoryStockStatus.Available && (p.ExpiryDate is null || p.ExpiryDate >= today) && p.BatchIdentityStatus is BatchIdentityStatus.Absent or BatchIdentityStatus.Verified or BatchIdentityStatus.ExpiryOnly).ToList();
+                var quantityTotal = saleable.Sum(p => p.Balance!.Quantity ?? 0m);
+                reasons.Add("MULTIPLE_STOCK_POSITIONS_REQUIRE_EXPLICIT_BATCH_OR_EXPIRY_SCOPE");
+                return new InventoryStockItemResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.UnitEvidenceStatus, product.UnitEvidenceMessage,
+                    saleable.Count > 0 && quantityTotal > 0 ? "AVAILABLE" : "UNAVAILABLE", FormatOperational(quantityTotal), distinctUnits == 1 ? positions[0].UnitDefinitionId.ToString() : null,
+                    "FILTERED_STORE", "LEGACY_OPENING_SNAPSHOT", reasons, requestedStoreId, positions[0].StoreLocation.NameAr, null, null, BatchIdentityStatus.NotSupplied, positions[0].UnitDefinitionId, saleable.Select(p => p.Balance!.AsOfUtc).Max(), FormatOperational(quantityTotal), null);
+            }
             reasons.Add("MULTIPLE_STOCK_POSITIONS_REQUIRE_EXPLICIT_BATCH_OR_EXPIRY_SCOPE");
             reasons.Add("INVENTORY_BASELINE_NOT_APPROVED");
             return new InventoryStockItemResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.UnitEvidenceStatus, product.UnitEvidenceMessage, "NOT_ESTABLISHED", null, null, storeScopeStatus, "MULTIPLE_POSITIONS", reasons);
@@ -145,6 +155,8 @@ public sealed class InventoryReadService(
 
         var position = positions[0];
         var status = position.Provenance == "LEGACY_EVIDENCE" ? InventoryStockStatus.UnresolvedUnit : position.Balance?.Status ?? (position.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
+        if (position.ExpiryDate is DateOnly expiry && expiry < DateOnly.FromDateTime(DateTime.UtcNow.Date))
+            return new InventoryStockItemResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.UnitEvidenceStatus, product.UnitEvidenceMessage, "UNAVAILABLE", position.Balance?.Quantity?.ToString(CultureInfo.InvariantCulture), position.UnitDefinitionId.ToString(), requestedStoreId.HasValue ? "FILTERED_STORE" : "SINGLE_POSITION", position.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", ["EXPIRED_POSITION_NOT_SELLABLE"], position.StoreLocationId, position.StoreLocation.NameAr, position.Id, position.ExpiryDate, position.BatchIdentityStatus, position.UnitDefinitionId, position.Balance?.AsOfUtc, FormatOperational(position.Balance?.Quantity), FormatPackagingDisplay(position, packaging), position.Balance?.ExactQuantityNumerator, position.Balance?.ExactQuantityDenominator);
         if (position.Balance is null) reasons.Add("INVENTORY_BASELINE_NOT_APPROVED");
         if (position.Provenance == "LEGACY_EVIDENCE") reasons.Add("LEGACY_UNIT_MAPPING_REQUIRES_RECONCILIATION");
         var quantity = position.Balance is null ? null : FormatQuantity(position.Balance.ExactQuantityNumerator, position.Balance.ExactQuantityDenominator, position.Balance.Quantity);
@@ -166,7 +178,9 @@ public sealed class InventoryReadService(
     private static string? FormatPackagingDisplay(StockIdentity identity, ProductPackagingSnapshotResponse? packaging)
     {
         if (identity.Balance is null || packaging is null || !TryReadExact(identity.Balance.ExactQuantityNumerator, identity.Balance.ExactQuantityDenominator, identity.Balance.Quantity, out var quantity)) return null;
-        var identityLevel = packaging.Levels.SingleOrDefault(level => level.Unit.Id == identity.UnitDefinitionId);
+        // A legacy dictionary may reuse the same unit definition at multiple package
+        // levels. The stock unit is explicitly source unit1, so prefer its level 1.
+        var identityLevel = packaging.Levels.Where(level => level.Unit.Id == identity.UnitDefinitionId).OrderBy(level => level.LevelOrder).FirstOrDefault();
         if (identityLevel is null || !ExactRational.TryParseDecimal(identityLevel.UnitsPerReferenceUnit, out var identityFactor)) return null;
         var referenceQuantity = PackagingQuantityConverter.Convert(quantity, identityFactor, ExactRational.FromDecimal(1m));
         var negative = referenceQuantity.IsNegative;

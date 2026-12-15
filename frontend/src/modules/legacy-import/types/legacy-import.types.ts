@@ -103,3 +103,17 @@ export interface PagedLegacyProductReadiness {
   readonly totalCount: number
   readonly totalPages: number
 }
+
+export interface LegacyOpeningStockImportResult {
+  readonly runId: string
+  readonly sourceRows: number
+  readonly importedRows: number
+  readonly exceptionRows: number
+  readonly positions: number
+  readonly stores: number
+  readonly primaryStoreCount: number
+  readonly importedQuantity: number
+  readonly refreshedPositions: number
+  readonly movementProtectedPositions: number
+  readonly exceptions: readonly { readonly sourceRecordId: string; readonly reason: string }[]
+}

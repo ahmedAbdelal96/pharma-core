@@ -31,9 +31,13 @@ public sealed record LegacySourceSnapshotData(
     DateTimeOffset? BackupStartedAtUtc,
     IReadOnlyList<LegacyProductSourceRow> Products,
     IReadOnlyList<LegacyInventorySourceRow> Inventory,
-    IReadOnlyList<LegacyUnitSourceRow> Units);
+    IReadOnlyList<LegacyUnitSourceRow> Units,
+    IReadOnlyList<LegacyStoreSourceRow> Stores);
 
 public sealed record LegacyUnitSourceRow(string SourceRecordId, string? NameAr, string? NameEn, string? DeletedRaw);
+
+public sealed record LegacyStoreSourceRow(string SourceRecordId, string? Code, string? NameAr, string? NameEn, string? ActiveRaw,
+    int InventoryRowCount, int SalesHeaderCount, int PurchaseHeaderCount);
 
 public sealed record LegacyProductSourceRow(
     string SourceRecordId,

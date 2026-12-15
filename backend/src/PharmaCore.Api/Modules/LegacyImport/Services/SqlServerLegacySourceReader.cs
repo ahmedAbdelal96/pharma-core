@@ -61,11 +61,13 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         var groupColumns = await ReadColumnsAsync(source, "Product_groups", cancellationToken);
         var descriptionColumns = await ReadColumnsAsync(source, "Product_description", cancellationToken);
         var unitColumns = await ReadColumnsAsync(source, "Product_units", cancellationToken);
+        var storeColumns = await ReadColumnsAsync(source, "Stores", cancellationToken);
         EnsureRequiredColumn(unitColumns, "unit_id", "Product_units");
         var products = await ReadProductsAsync(source, productColumns, companyColumns, groupColumns, descriptionColumns, unitColumns, cancellationToken);
         var inventory = await ReadInventoryAsync(source, inventoryColumns, cancellationToken);
         var units = await ReadUnitDefinitionsAsync(source, unitColumns, cancellationToken);
-        var schemaFingerprint = ComputeSchemaFingerprint(productColumns, inventoryColumns, companyColumns, groupColumns, descriptionColumns, unitColumns);
+        var stores = await ReadStoresAsync(source, storeColumns, cancellationToken);
+        var schemaFingerprint = ComputeSchemaFingerprint(productColumns, inventoryColumns, companyColumns, groupColumns, descriptionColumns, unitColumns, storeColumns);
         var sourceDatabaseName = header.DatabaseName ?? databaseName;
 
         return new LegacySourceSnapshotData(
@@ -80,7 +82,30 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             header.BackupStartedAtUtc,
             products,
             inventory,
-            units);
+            units,
+            stores);
+    }
+
+    private async Task<IReadOnlyList<LegacyStoreSourceRow>> ReadStoresAsync(SqlConnection connection, IReadOnlySet<string> columns, CancellationToken cancellationToken)
+    {
+        EnsureRequiredColumn(columns, "store_id", "Stores");
+        var projection = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["store_id"] = "store_id", ["store_code"] = "store_code", ["store_name_ar"] = "name_ar",
+            ["store_name_en"] = "name_en", ["active"] = "active"
+        };
+        var sql = $"SELECT {BuildProjection(columns, projection, "s")}, (SELECT COUNT_BIG(*) FROM dbo.Product_Amount pa WHERE pa.store_id=s.store_id) AS inventory_row_count, (SELECT COUNT_BIG(*) FROM dbo.Sales_header h WHERE h.store_id=s.store_id) AS sales_header_count, (SELECT COUNT_BIG(*) FROM dbo.Purchase_header h WHERE h.store_id=s.store_id) AS purchase_header_count FROM dbo.Stores s ORDER BY s.store_id";
+        await using var command = new SqlCommand(sql, connection) { CommandTimeout = 120 };
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var rows = new List<LegacyStoreSourceRow>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var id = Long(Value(reader, "store_id"))?.ToString(CultureInfo.InvariantCulture);
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            rows.Add(new LegacyStoreSourceRow(id, Text(Value(reader, "store_code")), Text(Value(reader, "name_ar")), Text(Value(reader, "name_en")), Text(Value(reader, "active")),
+                Int(Value(reader, "inventory_row_count")), Int(Value(reader, "sales_header_count")), Int(Value(reader, "purchase_header_count"))));
+        }
+        return rows;
     }
 
     private async Task CleanupExpiredAnalysisDatabasesAsync(SqlConnection connection, string currentDatabaseName, CancellationToken cancellationToken)

@@ -169,6 +169,8 @@ public sealed class InventoryCoreService(
         var batchReference = Clean(request.BatchReference);
         if (request.BatchIdentityStatus == BatchIdentityStatus.Verified && batchReference is null) throw Validation("batchReference", "هوية التشغيلة المعتمدة تحتاج رقم تشغيلة.");
         if (request.BatchIdentityStatus != BatchIdentityStatus.Verified && batchReference is not null) throw Validation("batchReference", "لا يمكن حفظ رقم تشغيلة قبل إثبات حالة التشغيلة.");
+        if (request.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly && !request.ExpiryDate.HasValue) throw Validation("expiryDate", "حالة الصلاحية فقط تحتاج تاريخ صلاحية مثبتًا.");
+        if (request.BatchIdentityStatus == BatchIdentityStatus.Absent && request.ExpiryDate.HasValue) throw Validation("batchIdentityStatus", "عند توفر تاريخ صلاحية بدون رقم تشغيلة اختر حالة الصلاحية فقط.");
         var key = BuildIdentityKey(request.CatalogProductId, request.StoreLocationId, request.UnitDefinitionId, request.ExpiryDate, request.BatchIdentityStatus, batchReference);
         if (requestedProvenance == "MODERN" && await dbContext.StockIdentities.AnyAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken))
             throw new ApplicationConflictException("هوية المخزون موجودة بالفعل لنفس المنتج والمخزن والوحدة والأبعاد المثبتة.");
@@ -593,7 +595,7 @@ public sealed class InventoryCoreService(
             if (request.ReturnDisposition is not (ReturnStockDisposition.Available or ReturnStockDisposition.Quarantine or ReturnStockDisposition.Rejected)) throw new ApplicationBlockedException("حالة المرتجع غير معروفة.", ["INV-D11"]);
             if (!string.Equals(request.SourceModule, request.MovementType == StockMovementType.SalesReturn ? "Sales" : "Purchases", StringComparison.OrdinalIgnoreCase))
                 throw new ApplicationBlockedException("مصدر المرتجع لا يطابق حدود المستند المسموح بها.", ["INV-D11"]);
-            if (identity.Provenance != "MODERN" || identity.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent))
+            if (identity.Provenance != "MODERN" || identity.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent or BatchIdentityStatus.ExpiryOnly))
                 throw new ApplicationBlockedException("إرجاع الصنف يحتاج هوية حديثة وحالة تشغيلة مثبتة أو غائبة صراحة.", ["INV-D07", "INV-D11"]);
             var returned = await dbContext.StockMovements.Where(item => item.ReturnOfMovementId == originalReturn!.Id && item.State == StockMovementState.Posted).ToListAsync(cancellationToken);
             var returnedQuantity = ExactRational.Zero;
@@ -1280,10 +1282,12 @@ public sealed class InventoryCoreService(
 
         var requiresSellableBatch = request.MovementType is StockMovementType.Sale or StockMovementType.Receipt or StockMovementType.SalesReturn or StockMovementType.PurchaseReturn;
         if (!requiresSellableBatch) return;
-        if (identity.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent))
+        if (identity.BatchIdentityStatus is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent or BatchIdentityStatus.ExpiryOnly))
             throw new ApplicationBlockedException("لا يمكن ترحيل الحركة قبل إثبات حالة التشغيلة أو التصريح بعدم وجودها.", ["INV-D07", "INV-D11"]);
         if (identity.BatchIdentityStatus == BatchIdentityStatus.Verified && !identity.ExpiryDate.HasValue)
             throw new ApplicationBlockedException("التشغيلة المثبتة تحتاج تاريخ صلاحية مثبتًا قبل البيع أو المرتجع.", ["INV-D08"]);
+        if (identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly && !identity.ExpiryDate.HasValue)
+            throw new ApplicationBlockedException("هوية الصلاحية فقط تحتاج تاريخ صلاحية مثبتًا قبل البيع.", ["INV-D08"]);
         if (identity.BatchIdentityStatus == BatchIdentityStatus.Absent && identity.ExpiryDate.HasValue)
             throw new ApplicationBlockedException("هوية التشغيلة الغائبة لا يمكن أن تحمل تاريخ صلاحية غير مثبت.", ["INV-D07"]);
         if (identity.ExpiryDate.HasValue && identity.ExpiryDate.Value < DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date))

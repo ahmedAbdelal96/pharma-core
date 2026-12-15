@@ -23,6 +23,7 @@ const batchStatusOptions = [
   { value: '', label: 'كل حالات التشغيلة' },
   { value: 'Verified', label: 'تشغيلة موثقة' },
   { value: 'Absent', label: 'بدون تشغيلة صراحة' },
+  { value: 'ExpiryOnly', label: 'تاريخ صلاحية فقط' },
   { value: 'Unknown', label: 'حالة غير محسومة' },
   { value: 'NotSupplied', label: 'غير مسجلة' },
 ]
@@ -97,7 +98,9 @@ export function InventoryExpiryPage() {
           return <BatchDisplay batchNumber={row.batchReference} expiryDate={row.expiryDate ?? undefined} />
         }
         const label =
-          row.batchIdentityStatus === 'Absent'
+          row.batchIdentityStatus === 'ExpiryOnly'
+            ? 'تاريخ صلاحية فقط، بدون رقم تشغيلة'
+            : row.batchIdentityStatus === 'Absent'
             ? 'بدون تشغيلة'
             : row.batchIdentityStatus === 'Unknown'
             ? 'غير محسومة'

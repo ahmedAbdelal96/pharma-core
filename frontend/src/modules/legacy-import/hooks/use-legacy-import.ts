@@ -39,3 +39,12 @@ export function usePromoteLegacyProducts() {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: (runId: string) => legacyImportApi.promoteProducts(runId), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['products'] }); void queryClient.invalidateQueries({ queryKey: legacyImportKeys.latest }) } })
 }
+
+export function useLegacyInventoryPreview(runId: string | undefined) {
+  return useQuery({ queryKey: ['legacy-import', 'inventory', runId], queryFn: () => legacyImportApi.inventoryPreview(runId!), enabled: Boolean(runId), retry: false })
+}
+
+export function useImportLegacyInventory() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: (runId: string) => legacyImportApi.importInventory(runId), onSuccess: (data) => { queryClient.setQueryData(['legacy-import', 'inventory', data.runId], data); void queryClient.invalidateQueries({ queryKey: ['inventory'] }); void queryClient.invalidateQueries({ queryKey: ['products'] }) } })
+}

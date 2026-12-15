@@ -44,7 +44,7 @@ export interface ApproveWorkflowRequest {
   reason: string
 }
 
-export type BatchIdentityStatus = 'Verified' | 'Absent' | 'Unknown' | 'NotSupplied'
+export type BatchIdentityStatus = 'Verified' | 'Absent' | 'Unknown' | 'NotSupplied' | 'ExpiryOnly'
 
 export type InventoryStockStatus =
   | 'NotEstablished'
