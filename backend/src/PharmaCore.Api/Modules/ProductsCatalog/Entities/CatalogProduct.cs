@@ -38,11 +38,41 @@ public sealed class CatalogProduct
     // Unit-like legacy values are preserved without enabling a conversion.
     public string? LegacyUnit1Raw { get; set; }
 
+    public string? LegacyUnit2Raw { get; set; }
+
+    public string? LegacyUnit3Raw { get; set; }
+
     public string? LegacyUnit1Part2Raw { get; set; }
 
     public string? LegacyUnit1Part3Raw { get; set; }
 
     public string? LegacySaleUnitRaw { get; set; }
+
+    public string? LegacyUnit1SaleRaw { get; set; }
+
+    public string? LegacyUnit1NameCandidate { get; set; }
+
+    public string? LegacyUnit2NameCandidate { get; set; }
+
+    public string? LegacyUnit3NameCandidate { get; set; }
+
+    public string? LegacyCompanyNameArCandidate { get; set; }
+
+    public string? LegacyCompanyNameEnCandidate { get; set; }
+
+    public string? LegacyGroupNameArCandidate { get; set; }
+
+    public string? LegacyGroupNameEnCandidate { get; set; }
+
+    public string? LegacyDescriptionNameArCandidate { get; set; }
+
+    public string? LegacyDescriptionNameEnCandidate { get; set; }
+
+    public string? LegacySellPriceCandidate { get; set; }
+
+    public string? LegacyBuyPriceCandidate { get; set; }
+
+    public string? LegacyTaxPriceCandidate { get; set; }
 
     public UnitEvidenceStatus UnitEvidenceStatus { get; set; } = UnitEvidenceStatus.Unresolved;
 

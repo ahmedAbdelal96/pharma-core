@@ -53,6 +53,7 @@ public sealed record ProductResponse(
     IReadOnlyList<ProductIdentifierResponse> Identifiers,
     IReadOnlyDictionary<string, string?> LegacyFlags,
     IReadOnlyDictionary<string, long?> LegacyReferences,
+    IReadOnlyDictionary<string, string?> LegacyEvidenceCandidates,
     Guid? CreatedByUserId,
     Guid? UpdatedByUserId,
     DateTimeOffset CreatedAtUtc,

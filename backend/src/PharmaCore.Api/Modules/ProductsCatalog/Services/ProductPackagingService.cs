@@ -100,6 +100,7 @@ public sealed class ProductPackagingService(
         {
             await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
             dbContext.Entry(definition).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+            var product = await dbContext.CatalogProducts.SingleAsync(item => item.Id == productId, cancellationToken);
             var previous = await dbContext.ProductPackagingDefinitions.Where(item => item.CatalogProductId == productId && item.Status == PackagingDefinitionStatus.Approved && item.Id != definitionId).ToListAsync(cancellationToken);
             var before = SafeDefinition(definition, definition.Levels, definition.Levels.Select(item => item.UnitDefinition));
             foreach (var item in previous) { item.Status = PackagingDefinitionStatus.Superseded; item.EffectiveToUtc = clock.UtcNow; item.UpdatedAtUtc = clock.UtcNow; }
@@ -114,6 +115,9 @@ public sealed class ProductPackagingService(
             definition.UpdatedByUserId = currentUser.UserId;
             definition.UpdatedAtUtc = clock.UtcNow;
             definition.ApprovalReason = request.Reason.Trim();
+            product.UnitEvidenceStatus = UnitEvidenceStatus.Approved;
+            product.UpdatedByUserId = currentUser.UserId;
+            product.UpdatedAtUtc = clock.UtcNow;
             auditService.Record(new AuditEventData("PRODUCT_PACKAGING_APPROVED", "products", "packaging_approve", "SUCCESS", ResourceType: "product_packaging_definition", ResourceId: definition.Id.ToString(), Reason: request.Reason.Trim(), Before: before, After: SafeDefinition(definition, definition.Levels, definition.Levels.Select(item => item.UnitDefinition))));
             await SaveWithConcurrencyAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

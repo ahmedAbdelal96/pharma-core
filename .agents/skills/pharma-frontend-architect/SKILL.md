@@ -298,3 +298,6 @@ Report the user-visible result, module/API contracts used, files changed, tests 
 - LegacyImport data is evidence: source keys, fingerprints, raw decimal text, and dates must be rendered as received. Never calculate authoritative pharmacy quantities with JavaScript floating point, `toFixed`, or `Number()`; the importer does not authorize stock posting.
 - Frontend tests cover permission denial, empty backup directory, refresh loading/error/success, repeated fingerprint response, review badges, server pagination, RTL keyboard flow, and the honest no-operational-mutation message. A mocked browser interaction is not real import E2E; real Chromium must run against the API and PostgreSQL when that gate is claimed.
 
+## Delivery ownership
+
+For explicitly authorized feature work, resolve routine implementation and environment issues autonomously, follow the backend contract, and verify the actual user flow with proportionate checks. Do not use fake business data in ordinary databases; test fixtures belong in verified disposable test environments. Preserve unresolved migration semantics as visible review states and never present them as approved operational values.

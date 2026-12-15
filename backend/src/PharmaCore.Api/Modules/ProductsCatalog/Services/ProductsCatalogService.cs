@@ -150,7 +150,55 @@ public sealed class ProductsCatalogService(
         => await ChangeLifecycleAsync(productId, ProductLifecycle.Retired, request, "PRODUCT_RETIRED", "product_retire", cancellationToken);
 
     public async Task<ProductResponse> RestoreAsync(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken = default)
-        => await ChangeLifecycleAsync(productId, ProductLifecycle.Active, request, "PRODUCT_RESTORED", "product_restore", cancellationToken);
+    {
+        var product = await dbContext.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == productId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
+        if (product.UnitEvidenceStatus != UnitEvidenceStatus.Approved) throw new ApplicationBlockedException("وحدة الصنف لم تُعتمد بعد.", ["PRODUCT-UNIT-APPROVAL"]);
+        var definition = await dbContext.ProductPackagingDefinitions.AsNoTracking().Include(item => item.Levels)
+            .Where(item => item.CatalogProductId == productId && item.Status == PackagingDefinitionStatus.Approved)
+            .OrderByDescending(item => item.VersionNumber).FirstOrDefaultAsync(cancellationToken)
+            ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد لهذا الصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
+        var sellableUnitIds = definition.Levels.Where(item => item.Sellable).Select(item => item.UnitDefinitionId).Distinct().ToArray();
+        if (sellableUnitIds.Length == 0) throw new ApplicationBlockedException("تعريف العبوة لا يحتوي على وحدة بيع معتمدة.", ["PRODUCT-SELLING-UNIT-MISSING"]);
+        var now = clock.UtcNow;
+        var pricedUnitIds = await dbContext.ProductSalePrices.AsNoTracking()
+            .Where(item => item.CatalogProductId == productId && item.Status == SalePriceStatus.Active && item.EffectiveFromUtc <= now && (item.EffectiveToUtc == null || item.EffectiveToUtc > now) && sellableUnitIds.Contains(item.UnitDefinitionId))
+            .Select(item => item.UnitDefinitionId).Distinct().ToArrayAsync(cancellationToken);
+        if (sellableUnitIds.Except(pricedUnitIds).Any()) throw new ApplicationBlockedException("في وحدة بيع من غير سعر ساري.", ["PRODUCT-PRICE-MISSING"]);
+        return await ChangeLifecycleAsync(productId, ProductLifecycle.Active, request, "PRODUCT_RESTORED", "product_restore", cancellationToken);
+    }
+
+    public async Task<ProductResponse> ActivateAsync(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!currentUser.HasPermission("products.edit")) throw new ApplicationForbiddenException();
+        if (string.IsNullOrWhiteSpace(request.Reason)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["reason"] = ["سبب اعتماد الصنف للبيع مطلوب."] });
+        var product = await dbContext.CatalogProducts.SingleOrDefaultAsync(item => item.Id == productId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
+        if (product.Lifecycle != ProductLifecycle.Draft) throw new ApplicationConflictException("اعتماد البيع متاح للأصناف الموجودة في حالة مسودة فقط.");
+        if (product.UnitEvidenceStatus != UnitEvidenceStatus.Approved) throw new ApplicationBlockedException("وحدة الصنف لم تُعتمد بعد.", ["PRODUCT-UNIT-APPROVAL"]);
+
+        var definition = await dbContext.ProductPackagingDefinitions.Include(item => item.Levels)
+            .Where(item => item.CatalogProductId == productId && item.Status == PackagingDefinitionStatus.Approved)
+            .OrderByDescending(item => item.VersionNumber).FirstOrDefaultAsync(cancellationToken)
+            ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد لهذا الصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
+        var sellableUnitIds = definition.Levels.Where(item => item.Sellable).Select(item => item.UnitDefinitionId).Distinct().ToArray();
+        if (sellableUnitIds.Length == 0) throw new ApplicationBlockedException("تعريف العبوة لا يحتوي على وحدة بيع معتمدة.", ["PRODUCT-SELLING-UNIT-MISSING"]);
+        var now = clock.UtcNow;
+        var pricedUnitIds = await dbContext.ProductSalePrices.AsNoTracking()
+            .Where(item => item.CatalogProductId == productId && item.Status == SalePriceStatus.Active && item.EffectiveFromUtc <= now && (item.EffectiveToUtc == null || item.EffectiveToUtc > now) && sellableUnitIds.Contains(item.UnitDefinitionId))
+            .Select(item => item.UnitDefinitionId).Distinct().ToArrayAsync(cancellationToken);
+        if (sellableUnitIds.Except(pricedUnitIds).Any()) throw new ApplicationBlockedException("في وحدة بيع من غير سعر ساري.", ["PRODUCT-PRICE-MISSING"]);
+
+        var identifiers = await dbContext.ProductIdentifiers.AsNoTracking().Where(item => item.CatalogProductId == productId).ToListAsync(cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        dbContext.Entry(product).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+        var before = SafeEvidence(product, identifiers);
+        product.Lifecycle = ProductLifecycle.Active;
+        product.UpdatedByUserId = currentUser.UserId;
+        product.UpdatedAtUtc = now;
+        auditService.Record(new AuditEventData("PRODUCT_ACTIVATED", "products", "product_activate", "SUCCESS", ResourceType: "catalog_product", ResourceId: product.Id.ToString(), Reason: request.Reason.Trim(), SourceReference: SourceReference(product), Before: before, After: SafeEvidence(product, identifiers)));
+        await SaveWithConcurrencyAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await GetAsync(productId, cancellationToken);
+    }
 
     public async Task<ProductIdentifierResolutionResponse> ResolveIdentifierAsync(string? value, string? kind, CancellationToken cancellationToken = default)
     {
@@ -331,7 +379,16 @@ public sealed class ProductsCatalogService(
         var identifierResponses = identifiers.Select(item => new ProductIdentifierResponse(item.Id, item.Kind, item.RawValue, item.NormalizedValue, item.SourceField, item.Provenance, item.ReviewState, collisions.GetValueOrDefault(item.NormalizedValue) > 1 ? "AMBIGUOUS" : "CLEAR", includeLegacyEvidence ? item.LegacySourceSystem : null, includeLegacyEvidence ? item.LegacySourceTable : null, includeLegacyEvidence ? item.LegacySourceId : null)).ToList();
         var flags = includeLegacyEvidence ? new Dictionary<string, string?>(StringComparer.Ordinal) { ["active"] = product.LegacyActiveRaw, ["deleted"] = product.LegacyDeletedRaw, ["productDrug"] = product.LegacyProductDrugRaw, ["productHasExpire"] = product.LegacyProductHasExpireRaw, ["amountZero"] = product.LegacyAmountZeroRaw, ["productMinus"] = product.LegacyProductMinusRaw, ["productMade"] = product.LegacyProductMadeRaw } : new Dictionary<string, string?>(StringComparer.Ordinal);
         var references = includeLegacyEvidence ? new Dictionary<string, long?>(StringComparer.Ordinal) { ["companyId"] = product.LegacyCompanyId, ["groupId"] = product.LegacyGroupId, ["descriptionId"] = product.LegacyDescriptionId, ["doseId"] = product.LegacyDoseId, ["siteId"] = product.LegacySiteId } : new Dictionary<string, long?>(StringComparer.Ordinal);
-        return new ProductResponse(product.Id, product.LegacySourceSystem, product.LegacySourceTable, product.LegacySourceId, product.NameAr, product.NameEn, product.ScientificNameCandidate, product.Notes, product.Lifecycle, unitEvidence, identifierResponses, flags, references, product.CreatedByUserId, product.UpdatedByUserId, product.CreatedAtUtc, product.UpdatedAtUtc, token);
+        var evidenceCandidates = includeLegacyEvidence ? new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["companyNameAr"] = product.LegacyCompanyNameArCandidate, ["companyNameEn"] = product.LegacyCompanyNameEnCandidate,
+            ["groupNameAr"] = product.LegacyGroupNameArCandidate, ["groupNameEn"] = product.LegacyGroupNameEnCandidate,
+            ["descriptionNameAr"] = product.LegacyDescriptionNameArCandidate, ["descriptionNameEn"] = product.LegacyDescriptionNameEnCandidate,
+            ["unit1Name"] = product.LegacyUnit1NameCandidate, ["unit2Name"] = product.LegacyUnit2NameCandidate, ["unit3Name"] = product.LegacyUnit3NameCandidate,
+            ["unit2Raw"] = product.LegacyUnit2Raw, ["unit3Raw"] = product.LegacyUnit3Raw, ["unit1SaleRaw"] = product.LegacyUnit1SaleRaw,
+            ["sellPrice"] = product.LegacySellPriceCandidate, ["buyPrice"] = product.LegacyBuyPriceCandidate, ["taxPrice"] = product.LegacyTaxPriceCandidate
+        } : new Dictionary<string, string?>(StringComparer.Ordinal);
+        return new ProductResponse(product.Id, product.LegacySourceSystem, product.LegacySourceTable, product.LegacySourceId, product.NameAr, product.NameEn, product.ScientificNameCandidate, product.Notes, product.Lifecycle, unitEvidence, identifierResponses, flags, references, evidenceCandidates, product.CreatedByUserId, product.UpdatedByUserId, product.CreatedAtUtc, product.UpdatedAtUtc, token);
     }
 
     private bool CanViewLegacyEvidence() => currentUser.HasPermission("legacy.staging.view") || currentUser.HasPermission("products.import");

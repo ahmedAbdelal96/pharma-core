@@ -1,7 +1,7 @@
 # Legacy Import Module Brief
 
-**Status:** `BOUNDED STAGING SLICE IMPLEMENTED — CUTOVER BLOCKED`
-**Evidence date:** 2026-11-18
+**Status:** `BOUNDED PRODUCT CATALOG PROMOTION AVAILABLE — OPERATIONAL CUTOVER BLOCKED`
+**Evidence date:** 2026-12-15
 **Owner:** LegacyImport / Migration Operations
 **Authority:** [legacy inventory](../../database/legacy-schema-inventory.md), [migration strategy](../../database/migration-and-reconciliation-strategy.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md), [coverage checker](../../../scripts/check-legacy-table-coverage.ps1)
 
@@ -9,9 +9,18 @@
 
 Own isolated discovery, staging, mapping, validation, rehearsal, reconciliation, and controlled cutover evidence. It is an operational migration capability, not a runtime dependency on the legacy database and not a general-purpose integration bus.
 
-The first bounded vertical slice is now implemented: a permission-protected `/legacy-import` console can inspect `.bak` files from a configured local folder and refresh only ProductsCatalog/Inventory staging evidence. It does not authorize operational product/stock/finance mutations, legacy runtime connectivity, or production cutover.
+The permission-protected `/legacy-import` console can inspect `.bak` files from a configured local folder, refresh Products staging evidence, and promote a verified product snapshot in bulk into the catalog as Draft products. The promotion preserves source identity, identifier provenance, raw unit/price fields, source flags, and lookup labels as review candidates. It does not activate products, create sale prices or packaging conversions, write stock, replay transactions, connect to the legacy runtime, or authorize production cutover. Product sale requires separately approved packaging and effective prices for all sellable units.
 
-The implementation accepts either a file already present in the configured folder or a bounded browser upload, restores a selected backup set only to a fingerprinted, read-only LocalDB/local SQL Server analysis database, records immutable source lineage and row fingerprints in PostgreSQL, and is idempotent for the same lineage/fingerprint. Backup-set position and source creation time are preserved; the comparison baseline follows source chronology, not import time. The source reader is intentionally limited to the verified `Products` and `Product_Amount` evidence contract. Other legacy tables remain governed by the discovery matrix and are not silently omitted from future migration scope.
+The implementation accepts a file in the configured folder or a bounded browser upload, restores a selected backup set only to a fingerprinted, read-only LocalDB/local SQL Server analysis database, records source lineage and row fingerprints in PostgreSQL, and is idempotent for repeated snapshots. Backup-set position and source creation time are preserved; comparison follows source chronology, not import time. Product promotion uses the verified Products row and lookup evidence; inventory and other legacy tables remain outside the promotion path. Other tables remain governed by the discovery matrix and are not silently omitted from future migration scope.
+
+### Product catalog promotion contract
+
+- The verified local source snapshot contained 33,551 Products rows. Promotion is a bounded local/development workflow and reports inserted, changed, unchanged, review-required, identifier collision, unresolved lookup, package candidate, price candidate, and elapsed-time counts.
+- Product source IDs and codes/barcodes are preserved with source-field provenance. Colliding identifiers are retained as ambiguous review evidence rather than silently discarded or resolved.
+- Legacy names, flags, unit IDs/labels, and prices are candidates only. Promotion leaves products Draft, does not create approved packaging or operational prices, and never touches stock, invoices, or financial records.
+- Repeating a source snapshot is idempotent. A changed source row updates only an unmodified Draft target; manually changed or activated targets are protected from overwrite and reported for review.
+- Lookup candidates preserve source table and source ID. No lookup is joined to modern business records by label similarity.
+- Original backups are preserved. Generated upload copies and isolated analysis databases follow configured retention periods.
 
 ## Package index
 
@@ -44,8 +53,28 @@ LegacyImport owns mapping manifests, staging/reject evidence, run IDs, reconcili
 
 Use source IDs and natural keys for deterministic/idempotent transforms. Preserve raw values for audit, quarantine unknowns, never reuse unverified password hashes, and stop on threshold breaches. Reconcile counts, key coverage, totals, relationships, balances, history, and security-sensitive records.
 
-## Risks and open decisions
+## Local product migration rehearsal — 2026-12-15
 
-Approve source access protocol, sanitized restore format, retention, credential transition, cutover/rollback, branch/store sequencing, and acceptance thresholds. No implementation is ready until each domain brief has approved mappings.
+The original backup was restored only to an isolated, read-only LocalDB analysis database. Its SHA-256 was verified before and after rehearsal as `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358`.
 
-**Readiness:** The bounded staging slice is available for sanitized rehearsal. Domain mapping approval, complete-table coverage, reconciliation, cutover authorization, and any promotion into operational ProductsCatalog/Inventory remain blocking gates.
+| Measure | Result |
+|---|---:|
+| Source Products rows staged | 33,551 |
+| Catalog products created | 33,547 |
+| Deferred for missing Arabic name | 4 |
+| Source identity mappings | 33,551 (33,547 mapped, 4 deferred) |
+| Identifier evidence rows | 86,736 |
+| Identifier collision occurrences | 30,096, kept ambiguous for review |
+| Manufacturer reference candidates | 784 |
+| Classification reference candidates | 536 |
+| Unit reference candidates | 40 |
+| Approved packaging definitions / active sale prices | 0 / 0 |
+| Stock, sales, purchase, and financial records replayed | 0 |
+| Promotion duration | 69.7 seconds |
+| Repeat promotion | 0 created, 0 updated, 33,547 unchanged |
+
+All migrated catalog products remain Draft with unresolved unit evidence. Legacy unit and price values remain candidates, not operational approvals. Manufacturer, classification, and unit lookups are preserved as source-identity review candidates; they are not silently linked by matching labels. Products therefore remain unavailable for POS sale until packaging, effective prices, and any required references are approved. The source barcode field produced collision evidence and must not be treated as a verified unique POS barcode.
+
+The backup hash did not change. No stock or financial history was imported. The local development database contains the migrated product catalog and migration evidence only, plus required system foundations. The isolated rehearsal and integration test databases are separate from `pharmacore_dev`.
+
+**Readiness:** Product snapshot staging and Draft catalog promotion are implemented and repeatable for daily newer backups. The imported Draft products are visible through ProductsCatalog search, including by preserved source identifiers. POS sale and operational cutover remain blocked until unit conversions, prices, barcode collisions, and source reference candidates are reviewed and approved. Legacy inventory and transaction migration remain out of scope.

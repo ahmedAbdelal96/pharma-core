@@ -45,3 +45,23 @@ public sealed record LegacyImportChangeResponse(
     string? CurrentFingerprint,
     string ReviewReason,
     DateTimeOffset CreatedAtUtc);
+
+public sealed record LegacyProductPromotionResponse(
+    Guid RunId,
+    bool AlreadyProcessed,
+    int SourceProductCount,
+    int ImportedCount,
+    int UpdatedCount,
+    int UnchangedCount,
+    int ReviewCount,
+    int MissingNameCount,
+    int ManualCorrectionConflicts,
+    int IdentifierCount,
+    int IdentifierCollisionCount,
+    int ManufacturerCandidateCount,
+    int ClassificationCandidateCount,
+    int UnitCandidateCount,
+    int ReferenceConflictCount,
+    int PackagingDefinitionCount,
+    int ActivePriceCount,
+    long ElapsedMilliseconds);

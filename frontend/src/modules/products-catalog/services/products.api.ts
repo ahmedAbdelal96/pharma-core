@@ -10,6 +10,7 @@ export const productsApi = {
   update: (id: string, request: UpdateProductRequest) => apiClient.put<ProductResponse>(`/products/${id}`, request, { activity: 'user' }),
   retire: (id: string, concurrencyToken: number, reason: string) => apiClient.post<ProductResponse>(`/products/${id}/retire`, { concurrencyToken, reason }, { activity: 'user' }),
   restore: (id: string, concurrencyToken: number, reason: string) => apiClient.post<ProductResponse>(`/products/${id}/restore`, { concurrencyToken, reason }, { activity: 'user' }),
+  activate: (id: string, concurrencyToken: number, reason: string) => apiClient.post<ProductResponse>(`/products/${id}/activate`, { concurrencyToken, reason }, { activity: 'user' }),
   resolve: (value: string, kind?: string) => apiClient.get<ProductIdentifierResolution>(`/products/resolve?${queryString({ value, kind })}`, { activity: 'user' }),
   duplicates: (nameAr?: string, nameEn?: string, excludeId?: string) => apiClient.get<DuplicateProductCandidate[]>(`/products/duplicates?${queryString({ nameAr, nameEn, excludeId })}`, { activity: 'user' }),
   history: (id: string, page = 1, pageSize = 25) => apiClient.get<PagedResult<ProductHistoryEvent>>(`/products/${id}/history?page=${page}&pageSize=${pageSize}`, { activity: 'background' }),

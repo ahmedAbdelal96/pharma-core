@@ -16,6 +16,7 @@ public interface IProductsCatalogService
     Task<ProductResponse> RetireAsync(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken = default);
 
     Task<ProductResponse> RestoreAsync(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken = default);
+    Task<ProductResponse> ActivateAsync(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken = default);
 
     Task<ProductIdentifierResolutionResponse> ResolveIdentifierAsync(string? value, string? kind, CancellationToken cancellationToken = default);
 

@@ -53,4 +53,8 @@ public sealed class ProductsController(IProductsCatalogService service) : Contro
     [HttpPost("{productId:guid}/restore")]
     [RequirePermission("products.delete")]
     public async Task<ActionResult<ProductResponse>> Restore(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken) => Ok(await service.RestoreAsync(productId, request, cancellationToken));
+
+    [HttpPost("{productId:guid}/activate")]
+    [RequirePermission("products.edit")]
+    public async Task<ActionResult<ProductResponse>> Activate(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken) => Ok(await service.ActivateAsync(productId, request, cancellationToken));
 }

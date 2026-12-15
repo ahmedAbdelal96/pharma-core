@@ -29,3 +29,8 @@ export function useUploadLegacyImport() {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: (file: File) => legacyImportApi.upload(file), onSuccess: (data) => { void queryClient.invalidateQueries({ queryKey: legacyImportKeys.backups }); queryClient.setQueryData(legacyImportKeys.backups, (items: readonly LegacyBackup[] | undefined) => [data, ...(items ?? [])]) } })
 }
+
+export function usePromoteLegacyProducts() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: (runId: string) => legacyImportApi.promoteProducts(runId), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['products'] }); void queryClient.invalidateQueries({ queryKey: legacyImportKeys.latest }) } })
+}

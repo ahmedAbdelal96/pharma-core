@@ -82,6 +82,8 @@ The approved Identity & Access foundation is now implemented and is a shared pla
 
 The current implemented product slice is Platform, Identity & Access, Employees, ProductsCatalog packaging/unit definitions, and the Inventory safe foundation. Inventory persists store/stock identities, opening drafts, count evidence, movement intents, and legacy snapshots, but stock-changing posting and activation remain blocked by the unresolved INV-D03, D04, D06, D07, D08, D09, D11, and D12 decisions. Pricing, Sales, Purchases, Reports, and LegacyImport still require their own approved requirements and legacy mapping evidence.
 
+An explicit owner task may authorize a bounded implementation that advances an otherwise gated module. Follow only the task's stated boundary, preserve unresolved semantics as review evidence, and keep stock, sales, purchase, and finance posting blocked until separately verified. For authorized work, own routine setup, root-cause fixes, and proportionate verification through completion; local development data is disposable only when its database identity is verified. Keep ordinary business databases free of fixtures, isolate tests in verified disposable databases, and protect original backups, production data, and credentials.
+
 ### Implemented packaging/unit safety contract
 
 - ProductsCatalog owns `UnitDefinition`, versioned `ProductPackagingDefinition`, and `ProductPackagingLevel` under `backend/src/PharmaCore.Api/Modules/ProductsCatalog/`; EF configurations and the forward migration remain under `Infrastructure/Database/`.

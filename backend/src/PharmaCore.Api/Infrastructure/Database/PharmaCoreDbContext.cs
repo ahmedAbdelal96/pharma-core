@@ -101,6 +101,7 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<LegacyImportRun> LegacyImportRuns => Set<LegacyImportRun>();
     public DbSet<LegacyImportSourceSnapshot> LegacyImportSourceSnapshots => Set<LegacyImportSourceSnapshot>();
     public DbSet<LegacyProductMapping> LegacyProductMappings => Set<LegacyProductMapping>();
+    public DbSet<LegacyCatalogReferenceCandidate> LegacyCatalogReferenceCandidates => Set<LegacyCatalogReferenceCandidate>();
     public DbSet<LegacyProductObservation> LegacyProductObservations => Set<LegacyProductObservation>();
     public DbSet<LegacyInventoryObservation> LegacyInventoryObservations => Set<LegacyInventoryObservation>();
     public DbSet<LegacyImportChange> LegacyImportChanges => Set<LegacyImportChange>();

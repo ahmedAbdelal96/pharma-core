@@ -10,6 +10,7 @@ public interface ILegacyImportService
     Task<LegacyImportRunResponse> RefreshAsync(RefreshLegacyBackupRequest request, CancellationToken cancellationToken = default);
     Task<LegacyImportRunResponse> GetLatestRunAsync(CancellationToken cancellationToken = default);
     Task<PagedResult<LegacyImportChangeResponse>> GetChangesAsync(Guid runId, QueryLegacyImportChangesRequest request, CancellationToken cancellationToken = default);
+    Task<LegacyProductPromotionResponse> PromoteProductsAsync(Guid runId, CancellationToken cancellationToken = default);
 }
 
 public interface ILegacySourceReader
@@ -56,7 +57,26 @@ public sealed record LegacyProductSourceRow(
     string? TaxPriceText,
     string? ActiveRaw,
     string? DeletedRaw,
-    string? HasExpiryRaw);
+    string? HasExpiryRaw)
+{
+    public IReadOnlyList<LegacyIdentifierSourceValue> IdentifierCandidates { get; init; } = [];
+    public string? CompanyNameAr { get; init; }
+    public string? CompanyNameEn { get; init; }
+    public string? GroupNameAr { get; init; }
+    public string? GroupNameEn { get; init; }
+    public string? DescriptionNameAr { get; init; }
+    public string? DescriptionNameEn { get; init; }
+    public string? Unit1Name { get; init; }
+    public string? Unit2Name { get; init; }
+    public string? Unit3Name { get; init; }
+    public string? Unit1SaleRaw { get; init; }
+    public string? DrugRaw { get; init; }
+    public string? AmountZeroRaw { get; init; }
+    public string? MinusRaw { get; init; }
+    public string? MadeRaw { get; init; }
+}
+
+public sealed record LegacyIdentifierSourceValue(string Kind, string SourceField, string RawValue);
 
 public sealed record LegacyInventorySourceRow(
     string SourceRecordId,

@@ -16,16 +16,7 @@ using PharmaCore.Api.Modules.CashFinancial;
 using PharmaCore.Api.Modules.Sales;
 using PharmaCore.Api.Modules.LegacyImport;
 
-using Microsoft.AspNetCore.Http.Features;
-
 var builder = WebApplication.CreateBuilder(args);
-
-var legacyUploadLimit = builder.Configuration.GetValue<long?>("LegacyImport:MaxUploadBytes");
-if (legacyUploadLimit is > 0)
-{
-    builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = legacyUploadLimit);
-    builder.Services.Configure<FormOptions>(options => options.MultipartBodyLengthLimit = legacyUploadLimit.Value);
-}
 
 builder.Logging.AddPharmaCoreLogging();
 builder.Services.AddControllers();

@@ -34,4 +34,5 @@ export function useCreateProduct() { return useProductMutation((request: Product
 export function useUpdateProduct() { return useProductMutation(({ id, request }: { id: string; request: UpdateProductRequest }) => productsApi.update(id, request)) }
 export function useRetireProduct() { return useProductMutation(({ id, concurrencyToken, reason }: { id: string; concurrencyToken: number; reason: string }) => productsApi.retire(id, concurrencyToken, reason)) }
 export function useRestoreProduct() { return useProductMutation(({ id, concurrencyToken, reason }: { id: string; concurrencyToken: number; reason: string }) => productsApi.restore(id, concurrencyToken, reason)) }
+export function useActivateProduct() { return useProductMutation(({ id, concurrencyToken, reason }: { id: string; concurrencyToken: number; reason: string }) => productsApi.activate(id, concurrencyToken, reason)) }
 export function useResolveProductIdentifier() { return useMutation({ mutationFn: ({ value, kind }: { value: string; kind?: string }) => productsApi.resolve(value, kind) }) }

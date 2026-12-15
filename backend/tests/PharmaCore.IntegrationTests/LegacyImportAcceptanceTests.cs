@@ -93,6 +93,60 @@ public sealed class LegacyImportAcceptanceTests
     }
 
     [Fact]
+    public async Task Product_promotion_is_bulk_idempotent_and_keeps_unapproved_catalog_data_in_draft()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-promotion-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(backupDirectory, "snapshot-a.bak"), "sanitized fixture");
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+
+            var run = await RefreshAsync(client, "snapshot-a.bak");
+            var runId = run.GetProperty("id").GetGuid();
+            var firstResponse = await client.PostAsync($"/api/legacy-import/runs/{runId}/products", null);
+            Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+            var first = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(2, first.GetProperty("importedCount").GetInt32());
+            Assert.Equal(2, first.GetProperty("sourceProductCount").GetInt32());
+            Assert.Equal(2, first.GetProperty("identifierCollisionCount").GetInt32());
+            Assert.Equal(0, first.GetProperty("packagingDefinitionCount").GetInt32());
+            Assert.Equal(0, first.GetProperty("activePriceCount").GetInt32());
+
+            var replayResponse = await client.PostAsync($"/api/legacy-import/runs/{runId}/products", null);
+            Assert.Equal(HttpStatusCode.OK, replayResponse.StatusCode);
+            var replay = await replayResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(replay.GetProperty("alreadyProcessed").GetBoolean());
+            Assert.Equal(0, replay.GetProperty("importedCount").GetInt32());
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(2, await db.CatalogProducts.CountAsync());
+            Assert.All(await db.CatalogProducts.ToListAsync(), item =>
+            {
+                Assert.Equal(PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductLifecycle.Draft, item.Lifecycle);
+                Assert.Equal(PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitEvidenceStatus.Unresolved, item.UnitEvidenceStatus);
+                Assert.Equal("15.00", item.LegacySellPriceCandidate);
+                Assert.Null(item.UpdatedByUserId);
+            });
+            Assert.Equal(4, await db.ProductIdentifiers.CountAsync());
+            Assert.All(await db.ProductIdentifiers.Where(item => item.Kind == "PrintBarcode").ToListAsync(), item => Assert.Equal("COLLISION", item.ReviewState));
+            Assert.Equal(0, await db.ProductPackagingDefinitions.CountAsync());
+            Assert.Equal(0, await db.ProductSalePrices.CountAsync());
+            Assert.Equal(0, await db.StockBalances.CountAsync());
+            Assert.Equal(0, await db.StockMovements.CountAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Refresh_uses_source_backup_time_and_serializes_different_fingerprints()
     {
         var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-legacy-import-chronology-{Guid.NewGuid():N}");

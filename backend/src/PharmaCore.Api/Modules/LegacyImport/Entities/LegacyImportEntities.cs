@@ -80,7 +80,23 @@ public sealed class LegacyProductMapping
     public Guid? TargetProductId { get; set; }
     public LegacyMappingStatus Status { get; set; }
     public string? CurrentFingerprint { get; set; }
+    public string? LastPromotedFingerprint { get; set; }
     public Guid? LastObservedSnapshotId { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+public sealed class LegacyCatalogReferenceCandidate
+{
+    public Guid Id { get; set; }
+    public string SourceLineageId { get; set; } = string.Empty;
+    public string ReferenceKind { get; set; } = string.Empty;
+    public string SourceTable { get; set; } = string.Empty;
+    public string SourceRecordId { get; set; } = string.Empty;
+    public string? NameAr { get; set; }
+    public string? NameEn { get; set; }
+    public string RowFingerprint { get; set; } = string.Empty;
+    public string ReviewState { get; set; } = "UNREVIEWED";
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
 }
@@ -116,6 +132,21 @@ public sealed class LegacyProductObservation
     public string? ActiveRaw { get; set; }
     public string? DeletedRaw { get; set; }
     public string? HasExpiryRaw { get; set; }
+    public string IdentifierCandidatesJson { get; set; } = "[]";
+    public string? CompanyNameArCandidate { get; set; }
+    public string? CompanyNameEnCandidate { get; set; }
+    public string? GroupNameArCandidate { get; set; }
+    public string? GroupNameEnCandidate { get; set; }
+    public string? DescriptionNameArCandidate { get; set; }
+    public string? DescriptionNameEnCandidate { get; set; }
+    public string? Unit1NameCandidate { get; set; }
+    public string? Unit2NameCandidate { get; set; }
+    public string? Unit3NameCandidate { get; set; }
+    public string? Unit1SaleRaw { get; set; }
+    public string? DrugRaw { get; set; }
+    public string? AmountZeroRaw { get; set; }
+    public string? MinusRaw { get; set; }
+    public string? MadeRaw { get; set; }
     public string ReviewReason { get; set; } = string.Empty;
     public LegacyImportChangeKind ChangeKind { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }

@@ -47,6 +47,7 @@ export interface ProductResponse extends ProductListItem {
   identifiers: ProductIdentifier[]
   legacyFlags: Record<string, string | undefined>
   legacyReferences: Record<string, number | undefined>
+  legacyEvidenceCandidates: Record<string, string | undefined>
   createdByUserId?: string
   updatedByUserId?: string
   createdAtUtc: string

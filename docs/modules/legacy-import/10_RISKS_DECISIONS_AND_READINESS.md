@@ -1,11 +1,11 @@
 # Legacy Import — Risks, Decisions, and Readiness
 
-**Status:** `BOUNDED STAGING SLICE AVAILABLE — DOMAIN PROMOTION/CUTOVER BLOCKED`
-**Evidence baseline:** 2026-11-18, isolated aggregate-only legacy profiling and repository discovery
+**Status:** `DRAFT PRODUCT CATALOG PROMOTION AVAILABLE — OPERATIONAL CUTOVER BLOCKED`
+**Evidence baseline:** 2026-12-15, isolated read-only LocalDB restore and aggregate product profiling
 
 ## 1. Current readiness verdict
 
-The discovery architecture remains the authority for the full migration. A bounded staging implementation now exists for sanitized local `.bak` refreshes of verified Products/Product_Amount evidence. It does not promote target domain facts, activate stock, or authorize production cutover. The full path remains blocked until the unresolved product and migration decisions below, receiving-domain contracts, and a sanitized rehearsal prove the required gates.
+The discovery architecture remains the authority for full migration. The bounded staging implementation now supports an explicitly initiated, idempotent promotion of verified product rows into Draft catalog records. Source unit and price meanings remain review-only; the promotion does not activate products, create stock, or replay sales or finance. Production cutover and unresolved domain mappings remain blocked until their decisions, receiving-domain contracts, and a complete sanitized rehearsal satisfy the required gates.
 
 ## 2. Critical risks
 
@@ -19,6 +19,8 @@ The discovery architecture remains the authority for the full migration. A bound
 | Returns and cross-domain joins | Returns and financial/product joins require domain decisions | Approve historical attribution and no-operational-replay rule |
 | Late changes at cutover | A clock-only watermark is not reliable for all source tables | Approve freeze/watermark and late-arrival handling |
 | Operational recovery | Partial promotion can create inconsistent domain visibility | Require rehearsal of retry, recovery, and forward-fix paths |
+| Product sellability | Legacy packaging factors and prices are not approved operating facts | Keep products Draft until packaging evidence and effective prices are reviewed and approved |
+| Identifier collisions | A legacy snapshot contains duplicate normalized barcode evidence | Preserve every source identifier with provenance and mark collisions ambiguous for explicit review |
 
 ## 3. Owner decisions required
 
@@ -39,6 +41,7 @@ The discovery architecture remains the authority for the full migration. A bound
 - The bounded LegacyImport backend, PostgreSQL migration, and frontend contracts are separately reviewed against this package.
 - Sanitized end-to-end rehearsal passes with evidence for source backup-set selection, browser upload, chronology, reconciliation, security, restart, rejects, cutover, and recovery.
 - Production execution remains blocked until a final cutover authorization is bound to the final snapshot and manifest digest.
+- The local product-catalog promotion is repeatable and preserves unresolved values as candidates; it is not a production cutover approval.
 
 ## 5. Related evidence
 

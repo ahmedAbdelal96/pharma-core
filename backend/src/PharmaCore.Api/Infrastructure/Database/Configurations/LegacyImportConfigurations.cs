@@ -68,10 +68,38 @@ public sealed class LegacyProductMappingConfiguration : IEntityTypeConfiguration
         builder.Property(item => item.TargetProductId).HasColumnName("target_product_id");
         builder.Property(item => item.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(item => item.CurrentFingerprint).HasColumnName("current_fingerprint").HasMaxLength(64);
+        builder.Property(item => item.LastPromotedFingerprint).HasColumnName("last_promoted_fingerprint").HasMaxLength(64);
         builder.Property(item => item.LastObservedSnapshotId).HasColumnName("last_observed_snapshot_id");
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
         builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
         builder.HasIndex(item => new { item.SourceLineageId, item.SourceTable, item.SourceRecordId }).IsUnique();
+    }
+}
+
+public sealed class LegacyCatalogReferenceCandidateConfiguration : IEntityTypeConfiguration<LegacyCatalogReferenceCandidate>
+{
+    public void Configure(EntityTypeBuilder<LegacyCatalogReferenceCandidate> builder)
+    {
+        builder.ToTable("legacy_catalog_reference_candidates", table =>
+        {
+            table.HasCheckConstraint("ck_legacy_catalog_reference_candidates_kind_valid", "reference_kind IN ('Company', 'Group', 'Description', 'Unit')");
+            table.HasCheckConstraint("ck_legacy_catalog_reference_candidates_review_valid", "review_state IN ('UNREVIEWED', 'CONFLICT', 'APPROVED')");
+            table.HasCheckConstraint("ck_legacy_catalog_reference_candidates_identity_non_empty", "btrim(source_lineage_id) <> '' AND btrim(source_table) <> '' AND btrim(source_record_id) <> ''");
+        });
+        builder.HasKey(item => item.Id);
+        builder.Property(item => item.Id).HasColumnName("id");
+        builder.Property(item => item.SourceLineageId).HasColumnName("source_lineage_id").HasMaxLength(120).IsRequired();
+        builder.Property(item => item.ReferenceKind).HasColumnName("reference_kind").HasMaxLength(30).IsRequired();
+        builder.Property(item => item.SourceTable).HasColumnName("source_table").HasMaxLength(120).IsRequired();
+        builder.Property(item => item.SourceRecordId).HasColumnName("source_record_id").HasMaxLength(120).IsRequired();
+        builder.Property(item => item.NameAr).HasColumnName("name_ar").HasMaxLength(200);
+        builder.Property(item => item.NameEn).HasColumnName("name_en").HasMaxLength(200);
+        builder.Property(item => item.RowFingerprint).HasColumnName("row_fingerprint").HasMaxLength(64).IsRequired();
+        builder.Property(item => item.ReviewState).HasColumnName("review_state").HasMaxLength(20).IsRequired();
+        builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+        builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+        builder.HasIndex(item => new { item.SourceLineageId, item.SourceTable, item.SourceRecordId }).IsUnique();
+        builder.HasIndex(item => new { item.SourceLineageId, item.ReferenceKind, item.NameAr });
     }
 }
 
@@ -106,6 +134,21 @@ public sealed class LegacyProductObservationConfiguration : IEntityTypeConfigura
         builder.Property(item => item.ActiveRaw).HasColumnName("active_raw").HasMaxLength(50);
         builder.Property(item => item.DeletedRaw).HasColumnName("deleted_raw").HasMaxLength(50);
         builder.Property(item => item.HasExpiryRaw).HasColumnName("has_expiry_raw").HasMaxLength(50);
+        builder.Property(item => item.IdentifierCandidatesJson).HasColumnName("identifier_candidates_json").IsRequired();
+        builder.Property(item => item.CompanyNameArCandidate).HasColumnName("company_name_ar_candidate").HasMaxLength(200);
+        builder.Property(item => item.CompanyNameEnCandidate).HasColumnName("company_name_en_candidate").HasMaxLength(200);
+        builder.Property(item => item.GroupNameArCandidate).HasColumnName("group_name_ar_candidate").HasMaxLength(200);
+        builder.Property(item => item.GroupNameEnCandidate).HasColumnName("group_name_en_candidate").HasMaxLength(200);
+        builder.Property(item => item.DescriptionNameArCandidate).HasColumnName("description_name_ar_candidate").HasMaxLength(200);
+        builder.Property(item => item.DescriptionNameEnCandidate).HasColumnName("description_name_en_candidate").HasMaxLength(200);
+        builder.Property(item => item.Unit1NameCandidate).HasColumnName("unit1_name_candidate").HasMaxLength(200);
+        builder.Property(item => item.Unit2NameCandidate).HasColumnName("unit2_name_candidate").HasMaxLength(200);
+        builder.Property(item => item.Unit3NameCandidate).HasColumnName("unit3_name_candidate").HasMaxLength(200);
+        builder.Property(item => item.Unit1SaleRaw).HasColumnName("unit1_sale_raw").HasMaxLength(100);
+        builder.Property(item => item.DrugRaw).HasColumnName("drug_raw").HasMaxLength(50);
+        builder.Property(item => item.AmountZeroRaw).HasColumnName("amount_zero_raw").HasMaxLength(50);
+        builder.Property(item => item.MinusRaw).HasColumnName("minus_raw").HasMaxLength(50);
+        builder.Property(item => item.MadeRaw).HasColumnName("made_raw").HasMaxLength(50);
         builder.Property(item => item.ReviewReason).HasColumnName("review_reason").HasMaxLength(500).IsRequired();
         builder.Property(item => item.ChangeKind).HasColumnName("change_kind").HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();

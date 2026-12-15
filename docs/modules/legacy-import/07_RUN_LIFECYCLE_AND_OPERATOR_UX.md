@@ -1,6 +1,6 @@
 # Legacy Import — Run Lifecycle and Operator UX
 
-**Status:** Discovery contract plus bounded staging workflow implemented; promotion/cutover remains blocked
+**Status:** Staging and bounded Draft product promotion implemented; operational cutover remains blocked
 **Owner:** LegacyImport module with Platform, Identity, and each receiving domain
 **Scope:** A controlled migration run, not a background synchronization service
 
@@ -41,6 +41,8 @@ No UI action may skip a state, treat `DomainVerified` as production approval, re
 The upload is streamed into a generated safe filename, never overwrites an existing file, rejects non-`.bak` names and files above the configured size limit, removes incomplete files, and reports disk-space failures. The operator never supplies a filesystem path or SQL credential.
 
 The screen explicitly says that the result is `دليل مرحلي فقط`: no product, price, stock, invoice, payment, or balance is created. Missing/ambiguous product names, invalid quantities, and duplicate barcodes remain review evidence. A repeated backup fingerprint returns the original run instead of creating another staging snapshot.
+
+An explicitly authorized operator can use `إدخال وتحديث الأصناف` on the current source baseline to idempotently promote the product catalog as Draft records. The summary reports product, identifier-collision, lookup-candidate, unit, price, and conflict counts. Source unit/price values remain review candidates. The flow never creates approved packaging, active sale prices, inventory, or financial records. A product can be activated for sale only after approved packaging and effective prices exist for every sellable unit; retire/restore follows the same sellability check. A repeated promotion reports unchanged rows without duplicating targets.
 
 1. **Run list:** filters by state, source snapshot, operator, date, and environment; includes a clear empty state and a permission-denied state.
 2. **Run creation:** validates source identity and snapshot metadata before allowing a manifest to be saved; the operator must acknowledge that the source is an isolated read-only restore.

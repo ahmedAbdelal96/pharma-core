@@ -29,6 +29,27 @@ export interface LegacyImportRun {
   readonly alreadyProcessed: boolean
 }
 
+export interface LegacyProductPromotion {
+  readonly runId: string
+  readonly alreadyProcessed: boolean
+  readonly sourceProductCount: number
+  readonly importedCount: number
+  readonly updatedCount: number
+  readonly unchangedCount: number
+  readonly reviewCount: number
+  readonly missingNameCount: number
+  readonly manualCorrectionConflicts: number
+  readonly identifierCount: number
+  readonly identifierCollisionCount: number
+  readonly manufacturerCandidateCount: number
+  readonly classificationCandidateCount: number
+  readonly unitCandidateCount: number
+  readonly referenceConflictCount: number
+  readonly packagingDefinitionCount: number
+  readonly activePriceCount: number
+  readonly elapsedMilliseconds: number
+}
+
 export interface LegacyImportChange {
   readonly id: string
   readonly domain: 'ProductsCatalog' | 'Inventory' | string

@@ -12,8 +12,8 @@ public sealed class LegacyImportController(ILegacyImportService service) : Contr
     [HttpGet("backups"), RequirePermission("legacy.staging.view")]
     public Task<IReadOnlyList<LegacyBackupResponse>> Backups(CancellationToken cancellationToken) => service.GetBackupsAsync(cancellationToken);
 
-    [HttpPost("upload"), RequirePermission("legacy.import.initiate")]
-    public Task<LegacyBackupResponse> Upload([FromForm] IFormFile file, CancellationToken cancellationToken) => service.UploadBackupAsync(file, cancellationToken);
+    [HttpPost("upload"), RequirePermission("legacy.import.initiate"), RequestSizeLimit(5L * 1024 * 1024 * 1024), RequestFormLimits(MultipartBodyLengthLimit = 5L * 1024 * 1024 * 1024)]
+    public Task<LegacyBackupResponse> Upload(IFormFile file, CancellationToken cancellationToken) => service.UploadBackupAsync(file, cancellationToken);
 
     [HttpPost("refresh"), RequirePermission("legacy.import.initiate")]
     public Task<LegacyImportRunResponse> Refresh(RefreshLegacyBackupRequest request, CancellationToken cancellationToken) => service.RefreshAsync(request, cancellationToken);
@@ -23,4 +23,7 @@ public sealed class LegacyImportController(ILegacyImportService service) : Contr
 
     [HttpGet("runs/{runId:guid}/changes"), RequirePermission("legacy.staging.view")]
     public Task<PagedResult<LegacyImportChangeResponse>> Changes(Guid runId, [FromQuery] QueryLegacyImportChangesRequest request, CancellationToken cancellationToken) => service.GetChangesAsync(runId, request, cancellationToken);
+
+    [HttpPost("runs/{runId:guid}/products"), RequirePermission("legacy.import.initiate")]
+    public Task<LegacyProductPromotionResponse> PromoteProducts(Guid runId, CancellationToken cancellationToken) => service.PromoteProductsAsync(runId, cancellationToken);
 }

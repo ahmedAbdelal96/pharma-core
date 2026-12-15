@@ -162,8 +162,8 @@ public sealed class ProductsCatalogAcceptanceTests
         var retired = await retire.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Retired", retired.GetProperty("lifecycle").GetString());
         var restore = await client.PostAsJsonAsync($"/api/products/{productId}/restore", new { concurrencyToken = retired.GetProperty("concurrencyToken").GetUInt32(), reason = "انتهت المراجعة" });
-        Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
-        Assert.Equal("Active", (await restore.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("lifecycle").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, restore.StatusCode);
+        Assert.Equal("Retired", (await client.GetFromJsonAsync<JsonElement>($"/api/products/{productId}")).GetProperty("lifecycle").GetString());
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
