@@ -136,6 +136,31 @@ public sealed class SuppliersPurchasesService(
         return new PagedResult<PurchaseResponse>(items.Select(x => MapPurchase(x, [], tokens[x.Id], lineCounts.GetValueOrDefault(x.Id))).ToList(), page.Page, page.PageSize, total);
     }
 
+    public async Task<PagedResult<LegacyPurchaseEvidenceResponse>> QueryLegacyPurchaseEvidenceAsync(QueryLegacyPurchaseEvidenceRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.view");
+        var page = request.ToPageRequest();
+        var query = dbContext.LegacyPurchaseEvidence.AsNoTracking().AsQueryable();
+        if (request.SupplierId.HasValue) query = query.Where(x => x.SupplierId == request.SupplierId.Value);
+        if (request.From.HasValue) query = query.Where(x => x.DocumentDate >= request.From.Value);
+        if (request.To.HasValue) query = query.Where(x => x.DocumentDate <= request.To.Value);
+        if (!string.IsNullOrWhiteSpace(request.Kind)) query = query.Where(x => x.DocumentKind == request.Kind);
+        if (!string.IsNullOrWhiteSpace(request.Search)) { var term = request.Search.Trim(); query = query.Where(x => (x.DocumentNumber != null && EF.Functions.ILike(x.DocumentNumber, $"%{term}%")) || EF.Functions.ILike(x.SourceRecordId, $"%{term}%")); }
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.OrderByDescending(x => x.DocumentDate).ThenBy(x => x.SourceTable).ThenBy(x => x.SourceRecordId)
+            .Skip(page.Skip).Take(page.PageSize).Select(x => new LegacyPurchaseEvidenceResponse(x.Id, x.DocumentKind, x.SourceTable, x.SourceRecordId, x.DocumentNumber, x.DocumentDate, x.HistoricalStatus, x.SupplierId, x.StoreLocationId, x.RawHeaderJson, x.MappingReviewJson,
+                x.Lines.OrderBy(line => line.SourceRecordId).Select(line => new LegacyPurchaseLineEvidenceResponse(line.SourceRecordId, line.CatalogProductId, line.UnitStatus, line.RawLineJson, line.MappingReviewJson)).ToList())).ToListAsync(cancellationToken);
+        return new PagedResult<LegacyPurchaseEvidenceResponse>(items, page.Page, page.PageSize, total);
+    }
+
+    public async Task<LegacyPurchaseEvidenceResponse> GetLegacyPurchaseEvidenceAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        Require("purchases.view");
+        return await dbContext.LegacyPurchaseEvidence.AsNoTracking().Where(x => x.Id == id).Select(x => new LegacyPurchaseEvidenceResponse(x.Id, x.DocumentKind, x.SourceTable, x.SourceRecordId, x.DocumentNumber, x.DocumentDate, x.HistoricalStatus, x.SupplierId, x.StoreLocationId, x.RawHeaderJson, x.MappingReviewJson,
+            x.Lines.OrderBy(line => line.SourceRecordId).Select(line => new LegacyPurchaseLineEvidenceResponse(line.SourceRecordId, line.CatalogProductId, line.UnitStatus, line.RawLineJson, line.MappingReviewJson)).ToList())).SingleOrDefaultAsync(cancellationToken)
+            ?? throw new ApplicationNotFoundException("المستند التاريخي غير موجود.");
+    }
+
     public async Task<PurchaseResponse> GetPurchaseAsync(Guid purchaseId, CancellationToken cancellationToken = default)
     {
         Require("purchases.view");

@@ -2,7 +2,7 @@ namespace PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
 
 public sealed record LegacySupplierImportRow(
     string SourceLineageId, string SourceRecordId, string RowFingerprint, string? Code, string? NameAr, string? NameEn,
-    string? Mobile, string? Telephone, string? Address, string? CompanyCode, string? ActiveRaw, string? DeletedRaw);
+    string? Mobile, string? Telephone, string? Address, string? CompanyCode, string? ActiveRaw, string? DeletedRaw, int LegacyPurchaseHeaderCount = 0);
 
 public sealed record LegacySupplierProductImportRow(
     string SourceLineageId, string SourceRecordId, string RowFingerprint, string SupplierSourceId,

@@ -12,9 +12,11 @@ Reruns with the same source fingerprint are unchanged. New snapshots update fiel
 
 ## Local migration result
 
-Source totals are 25 Customer rows, 161 Vendor rows, 1,221 Companys rows, 6,092 Product_Vendor rows, and 911 deferred financial evidence rows (78 Gedo_customers + 833 Gedo_Vendors). The local development run imported 25 customers, 146 suppliers, and 6,092 supplier-product associations. The remaining 15 Vendor rows lacked a unique usable source code and were preserved as exceptions. All 6,092 supplier/product relationships resolved. Companys remained distinct reference evidence. No financial effects were posted.
+Source totals are 25 Customer rows, 161 Vendor rows, 1,221 Companys rows, 6,092 Product_Vendor rows, and 911 deferred financial evidence rows (78 Gedo_customers + 833 Gedo_Vendors). Missing/unusable supplier codes use stable `LEG-{Vendor ID}` internal codes; source codes and missing-name exceptions remain preserved. Supplier activation requires a valid source name and explicit `active=1, deleted=0`. Customer lifecycle flags remain unresolved (all 25 `active` values are zero-like), so customers remain inactive. No credit or financial effects are inferred.
 
-After import: 25 Customers are visible and inactive pending review; 146 suppliers are blocked; 6,092 associations are inactive with source prices retained. Catalog count (33,551) and opening balances (9,691) were unchanged; no stock movements, purchases, receivables, or sales were created by this import. Identical backup replay created no duplicate business records.
+After import: 25 Customers remain visible and inactive pending lifecycle review. Supplier rows resolve by stable Vendor ID, with six explicitly active source records eligible for normal workflows and missing-name rows blocked. All 6,092 supplier/product links retain raw commercial values independently from approved current prices; only mapped ready products attached to eligible suppliers can be activated. Companys remains a separate reference domain. No financial effects are posted.
+
+The same backup contains 811 purchase headers, 13,555 purchase lines, 3 returns, and 61 return lines. Purchases owns a read-only historical evidence archive for them; all raw fields are preserved, and no inventory movement or payable is generated. Temporary purchases remain staging evidence (3 headers/79 lines). See [`../suppliers-purchases/08_MIGRATION_AND_RECONCILIATION.md`](../suppliers-purchases/08_MIGRATION_AND_RECONCILIATION.md).
 
 ## Inventory refresh concurrency
 

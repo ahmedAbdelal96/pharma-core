@@ -112,9 +112,11 @@ public sealed class LegacyImportService(
                 db.LegacyStoreObservations.AddRange(BuildStoreObservations(source.Stores, existing.Id, clock.UtcNow));
                 backfilled = true;
             }
-            if (source.BusinessRows.Count > 0 && !await db.LegacyBusinessObservations.AnyAsync(item => item.SourceSnapshotId == existing.Id, cancellationToken))
+            var observedTables = await db.LegacyBusinessObservations.Where(item => item.SourceSnapshotId == existing.Id).Select(item => item.SourceTable).Distinct().ToListAsync(cancellationToken);
+            var missingBusinessRows = source.BusinessRows.Where(row => !observedTables.Contains(row.SourceTable, StringComparer.Ordinal)).ToList();
+            if (missingBusinessRows.Count > 0)
             {
-                db.LegacyBusinessObservations.AddRange(BuildBusinessObservations(source.BusinessRows, existing.Id, [], clock.UtcNow));
+                db.LegacyBusinessObservations.AddRange(BuildBusinessObservations(missingBusinessRows, existing.Id, [], clock.UtcNow));
                 backfilled = true;
             }
             existing.Run.CustomerRowCount = source.BusinessRows.Count(item => item.SourceTable == "Customer");
@@ -674,6 +676,7 @@ public sealed class LegacyImportService(
         "Vendor" or "Gedo_Vendors" => "Suppliers",
         "Companys" => "CompanyReferences",
         "Product_Vendor" => "ProductSuppliers",
+        "Purchase_header" or "Purchase_details" or "Back_purchase_header" or "Back_purchase_details" or "Temp_Purchase_header" or "Temp_Purchase_details" => "Purchases",
         _ => "LegacyBusiness"
     };
 

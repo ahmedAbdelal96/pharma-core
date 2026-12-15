@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | REVIEWED — evidence-backed, implementation blocked |
+| Status | REVIEWED — evidence-backed; historical evidence importer and archive implemented |
 | Evidence date | 2026-11-18 |
 | Analysis source | `PharmaCoreLegacyAnalysis_20261117`, restored from approved backup set `FILE=2` |
 | Query definition | [`scripts/profile-legacy-suppliers-purchases.sql`](../../../scripts/profile-legacy-suppliers-purchases.sql) |

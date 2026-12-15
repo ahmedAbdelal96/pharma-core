@@ -21,7 +21,8 @@ public sealed class LegacyBusinessImportService(
     ILegacyCustomerImporter customerImporter,
     ILegacySupplierImporter supplierImporter,
     ICurrentUserContext user,
-    IAuditService audit) : ILegacyBusinessImportService
+    IAuditService audit,
+    ILegacyPurchaseImporter purchaseImporter) : ILegacyBusinessImportService
 {
     public Task<LegacyBusinessImportResponse> PreviewAsync(Guid runId, CancellationToken cancellationToken = default)
     {
@@ -61,6 +62,7 @@ public sealed class LegacyBusinessImportService(
 
         var customerResult = await customerImporter.ImportAsync(customers, apply, cancellationToken);
         var supplierResult = await supplierImporter.ImportAsync(suppliers, productSuppliers, apply, cancellationToken);
+        var purchaseResult = await purchaseImporter.ImportAsync(snapshot.SourceLineageId, rows, apply, cancellationToken);
         var exceptions = customerResult.Exceptions.Select(item => new LegacyBusinessImportException("Customer", item.SourceRecordId, item.Reason))
             .Concat(supplierResult.Exceptions.Select(item => new LegacyBusinessImportException(item.SourceTable, item.SourceRecordId, item.Reason)))
             .OrderBy(item => item.SourceTable, StringComparer.Ordinal).ThenBy(item => item.SourceRecordId, StringComparer.Ordinal).ToList();
@@ -68,22 +70,23 @@ public sealed class LegacyBusinessImportService(
         var financialCount = rows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors");
         if (apply)
         {
+            audit.Record(new AuditEventData("LEGACY_PURCHASE_EVIDENCE_IMPORTED", "legacy-import", "business_import", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Imported historical purchase evidence without posting stock or financial effects", After: AuditEvidence.Fields(("purchaseDocuments", purchaseResult.PurchaseDocuments), ("returnDocuments", purchaseResult.ReturnDocuments), ("lines", purchaseResult.LinesImported), ("exceptions", purchaseResult.Exceptions))));
             audit.Record(new AuditEventData("LEGACY_CUSTOMERS_SUPPLIERS_IMPORTED", "legacy-import", "business_import", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Imported source identities without posting legacy balances or effects", After: AuditEvidence.Fields(("customerRows", customers.Count), ("supplierRows", suppliers.Count), ("productSupplierRows", productSuppliers.Count), ("companyReferences", companyCount), ("financialEvidenceRows", financialCount), ("exceptions", exceptions.Count))));
             await db.SaveChangesAsync(cancellationToken);
             await transaction!.CommitAsync(cancellationToken);
         }
-        return new(runId, apply, companyCount, financialCount, customerResult, supplierResult, exceptions.Count, exceptions);
+        return new(runId, apply, companyCount, financialCount, customerResult, supplierResult, exceptions.Count, exceptions, purchaseResult);
     }
 
     private static LegacyCustomerImportRow ToCustomer(string lineage, LegacyBusinessObservation row) => new(
         lineage, row.SourceRecordId, row.RowFingerprint, Read(row.RawDataJson, "customer_code"), Read(row.RawDataJson, "customer_name_ar"),
         Read(row.RawDataJson, "customer_name_en"), Read(row.RawDataJson, "mobile"), Read(row.RawDataJson, "tel"), Read(row.RawDataJson, "address"),
-        Read(row.RawDataJson, "active"), Read(row.RawDataJson, "deleted"));
+        Read(row.RawDataJson, "active"), Read(row.RawDataJson, "deleted"), ParseInt(Read(row.RawDataJson, "legacy_sales_header_count")));
 
     private static LegacySupplierImportRow ToSupplier(string lineage, LegacyBusinessObservation row) => new(
         lineage, row.SourceRecordId, row.RowFingerprint, Read(row.RawDataJson, "vendor_code"), Read(row.RawDataJson, "vendor_name_ar"),
         Read(row.RawDataJson, "vendor_name_en"), Read(row.RawDataJson, "mobile"), Read(row.RawDataJson, "tel"), Read(row.RawDataJson, "address"),
-        Read(row.RawDataJson, "company_code"), Read(row.RawDataJson, "active"), Read(row.RawDataJson, "deleted"));
+        Read(row.RawDataJson, "company_code"), Read(row.RawDataJson, "active"), Read(row.RawDataJson, "deleted"), ParseInt(Read(row.RawDataJson, "legacy_purchase_header_count")));
 
     private static LegacySupplierProductImportRow ToProductSupplier(string lineage, LegacyBusinessObservation row, IReadOnlyDictionary<string, Guid> products)
     {
@@ -107,6 +110,8 @@ public sealed class LegacyBusinessImportService(
         catch (JsonException) { }
         return null;
     }
+
+    private static int ParseInt(string? value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
 
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
 }

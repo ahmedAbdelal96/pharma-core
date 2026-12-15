@@ -136,6 +136,39 @@ export interface QueryPurchasesRequest {
   status?: PurchaseDocumentStatus
 }
 
+export interface LegacyPurchaseLineEvidence {
+  readonly sourceRecordId: string
+  readonly catalogProductId?: string | null
+  readonly unitStatus: string
+  readonly rawLineJson: string
+  readonly mappingReviewJson: string
+}
+
+export interface LegacyPurchaseEvidence {
+  readonly id: string
+  readonly documentKind: 'Purchase' | 'PurchaseReturn'
+  readonly sourceTable: string
+  readonly sourceRecordId: string
+  readonly documentNumber?: string | null
+  readonly documentDate?: string | null
+  readonly historicalStatus: string
+  readonly supplierId?: string | null
+  readonly storeLocationId?: string | null
+  readonly rawHeaderJson: string
+  readonly mappingReviewJson: string
+  readonly lines: readonly LegacyPurchaseLineEvidence[]
+}
+
+export interface QueryLegacyPurchaseEvidenceRequest {
+  page?: number
+  pageSize?: number
+  supplierId?: string
+  from?: string
+  to?: string
+  kind?: 'Purchase' | 'PurchaseReturn'
+  search?: string
+}
+
 export interface CreatePurchaseLineRequest {
   catalogProductId: string
   unitDefinitionId: string

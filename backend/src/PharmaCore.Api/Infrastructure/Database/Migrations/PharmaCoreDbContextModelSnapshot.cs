@@ -4551,6 +4551,125 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.LegacyPurchaseEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("DocumentDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DocumentKind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("DocumentNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("HistoricalStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("MappingReviewJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RawHeaderJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SourceLineageId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("SourceRecordId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<string>("SourceTable")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("StoreLocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreLocationId");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("DocumentDate", "DocumentKind");
+
+                    b.HasIndex("SourceLineageId", "SourceTable", "SourceRecordId")
+                        .IsUnique();
+
+                    b.ToTable("legacy_purchase_evidence", (string)null);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.LegacyPurchaseLineEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CatalogProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("MappingReviewJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RawLineJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SourceRecordId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<string>("UnitStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogProductId");
+
+                    b.HasIndex("DocumentId", "SourceRecordId")
+                        .IsUnique();
+
+                    b.ToTable("legacy_purchase_line_evidence", (string)null);
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4869,6 +4988,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.Property<string>("LegacyImportedProfileJson")
                         .HasColumnType("jsonb");
+
+                    b.Property<string>("LegacyOriginalCodeRaw")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<string>("LegacyReviewReason")
                         .HasMaxLength(250)
@@ -5802,6 +5925,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("PurchaseLine");
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.LegacyPurchaseLineEvidence", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.SuppliersPurchases.Entities.LegacyPurchaseEvidence", "Document")
+                        .WithMany("Lines")
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseDocument", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.SuppliersPurchases.Entities.Supplier", "Supplier")
@@ -5969,6 +6103,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.GoodsReceipt", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.LegacyPurchaseEvidence", b =>
                 {
                     b.Navigation("Lines");
                 });

@@ -28,10 +28,12 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
         {
             var invalidField = TooLong((nameof(row.SourceRecordId), row.SourceRecordId, 240), (nameof(row.Code), row.Code, 50), (nameof(row.NameAr), row.NameAr, 200), (nameof(row.NameEn), row.NameEn, 200), (nameof(row.Mobile), row.Mobile, 80), (nameof(row.Telephone), row.Telephone, 80), (nameof(row.Address), row.Address, 500), (nameof(row.CompanyCode), row.CompanyCode, 80), (nameof(row.ActiveRaw), row.ActiveRaw, 50), (nameof(row.DeletedRaw), row.DeletedRaw, 50));
             if (invalidField is not null) { exceptions.Add(new("Vendor", row.SourceRecordId, $"FieldTooLong:{invalidField}")); continue; }
-            var code = Clean(row.Code);
-            var nameAr = Clean(row.NameAr) ?? Clean(row.NameEn);
-            if (code is null) { exceptions.Add(new("Vendor", row.SourceRecordId, "MissingSupplierCode")); continue; }
-            if (nameAr is null) { exceptions.Add(new("Vendor", row.SourceRecordId, "MissingSupplierName")); continue; }
+            var originalCode = Clean(row.Code);
+            var code = IsUsableCode(originalCode) ? originalCode! : $"LEG-{row.SourceRecordId}";
+            var sourceName = Clean(row.NameAr) ?? Clean(row.NameEn);
+            var nameAr = sourceName ?? $"اسم غير متوفر (Vendor ID {row.SourceRecordId})";
+            if (code.Length > 50) { exceptions.Add(new("Vendor", row.SourceRecordId, "GeneratedSupplierCodeTooLong")); continue; }
+            if (sourceName is null) exceptions.Add(new("Vendor", row.SourceRecordId, "MissingSupplierNamePreservedBySourceId"));
             if (duplicateCodes.Contains(code)) { exceptions.Add(new("Vendor", row.SourceRecordId, "DuplicateSourceSupplierCode")); continue; }
             supplierBySource.TryGetValue(row.SourceRecordId, out var supplier);
             if (supplier is null && allCodes.Any(item => item.Code == code)) { exceptions.Add(new("Vendor", row.SourceRecordId, "TargetSupplierCodeCollision")); continue; }
@@ -48,17 +50,24 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
                 {
                     Id = Guid.NewGuid(), Code = code, NameAr = nameAr, NameEn = Clean(row.NameEn), Mobile = Clean(row.Mobile),
                     Telephone = Clean(row.Telephone), Phone = Clean(row.Mobile) ?? Clean(row.Telephone), Address = Clean(row.Address), CompanyCode = Clean(row.CompanyCode),
-                    Lifecycle = SupplierLifecycle.Blocked, Provenance = "LEGACY_EVIDENCE", LegacySourceSystem = row.SourceLineageId,
-                    LegacySourceTable = "Vendor", LegacySourceId = row.SourceRecordId, LegacyReviewReason = ReviewText,
+                    Lifecycle = IsSourceEligible(row) ? SupplierLifecycle.Active : SupplierLifecycle.Blocked, Provenance = "LEGACY_EVIDENCE", LegacySourceSystem = row.SourceLineageId,
+                    LegacySourceTable = "Vendor", LegacySourceId = row.SourceRecordId, LegacyReviewReason = IsSourceEligible(row) ? null : ReviewText,
+                    LegacyOriginalCodeRaw = row.Code,
                     CreatedByUserId = user.UserId, UpdatedByUserId = user.UserId, CreatedAtUtc = now, UpdatedAtUtc = now
                 };
                 ApplyEvidence(supplier, row);
+                if (IsSourceEligible(row)) supplier.LegacyReviewReason = null;
+                else if (sourceName is null) supplier.LegacyReviewReason = "Legacy supplier source ID is preserved; a verified name is missing and this supplier remains blocked.";
                 db.Suppliers.Add(supplier); supplierBySource.Add(row.SourceRecordId, supplier); allCodes.Add(new { supplier.Id, supplier.Code }); supplierAdded++;
                 continue;
             }
             if (string.Equals(supplier.LegacySourceFingerprint, row.RowFingerprint, StringComparison.Ordinal))
             {
                 if (apply) supplier.LegacyImportedProfileJson = BackfillImportedValues(supplier.LegacyImportedProfileJson, new Dictionary<string, string?> { [nameof(supplier.Phone)] = Clean(row.Mobile) ?? Clean(row.Telephone) });
+                if (apply && supplier.Lifecycle == SupplierLifecycle.Blocked && string.Equals(supplier.LegacyReviewReason, ReviewText, StringComparison.Ordinal) && IsSourceEligible(row))
+                {
+                    supplier.Lifecycle = SupplierLifecycle.Active; supplier.LegacyReviewReason = null; supplier.UpdatedAtUtc = now; supplier.UpdatedByUserId = user.UserId;
+                }
                 supplierUnchanged++; continue;
             }
             if (!apply) { supplierUpdated++; continue; }
@@ -72,7 +81,10 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
             _ = TryApply(nameof(supplier.Address), supplier.Address, Clean(row.Address), old, value => supplier.Address = value, out conflict); manualConflict |= conflict;
             _ = TryApply(nameof(supplier.CompanyCode), supplier.CompanyCode, Clean(row.CompanyCode), old, value => supplier.CompanyCode = value, out conflict); manualConflict |= conflict;
             _ = TryApply(nameof(supplier.Phone), supplier.Phone, Clean(row.Mobile) ?? Clean(row.Telephone), old, value => supplier.Phone = value, out conflict); manualConflict |= conflict;
-            ApplyEvidence(supplier, row); supplier.UpdatedByUserId = user.UserId; supplier.UpdatedAtUtc = now;
+            ApplyEvidence(supplier, row); supplier.LegacyOriginalCodeRaw ??= row.Code;
+            // Lifecycle changes are applied only while still at the importer-owned initial state.
+            if (supplier.Lifecycle == SupplierLifecycle.Blocked && string.Equals(supplier.LegacyReviewReason, ReviewText, StringComparison.Ordinal) && IsSourceEligible(row)) { supplier.Lifecycle = SupplierLifecycle.Active; supplier.LegacyReviewReason = null; }
+            supplier.UpdatedByUserId = user.UserId; supplier.UpdatedAtUtc = now;
             if (manualConflict) { supplier.LegacyReviewReason = ReviewText + " Manual corrections were preserved."; exceptions.Add(new("Vendor", row.SourceRecordId, "ManualSupplierCorrectionPreserved")); }
             supplierUpdated++;
         }
@@ -90,6 +102,7 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
         var repeatedPairs = candidateAssociations.GroupBy(item => $"{item.Supplier.Id:N}:{item.Row.CatalogProductId:N}", StringComparer.Ordinal).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         var existingAssociations = lineage is null ? [] : await db.SupplierProductAssociations.Where(item => item.LegacySourceSystem == lineage && item.LegacySourceTable == "Product_Vendor").ToListAsync(cancellationToken);
         var associationBySource = existingAssociations.ToDictionary(item => item.LegacySourceId!, StringComparer.Ordinal);
+        var operationalProductIds = await db.CatalogProducts.AsNoTracking().Where(item => item.Lifecycle == PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductLifecycle.Active && item.LegacyOperationalStatus == "READY").Select(item => item.Id).ToHashSetAsync(cancellationToken);
         var pairIds = await db.SupplierProductAssociations.Select(item => new { item.Id, item.SupplierId, item.CatalogProductId }).ToListAsync(cancellationToken);
         var associationReady = 0; var associationAdded = 0; var associationUpdated = 0; var associationUnchanged = 0;
         foreach (var (row, supplier) in candidateAssociations)
@@ -106,9 +119,9 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
                 association = new SupplierProductAssociation
                 {
                     Id = Guid.NewGuid(), SupplierId = supplier.Id, CatalogProductId = row.CatalogProductId.Value,
-                    SupplierProductCode = Clean(row.SupplierProductCode), LastBuyPrice = null, IsActive = false, Provenance = "LEGACY_EVIDENCE",
+                    SupplierProductCode = Clean(row.SupplierProductCode), LastBuyPrice = null, IsActive = operationalProductIds.Contains(row.CatalogProductId.Value), Provenance = "LEGACY_EVIDENCE",
                     LegacySourceSystem = row.SourceLineageId, LegacySourceTable = "Product_Vendor", LegacySourceId = row.SourceRecordId,
-                    LegacyReviewReason = "Legacy price and discount values are preserved as evidence; current applicability is unverified.", CreatedAtUtc = now, UpdatedAtUtc = now
+                    LegacyReviewReason = "The source-ID product link is verified; legacy commercial values remain unapproved.", CreatedAtUtc = now, UpdatedAtUtc = now
                 };
                 db.SupplierProductAssociations.Add(association); associationBySource.Add(row.SourceRecordId, association); pairIds.Add(new { association.Id, association.SupplierId, association.CatalogProductId });
                 ApplyCommercialEvidence(association, row); associationAdded++;
@@ -117,6 +130,8 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
             if (string.Equals(association.LegacySourceFingerprint, row.RowFingerprint, StringComparison.Ordinal))
             {
                 if (apply) association.LegacyImportedProfileJson = BackfillImportedValues(association.LegacyImportedProfileJson, new Dictionary<string, string?> { [nameof(association.SupplierProductCode)] = Clean(row.SupplierProductCode) });
+                if (apply && !association.IsActive && operationalProductIds.Contains(row.CatalogProductId.Value)
+                    && association.UpdatedAtUtc == association.CreatedAtUtc && association.LegacyReviewReason == "Legacy price and discount values are preserved as evidence; current applicability is unverified.") { association.IsActive = true; association.LegacyReviewReason = "The source-ID product link is verified; legacy commercial values remain unapproved."; }
                 associationUnchanged++; continue;
             }
             if (!apply) { associationUpdated++; continue; }
@@ -138,7 +153,7 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
         target.LegacyReviewReason ??= ReviewText;
         target.LegacyImportedProfileJson = JsonSerializer.Serialize(new Dictionary<string, string?>
         {
-            [nameof(target.Code)] = Clean(row.Code), [nameof(target.NameAr)] = Clean(row.NameAr) ?? Clean(row.NameEn), [nameof(target.NameEn)] = Clean(row.NameEn),
+            [nameof(target.Code)] = IsUsableCode(Clean(row.Code)) ? Clean(row.Code) : $"LEG-{row.SourceRecordId}", [nameof(target.NameAr)] = Clean(row.NameAr) ?? Clean(row.NameEn), [nameof(target.NameEn)] = Clean(row.NameEn),
             [nameof(target.Mobile)] = Clean(row.Mobile), [nameof(target.Telephone)] = Clean(row.Telephone), [nameof(target.Address)] = Clean(row.Address), [nameof(target.CompanyCode)] = Clean(row.CompanyCode),
             [nameof(target.Phone)] = Clean(row.Mobile) ?? Clean(row.Telephone)
         });
@@ -148,7 +163,7 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
     {
         target.LegacySourceFingerprint = row.RowFingerprint; target.LegacyBuyPriceRaw = row.BuyPriceRaw; target.LegacyTaxPriceRaw = row.TaxPriceRaw;
         target.LegacySellPriceRaw = row.SellPriceRaw; target.LegacyDiscount1Raw = row.Discount1Raw; target.LegacyDiscount2Raw = row.Discount2Raw;
-        target.LegacyDiscount3Raw = row.Discount3Raw; target.LegacyReviewReason = "Legacy price and discount values are preserved as evidence; current applicability is unverified.";
+        target.LegacyDiscount3Raw = row.Discount3Raw; target.LegacyReviewReason = "The source-ID product link is verified; legacy commercial values remain unapproved.";
         target.LegacyImportedProfileJson = JsonSerializer.Serialize(new Dictionary<string, string?> { [nameof(target.SupplierProductCode)] = Clean(row.SupplierProductCode) });
     }
 
@@ -177,4 +192,9 @@ public sealed class LegacySupplierImporter(PharmaCoreDbContext db, ICurrentUserC
     private static string? TooLong(params (string Name, string? Value, int Limit)[] fields) => fields.FirstOrDefault(field => field.Value?.Length > field.Limit).Name is { Length: > 0 } name ? name : null;
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static bool IsUsableCode(string? code) => !string.IsNullOrWhiteSpace(code) && code.Trim() is not ("-" or "0" or "N/A" or "NA");
+    private static bool IsSourceEligible(LegacySupplierImportRow row) =>
+        string.Equals(Clean(row.ActiveRaw), "1", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(Clean(row.DeletedRaw), "0", StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrWhiteSpace(Clean(row.NameAr) ?? Clean(row.NameEn));
 }

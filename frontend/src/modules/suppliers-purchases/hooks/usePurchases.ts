@@ -9,6 +9,7 @@ import type {
   CreateSupplierAssociationRequest,
   CreateSupplierRequest,
   QueryPurchasesRequest,
+  QueryLegacyPurchaseEvidenceRequest,
   QuerySupplierAssociationsRequest,
   QuerySuppliersRequest,
   UpdatePurchaseRequest,
@@ -23,10 +24,18 @@ export const purchasesKeys = {
   supplierAssociations: (id: string, params: QuerySupplierAssociationsRequest) =>
     ['suppliers', 'associations', id, params] as const,
   allPurchases: ['purchases'] as const,
+  legacyPurchasesList: (params: QueryLegacyPurchaseEvidenceRequest) => ['purchases', 'legacy', params] as const,
   purchasesList: (params: QueryPurchasesRequest) => ['purchases', 'list', params] as const,
   purchaseDetail: (id: string) => ['purchases', 'detail', id] as const,
   receiptsList: (id: string, page: number) => ['purchases', 'receipts', id, page] as const,
   returnsList: (id: string, page: number) => ['purchases', 'returns', id, page] as const,
+}
+
+export function useLegacyPurchases(params: QueryLegacyPurchaseEvidenceRequest = {}) {
+  return useQuery({
+    queryKey: purchasesKeys.legacyPurchasesList(params),
+    queryFn: () => purchasesApi.queryLegacy(params),
+  })
 }
 
 export function useSuppliers(params: QuerySuppliersRequest = {}) {

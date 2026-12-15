@@ -44,6 +44,14 @@ public sealed class SuppliersController(ISuppliersPurchasesService service) : Co
 [Route("api/purchases")]
 public sealed class PurchasesController(ISuppliersPurchasesService service) : ControllerBase
 {
+    [HttpGet("legacy")]
+    [RequirePermission("purchases.view")]
+    public async Task<ActionResult<PagedResult<LegacyPurchaseEvidenceResponse>>> QueryLegacy([FromQuery] QueryLegacyPurchaseEvidenceRequest request, CancellationToken cancellationToken) => Ok(await service.QueryLegacyPurchaseEvidenceAsync(request, cancellationToken));
+
+    [HttpGet("legacy/{id:guid}")]
+    [RequirePermission("purchases.view")]
+    public async Task<ActionResult<LegacyPurchaseEvidenceResponse>> GetLegacy(Guid id, CancellationToken cancellationToken) => Ok(await service.GetLegacyPurchaseEvidenceAsync(id, cancellationToken));
+
     [HttpGet]
     [RequirePermission("purchases.view")]
     public async Task<ActionResult<PagedResult<PurchaseResponse>>> Query([FromQuery] QueryPurchasesRequest request, CancellationToken cancellationToken) => Ok(await service.QueryPurchasesAsync(request, cancellationToken));

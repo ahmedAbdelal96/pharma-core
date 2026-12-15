@@ -43,9 +43,9 @@ public sealed class LegacyCustomerImporter(PharmaCoreDbContext db, ICurrentUserC
                 customer = new Customer
                 {
                     Id = Guid.NewGuid(), Code = code, NameAr = nameAr, NameEn = Clean(row.NameEn), Phone = Clean(row.Mobile) ?? Clean(row.Telephone),
-                    Mobile = Clean(row.Mobile), Telephone = Clean(row.Telephone), Address = Clean(row.Address), IsActive = false,
+                    Mobile = Clean(row.Mobile), Telephone = Clean(row.Telephone), Address = Clean(row.Address), IsActive = IsSourceEligible(row),
                     CreditEligible = false, CreditLimit = null, LegacySourceSystem = row.SourceLineageId, LegacySourceTable = "Customer",
-                    LegacySourceId = row.SourceRecordId, LegacyLifecycleReviewRequired = true, CreatedByUserId = user.UserId,
+                    LegacySourceId = row.SourceRecordId, LegacyLifecycleReviewRequired = !IsSourceEligible(row), CreatedByUserId = user.UserId,
                     UpdatedByUserId = user.UserId, CreatedAtUtc = now, UpdatedAtUtc = now
                 };
                 db.Customers.Add(customer);
@@ -72,6 +72,7 @@ public sealed class LegacyCustomerImporter(PharmaCoreDbContext db, ICurrentUserC
             changes += ApplyIfSourceOwned(nameof(customer.Address), customer.Address, Clean(row.Address), previous, value => customer.Address = value, out conflict); manualConflict |= conflict;
             changes += ApplyIfSourceOwned(nameof(customer.Phone), customer.Phone, Clean(row.Mobile) ?? Clean(row.Telephone), previous, value => customer.Phone = value, out conflict); manualConflict |= conflict;
             ApplyEvidence(customer, row, now);
+            if (customer.LegacyLifecycleReviewRequired && IsSourceEligible(row)) { customer.IsActive = true; customer.LegacyLifecycleReviewRequired = false; }
             customer.UpdatedByUserId = user.UserId; customer.UpdatedAtUtc = now;
             updated += changes > 0 ? 1 : 0;
             unchanged += changes == 0 ? 1 : 0;
@@ -86,7 +87,7 @@ public sealed class LegacyCustomerImporter(PharmaCoreDbContext db, ICurrentUserC
         target.LegacySourceFingerprint = source.RowFingerprint;
         target.LegacyActiveRaw = source.ActiveRaw;
         target.LegacyDeletedRaw = source.DeletedRaw;
-        target.LegacyLifecycleReviewRequired = true;
+        target.LegacyLifecycleReviewRequired = !IsSourceEligible(source);
         target.LegacyImportedProfileJson = JsonSerializer.Serialize(new Dictionary<string, string?>
         {
             [nameof(target.Code)] = Clean(source.Code), [nameof(target.NameAr)] = Clean(source.NameAr) ?? Clean(source.NameEn),
@@ -123,4 +124,12 @@ public sealed class LegacyCustomerImporter(PharmaCoreDbContext db, ICurrentUserC
     private static string? TooLong(params (string Name, string? Value, int Limit)[] fields) => fields.FirstOrDefault(field => field.Value?.Length > field.Limit).Name is { Length: > 0 } name ? name : null;
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static bool IsSourceEligible(LegacyCustomerImportRow row)
+    {
+        if (!string.Equals(Clean(row.ActiveRaw), "1", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Clean(row.DeletedRaw), "0", StringComparison.OrdinalIgnoreCase)
+            || row.LegacySalesHeaderCount <= 0) return false;
+        var name = $"{row.NameAr} {row.NameEn}";
+        return !System.Text.RegularExpressions.Regex.IsMatch(name, "cash|walk.?in|كاش|نقدي|نقدًا|عميل عام", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
 }

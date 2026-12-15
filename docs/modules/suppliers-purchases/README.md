@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led discovery for الموردين وشركات التوزيع وفواتير المشتريات ومرتجع المشتريات |
-| Status | MODERN SYNTHETIC BACKEND IMPLEMENTED — LEGACY IMPORT AND FINANCIAL POSTING BLOCKED |
+| Status | MODERN PURCHASING IMPLEMENTED — HISTORICAL PURCHASE EVIDENCE IMPORTED WITHOUT STOCK OR FINANCIAL POSTING |
 | Owning domain | Suppliers/Purchases |
 | Evidence date | 2026-11-18 |
 | Source authority | [legacy schema](../../database/legacy-schema-inventory.md), [legacy relationships](../../database/legacy-relationships.md), [legacy data quality](../../database/legacy-data-quality.md), [coverage matrix](../../database/LEGACY_TABLE_COVERAGE_MATRIX.md) |
@@ -12,11 +12,11 @@
 
 ## Scope and readiness
 
-The modern synthetic backend slice is now implemented under `Modules/SuppliersPurchases/`, with PostgreSQL tables/migration and permission-protected APIs. The legacy evidence package remains the source of truth for migration decisions; it is not replayed or imported by this implementation. Frontend pages and CashFinancial integration are intentionally outside this task.
+The modern purchasing backend and frontend are implemented under `Modules/SuppliersPurchases/`. Legacy purchase headers, detail lines, returns, and their complete raw snapshots are imported to Purchases-owned historical evidence tables. These read-only records are visible from the Purchases archive and never enter modern receipt, stock, payable, or payment workflows. The legacy evidence package remains authoritative for unresolved fields and mapping review.
 
 The approved dated backup was inspected through `RESTORE HEADERONLY` and `RESTORE FILELISTONLY`. Backup set `FILE=2` was restored once to the isolated analysis database above, and the database was set read-only. No source records, invoice text, supplier contacts, credentials, or production connection strings were committed.
 
-Legacy import remains blocked until D-019 through D-025 are resolved. A row in `Purchase_header` is not treated as proof of stock receipt or payment. The modern path requires explicit supplier/product/store/unit identity, preserves decimal quantity text and packaging snapshot fields, and marks every successful receipt/return `FinancialPostingPending` because CashFinancial is not implemented.
+The historical evidence import is complete for the selected backup: 811 purchase headers, 13,555 purchase lines, 3 return headers, and 61 return lines. It preserves all raw values and mapped supplier/store/product identities. Purchase units are absent from the source schema; `counter_id` remains opaque, so all 13,616 lines are flagged `PurchaseUnitUnverified`. Return links to original purchases are not inferred. Three temporary headers and 79 lines remain staged separately. New modern purchases continue to require explicit unit and packaging selection; CashFinancial is not implemented.
 
 ## Study package
 
@@ -44,6 +44,8 @@ Purchases owns supplier master records, supplier-product commercial relationship
 - API money is calculated server-side with decimal precision. Exact decimal quantity text is validated with `ExactRational`; values that cannot be represented under the approved operational decimal scale are rejected instead of rounded. Financial status stays `FinancialPostingPending`.
 
 ## Frontend handoff contract
+
+The Purchases screen has separate tabs for new operational documents and the imported historical archive. Archive filters include supplier, source document kind, date range, and document/source identifier. Details show the preserved source JSON and mapping review. Historical documents are always labeled unposted and are not actionable as operational purchases.
 
 The backend exposes bounded contracts for the first frontend slice:
 

@@ -11,6 +11,7 @@ public sealed record LegacyBusinessImportResponse(
     LegacyCustomerImportResult Customers,
     LegacySupplierImportResult Suppliers,
     int ExceptionCount,
-    IReadOnlyList<LegacyBusinessImportException> Exceptions);
+    IReadOnlyList<LegacyBusinessImportException> Exceptions,
+    LegacyPurchaseImportResult Purchases);
 
 public sealed record LegacyBusinessImportException(string SourceTable, string SourceRecordId, string Reason);

@@ -69,7 +69,13 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             ("Companys", ["company_id"], ["co_name_ar", "co_name_en"]),
             ("Product_Vendor", ["PV_id", "product_id", "vendor_id"], []),
             ("Gedo_customers", ["gc_id"], []),
-            ("Gedo_Vendors", ["gv_id"], [])
+            ("Gedo_Vendors", ["gv_id"], []),
+            ("Purchase_header", ["purchase_id"], ["bill_number"]),
+            ("Purchase_details", ["details_id", "purchase_id"], []),
+            ("Back_purchase_header", ["back_purchase_id"], ["bill_number"]),
+            ("Back_purchase_details", ["back_purchase_id", "details_id"], []),
+            ("Temp_Purchase_header", ["temp_purchase_id"], ["bill_number"]),
+            ("Temp_Purchase_details", ["details_id", "temp_purchase_id"], [])
         };
         var businessColumns = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in businessTables)
@@ -113,7 +119,12 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         var rows = new List<LegacyBusinessSourceRow>();
         foreach (var (table, keys, displayFields) in tables)
         {
-            var select = $"SELECT * FROM [dbo].{QuoteIdentifier(table)} ORDER BY {string.Join(", ", keys.Select(QuoteIdentifier))}";
+            var select = table switch
+            {
+                "Customer" => $"SELECT c.*, (SELECT COUNT_BIG(*) FROM dbo.Sales_header sh WHERE sh.customer_id=c.customer_id) AS legacy_sales_header_count FROM dbo.Customer c ORDER BY {string.Join(", ", keys.Select(key => "c." + QuoteIdentifier(key)))}",
+                "Vendor" => $"SELECT v.*, (SELECT COUNT_BIG(*) FROM dbo.Purchase_header ph WHERE ph.vendor_id=v.vendor_id) AS legacy_purchase_header_count FROM dbo.Vendor v ORDER BY {string.Join(", ", keys.Select(key => "v." + QuoteIdentifier(key)))}",
+                _ => $"SELECT * FROM [dbo].{QuoteIdentifier(table)} ORDER BY {string.Join(", ", keys.Select(QuoteIdentifier))}"
+            };
             await using var command = new SqlCommand(select, connection) { CommandTimeout = 120 };
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))

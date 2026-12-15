@@ -14,6 +14,8 @@ public interface ISuppliersPurchasesService
     Task<PagedResult<SupplierAssociationResponse>> QueryAssociationsAsync(Guid supplierId, QuerySupplierAssociationsRequest request, CancellationToken cancellationToken = default);
     Task<SupplierAssociationResponse> UpdateAssociationAsync(Guid supplierId, Guid associationId, UpdateSupplierAssociationRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<PurchaseResponse>> QueryPurchasesAsync(QueryPurchasesRequest request, CancellationToken cancellationToken = default);
+    Task<PagedResult<LegacyPurchaseEvidenceResponse>> QueryLegacyPurchaseEvidenceAsync(QueryLegacyPurchaseEvidenceRequest request, CancellationToken cancellationToken = default);
+    Task<LegacyPurchaseEvidenceResponse> GetLegacyPurchaseEvidenceAsync(Guid id, CancellationToken cancellationToken = default);
     Task<PurchaseResponse> CreatePurchaseAsync(CreatePurchaseRequest request, CancellationToken cancellationToken = default);
     Task<PurchaseResponse> GetPurchaseAsync(Guid purchaseId, CancellationToken cancellationToken = default);
     Task<PurchaseResponse> UpdateDraftAsync(Guid purchaseId, UpdatePurchaseRequest request, CancellationToken cancellationToken = default);

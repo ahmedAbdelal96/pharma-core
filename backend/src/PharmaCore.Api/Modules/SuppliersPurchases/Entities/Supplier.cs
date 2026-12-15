@@ -19,6 +19,7 @@ public sealed class Supplier
     public string? LegacySourceFingerprint { get; set; }
     public string? LegacyActiveRaw { get; set; }
     public string? LegacyDeletedRaw { get; set; }
+    public string? LegacyOriginalCodeRaw { get; set; }
     public string? LegacyImportedProfileJson { get; set; }
     public string? LegacyReviewReason { get; set; }
     public Guid? CreatedByUserId { get; set; }

@@ -161,3 +161,10 @@ backend/src/PharmaCore.Api/Modules/<ModuleName>/
 - Refresh from a dated read-only local restore. Activate a legacy product only when its source identity, lifecycle evidence, unique primary code, referenced unit ID, display name, and direct positive primary price meet the documented rule. Use the ProductsCatalog service and preserve manual corrections on later refreshes.
 - Keep unverified secondary conversions, missing prices, and ambiguous identifiers visible for review. Never treat `product_print_barcode` as a barcode. Do not activate legacy stock or historical sale, purchase, or financial effects in the product-catalog task.
 - Use only a verified `pharmacore_test` / `pharmacore_test_*` database for fixtures and integration cleanup. Keep original legacy databases and backup files untouched.
+
+## Historical purchase imports
+
+- Preserve legacy purchase and return headers/lines in the Purchases-owned historical archive, keyed by source lineage, table, and complete source ID. Keep every raw field searchable and visibly reviewable; do not create operational receipts, stock movements, payables, or payment effects.
+- The legacy purchase schema has no explicit purchase unit. Keep raw quantity and opaque `counter_id`; do not guess conversions or return links. Keep `Temp_Purchase_*` in staging, separate from completed documents.
+- Use deterministic `LEG-{Vendor ID}` supplier codes only when the source code is missing or unusable, retain the original source code, and block suppliers without a verified name. Activate lifecycle only from documented source evidence; preserve manual corrections on later backup refreshes.
+- Verify repeat imports, source/target document and line counts, and zero stock/financial effects against the current baseline. Run purchasing receipt tests only against a verified disposable PostgreSQL test database.

@@ -9,6 +9,9 @@ using PharmaCore.Api.Modules.Identity.DTOs;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Inventory.Entities;
+using PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
+using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
+using PharmaCore.Api.Modules.SuppliersPurchases.Interfaces;
 
 namespace PharmaCore.IntegrationTests;
 
@@ -50,12 +53,26 @@ public sealed class SuppliersPurchasesAcceptanceTests
 
         var supplierResponse = await client.PostAsJsonAsync("/api/suppliers", new { code = "SUP-001", nameAr = "مورد اختباري" });
         Assert.Equal(HttpStatusCode.Created, supplierResponse.StatusCode);
-        var supplierId = (await supplierResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/suppliers/{supplierId}/products", new { catalogProductId = productId, lastBuyPrice = 12.5m })).StatusCode);
-        var supplierDetail = await client.GetFromJsonAsync<JsonElement>($"/api/suppliers/{supplierId}");
+        var modernSupplierId = (await supplierResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/suppliers/{modernSupplierId}/products", new { catalogProductId = productId, lastBuyPrice = 12.5m })).StatusCode);
+        var supplierDetail = await client.GetFromJsonAsync<JsonElement>($"/api/suppliers/{modernSupplierId}");
         Assert.Equal(1, supplierDetail.GetProperty("associationCount").GetInt32());
-        var associationPage = await client.GetFromJsonAsync<JsonElement>($"/api/suppliers/{supplierId}/products?page=1&pageSize=10");
+        var associationPage = await client.GetFromJsonAsync<JsonElement>($"/api/suppliers/{modernSupplierId}/products?page=1&pageSize=10");
         Assert.Equal(1, associationPage.GetProperty("totalCount").GetInt32());
+
+        Guid supplierId;
+        await using (var importScope = factory.Services.CreateAsyncScope())
+        {
+            var supplierImporter = importScope.ServiceProvider.GetRequiredService<ILegacySupplierImporter>();
+            var importedSupplierResult = await supplierImporter.ImportAsync(
+                [new LegacySupplierImportRow("purchase-workflow-fixture", "55", "verified-source-fingerprint", "LEG-55", "مورد مستورد اختباري", "Imported Test Supplier", null, null, null, null, "1", "0")],
+                [], true);
+            Assert.Equal(1, importedSupplierResult.SuppliersImported);
+            var db = importScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var importedSupplier = await db.Suppliers.SingleAsync(x => x.LegacySourceSystem == "purchase-workflow-fixture" && x.LegacySourceId == "55");
+            Assert.Equal(SupplierLifecycle.Active, importedSupplier.Lifecycle);
+            supplierId = importedSupplier.Id;
+        }
 
         var purchaseResponse = await client.PostAsJsonAsync("/api/purchases", new { supplierId, storeLocationId = storeId, invoiceNumber = "INV-PUR-001", invoiceDate = "2026-11-23", idempotencyKey = "purchase-001", lines = new[] { new { catalogProductId = productId, unitDefinitionId = unitId, quantityText = "3", unitCost = 12.5m } } });
         Assert.Equal(HttpStatusCode.Created, purchaseResponse.StatusCode);

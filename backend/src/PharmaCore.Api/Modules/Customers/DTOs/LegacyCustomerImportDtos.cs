@@ -11,7 +11,8 @@ public sealed record LegacyCustomerImportRow(
     string? Telephone,
     string? Address,
     string? ActiveRaw,
-    string? DeletedRaw);
+    string? DeletedRaw,
+    int LegacySalesHeaderCount = 0);
 
 public sealed record LegacyCustomerImportException(string SourceRecordId, string Reason);
 

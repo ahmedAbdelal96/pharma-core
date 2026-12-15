@@ -4,6 +4,16 @@
 
 Migration is deterministic, repeatable, and reviewable. It does not turn every legacy row into an operationally posted document. PostgreSQL becomes runtime source of truth only after source evidence, target mapping, and reconciliation gates pass.
 
+## Implemented historical archive
+
+The `LegacyPurchaseImporter` persists `Purchase_header` and `Back_purchase_header` as `legacy_purchase_evidence` and their source detail rows as `legacy_purchase_line_evidence`. Source identity is unique by `(lineage, table, complete source key)`. Raw JSON retains the original identifiers, actor, store, dates, commercial values, tax-like values, quantities, bonus, expiry, counter, and opaque flags. Supplier, store, and product references map only by stable source IDs. Missing links are explicit review reasons. Reruns update the same source identity and do not create modern purchase documents, receipts, stock movements, payables, or payments.
+
+The Purchases archive endpoint supports server-side paging, source-kind/date/supplier filters, search by document number or source ID, and detail reads. Imported rows use `HistoricalUnposted` and cannot pass through operational purchase mutation routes. Temporary purchase rows remain source staging evidence and are counted separately.
+
+Selected backup reconciliation: 811 purchase headers + 13,555 lines; 3 return headers + 61 lines; 814 historical documents and 13,616 historical lines. All supplier/store/product references mapped. All 13,616 lines retain unresolved unit review because the source contains no purchase-unit column and `counter_id` has no verified unit meaning. No original return-document-to-purchase-line linkage is asserted. The source simple-line arithmetic differs from 69/811 purchase header totals; raw totals and amounts are preserved without adjustment. The current development database retains 9,691 opening stock balances and has zero stock movements, modern purchases, receivables, or sales from this historical import.
+
+Supplier import resolves missing/unusable source codes to stable `LEG-{Vendor ID}` internal codes while preserving the original source code separately. Missing names are displayed as an explicit source-ID placeholder and remain blocked. Supplier lifecycle is activated only for valid-name, source `active=1`, `deleted=0` rows. Customer flags remain lifecycle review evidence: all 25 source `active` values are zero-like, so customers remain inactive and no credit eligibility is granted. Verified product-supplier links to ready products are enabled independently from supplier lifecycle; blocked suppliers remain unavailable for purchases, and legacy prices remain unapproved. Manually changed rows are preserved.
+
 ## Minimum source coverage
 
 | Source set | Required treatment |

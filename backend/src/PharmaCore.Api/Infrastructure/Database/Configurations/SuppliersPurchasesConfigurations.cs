@@ -23,6 +23,7 @@ public sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         b.Property(x => x.LegacySourceFingerprint).HasMaxLength(64);
         b.Property(x => x.LegacyActiveRaw).HasMaxLength(50);
         b.Property(x => x.LegacyDeletedRaw).HasMaxLength(50);
+        b.Property(x => x.LegacyOriginalCodeRaw).HasMaxLength(120);
         b.Property(x => x.LegacyImportedProfileJson).HasColumnType("jsonb");
         b.Property(x => x.LegacyReviewReason).HasMaxLength(250);
         b.Property(x => x.LegacyImportedProfileJson).HasColumnType("jsonb");
@@ -163,5 +164,44 @@ public sealed class PurchaseReturnLineConfiguration : IEntityTypeConfiguration<P
         b.HasOne(x => x.OriginalPurchaseLine).WithMany(x => x.ReturnLines).HasForeignKey(x => x.OriginalPurchaseLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.PurchaseReturnDocumentId, x.OriginalPurchaseLineId }).IsUnique();
         b.HasIndex(x => x.InventoryMovementId).IsUnique().HasFilter("\"InventoryMovementId\" IS NOT NULL");
+    }
+}
+
+public sealed class LegacyPurchaseEvidenceConfiguration : IEntityTypeConfiguration<LegacyPurchaseEvidence>
+{
+    public void Configure(EntityTypeBuilder<LegacyPurchaseEvidence> b)
+    {
+        b.ToTable("legacy_purchase_evidence");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SourceLineageId).HasMaxLength(120).IsRequired();
+        b.Property(x => x.SourceTable).HasMaxLength(120).IsRequired();
+        b.Property(x => x.SourceRecordId).HasMaxLength(240).IsRequired();
+        b.Property(x => x.SourceFingerprint).HasMaxLength(64).IsRequired();
+        b.Property(x => x.DocumentKind).HasMaxLength(30).IsRequired();
+        b.Property(x => x.HistoricalStatus).HasMaxLength(40).IsRequired();
+        b.Property(x => x.DocumentNumber).HasMaxLength(200);
+        b.Property(x => x.RawHeaderJson).HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.MappingReviewJson).HasColumnType("jsonb").IsRequired();
+        b.HasIndex(x => new { x.SourceLineageId, x.SourceTable, x.SourceRecordId }).IsUnique();
+        b.HasIndex(x => new { x.DocumentDate, x.DocumentKind });
+        b.HasIndex(x => x.SupplierId);
+        b.HasIndex(x => x.StoreLocationId);
+        b.HasMany(x => x.Lines).WithOne(x => x.Document).HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class LegacyPurchaseLineEvidenceConfiguration : IEntityTypeConfiguration<LegacyPurchaseLineEvidence>
+{
+    public void Configure(EntityTypeBuilder<LegacyPurchaseLineEvidence> b)
+    {
+        b.ToTable("legacy_purchase_line_evidence");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SourceRecordId).HasMaxLength(240).IsRequired();
+        b.Property(x => x.SourceFingerprint).HasMaxLength(64).IsRequired();
+        b.Property(x => x.UnitStatus).HasMaxLength(40).IsRequired();
+        b.Property(x => x.RawLineJson).HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.MappingReviewJson).HasColumnType("jsonb").IsRequired();
+        b.HasIndex(x => new { x.DocumentId, x.SourceRecordId }).IsUnique();
+        b.HasIndex(x => x.CatalogProductId);
     }
 }

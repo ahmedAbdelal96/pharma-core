@@ -9,10 +9,12 @@ import type {
   CreateSupplierAssociationRequest,
   CreateSupplierRequest,
   GoodsReceipt,
+  LegacyPurchaseEvidence,
   PagedResult,
   PurchaseDocument,
   PurchaseReturn,
   QueryPurchasesRequest,
+  QueryLegacyPurchaseEvidenceRequest,
   QuerySupplierAssociationsRequest,
   QuerySuppliersRequest,
   SupplierAssociation,
@@ -56,6 +58,19 @@ export const suppliersApi = {
 }
 
 export const purchasesApi = {
+  queryLegacy: (params: QueryLegacyPurchaseEvidenceRequest = {}) => {
+    const search = new URLSearchParams()
+    if (params.page) search.set('page', String(params.page))
+    if (params.pageSize) search.set('pageSize', String(params.pageSize))
+    if (params.supplierId) search.set('supplierId', params.supplierId)
+    if (params.from) search.set('from', params.from)
+    if (params.to) search.set('to', params.to)
+    if (params.kind) search.set('kind', params.kind)
+    if (params.search) search.set('search', params.search)
+    const qs = search.toString()
+    return apiClient.get<PagedResult<LegacyPurchaseEvidence>>(`/purchases/legacy${qs ? `?${qs}` : ''}`)
+  },
+
   query: (params: QueryPurchasesRequest = {}) => {
     const search = new URLSearchParams()
     if (params.page) search.set('page', String(params.page))

@@ -83,6 +83,8 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
     public DbSet<PurchaseReturnDocument> PurchaseReturnDocuments => Set<PurchaseReturnDocument>();
     public DbSet<PurchaseReturnLine> PurchaseReturnLines => Set<PurchaseReturnLine>();
+    public DbSet<LegacyPurchaseEvidence> LegacyPurchaseEvidence => Set<LegacyPurchaseEvidence>();
+    public DbSet<LegacyPurchaseLineEvidence> LegacyPurchaseLineEvidence => Set<LegacyPurchaseLineEvidence>();
 
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<FinancialAccount> FinancialAccounts => Set<FinancialAccount>();

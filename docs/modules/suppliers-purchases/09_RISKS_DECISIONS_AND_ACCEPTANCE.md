@@ -56,9 +56,11 @@ These IDs are proposed/open and do not manufacture owner approval.
 - [x] Required supplier, company, purchase, return, order, product, stock, store, employee, and financial tables are classified.
 - [x] Observed joins, key quality, quantities, prices, discounts, expiry, flags, actors, totals, and financial reference coverage are documented.
 - [x] No unverified unit conversion, batch interpretation, payment inference, or stock posting is proposed as fact.
-- [ ] Owner decisions D-019 through D-025 approved.
-- [ ] Product/Inventory/CashFinancial contracts implemented and verified against real PostgreSQL.
+- [x] Historical purchase/return evidence is imported, source-keyed, idempotent, and read-only in Purchases.
+- [x] Temporary purchase rows remain staging evidence; no legacy stock or financial side effects are posted.
+- [x] Backend integration coverage verifies archive reads, idempotent import, and the modern purchase/receipt workflow in disposable PostgreSQL.
+- [ ] Remaining stock-unit conversion, original return-link, total formula, Vendor/Companys role, and Gedo financial semantics approved for any future operational posting.
 
 ## Readiness verdict
 
-`READY FOR OWNER REVIEW` for the discovery/design package. `IMPLEMENTATION BLOCKED` for Suppliers/Purchases until essential semantic and cross-module decisions are approved. The study is not a green light for application code, PostgreSQL schema, APIs, frontend pages, production import, or automatic financial/stock posting.
+`HISTORICAL PURCHASE ARCHIVE READY` for the selected local backup. The archive preserves unresolved business semantics and does not authorize stock, payable, or payment posting. Remaining owner decisions apply only to future normalized operational/cutover effects, not to storing and browsing the raw historical documents.
