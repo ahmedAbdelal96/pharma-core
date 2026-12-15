@@ -8,6 +8,7 @@ public static class DependencyInjection
     public static IServiceCollection AddSuppliersPurchasesModule(this IServiceCollection services)
     {
         services.AddScoped<ISuppliersPurchasesService, SuppliersPurchasesService>();
+        services.AddScoped<ILegacySupplierImporter, LegacySupplierImporter>();
         return services;
     }
 }

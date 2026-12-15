@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.Configure<LegacyImportOptions>(configuration.GetSection("LegacyImport"));
         services.AddScoped<ILegacyImportService, LegacyImportService>();
         services.AddScoped<ILegacySourceReader, SqlServerLegacySourceReader>();
+        services.AddScoped<ILegacyBusinessImportService, LegacyBusinessImportService>();
         return services;
     }
 }

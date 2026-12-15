@@ -31,10 +31,17 @@ public sealed class LegacyOpeningStockImportService(PharmaCoreDbContext db, ICur
 
     private async Task<LegacyOpeningStockImportResult> BuildAsync(Guid runId, bool apply, CancellationToken ct)
     {
-        var snapshot = await db.LegacyImportSourceSnapshots.Include(s => s.Run).SingleOrDefaultAsync(s => s.RunId == runId, ct)
+        var snapshot = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(s => s.Run).SingleOrDefaultAsync(s => s.RunId == runId, ct)
             ?? throw new ApplicationNotFoundException("Legacy snapshot not found.");
         if (snapshot.Run.Status != LegacyImportRunStatus.Completed || !snapshot.IsReadOnlyVerified) throw new ApplicationConflictException("Only a completed, read-only verified source snapshot can be imported.");
         await using var tx = apply ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (apply)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({snapshot.SourceLineageId}, 0));", ct);
+            snapshot = await db.LegacyImportSourceSnapshots.Include(s => s.Run).SingleAsync(s => s.RunId == runId, ct);
+            if (!snapshot.IsCurrentBaseline) throw new ApplicationConflictException("An older legacy snapshot cannot replace the current imported stock baseline.");
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE provenance = 'MODERN' AND legacy_source_system = {snapshot.SourceLineageId} AND legacy_source_table = 'Product_Amount' AND stock_identity_key LIKE 'LEGACY:%' ORDER BY id FOR UPDATE", ct);
+        }
         if (apply && !snapshot.Run.CreatedByUserId.HasValue && user.UserId.HasValue) snapshot.Run.CreatedByUserId = user.UserId;
         var rows = await db.LegacyInventoryObservations.AsNoTracking().Where(r => r.SourceSnapshotId == snapshot.Id).ToListAsync(ct);
         var products = await db.LegacyProductObservations.AsNoTracking().Where(p => p.SourceSnapshotId == snapshot.Id).ToDictionaryAsync(p => p.SourceRecordId, ct);
@@ -104,6 +111,16 @@ public sealed class LegacyOpeningStockImportService(PharmaCoreDbContext db, ICur
             {
                 var first = group.First();
                 var identityKey = "LEGACY:" + group.Key;
+                var previouslyMovedIdentities = group.Select(item => stockSnapshots.GetValueOrDefault(item.Row.SourceRecordId)?.TargetStockIdentityId)
+                    .Where(id => id.HasValue && movedIdentityIds.Contains(id.Value)).Select(id => id!.Value).Distinct().ToArray();
+                if (previouslyMovedIdentities.Length > 0 && previouslyMovedIdentities.Any(id => id != identityByKey.GetValueOrDefault(identityKey)?.Id))
+                {
+                    protectedPositions += previouslyMovedIdentities.Length;
+                    protectedGroupKeys.Add(group.Key);
+                    foreach (var item in group) reasons[item.Row.SourceRecordId] = "ModernMovementsExist; changed stock identity requires reconciliation.";
+                    foreach (var priorBaseline in baselineBySource.Values.Where(item => previouslyMovedIdentities.Contains(item.StockIdentityId))) priorBaseline.ReconciliationStatus = ReconciliationStatus.Discrepant;
+                    continue;
+                }
                 if (!identityByKey.TryGetValue(identityKey, out var identity))
                 {
                     identity = new StockIdentity { Id = Guid.NewGuid(), CatalogProductId = first.ProductId, StoreLocationId = first.StoreId, UnitDefinitionId = first.UnitId, ExpiryDate = first.Expiry, BatchIdentityStatus = first.Expiry.HasValue ? BatchIdentityStatus.ExpiryOnly : BatchIdentityStatus.Absent, StockIdentityKey = identityKey, Provenance = "MODERN", LegacySourceSystem = snapshot.SourceLineageId, LegacySourceTable = "Product_Amount", LegacySourceId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(group.Key))).ToLowerInvariant(), CreatedByUserId = user.UserId, UpdatedByUserId = user.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow };
@@ -116,7 +133,13 @@ public sealed class LegacyOpeningStockImportService(PharmaCoreDbContext db, ICur
                 var stableGroupRef = group.Key;
                 baselineBySource.TryGetValue(stableGroupRef, out var baseline);
                 var hasMovements = movedIdentityIds.Contains(identity.Id);
-                if (hasMovements) { protectedPositions++; protectedGroupKeys.Add(group.Key); if (baseline is not null) baseline.ReconciliationStatus = ReconciliationStatus.Discrepant; continue; }
+                if (hasMovements)
+                {
+                    protectedPositions++; protectedGroupKeys.Add(group.Key);
+                    if (baseline is not null) baseline.ReconciliationStatus = ReconciliationStatus.Discrepant;
+                    foreach (var item in group) reasons[item.Row.SourceRecordId] = "ModernMovementsExist; explicit reconciliation required.";
+                    continue;
+                }
                 var sum = group.Sum(x => x.Quantity); var rational = Exact(sum);
                 if (baseline is null) baseline = new OpeningStockBaseline { Id = Guid.NewGuid(), StockIdentityId = identity.Id, UnitDefinitionId = first.UnitId, SourceType = OpeningSourceType.LegacySnapshot, MappingVersion = mappingVersion, IdempotencyKey = "legacy-open:" + stableGroupRef, SourceSystem = snapshot.SourceLineageId, SourceTable = "Product_Amount", SourceRecordId = stableGroupRef, CreatedByUserId = user.UserId, CreatedAtUtc = clock.UtcNow };
                 else refreshed++;
@@ -132,6 +155,11 @@ public sealed class LegacyOpeningStockImportService(PharmaCoreDbContext db, ICur
             {
                 var key = item.Row.SourceRecordId;
                 if (!stockSnapshots.TryGetValue(key, out var existing)) { existing = new LegacyStockSnapshot { Id = Guid.NewGuid(), SourceSystem = snapshot.SourceLineageId, SourceTable = "Product_Amount", SourceRecordId = key, MappingVersion = mappingVersion, CreatedAtUtc = clock.UtcNow }; db.LegacyStockSnapshots.Add(existing); stockSnapshots[key] = existing; }
+                if (protectedGroupKeys.Contains(item.GroupKey))
+                {
+                    existing.LegacyStoreId = item.Row.LegacyStoreId; existing.LegacyProductId = item.Row.LegacyProductId; existing.LegacyCounterId = item.Row.LegacyCounterId; existing.LegacyVendorId = item.Row.LegacyVendorId; existing.RawQuantityText = item.Row.RawQuantityText; existing.ParsedQuantity = item.Quantity; existing.RawExpiryText = item.Row.RawExpiryText; existing.RawBuyPriceText = item.Row.RawBuyPriceText; existing.RawSellPriceText = item.Row.RawSellPriceText; existing.RawTaxPriceText = item.Row.RawTaxPriceText; existing.ParsedExpiryDate = item.Expiry; existing.ReconciliationStatus = ReconciliationStatus.Discrepant; existing.RejectReason = reasons[key]; existing.SourceObservedAtUtc = snapshot.CapturedAtUtc;
+                    continue;
+                }
                 existing.LegacyStoreId = item.Row.LegacyStoreId; existing.LegacyProductId = item.Row.LegacyProductId; existing.LegacyCounterId = item.Row.LegacyCounterId; existing.LegacyVendorId = item.Row.LegacyVendorId; existing.RawQuantityText = item.Row.RawQuantityText; existing.ParsedQuantity = item.Quantity; existing.RawExpiryText = item.Row.RawExpiryText; existing.RawBuyPriceText = item.Row.RawBuyPriceText; existing.RawSellPriceText = item.Row.RawSellPriceText; existing.RawTaxPriceText = item.Row.RawTaxPriceText; existing.ParsedExpiryDate = item.Expiry; existing.TargetStoreLocationId = item.StoreId; existing.TargetStockIdentityId = identityByKey["LEGACY:" + item.GroupKey].Id; existing.ReconciliationStatus = ReconciliationStatus.Matched; existing.RejectReason = null; existing.SourceObservedAtUtc = snapshot.CapturedAtUtc;
                 if (protectedGroupKeys.Contains(item.GroupKey)) reasons[key] = "ModernMovementsExist; explicit reconciliation required.";
             }

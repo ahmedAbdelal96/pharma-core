@@ -61,10 +61,10 @@ export function SuppliersPage() {
       header: 'بيانات التواصل والمقر',
       cell: ({ row }) => (
         <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-          {row.phone && (
+          {(row.mobile || row.telephone || row.phone) && (
             <span className="flex items-center gap-1.5" dir="ltr">
               <Phone className="size-3 text-primary" />
-              <span>{row.phone}</span>
+              <span>{[row.mobile, row.telephone].filter(Boolean).join(' · ') || row.phone}</span>
             </span>
           )}
           {row.address && (
@@ -73,6 +73,7 @@ export function SuppliersPage() {
               <span className="truncate">{row.address}</span>
             </span>
           )}
+          {row.legacySourceId && <span className="text-[10px] text-muted-foreground">مصدر قديم #{row.legacySourceId}{row.legacyReviewReason ? ' · يحتاج مراجعة' : ''}</span>}
         </div>
       ),
     },

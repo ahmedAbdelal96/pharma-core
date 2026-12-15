@@ -58,11 +58,10 @@ export function SupplierDetailPage() {
       id: 'lastBuyPrice',
       header: 'آخر سعر شراء',
       cell: ({ row }) => (
-        row.lastBuyPrice !== null && row.lastBuyPrice !== undefined ? (
-          <MoneyDisplay value={row.lastBuyPrice} />
-        ) : (
-          <span className="text-muted-foreground text-xs">—</span>
-        )
+        <div className="space-y-1">
+          {row.lastBuyPrice !== null && row.lastBuyPrice !== undefined ? <MoneyDisplay value={row.lastBuyPrice} /> : <span className="text-muted-foreground text-xs">—</span>}
+          {row.legacySourceId && <p className="max-w-48 text-[10px] text-amber-700">دليل المصدر: شراء {row.legacyBuyPriceRaw ?? '—'} · ضريبة {row.legacyTaxPriceRaw ?? '—'} · بيع {row.legacySellPriceRaw ?? '—'} · خصومات {[row.legacyDiscount1Raw, row.legacyDiscount2Raw, row.legacyDiscount3Raw].filter(Boolean).join(' / ') || '—'} (غير معتمد كسعر حالي)</p>}
+        </div>
       ),
     },
     {
@@ -85,8 +84,8 @@ export function SupplierDetailPage() {
       id: 'notes',
       header: 'ملاحظات',
       cell: ({ row }) => (
-        <span className="text-xs text-muted-foreground truncate max-w-xs block">
-          {row.notes || '—'}
+      <span className="text-xs text-muted-foreground truncate max-w-xs block">
+          {row.legacyReviewReason || row.notes || '—'}
         </span>
       ),
     },
@@ -183,7 +182,7 @@ export function SupplierDetailPage() {
           <div>
             <span className="text-[11px] font-semibold text-muted-foreground">رقم الهاتف</span>
             <p className="text-xs font-bold text-foreground mt-0.5" dir="ltr">
-              {supplier.phone || 'غير مسجل'}
+              {[supplier.mobile, supplier.telephone].filter(Boolean).join(' · ') || supplier.phone || 'غير مسجل'}
             </p>
           </div>
         </div>
@@ -200,6 +199,7 @@ export function SupplierDetailPage() {
           </div>
         </div>
       </div>
+      {supplier.legacySourceId && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">مصدر المورد: #{supplier.legacySourceId} · الحالة القديمة active={supplier.legacyActiveRaw ?? '—'}, deleted={supplier.legacyDeletedRaw ?? '—'}. {supplier.legacyReviewReason ?? 'راجع الحالة قبل التفعيل.'}</p>}
 
       {/* Associated Products Section */}
       <div className="space-y-4">
@@ -210,7 +210,7 @@ export function SupplierDetailPage() {
               <span>الأصناف والأدوية الموردة من الشركة ({associationsData?.totalCount ?? 0})</span>
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              قائمة الأدوية المعتمدة للشراء من هذا المورد مع أحدث أسعار الشراء المسجلة
+              روابط الأصناف محفوظة من المصدر؛ أسعار الشراء والخصومات القديمة دليل تاريخي غير معتمد كسعر حالي.
             </p>
           </div>
 

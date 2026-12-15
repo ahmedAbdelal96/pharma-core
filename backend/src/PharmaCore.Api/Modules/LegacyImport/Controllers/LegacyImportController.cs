@@ -8,7 +8,7 @@ using PharmaCore.Api.Modules.Inventory.Interfaces;
 namespace PharmaCore.Api.Modules.LegacyImport.Controllers;
 
 [ApiController, Route("api/legacy-import")]
-public sealed class LegacyImportController(ILegacyImportService service, ILegacyOpeningStockImportService stockImport) : ControllerBase
+public sealed class LegacyImportController(ILegacyImportService service, ILegacyOpeningStockImportService stockImport, ILegacyBusinessImportService businessImport) : ControllerBase
 {
     [HttpGet("backups"), RequirePermission("legacy.staging.view")]
     public Task<IReadOnlyList<LegacyBackupResponse>> Backups(CancellationToken cancellationToken) => service.GetBackupsAsync(cancellationToken);
@@ -37,4 +37,10 @@ public sealed class LegacyImportController(ILegacyImportService service, ILegacy
 
     [HttpPost("runs/{runId:guid}/inventory"), RequirePermission("legacy.import.initiate")]
     public Task<LegacyOpeningStockImportResult> ImportInventory(Guid runId, CancellationToken cancellationToken) => stockImport.ImportAsync(runId, cancellationToken);
+
+    [HttpGet("runs/{runId:guid}/business"), RequirePermission("legacy.staging.view")]
+    public Task<LegacyBusinessImportResponse> PreviewBusiness(Guid runId, CancellationToken cancellationToken) => businessImport.PreviewAsync(runId, cancellationToken);
+
+    [HttpPost("runs/{runId:guid}/business"), RequirePermission("legacy.import.initiate")]
+    public Task<LegacyBusinessImportResponse> ImportBusiness(Guid runId, CancellationToken cancellationToken) => businessImport.ImportAsync(runId, cancellationToken);
 }

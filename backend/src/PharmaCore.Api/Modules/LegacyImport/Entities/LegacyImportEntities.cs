@@ -36,6 +36,11 @@ public sealed class LegacyImportRun
     public string? FailureReason { get; set; }
     public int ProductRowCount { get; set; }
     public int InventoryRowCount { get; set; }
+    public int CustomerRowCount { get; set; }
+    public int SupplierRowCount { get; set; }
+    public int CompanyRowCount { get; set; }
+    public int ProductSupplierRowCount { get; set; }
+    public int FinancialEvidenceRowCount { get; set; }
     public int NewCount { get; set; }
     public int ChangedCount { get; set; }
     public int UnchangedCount { get; set; }
@@ -71,6 +76,24 @@ public sealed class LegacyImportSourceSnapshot
     public ICollection<LegacyProductObservation> Products { get; set; } = [];
     public ICollection<LegacyInventoryObservation> Inventory { get; set; } = [];
     public ICollection<LegacyStoreObservation> Stores { get; set; } = [];
+    public ICollection<LegacyBusinessObservation> BusinessRows { get; set; } = [];
+}
+
+/// <summary>Immutable source evidence for customer, supplier, company and supplier-product rows.</summary>
+public sealed class LegacyBusinessObservation
+{
+    public Guid Id { get; set; }
+    public Guid SourceSnapshotId { get; set; }
+    public string SourceTable { get; set; } = string.Empty;
+    public string SourceRecordId { get; set; } = string.Empty;
+    public string CanonicalSourceKeyJson { get; set; } = string.Empty;
+    public string RowFingerprint { get; set; } = string.Empty;
+    public string? DisplayName { get; set; }
+    public string RawDataJson { get; set; } = "{}";
+    public LegacyImportChangeKind ChangeKind { get; set; }
+    public string ReviewReason { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public LegacyImportSourceSnapshot SourceSnapshot { get; set; } = null!;
 }
 
 public sealed class LegacyStoreObservation

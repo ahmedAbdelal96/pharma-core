@@ -20,8 +20,8 @@ public sealed class CustomersService(PharmaCoreDbContext db, ICurrentUserContext
         var page = request.ToPageRequest();
         var query = db.Customers.AsNoTracking();
         var search = Clean(request.Search);
-        if (search is not null) query = query.Where(x => EF.Functions.ILike(x.NameAr, $"%{search}%") || EF.Functions.ILike(x.Code, $"%{search}%") || (x.Phone != null && EF.Functions.ILike(x.Phone, $"%{search}%")));
-        if (request.ActiveOnly == true) query = query.Where(x => x.IsActive);
+        if (search is not null) query = query.Where(x => EF.Functions.ILike(x.NameAr, $"%{search}%") || EF.Functions.ILike(x.Code, $"%{search}%") || (x.NameEn != null && EF.Functions.ILike(x.NameEn, $"%{search}%")) || (x.Phone != null && EF.Functions.ILike(x.Phone, $"%{search}%")) || (x.Mobile != null && EF.Functions.ILike(x.Mobile, $"%{search}%")) || (x.Telephone != null && EF.Functions.ILike(x.Telephone, $"%{search}%")));
+        if (request.ActiveOnly == true && !request.IncludeInactive) query = query.Where(x => x.IsActive);
         if (request.ActiveOnly == false) query = query.Where(x => !x.IsActive);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(x => x.NameAr).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).Select(x => new { Customer = x, Token = EF.Property<uint>(x, "xmin") }).ToListAsync(cancellationToken);
@@ -59,7 +59,7 @@ public sealed class CustomersService(PharmaCoreDbContext db, ICurrentUserContext
         var limit = ParseLimit(request.CreditLimitText);
         var eligible = request.CreditEligible ?? entity.CreditEligible;
         if (eligible && !limit.HasValue && !entity.CreditLimit.HasValue) throw Validation("creditLimitText", "العميل الائتماني يحتاج حد ائتمان محددًا.");
-        entity.NameAr = Clean(request.NameAr) ?? throw Validation("nameAr", "اسم العميل مطلوب."); entity.Phone = Clean(request.Phone); entity.IsActive = request.IsActive ?? entity.IsActive; entity.CreditEligible = eligible; entity.CreditLimit = eligible ? limit ?? entity.CreditLimit : null; entity.UpdatedByUserId = user.UserId; entity.UpdatedAtUtc = clock.UtcNow;
+        entity.NameAr = Clean(request.NameAr) ?? throw Validation("nameAr", "اسم العميل مطلوب."); entity.Phone = Clean(request.Phone); entity.IsActive = request.IsActive ?? entity.IsActive; if (request.IsActive.HasValue) entity.LegacyLifecycleReviewRequired = false; entity.CreditEligible = eligible; entity.CreditLimit = eligible ? limit ?? entity.CreditLimit : null; entity.UpdatedByUserId = user.UserId; entity.UpdatedAtUtc = clock.UtcNow;
         audit.Record(new AuditEventData("CUSTOMER_UPDATED", "customers", "customer_edit", "SUCCESS", ResourceType: "customer", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("nameAr", entity.NameAr), ("isActive", entity.IsActive), ("creditEligible", entity.CreditEligible), ("creditLimit", entity.CreditLimit))));
         try { await db.SaveChangesAsync(cancellationToken); } catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("بيانات العميل اتغيرت من مستخدم آخر. أعد تحميلها."); }
         return Map(entity, db.Entry(entity).Property<uint>("xmin").CurrentValue);
@@ -74,5 +74,5 @@ public sealed class CustomersService(PharmaCoreDbContext db, ICurrentUserContext
         return parsed;
     }
     private static ApplicationValidationException Validation(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
-    private static CustomerResponse Map(Customer x, uint concurrencyToken) => new(x.Id, x.Code, x.NameAr, x.Phone, x.IsActive, x.CreditEligible, x.CreditLimit?.ToString("0.####", CultureInfo.InvariantCulture), x.CreatedAtUtc, x.UpdatedAtUtc, concurrencyToken);
+    private static CustomerResponse Map(Customer x, uint concurrencyToken) => new(x.Id, x.Code, x.NameAr, x.Phone, x.IsActive, x.CreditEligible, x.CreditLimit?.ToString("0.####", CultureInfo.InvariantCulture), x.CreatedAtUtc, x.UpdatedAtUtc, concurrencyToken, x.NameEn, x.Mobile, x.Telephone, x.Address, x.LegacySourceId, x.LegacyActiveRaw, x.LegacyDeletedRaw, x.LegacyLifecycleReviewRequired);
 }

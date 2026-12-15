@@ -109,3 +109,8 @@ Financial and stock acceptance thresholds must be approved by domain owners. A s
 ## Cutover and late transactions
 
 Freeze or record the source cutover timestamp, capture the final source snapshot, and define whether late legacy transactions are imported as additional approved documents, preserved-only evidence, or a controlled delta. Never silently overwrite target-native movements. Rollback must restore the previous source-of-truth declaration and preserve both run evidence sets.
+# Snapshot refresh concurrency and movement protection
+
+Opening-stock imports take the same `stock_identities` row locks as ordinary inventory posting, in stable identity order, after obtaining the transaction-scoped source-lineage advisory lock. They then reload and require the latest source backup baseline. An older backup cannot refresh a balance.
+
+If a later snapshot changes expiry or source stock identity after the original identity has posted modern movements, the importer preserves the posted identity and balance, does not create a second opening position, and marks source reconciliation discrepant for review. This is covered by PostgreSQL integration tests for row-lock serialization, expiry identity change after a POS sale, stale snapshot rejection, and exact balance preservation.

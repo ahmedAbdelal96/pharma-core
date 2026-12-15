@@ -9,6 +9,7 @@ public sealed class QueryCustomersRequest
     public int PageSize { get; set; } = 25;
     public string? Search { get; set; }
     public bool? ActiveOnly { get; set; } = true;
+    public bool IncludeInactive { get; set; }
     public PageRequest ToPageRequest() => new(Page, PageSize);
 }
 
@@ -31,4 +32,4 @@ public sealed class UpdateCustomerRequest
     [Range(1, uint.MaxValue)] public uint ConcurrencyToken { get; set; }
 }
 
-public sealed record CustomerResponse(Guid Id, string Code, string NameAr, string? Phone, bool IsActive, bool CreditEligible, string? CreditLimitText, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, uint ConcurrencyToken);
+public sealed record CustomerResponse(Guid Id, string Code, string NameAr, string? Phone, bool IsActive, bool CreditEligible, string? CreditLimitText, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, uint ConcurrencyToken, string? NameEn = null, string? Mobile = null, string? Telephone = null, string? Address = null, string? LegacySourceId = null, string? LegacyActiveRaw = null, string? LegacyDeletedRaw = null, bool LegacyLifecycleReviewRequired = false);

@@ -44,6 +44,15 @@ export function useLegacyInventoryPreview(runId: string | undefined) {
   return useQuery({ queryKey: ['legacy-import', 'inventory', runId], queryFn: () => legacyImportApi.inventoryPreview(runId!), enabled: Boolean(runId), retry: false })
 }
 
+export function useLegacyBusinessPreview(runId: string | undefined) {
+  return useQuery({ queryKey: ['legacy-import', 'business', runId], queryFn: () => legacyImportApi.businessPreview(runId!), enabled: Boolean(runId), retry: false })
+}
+
+export function useImportLegacyBusiness() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: (runId: string) => legacyImportApi.importBusiness(runId), onSuccess: (data) => { queryClient.setQueryData(['legacy-import', 'business', data.runId], data); void queryClient.invalidateQueries({ queryKey: ['customers'] }); void queryClient.invalidateQueries({ queryKey: ['suppliers'] }) } })
+}
+
 export function useImportLegacyInventory() {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn: (runId: string) => legacyImportApi.importInventory(runId), onSuccess: (data) => { queryClient.setQueryData(['legacy-import', 'inventory', data.runId], data); void queryClient.invalidateQueries({ queryKey: ['inventory'] }); void queryClient.invalidateQueries({ queryKey: ['products'] }) } })

@@ -32,7 +32,10 @@ public sealed record LegacySourceSnapshotData(
     IReadOnlyList<LegacyProductSourceRow> Products,
     IReadOnlyList<LegacyInventorySourceRow> Inventory,
     IReadOnlyList<LegacyUnitSourceRow> Units,
-    IReadOnlyList<LegacyStoreSourceRow> Stores);
+    IReadOnlyList<LegacyStoreSourceRow> Stores,
+    IReadOnlyList<LegacyBusinessSourceRow> BusinessRows);
+
+public sealed record LegacyBusinessSourceRow(string SourceTable, string SourceRecordId, string CanonicalSourceKeyJson, string RowFingerprint, string? DisplayName, string RawDataJson);
 
 public sealed record LegacyUnitSourceRow(string SourceRecordId, string? NameAr, string? NameEn, string? DeletedRaw);
 

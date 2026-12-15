@@ -62,12 +62,29 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         var descriptionColumns = await ReadColumnsAsync(source, "Product_description", cancellationToken);
         var unitColumns = await ReadColumnsAsync(source, "Product_units", cancellationToken);
         var storeColumns = await ReadColumnsAsync(source, "Stores", cancellationToken);
+        var businessTables = new (string Table, string[] Keys, string[] Names)[]
+        {
+            ("Customer", ["customer_id"], ["customer_name_ar", "customer_name_en"]),
+            ("Vendor", ["vendor_id"], ["vendor_name_ar", "vendor_name_en"]),
+            ("Companys", ["company_id"], ["co_name_ar", "co_name_en"]),
+            ("Product_Vendor", ["PV_id", "product_id", "vendor_id"], []),
+            ("Gedo_customers", ["gc_id"], []),
+            ("Gedo_Vendors", ["gv_id"], [])
+        };
+        var businessColumns = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in businessTables)
+        {
+            var columns = await ReadColumnsAsync(source, item.Table, cancellationToken);
+            foreach (var key in item.Keys) EnsureRequiredColumn(columns, key, item.Table);
+            businessColumns.Add(item.Table, columns);
+        }
         EnsureRequiredColumn(unitColumns, "unit_id", "Product_units");
         var products = await ReadProductsAsync(source, productColumns, companyColumns, groupColumns, descriptionColumns, unitColumns, cancellationToken);
         var inventory = await ReadInventoryAsync(source, inventoryColumns, cancellationToken);
         var units = await ReadUnitDefinitionsAsync(source, unitColumns, cancellationToken);
         var stores = await ReadStoresAsync(source, storeColumns, cancellationToken);
-        var schemaFingerprint = ComputeSchemaFingerprint(productColumns, inventoryColumns, companyColumns, groupColumns, descriptionColumns, unitColumns, storeColumns);
+        var businessRows = await ReadBusinessRowsAsync(source, businessTables, businessColumns, cancellationToken);
+        var schemaFingerprint = ComputeSchemaFingerprint([productColumns, inventoryColumns, companyColumns, groupColumns, descriptionColumns, unitColumns, storeColumns, .. businessColumns.Values]);
         var sourceDatabaseName = header.DatabaseName ?? databaseName;
 
         return new LegacySourceSnapshotData(
@@ -83,7 +100,49 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             products,
             inventory,
             units,
-            stores);
+            stores,
+            businessRows);
+    }
+
+    private static async Task<IReadOnlyList<LegacyBusinessSourceRow>> ReadBusinessRowsAsync(
+        SqlConnection connection,
+        IReadOnlyList<(string Table, string[] Keys, string[] Names)> tables,
+        IReadOnlyDictionary<string, IReadOnlySet<string>> columns,
+        CancellationToken cancellationToken)
+    {
+        var rows = new List<LegacyBusinessSourceRow>();
+        foreach (var (table, keys, displayFields) in tables)
+        {
+            var select = $"SELECT * FROM [dbo].{QuoteIdentifier(table)} ORDER BY {string.Join(", ", keys.Select(QuoteIdentifier))}";
+            await using var command = new SqlCommand(select, connection) { CommandTimeout = 120 };
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var data = new Dictionary<string, string?>(StringComparer.Ordinal);
+                for (var index = 0; index < reader.FieldCount; index++)
+                {
+                    var value = reader.IsDBNull(index) ? null : reader.GetValue(index);
+                    data[reader.GetName(index)] = value switch
+                    {
+                        null => null,
+                        DateTime date => date.ToString("O", CultureInfo.InvariantCulture),
+                        DateTimeOffset date => date.ToString("O", CultureInfo.InvariantCulture),
+                        IFormattable formatted => formatted.ToString(null, CultureInfo.InvariantCulture),
+                        _ => Convert.ToString(value, CultureInfo.InvariantCulture)
+                    };
+                }
+                var keyValues = keys.ToDictionary(key => key, key => data.GetValueOrDefault(key), StringComparer.OrdinalIgnoreCase);
+                if (keys.Any(key => string.IsNullOrWhiteSpace(data.GetValueOrDefault(key)))) continue;
+                var sourceId = keys.Count() == 1
+                    ? data[keys[0]]!
+                    : string.Join("|", keys.Select(key => $"{key}={data[key]}"));
+                var keyJson = JsonSerializer.Serialize(keyValues);
+                var rawJson = JsonSerializer.Serialize(data);
+                var displayName = displayFields.Select(field => data.GetValueOrDefault(field)).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+                rows.Add(new LegacyBusinessSourceRow(table, sourceId, keyJson, Hash(rawJson), displayName, rawJson));
+            }
+        }
+        return rows;
     }
 
     private async Task<IReadOnlyList<LegacyStoreSourceRow>> ReadStoresAsync(SqlConnection connection, IReadOnlySet<string> columns, CancellationToken cancellationToken)

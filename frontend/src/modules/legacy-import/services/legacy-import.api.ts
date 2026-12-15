@@ -1,5 +1,5 @@
 import { apiClient } from '@/common/api/api-client'
-import type { LegacyBackup, LegacyImportRun, LegacyOpeningStockImportResult, LegacyProductPromotion, PagedLegacyImportChanges, PagedLegacyProductReadiness } from '../types/legacy-import.types'
+import type { LegacyBackup, LegacyBusinessImportResult, LegacyImportRun, LegacyOpeningStockImportResult, LegacyProductPromotion, PagedLegacyImportChanges, PagedLegacyProductReadiness } from '../types/legacy-import.types'
 
 export const legacyImportApi = {
   backups: () => apiClient.get<readonly LegacyBackup[]>('/legacy-import/backups', { activity: 'background' }),
@@ -11,4 +11,6 @@ export const legacyImportApi = {
   promoteProducts: (runId: string) => apiClient.post<LegacyProductPromotion>(`/legacy-import/runs/${runId}/products`, {}, { activity: 'user' }),
   inventoryPreview: (runId: string) => apiClient.get<LegacyOpeningStockImportResult>(`/legacy-import/runs/${runId}/inventory`, { activity: 'background' }),
   importInventory: (runId: string) => apiClient.post<LegacyOpeningStockImportResult>(`/legacy-import/runs/${runId}/inventory`, {}, { activity: 'user' }),
+  businessPreview: (runId: string) => apiClient.get<LegacyBusinessImportResult>(`/legacy-import/runs/${runId}/business`, { activity: 'background' }),
+  importBusiness: (runId: string) => apiClient.post<LegacyBusinessImportResult>(`/legacy-import/runs/${runId}/business`, {}, { activity: 'user' }),
 }

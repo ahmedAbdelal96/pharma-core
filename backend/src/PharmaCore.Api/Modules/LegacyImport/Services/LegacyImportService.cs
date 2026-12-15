@@ -104,13 +104,25 @@ public sealed class LegacyImportService(
         var existing = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(item => item.Run).SingleOrDefaultAsync(item => item.SourceLineageId == source.SourceLineageId && item.BackupFingerprint == source.BackupFingerprint && item.MappingVersion == mappingVersion, cancellationToken);
         if (existing is not null)
         {
+            var backfilled = false;
             // A newer importer may add source domains to an already captured fingerprint.
             // Backfill missing store evidence without creating another snapshot/run.
             if (source.Stores.Count > 0 && !await db.LegacyStoreObservations.AnyAsync(item => item.SourceSnapshotId == existing.Id, cancellationToken))
             {
                 db.LegacyStoreObservations.AddRange(BuildStoreObservations(source.Stores, existing.Id, clock.UtcNow));
-                await db.SaveChangesAsync(cancellationToken);
+                backfilled = true;
             }
+            if (source.BusinessRows.Count > 0 && !await db.LegacyBusinessObservations.AnyAsync(item => item.SourceSnapshotId == existing.Id, cancellationToken))
+            {
+                db.LegacyBusinessObservations.AddRange(BuildBusinessObservations(source.BusinessRows, existing.Id, [], clock.UtcNow));
+                backfilled = true;
+            }
+            existing.Run.CustomerRowCount = source.BusinessRows.Count(item => item.SourceTable == "Customer");
+            existing.Run.SupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Vendor");
+            existing.Run.CompanyRowCount = source.BusinessRows.Count(item => item.SourceTable == "Companys");
+            existing.Run.ProductSupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Product_Vendor");
+            existing.Run.FinancialEvidenceRowCount = source.BusinessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors");
+            if (backfilled || existing.Run.CustomerRowCount > 0) await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Map(existing.Run, source.BackupFingerprint, true);
         }
@@ -126,6 +138,7 @@ public sealed class LegacyImportService(
         if (isCurrentBaseline && currentBaseline is not null) currentBaseline.IsCurrentBaseline = false;
         var previousProducts = comparisonBaseline is null ? new Dictionary<string, LegacyProductObservation>() : await db.LegacyProductObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
         var previousInventory = comparisonBaseline is null ? new Dictionary<string, LegacyInventoryObservation>() : await db.LegacyInventoryObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
+        var previousBusinessRows = comparisonBaseline is null ? [] : await db.LegacyBusinessObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToListAsync(cancellationToken);
 
         var run = new LegacyImportRun
         {
@@ -151,9 +164,14 @@ public sealed class LegacyImportService(
         var products = BuildProductObservations(source.Products, snapshot.Id, previousProducts, now);
         var inventory = BuildInventoryObservations(source.Inventory, snapshot.Id, previousInventory, now);
         var stores = BuildStoreObservations(source.Stores, snapshot.Id, now);
+        var businessRows = BuildBusinessObservations(source.BusinessRows, snapshot.Id, previousBusinessRows, now);
         var productReviewKeys = products.Where(item => item.ChangeKind == LegacyImportChangeKind.NeedsReview).Select(item => item.SourceRecordId).ToHashSet(StringComparer.Ordinal);
         MarkAmbiguousIdentifiers(products, productReviewKeys);
         var changes = BuildChanges(run.Id, products, inventory, previousProducts, previousInventory, now);
+        var previousBusinessByKey = previousBusinessRows.ToDictionary(item => $"{item.SourceTable}:{item.SourceRecordId}", StringComparer.Ordinal);
+        changes.AddRange(businessRows.Select(item => new LegacyImportChange { Id = Guid.NewGuid(), RunId = run.Id, Domain = BusinessDomain(item.SourceTable), SourceTable = item.SourceTable, SourceRecordId = item.SourceRecordId, DisplayName = item.DisplayName, ChangeKind = item.ChangeKind, PreviousFingerprint = previousBusinessByKey.GetValueOrDefault($"{item.SourceTable}:{item.SourceRecordId}")?.RowFingerprint, CurrentFingerprint = item.RowFingerprint, ReviewReason = item.ReviewReason, CreatedAtUtc = now }));
+        var currentBusinessKeys = businessRows.Select(item => $"{item.SourceTable}:{item.SourceRecordId}").ToHashSet(StringComparer.Ordinal);
+        changes.AddRange(previousBusinessRows.Where(item => !currentBusinessKeys.Contains($"{item.SourceTable}:{item.SourceRecordId}")).Select(item => new LegacyImportChange { Id = Guid.NewGuid(), RunId = run.Id, Domain = BusinessDomain(item.SourceTable), SourceTable = item.SourceTable, SourceRecordId = item.SourceRecordId, DisplayName = item.DisplayName, ChangeKind = LegacyImportChangeKind.MissingFromLatestSnapshot, PreviousFingerprint = item.RowFingerprint, ReviewReason = "MissingFromLatestSnapshot", CreatedAtUtc = now }));
         var productSourceIds = products.Select(row => row.SourceRecordId).ToHashSet(StringComparer.Ordinal);
         var mappings = productSourceIds.Count == 0
             ? new List<LegacyProductMapping>()
@@ -181,9 +199,15 @@ public sealed class LegacyImportService(
         db.LegacyProductObservations.AddRange(products);
         db.LegacyInventoryObservations.AddRange(inventory);
         db.LegacyStoreObservations.AddRange(stores);
+        db.LegacyBusinessObservations.AddRange(businessRows);
         db.LegacyImportChanges.AddRange(changes);
         run.ProductRowCount = products.Count;
         run.InventoryRowCount = inventory.Count;
+        run.CustomerRowCount = businessRows.Count(item => item.SourceTable == "Customer");
+        run.SupplierRowCount = businessRows.Count(item => item.SourceTable == "Vendor");
+        run.CompanyRowCount = businessRows.Count(item => item.SourceTable == "Companys");
+        run.ProductSupplierRowCount = businessRows.Count(item => item.SourceTable == "Product_Vendor");
+        run.FinancialEvidenceRowCount = businessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors");
         run.NewCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.New);
         run.ChangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Changed);
         run.UnchangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Unchanged);
@@ -629,6 +653,30 @@ public sealed class LegacyImportService(
             PurchaseHeaderCount = row.PurchaseHeaderCount, CreatedAtUtc = now
         }).ToList();
 
+    private static List<LegacyBusinessObservation> BuildBusinessObservations(IReadOnlyList<LegacyBusinessSourceRow> rows, Guid snapshotId, IReadOnlyList<LegacyBusinessObservation> previous, DateTimeOffset now)
+    {
+        var previousByKey = previous.ToDictionary(item => $"{item.SourceTable}:{item.SourceRecordId}", StringComparer.Ordinal);
+        return rows.Select(row =>
+        {
+            previousByKey.TryGetValue($"{row.SourceTable}:{row.SourceRecordId}", out var old);
+            return new LegacyBusinessObservation
+            {
+                Id = Guid.NewGuid(), SourceSnapshotId = snapshotId, SourceTable = row.SourceTable, SourceRecordId = row.SourceRecordId,
+                CanonicalSourceKeyJson = row.CanonicalSourceKeyJson, RowFingerprint = row.RowFingerprint, DisplayName = row.DisplayName,
+                RawDataJson = row.RawDataJson, ChangeKind = GetKind(row.RowFingerprint, old?.RowFingerprint, false), ReviewReason = string.Empty, CreatedAtUtc = now
+            };
+        }).ToList();
+    }
+
+    private static string BusinessDomain(string sourceTable) => sourceTable switch
+    {
+        "Customer" or "Gedo_customers" => "Customers",
+        "Vendor" or "Gedo_Vendors" => "Suppliers",
+        "Companys" => "CompanyReferences",
+        "Product_Vendor" => "ProductSuppliers",
+        _ => "LegacyBusiness"
+    };
+
     private static void MarkAmbiguousIdentifiers(List<LegacyProductObservation> products, HashSet<string> reviewKeys)
     {
         var collisions = products.SelectMany(product => ReadIdentifierCandidates(product).Select(candidate => (Product: product, Candidate: candidate, Normalized: NormalizeIdentifier(candidate.RawValue))))
@@ -659,7 +707,7 @@ public sealed class LegacyImportService(
     private static bool ShouldBecomeBaseline(bool hasBaseline, DateTimeOffset? candidate, DateTimeOffset? baseline)
         => !hasBaseline || baseline is null ? candidate is not null || !hasBaseline : candidate is not null && candidate > baseline;
     private static LegacyImportChangeKind GetKind(string current, string? previous, bool needsReview) => needsReview ? LegacyImportChangeKind.NeedsReview : previous is null ? LegacyImportChangeKind.New : string.Equals(current, previous, StringComparison.Ordinal) ? LegacyImportChangeKind.Unchanged : LegacyImportChangeKind.Changed;
-    private LegacyImportRunResponse Map(LegacyImportRun run, string fingerprint, bool alreadyProcessed) => new(run.Id, run.Status.ToString(), run.BackupFileName, run.SourceDatabaseName, fingerprint, run.Snapshot?.BackupSetPosition ?? 0, run.Snapshot?.BackupStartedAtUtc, run.Snapshot?.CapturedAtUtc ?? run.StartedAtUtc, run.Snapshot?.IsCurrentBaseline ?? false, run.MappingVersion, run.ProductRowCount, run.InventoryRowCount, run.NewCount, run.ChangedCount, run.UnchangedCount, run.ReviewCount, run.MissingCount, run.StartedAtUtc, run.CompletedAtUtc, run.FailureReason, alreadyProcessed);
+    private LegacyImportRunResponse Map(LegacyImportRun run, string fingerprint, bool alreadyProcessed) => new(run.Id, run.Status.ToString(), run.BackupFileName, run.SourceDatabaseName, fingerprint, run.Snapshot?.BackupSetPosition ?? 0, run.Snapshot?.BackupStartedAtUtc, run.Snapshot?.CapturedAtUtc ?? run.StartedAtUtc, run.Snapshot?.IsCurrentBaseline ?? false, run.MappingVersion, run.ProductRowCount, run.InventoryRowCount, run.CustomerRowCount, run.SupplierRowCount, run.CompanyRowCount, run.ProductSupplierRowCount, run.FinancialEvidenceRowCount, run.NewCount, run.ChangedCount, run.UnchangedCount, run.ReviewCount, run.MissingCount, run.StartedAtUtc, run.CompletedAtUtc, run.FailureReason, alreadyProcessed);
     private static LegacyImportChangeResponse Map(LegacyImportChange item) => new(item.Id, item.Domain, item.SourceTable, item.SourceRecordId, item.DisplayName, item.ChangeKind.ToString(), item.PreviousFingerprint, item.CurrentFingerprint, item.ReviewReason, item.CreatedAtUtc);
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
     private string GetBackupDirectory() => Path.GetFullPath(options.Value.BackupDirectory);

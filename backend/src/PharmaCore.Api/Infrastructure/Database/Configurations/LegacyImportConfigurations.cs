@@ -22,6 +22,11 @@ public sealed class LegacyImportRunConfiguration : IEntityTypeConfiguration<Lega
         builder.Property(item => item.MappingVersion).HasColumnName("mapping_version").HasMaxLength(100).IsRequired();
         builder.Property(item => item.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(item => item.FailureReason).HasColumnName("failure_reason").HasMaxLength(1000);
+        builder.Property(item => item.CustomerRowCount).HasColumnName("customer_row_count").IsRequired();
+        builder.Property(item => item.SupplierRowCount).HasColumnName("supplier_row_count").IsRequired();
+        builder.Property(item => item.CompanyRowCount).HasColumnName("company_row_count").IsRequired();
+        builder.Property(item => item.ProductSupplierRowCount).HasColumnName("product_supplier_row_count").IsRequired();
+        builder.Property(item => item.FinancialEvidenceRowCount).HasColumnName("financial_evidence_row_count").IsRequired();
         builder.Property(item => item.CreatedByUserId).HasColumnName("created_by_user_id");
         builder.Property(item => item.StartedAtUtc).HasColumnName("started_at_utc").IsRequired();
         builder.Property(item => item.CompletedAtUtc).HasColumnName("completed_at_utc");
@@ -76,6 +81,29 @@ public sealed class LegacyStoreObservationConfiguration : IEntityTypeConfigurati
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
         builder.HasIndex(item => new { item.SourceSnapshotId, item.SourceRecordId }).IsUnique();
         builder.HasOne(item => item.SourceSnapshot).WithMany(item => item.Stores).HasForeignKey(item => item.SourceSnapshotId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class LegacyBusinessObservationConfiguration : IEntityTypeConfiguration<LegacyBusinessObservation>
+{
+    public void Configure(EntityTypeBuilder<LegacyBusinessObservation> builder)
+    {
+        builder.ToTable("legacy_business_observations", table => table.HasCheckConstraint("ck_legacy_business_observations_source_non_empty", "btrim(source_table) <> '' AND btrim(source_record_id) <> ''"));
+        builder.HasKey(item => item.Id);
+        builder.Property(item => item.Id).HasColumnName("id");
+        builder.Property(item => item.SourceSnapshotId).HasColumnName("source_snapshot_id").IsRequired();
+        builder.Property(item => item.SourceTable).HasColumnName("source_table").HasMaxLength(120).IsRequired();
+        builder.Property(item => item.SourceRecordId).HasColumnName("source_record_id").HasMaxLength(240).IsRequired();
+        builder.Property(item => item.CanonicalSourceKeyJson).HasColumnName("canonical_source_key_json").HasColumnType("jsonb").IsRequired();
+        builder.Property(item => item.RowFingerprint).HasColumnName("row_fingerprint").HasMaxLength(64).IsRequired();
+        builder.Property(item => item.DisplayName).HasColumnName("display_name").HasMaxLength(200);
+        builder.Property(item => item.RawDataJson).HasColumnName("raw_data_json").HasColumnType("jsonb").IsRequired();
+        builder.Property(item => item.ChangeKind).HasColumnName("change_kind").HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(item => item.ReviewReason).HasColumnName("review_reason").HasMaxLength(500).IsRequired();
+        builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+        builder.HasIndex(item => new { item.SourceSnapshotId, item.SourceTable, item.SourceRecordId }).IsUnique();
+        builder.HasIndex(item => new { item.SourceTable, item.SourceRecordId });
+        builder.HasOne(item => item.SourceSnapshot).WithMany(item => item.BusinessRows).HasForeignKey(item => item.SourceSnapshotId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

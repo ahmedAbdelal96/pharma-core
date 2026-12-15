@@ -9,6 +9,7 @@ public static class DependencyInjection
     public static IServiceCollection AddCustomersModule(this IServiceCollection services)
     {
         services.AddScoped<ICustomersService, CustomersService>();
+        services.AddScoped<ILegacyCustomerImporter, LegacyCustomerImporter>();
         return services;
     }
 }

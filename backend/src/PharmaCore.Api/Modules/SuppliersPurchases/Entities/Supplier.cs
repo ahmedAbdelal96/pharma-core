@@ -7,12 +7,20 @@ public sealed class Supplier
     public required string NameAr { get; set; }
     public string? NameEn { get; set; }
     public string? Phone { get; set; }
+    public string? Mobile { get; set; }
+    public string? Telephone { get; set; }
     public string? Address { get; set; }
+    public string? CompanyCode { get; set; }
     public SupplierLifecycle Lifecycle { get; set; } = SupplierLifecycle.Active;
     public string Provenance { get; set; } = "MODERN";
     public string? LegacySourceSystem { get; set; }
     public string? LegacySourceTable { get; set; }
     public string? LegacySourceId { get; set; }
+    public string? LegacySourceFingerprint { get; set; }
+    public string? LegacyActiveRaw { get; set; }
+    public string? LegacyDeletedRaw { get; set; }
+    public string? LegacyImportedProfileJson { get; set; }
+    public string? LegacyReviewReason { get; set; }
     public Guid? CreatedByUserId { get; set; }
     public Guid? UpdatedByUserId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }

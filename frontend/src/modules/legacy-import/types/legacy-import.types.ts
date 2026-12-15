@@ -18,6 +18,11 @@ export interface LegacyImportRun {
   readonly mappingVersion: string
   readonly productRowCount: number
   readonly inventoryRowCount: number
+  readonly customerRowCount: number
+  readonly supplierRowCount: number
+  readonly companyRowCount: number
+  readonly productSupplierRowCount: number
+  readonly financialEvidenceRowCount: number
   readonly newCount: number
   readonly changedCount: number
   readonly unchangedCount: number
@@ -116,4 +121,16 @@ export interface LegacyOpeningStockImportResult {
   readonly refreshedPositions: number
   readonly movementProtectedPositions: number
   readonly exceptions: readonly { readonly sourceRecordId: string; readonly reason: string }[]
+}
+
+export interface LegacyBusinessImportException { readonly sourceTable: string; readonly sourceRecordId: string; readonly reason: string }
+export interface LegacyBusinessImportResult {
+  readonly runId: string
+  readonly applied: boolean
+  readonly companyReferencesPreserved: number
+  readonly financialEvidenceRowsPreserved: number
+  readonly customers: { readonly sourceRows: number; readonly readyRows: number; readonly importedRows: number; readonly updatedRows: number; readonly unchangedRows: number; readonly reviewRows: number; readonly exceptions: readonly { readonly sourceRecordId: string; readonly reason: string }[] }
+  readonly suppliers: { readonly supplierSourceRows: number; readonly supplierReadyRows: number; readonly suppliersImported: number; readonly suppliersUpdated: number; readonly suppliersUnchanged: number; readonly productSupplierSourceRows: number; readonly productSupplierReadyRows: number; readonly productSuppliersImported: number; readonly productSuppliersUpdated: number; readonly productSuppliersUnchanged: number; readonly reviewRows: number; readonly exceptions: readonly { readonly sourceTable: string; readonly sourceRecordId: string; readonly reason: string }[] }
+  readonly exceptionCount: number
+  readonly exceptions: readonly LegacyBusinessImportException[]
 }

@@ -379,6 +379,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("address");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -408,16 +413,69 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<string>("LegacyActiveRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_active_raw");
+
+                    b.Property<string>("LegacyDeletedRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("legacy_deleted_raw");
+
+                    b.Property<string>("LegacyImportedProfileJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("legacy_imported_profile_json");
+
+                    b.Property<bool>("LegacyLifecycleReviewRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("legacy_lifecycle_review_required");
+
+                    b.Property<string>("LegacySourceFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("legacy_source_fingerprint");
+
+                    b.Property<string>("LegacySourceId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("legacy_source_id");
+
+                    b.Property<string>("LegacySourceSystem")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("legacy_source_system");
+
+                    b.Property<string>("LegacySourceTable")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("legacy_source_table");
+
+                    b.Property<string>("Mobile")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("mobile");
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name_ar");
 
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_en");
+
                     b.Property<string>("Phone")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("phone");
+
+                    b.Property<string>("Telephone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("telephone");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .ValueGeneratedOnAdd()
@@ -441,6 +499,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsUnique();
 
                     b.HasIndex("IsActive", "NameAr");
+
+                    b.HasIndex("LegacySourceSystem", "LegacySourceTable", "LegacySourceId")
+                        .IsUnique()
+                        .HasFilter("legacy_source_system IS NOT NULL AND legacy_source_table IS NOT NULL AND legacy_source_id IS NOT NULL");
 
                     b.ToTable("customers", null, t =>
                         {
@@ -2201,6 +2263,79 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyBusinessObservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CanonicalSourceKeyJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("canonical_source_key_json");
+
+                    b.Property<string>("ChangeKind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("change_kind");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("RawDataJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("raw_data_json");
+
+                    b.Property<string>("ReviewReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("review_reason");
+
+                    b.Property<string>("RowFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("row_fingerprint");
+
+                    b.Property<string>("SourceRecordId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("source_record_id");
+
+                    b.Property<Guid>("SourceSnapshotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_snapshot_id");
+
+                    b.Property<string>("SourceTable")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("source_table");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceTable", "SourceRecordId");
+
+                    b.HasIndex("SourceSnapshotId", "SourceTable", "SourceRecordId")
+                        .IsUnique();
+
+                    b.ToTable("legacy_business_observations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_legacy_business_observations_source_non_empty", "btrim(source_table) <> '' AND btrim(source_record_id) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyCatalogReferenceCandidate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2379,6 +2514,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Property<int>("ChangedCount")
                         .HasColumnType("integer");
 
+                    b.Property<int>("CompanyRowCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("company_row_count");
+
                     b.Property<DateTimeOffset?>("CompletedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at_utc");
@@ -2387,10 +2526,18 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<int>("CustomerRowCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("customer_row_count");
+
                     b.Property<string>("FailureReason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("failure_reason");
+
+                    b.Property<int>("FinancialEvidenceRowCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("financial_evidence_row_count");
 
                     b.Property<int>("InventoryRowCount")
                         .HasColumnType("integer");
@@ -2409,6 +2556,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.Property<int>("ProductRowCount")
                         .HasColumnType("integer");
+
+                    b.Property<int>("ProductSupplierRowCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_supplier_row_count");
 
                     b.Property<int>("ReviewCount")
                         .HasColumnType("integer");
@@ -2434,6 +2585,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
+
+                    b.Property<int>("SupplierRowCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("supplier_row_count");
 
                     b.Property<int>("UnchangedCount")
                         .HasColumnType("integer");
@@ -4694,11 +4849,34 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<string>("CompanyCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("LegacyActiveRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("LegacyDeletedRaw")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("LegacyImportedProfileJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("LegacyReviewReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("LegacySourceFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("LegacySourceId")
                         .HasColumnType("text");
@@ -4713,6 +4891,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Mobile")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<string>("NameAr")
                         .IsRequired()
@@ -4731,6 +4913,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Telephone")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -4780,6 +4966,53 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasPrecision(20, 6)
                         .HasColumnType("numeric(20,6)");
 
+                    b.Property<string>("LegacyBuyPriceRaw")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("LegacyDiscount1Raw")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("LegacyDiscount2Raw")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("LegacyDiscount3Raw")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("LegacyImportedProfileJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("LegacyReviewReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<string>("LegacySellPriceRaw")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("LegacySourceFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("LegacySourceId")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<string>("LegacySourceSystem")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("LegacySourceTable")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("LegacyTaxPriceRaw")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -4811,6 +5044,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("SupplierId", "CatalogProductId")
                         .IsUnique();
+
+                    b.HasIndex("LegacySourceSystem", "LegacySourceTable", "LegacySourceId")
+                        .IsUnique()
+                        .HasFilter("\"LegacySourceSystem\" IS NOT NULL AND \"LegacySourceTable\" IS NOT NULL AND \"LegacySourceId\" IS NOT NULL");
 
                     b.ToTable("supplier_product_associations", (string)null);
                 });
@@ -5306,6 +5543,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("StockIdentity");
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyBusinessObservation", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportSourceSnapshot", "SourceSnapshot")
+                        .WithMany("BusinessRows")
+                        .HasForeignKey("SourceSnapshotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SourceSnapshot");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportChange", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportRun", "Run")
@@ -5682,6 +5930,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
             modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportSourceSnapshot", b =>
                 {
+                    b.Navigation("BusinessRows");
+
                     b.Navigation("Inventory");
 
                     b.Navigation("Products");

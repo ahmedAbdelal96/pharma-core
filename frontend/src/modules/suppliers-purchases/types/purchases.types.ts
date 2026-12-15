@@ -19,6 +19,13 @@ export interface SupplierSummary {
   readonly updatedAtUtc: string
   readonly concurrencyToken: number
   readonly associationCount: number
+  readonly mobile?: string | null
+  readonly telephone?: string | null
+  readonly companyCode?: string | null
+  readonly legacySourceId?: string | null
+  readonly legacyActiveRaw?: string | null
+  readonly legacyDeletedRaw?: string | null
+  readonly legacyReviewReason?: string | null
 }
 
 export interface SupplierAssociation {
@@ -31,6 +38,14 @@ export interface SupplierAssociation {
   readonly isActive: boolean
   readonly updatedAtUtc: string
   readonly concurrencyToken: number
+  readonly legacySourceId?: string | null
+  readonly legacyBuyPriceRaw?: string | null
+  readonly legacyTaxPriceRaw?: string | null
+  readonly legacySellPriceRaw?: string | null
+  readonly legacyDiscount1Raw?: string | null
+  readonly legacyDiscount2Raw?: string | null
+  readonly legacyDiscount3Raw?: string | null
+  readonly legacyReviewReason?: string | null
 }
 
 export interface QuerySuppliersRequest {

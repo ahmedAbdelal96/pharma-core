@@ -30,20 +30,28 @@ All 833 `Gedo_Vendors.vendor_id` candidates match Vendor. Only 232 `Gedo_Vendors
 
 The target migration preserves each Gedo_Vendors row and its raw source identifiers, then classifies it in CashFinancial review. Purchases may expose a supplier-history reference but must not label it payable, payment, opening balance, credit, or debit until the financial owner validates the codebook and reconciliation.
 
-## Proposed target concepts
+## Implemented local migration
 
-These are design candidates, not approved tables:
+LegacyImport stages `Customer`, `Vendor`, `Companys`, `Product_Vendor`, `Gedo_customers`, and `Gedo_Vendors` as immutable, restricted row evidence bound to a snapshot. The domain importers use `(source lineage, source table, source ID)` for repeat-safe identity. `Vendor` rows without a nonblank, collision-free `vendor_code` remain exceptions; no synthetic code is assigned. Customer ID `0` in sales is a walk-in sentinel and does not create a Customer.
 
-- `Supplier`: operational supplier identity owned by Purchases, with source identity list, active/deleted raw states, contact fields, and review status.
-- `CompanyReference`: Products-owned company/manufacturer reference, separate from Supplier.
-- `SupplierProductCommercialProfile`: Purchases-owned association keyed by supplier and product, preserving `PV_id`, `PV_code`, prices, discounts, and source audit fields with effective-history uncertainty explicit.
-- `SupplierFinancialSourceReference`: a reconciliation bridge to CashFinancial, never a balance calculated inside Purchases.
+The Customers importer preserves names and contact data, stores raw active/deleted flags, and creates imported customers inactive with no credit eligibility or receivable. Suppliers are created blocked pending lifecycle review. Product_Vendor links are source-ID backed, inactive, and retain source price/discount text separately from `LastBuyPrice`. Refreshes preserve manually changed target profile fields and lifecycle approvals; source changes are reported for review. `Companys` remains evidence/references only, not a merged supplier. Gedo rows remain staging evidence; this import posts no finance entries.
+
+See [`../legacy-import/11_CUSTOMER_SUPPLIER_IMPORT.md`](../legacy-import/11_CUSTOMER_SUPPLIER_IMPORT.md) for the migration results and rerun contract.
+
+## Target concepts
+
+The following concepts are implemented in the current target schema:
+
+- `Supplier`: supplier master owned by Purchases, with stable source tuple, raw lifecycle flags, contact fields, and blocked review status.
+- `CompanyReference`: company/manufacturer reference remains separate from Supplier; staged Companys IDs are retained for product-domain mapping.
+- `SupplierProductAssociation`: Purchases-owned supplier/product link, preserving composite source ID, product code, prices, discounts, and fingerprints with effective-history uncertainty explicit.
+- Financial source observations remain in restricted LegacyImport staging for later CashFinancial reconciliation; no balance is calculated inside Customers or Purchases.
 
 ## Duplicate and historical policy
 
 No automatic merge is proposed. Migration generates a deterministic source-to-target identity map; ambiguous duplicate candidates enter a review queue. Existing purchase/return lines retain the source supplier identifier even if a target supplier merge is later approved. Historical attribution is immutable and should not be rewritten to the currently active supplier record.
 
-## Open decisions
+## Open business-semantic decisions
 
 - Is `Vendor` strictly a distributor/supplier master, or can it include manufacturers and other counterparties?
 - What business role does `Companys` represent in this installation?

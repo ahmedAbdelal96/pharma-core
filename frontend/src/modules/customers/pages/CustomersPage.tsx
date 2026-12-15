@@ -25,7 +25,7 @@ export function CustomersPage() {
   const canViewFinancial = permissions.has('customers.financial.view')
   const canCollect = permissions.has('cash.payment.record')
 
-  const query = useCustomers({ page, pageSize: 25, search })
+  const query = useCustomers({ page, pageSize: 25, search, includeInactive: true })
 
   const columns: ColumnDef<Customer>[] = [
     {
@@ -37,6 +37,9 @@ export function CustomersPage() {
           <p className="text-xs text-muted-foreground font-mono">
             {row.code} {row.phone ? `· ${row.phone}` : ''}
           </p>
+          {row.legacySourceId && <p className="text-[11px] text-muted-foreground">مصدر قديم #{row.legacySourceId}{row.legacyLifecycleReviewRequired ? ' · يحتاج مراجعة الحالة' : ''}</p>}
+          {row.nameEn && <p className="text-xs text-muted-foreground" dir="ltr">{row.nameEn}</p>}
+          {(row.mobile || row.telephone) && <p className="text-[11px] text-muted-foreground" dir="ltr">{[row.mobile, row.telephone].filter(Boolean).join(' · ')}</p>}
         </div>
       ),
     },
