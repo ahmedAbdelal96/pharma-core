@@ -45,7 +45,7 @@ PharmaCore is a large, evolving product, not a collection of isolated screens. A
 - Treat components, routes, types, services, labels, and interaction patterns as durable product contracts. Reuse the design system and module boundaries; do not create ad-hoc primitives, duplicate business logic, fake backend data, invent statuses, or conceal a backend/legacy mapping gap in the UI.
 - Favor a coherent, maintainable, extensible experience over a visually quick patch. Preserve keyboard behavior, focus management, responsive layouts, Arabic text direction, mixed-direction values, performance, and testability in every change.
 - Verify the actual affected boundary: typecheck/lint/unit tests for frontend contracts, rendered/E2E checks for interaction or responsive changes, and real backend/PostgreSQL verification for full-stack behavior. Inspect the final diff and report exact checks, skipped checks, and unresolved product decisions.
-- If the requested UI conflicts with an approved workflow, backend contract, legacy evidence, accessibility, or design-system rule, stop at the boundary and surface the decision rather than inventing a product rule.
+- Resolve ordinary UI implementation choices from the approved contracts and existing patterns. If an external product decision is genuinely required, complete independent work and report the smallest unresolved decision; never fill a contract gap with fake data.
 
 The current foundation has the technical Platform, Identity & Access, and Employees application slices. The approved product order is database foundation, Identity/Users & Permissions, System Settings, Employees, then later pharmacy modules. Do not create empty future modules or implement Products, Inventory, Sales, Purchases, Reports, or legacy import without approved requirements and mapping evidence.
 
@@ -251,7 +251,7 @@ Read the backend architecture, target module, DbContext/configuration, and contr
 
 ### Frontend-only feature task
 
-Read the existing route, module, common API client, and current backend DTO contract. Put all feature code in its module, reuse common UI, implement relevant UI states and keyboard/accessibility behavior, add component/API tests, and use an existing endpoint. If the endpoint is missing, stop at the contract gap rather than inventing data.
+Read the existing route, module, common API client, and current backend DTO contract. Put all feature code in its module, reuse common UI, implement relevant UI states and keyboard/accessibility behavior, add component/API tests, and use an existing endpoint. If the endpoint is missing, continue independent work and report the contract gap; never invent data to fill it.
 
 ### Full-stack reporting feature
 

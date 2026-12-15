@@ -27,7 +27,8 @@ PharmaCore is a large system with a long product lifetime. Apply this skill to e
 - Design for the durable system: explicit boundaries, stable contracts, safe migrations, source identifiers, deterministic reconciliation, observability, testability, performance, and future extension. Never hide uncertainty behind defaults, nullable shortcuts, copied legacy hashes, or an unowned shared abstraction.
 - Keep controllers thin and module behavior cohesive. Prefer the smallest complete implementation that fits existing conventions; do not introduce CQRS, MediatR, generic repositories, queues, caches, microservices, or extra projects without measured need and an approved decision.
 - Verify the real boundary affected by the change: PostgreSQL integration for database behavior, authorization/security tests for access behavior, API contract tests for endpoints, and build/format/architecture/audit checks for structural changes. Inspect the final diff before claiming completion and report exact results and unresolved decisions.
-- If requirements, legacy semantics, or architecture conflict, stop and surface the decision. Do not make a silent product or data-model choice merely to keep implementation moving.
+- Resolve routine implementation choices independently. Preserve real/production data and escalate only a genuine external blocker or an irreversible action that the user has not authorized.
+- Treat local development databases as disposable only when the user or task explicitly authorizes reset. Keep test fixtures in clearly named disposable test databases and keep normal business tables free of demo data.
 
 ## Fixed PharmaCore architecture
 

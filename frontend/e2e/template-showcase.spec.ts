@@ -74,24 +74,19 @@ test.describe('Template Showcase & Shared UI Verification', () => {
     }
 
     // Horizontal table scroll container exists
-    const tableContainer = page.locator('.overflow-x-auto')
+    const tableContainer = page.locator('main .overflow-x-auto')
     await expect(tableContainer.first()).toBeVisible()
   })
 
-  test('verifies responsive mobile viewport and sidebar overlay drawer', async ({ page }) => {
+  test('keeps the top navigation reachable on a mobile viewport', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     await page.goto('/template')
 
-    // On mobile, desktop sidebar is hidden and mobile toggle button is visible
-    const mobileMenuBtn = page.getByRole('button', { name: 'فتح القائمة الرئيسية' })
-    await expect(mobileMenuBtn).toBeVisible()
-
-    // Open mobile sidebar drawer
-    await mobileMenuBtn.click()
-    await expect(page.getByText('القائمة الرئيسية')).toBeVisible()
-
-    // Close mobile drawer
-    await page.getByRole('button', { name: 'إغلاق القائمة' }).click()
-    await expect(page.getByText('القائمة الرئيسية')).not.toBeVisible()
+    const mobileNavigation = page.getByRole('navigation', { name: 'أقسام النظام الرئيسية' })
+    await expect(mobileNavigation).toBeVisible()
+    await page.getByRole('button', { name: 'النظام والمنصة' }).click()
+    await expect(page.getByRole('link', { name: /حالة الخادم وقاعدة البيانات/ })).toBeVisible()
+    await page.getByRole('link', { name: /حالة الخادم وقاعدة البيانات/ }).click()
+    await expect(page).toHaveURL(/\/platform$/)
   })
 })

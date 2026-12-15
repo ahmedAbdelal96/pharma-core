@@ -10,8 +10,11 @@ public sealed class LegacyImportSqlServerAcceptanceTests
     [Fact]
     public async Task LocalDb_backup_is_restored_read_only_and_read_as_staging_evidence()
     {
-        var localDb = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft SQL Server", "160", "Tools", "Binn", "SqlLocalDB.exe");
-        if (!File.Exists(localDb))
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var localDb = new[] { "170", "160", "150" }
+            .Select(version => Path.Combine(programFiles, "Microsoft SQL Server", version, "Tools", "Binn", "SqlLocalDB.exe"))
+            .FirstOrDefault(File.Exists);
+        if (localDb is null)
             throw Xunit.Sdk.SkipException.ForSkip("The guarded real SQL Server restore gate requires LocalDB on the test host.");
 
         StartLocalDb(localDb);

@@ -17,7 +17,13 @@ Before changing this repository, every future development agent must read the au
 
 The contract governs module ownership, dependency direction, the single ASP.NET Core runtime project, PostgreSQL/EF Core infrastructure, frontend module boundaries, security foundations, testing, and legacy-data protection. Do not modify that contract to justify an implementation shortcut.
 
-## Repository rules
+## Repository and local development rules
+
+- Own assigned environment work through verification. Diagnose and fix routine setup, dependency, tool, and test issues without stopping for approval; report only genuine external blockers.
+- A user-authorized local development database is disposable. Reset only the named local database after verifying its server and database identity. Never alter production databases or the original legacy database/backup.
+- Keep normal development business tables free of demo and test records. Use the documented identity bootstrap for a real local owner; keep automated fixtures in verified disposable `pharmacore_test_*` databases.
+- Restore frontend dependencies with `npm ci` from `frontend/`; keep `package-lock.json` synchronized and committed. Run proportionate tests, then report any remaining failures precisely.
+- Configure SQL Server LocalDB for isolated legacy analysis only. Never connect application runtime to the legacy system or import the original backup as part of environment setup.
 
 - Use the official product name `PharmaCore` in namespaces, project names, metadata, and documentation.
 - Keep backend business behavior inside the owning module. Controllers stay thin; services own business logic; repositories are added only when they provide real value.
@@ -60,7 +66,7 @@ PharmaCore is a large, long-lived product that will grow substantially. Every im
 - Treat every API, database schema, migration, UI flow, and shared component as a durable contract. Preserve backward compatibility where required, make breaking changes explicit, and update the affected documentation, tests, fixtures, and operational guidance in the same change.
 - Product design is part of correctness: use real pharmacy workflows and language, design loading/empty/error/permission/conflict states, support keyboard/accessibility and responsive RTL behavior, and do not invent business rules or screens from assumptions.
 - Before claiming completion, run proportionate verification for the changed boundaries, inspect the final diff, and report exact commands, results, unresolved decisions, and anything not executed. A build alone is never evidence of complete work.
-- If the request conflicts with the architecture, legacy-data policy, security, or an unresolved product decision, stop at the boundary, explain the conflict, and request an explicit decision instead of silently taking a shortcut.
+- If a request meets an architecture, legacy-data, or security boundary, keep the safe boundary intact, continue all independent work, and report the smallest remaining decision or external blocker.
 
 ## Implemented shared identity and security foundation
 

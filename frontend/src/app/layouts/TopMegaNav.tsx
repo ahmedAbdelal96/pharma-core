@@ -63,7 +63,7 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
       return
     }
 
-    if (activeModuleId === module.id) {
+    if (activeModuleId === module.id && isPinned) {
       setActiveModuleId(null)
       setIsPinned(false)
     } else {
@@ -104,11 +104,11 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
   return (
     <div
       ref={navContainerRef}
-      className="flex items-center h-full"
+      className="flex min-w-0 items-center"
       onMouseLeave={handleMouseLeave}
     >
       {/* Top Bar Navigation Items - Single Row */}
-      <nav className="flex items-center gap-1.5 h-full" aria-label="أقسام النظام الرئيسية">
+      <nav className="flex min-w-0 flex-wrap items-center gap-1.5" aria-label="أقسام النظام الرئيسية">
         {visibleModules.map((module) => {
           const Icon = module.icon
           const hasColumns = Boolean(module.columns && module.columns.length > 0)
@@ -171,10 +171,10 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                   className={cn(
                     'absolute top-[calc(100%+6px)] start-0 z-50 rounded-2xl border-2 border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-2xl animate-in fade-in slide-in-from-top-1 duration-150 ring-1 ring-black/5 dark:ring-white/5',
                     module.columns.length === 1
-                      ? 'w-84'
+                      ? 'w-[min(21rem,calc(100vw-2rem))]'
                       : module.columns.length === 2
-                      ? 'w-[540px]'
-                      : 'w-[780px]'
+                      ? 'w-[min(540px,calc(100vw-2rem))]'
+                      : 'w-[min(780px,calc(100vw-2rem))]'
                   )}
                 >
                   <div
@@ -183,8 +183,8 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                       module.columns.length === 1
                         ? 'grid-cols-1'
                         : module.columns.length === 2
-                        ? 'grid-cols-2'
-                        : 'grid-cols-3'
+                        ? 'grid-cols-1 sm:grid-cols-2'
+                        : 'grid-cols-1 sm:grid-cols-3'
                     )}
                   >
                     {module.columns.map((col) => {

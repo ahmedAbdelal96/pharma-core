@@ -9,6 +9,19 @@ This file is intentionally evidence-based. Update it only with commands that wer
 - PostgreSQL services detected locally: 17 and 18
 - `psql` is not on PATH; PostgreSQL binaries are installed under `C:\Program Files\PostgreSQL\<version>\bin`.
 
+## Clean local workspace — 2026-12-15
+
+- Workspace is `D:\Web\full-projects\pharma-core`, branch `dev`. `appsettings.Development.json` is local and ignored by Git.
+- PostgreSQL 17 service `postgresql-x64-17` is running. The verified `pharmacore_dev` database was recreated at the owner's direction, then all 28 migrations were applied from an empty UTF-8 database.
+- The only populated records are the platform installation, 103 permission definitions, 8 built-in roles, 304 role-permission links, and the bootstrapped `owner` account/credential/role/audit/session. Employee, catalog, store, inventory, supplier, customer, purchase, sale, financial, and legacy-staging tables all contain 0 rows. No physical `xmin` columns exist.
+- The owner was created through `--bootstrap`; the initial password is random and must be changed at first login. The secret is not stored in this document or repository.
+- SQL Server LocalDB 17 (`MSSQLLocalDB`) is running. The LocalDB integration acceptance test uses a sanitized generated fixture and removes its temporary databases/files.
+- Backend: restore/build PASS; 4 unit tests PASS; 82 integration tests PASS against a disposable `pharmacore_test_*` PostgreSQL database, including LocalDB acceptance. Architecture checks PASS; backend audit reports 0 errors and 0 warnings. NuGet vulnerability audit reports no vulnerable packages.
+- Frontend: clean `npm ci` PASS; npm audit reports 0 vulnerabilities; typecheck, lint, 92 unit tests, and production build PASS.
+- Chromium E2E: 24 tests PASS, including responsive mobile navigation. The obsolete mobile-sidebar expectation was replaced with a real top-navigation journey after fixing the mobile dropdown interaction.
+- Runtime smoke: API `/health` PASS, Vite frontend HTTP 200, owner login HTTP 200 with forced password change. No legacy backup was read or modified.
+- Remaining build note: Vite reports the main JavaScript bundle is about 1 MB minified; production build succeeds.
+
 ## Required checks
 
 | Check | Command | Result |

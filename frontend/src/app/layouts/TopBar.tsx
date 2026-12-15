@@ -30,9 +30,9 @@ export function TopBar({
     (userName ? ['inventory.stock.view', 'suppliers.view', 'purchases.view'] : [])
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 sm:px-6 lg:px-8 shadow-xs">
+    <header className="sticky top-0 z-40 flex w-full flex-col border-b border-slate-200/90 bg-white/95 px-4 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 md:h-14 md:flex-row md:items-center md:justify-between sm:px-6 lg:px-8">
       {/* Right side (in RTL): Brand Logo + Top Navigation */}
-      <div className="flex items-center gap-4 sm:gap-6 h-full">
+      <div className="flex h-14 shrink-0 items-center gap-4 sm:gap-6 md:h-full">
         <Link to="/" className="flex items-center gap-2 group shrink-0">
           <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs group-hover:bg-primary-hover transition-colors">
             <Activity className="size-4.5" />
@@ -43,7 +43,7 @@ export function TopBar({
         </Link>
 
         {/* The Single-Row Top Mega Navigation */}
-        <div className="hidden md:flex items-center h-full">
+        <div className="hidden h-full md:flex md:items-center">
           <TopMegaNav permissions={permissions} />
         </div>
       </div>
@@ -56,6 +56,9 @@ export function TopBar({
           userName={userName}
           userRole={userRole}
         />
+      </div>
+      <div className="-mx-4 flex max-w-full border-t border-slate-200 px-3 dark:border-slate-800 md:hidden">
+        <TopMegaNav permissions={permissions} />
       </div>
     </header>
   )
