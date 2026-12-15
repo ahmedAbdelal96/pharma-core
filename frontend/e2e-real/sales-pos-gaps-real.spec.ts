@@ -23,13 +23,11 @@ async function api<T = unknown>(page: Page, path: string, init?: RequestInit): P
   return page.evaluate(async ({ path, init }) => {
     const response = await fetch(path, { ...init, credentials: 'include' })
     const text = await response.text()
-    let body: unknown = null
     try {
-      body = text ? JSON.parse(text) : null
+      return { status: response.status, body: text ? JSON.parse(text) : null, text }
     } catch {
-      body = null
+      return { status: response.status, body: null, text }
     }
-    return { status: response.status, body, text }
   }, { path, init }) as Promise<ApiResult<T>>
 }
 

@@ -176,7 +176,7 @@ describe('Suppliers & Purchases Unit Tests', () => {
                   purchaseDocumentId: 'purch-123',
                   receiptNumber: 'REC-001',
                   status: 'Posted',
-                  receivedAtUtc: '2026-11-24T08:30:00Z',
+                  createdAtUtc: '2026-11-24T08:30:00Z',
                   lines: [
                     {
                       id: 'recl-1',
@@ -206,8 +206,9 @@ describe('Suppliers & Purchases Unit Tests', () => {
     const host = document.createElement('div')
     document.body.append(host)
 
+    const root = createRoot(host)
     await act(async () => {
-      createRoot(host).render(
+      root.render(
         renderWithProviders(
           <PurchaseReturnDialog
             open={true}
@@ -218,6 +219,7 @@ describe('Suppliers & Purchases Unit Tests', () => {
         )
       )
     })
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
 
     expect(host.textContent).toContain('تسجيل مرتجع مشتريات لشركة التوزيع')
     expect(host.textContent).toContain('سطر محضر الاستلام المعتمد')
@@ -225,6 +227,7 @@ describe('Suppliers & Purchases Unit Tests', () => {
     expect(host.textContent).toContain('الكمية المراد إرجاعها للمورد')
     expect(host.textContent).toContain('سبب الإرجاع للمورد')
     expect(host.textContent).toContain('تأكيد إرجاع البضاعة للمورد')
+    await act(async () => root.unmount())
     host.remove()
   })
 })

@@ -14,12 +14,7 @@ async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
   })
 
   if (!response.ok) {
-    let problem: ProblemDetails = {}
-    try {
-      problem = (await response.json()) as ProblemDetails
-    } catch {
-      problem = { title: 'The server returned an unexpected response.' }
-    }
+    const problem = await response.json().catch(() => ({ title: 'The server returned an unexpected response.' })) as ProblemDetails
     problem.traceId ??= response.headers.get('x-correlation-id') ?? undefined
     throw new ApiError(response.status, problem)
   }
