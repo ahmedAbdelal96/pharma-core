@@ -7,7 +7,8 @@ public sealed record LegacyBackupResponse(string FileName, long SizeBytes, DateT
 
 public sealed record RefreshLegacyBackupRequest(
     [param: Required] string BackupFileName,
-    string? MappingVersion = null);
+    string? MappingVersion = null,
+    string? ExpectedSourceLineageId = null);
 
 public sealed record LegacyImportRunResponse(
     Guid Id,

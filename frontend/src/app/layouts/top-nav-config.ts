@@ -24,6 +24,7 @@ import {
   FileText,
   ScanBarcode,
   WalletCards,
+  ChartNoAxesCombined,
 } from 'lucide-react'
 
 export interface MegaMenuItem {
@@ -52,6 +53,7 @@ export interface TopNavModule {
 }
 
 export const TOP_NAV_MODULES: readonly TopNavModule[] = [
+  { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permission: 'reports.operational.view' },
   {
     id: 'sales',
     title: 'البيع والتحصيل',

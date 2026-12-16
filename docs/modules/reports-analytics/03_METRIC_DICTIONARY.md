@@ -1,64 +1,46 @@
 # Central Metric Dictionary
 
-This is the single authoritative catalog for report metric names and definitions. A metric may not be implemented under another name with a different formula. `Source fact` entries describe evidence already observed; `proposed` entries require owner approval and authoritative domain contracts; `blocked` entries must not be exposed as if they were facts.
+This dictionary is the contract for the implemented reports. Operational totals are sourced from modern PharmaCore documents/ledgers; legacy rows stay separate evidence. Amounts remain exact decimal text and authoritative numeric values are summed in PostgreSQL.
 
-## Verified source facts
+| ID | Display | Formula / grain | Owner and date basis | State / reconciliation |
+|---|---|---|---|---|
+| `ops.sales.posted.count` | فواتير البيع المرحلة | Count SaleDocument where Posted | Sales, PostedAtUtc; UTC [from, to+1d) | Implemented; compare with posted invoice list |
+| `ops.sales.posted.value` | إجمالي الفواتير المرحلة | Sum SaleDocument.Total | Sales, PostedAtUtc | Implemented; equals selected invoice totals; commercial value, not net revenue |
+| `ops.sales.lines.count` | سطور البيع | Count SaleLine for in-period posted documents | Sales, parent PostedAtUtc | Implemented; source line/document joins |
+| `ops.sales.comparison` | مقارنة الفترة السابقة | Same count/value over preceding equal-length UTC period | Sales, PostedAtUtc | Implemented; same population and interval length |
+| `ops.sales.daily.weekly.monthly` | اتجاه البيع | Sum posted invoice total and invoice count per selected period bucket; weeks start Monday | Sales, PostedAtUtc UTC | Implemented; server aggregates days before coarser bucket aggregation |
+| `ops.sales.product.line_activity` | الأصناف الأكثر ظهورًا | Count sale lines grouped by product snapshot, order by line count | Sales, parent PostedAtUtc | Implemented; this is not a unit quantity ranking |
+| `ops.sales.returns.count` | مرتجعات البيع المرحلة | Count posted SaleReturn | Sales, CreatedAtUtc (posting time in current contract) | Implemented separately; not netted against sales |
+| `ops.purchases.receipts.count` | استلامات المشتريات | Count posted GoodsReceipt | SuppliersPurchases, PostedAtUtc | Implemented; receipt/document totals not added because documents may have partial receipts |
+| `ops.inventory.positions.available` | مراكز مخزون متاحة | Count StockBalance rows with Available and established quantity | Inventory, current snapshot | Implemented; rows preserve product/store/unit/expiry grain |
+| `ops.inventory.positions.zero` | مراكز مثبتة بصفر | Count EstablishedZero balances | Inventory, current snapshot | Implemented; distinguished from unknown/unestablished |
+| `ops.inventory.expiry.expired` | مراكز منتهية | Available stock positions with expiry before UTC current date | Inventory, as-of current UTC date | Implemented; count of positions, not products or units |
+| `ops.inventory.expiry.near_90d` | مراكز قرب انتهاء الصلاحية | Available positions expiring today through today + 90 days inclusive | Inventory, current UTC date | Implemented; horizon explicitly defined here |
+| `ops.cash.confirmed.balance` | رصيد الحسابات المالية | Sum immutable AccountMovement.Amount for active accounts | CashFinancial, current ledger | Implemented under financial permission; transfers cancel when aggregating all accounts |
+| `ops.customer.receivable.confirmed` | مديونية العملاء المؤكدة | Sum CustomerReceivable.OutstandingAmount | CashFinancial current balances | Implemented under financial permission; opening balance posts through domain service |
+| `ops.supplier.payable.confirmed` | صافي رصيد الموردين | Sum SupplierPayable.OutstandingAmount including negative credits | CashFinancial current balances | Implemented under financial permission; no raw legacy balance evidence included |
+| `ops.opening_balance.pending` | أرصدة بداية تنتظر الاعتماد | Count PendingApproval financial opening balance requests | CashFinancial current workflow | Implemented under financial permission; excluded from operational balances |
+| `ops.cash.reconciliation.variance_count` | فروق المطابقة | Count recorded cash reconciliations with nonzero variance | CashFinancial current workflow | Implemented under financial permission; not a P&L measure |
+| `ops.employee.sales_activity` | نشاط الكاشيرين | Posted invoice count/value and posted return count grouped by recorded ActorUserId | Sales + Identity, UTC posting/creation time | Implemented under `reports.employee.view`; null attribution stays unassigned |
+| `ops.legacy.evidence.coverage` | تغطية دليل الاستيراد | Count preserved legacy sales/purchase/financial evidence and latest successful unified refresh | LegacyImport/Sales/Purchases/CashFinancial | Implemented under migration permission; not combined with modern totals |
 
-| ID | Arabic name | Grain | Definition / scope | Date basis | Status |
-|---|---|---|---|---|---|
-| `legacy.sales.headers.count` | عدد فواتير البيع المصدرية | Sales header | Exact count of `Sales_header` rows | None; snapshot evidence | VERIFIED |
-| `legacy.sales.lines.count` | عدد أصناف البيع المصدرية | Sales detail | Exact count of `Sales_details` rows | None; snapshot evidence | VERIFIED |
-| `legacy.sales.returns.headers.count` | عدد مرتجعات البيع المصدرية | Return header | Exact count of `Back_sales_header` rows | None; snapshot evidence | VERIFIED |
-| `legacy.sales.returns.lines.count` | عدد أصناف مرتجع البيع المصدرية | Return detail | Exact count of `Back_Sales_details` rows | None; snapshot evidence | VERIFIED |
-| `legacy.sales.walk_in_headers.count` | مبيعات العميل النقدي/الافتراضي | Sales header | Raw `customer_id=0`; not a Customer count | Source row snapshot | VERIFIED |
-| `legacy.sales.registered_headers.count` | مبيعات العملاء المسجلين | Sales header | Raw customer reference matching `Customer` | Source row snapshot | VERIFIED |
-| `legacy.purchases.headers.count` | عدد فواتير الشراء المصدرية | Purchase header | Exact count of `Purchase_header` rows | Source snapshot | VERIFIED |
-| `legacy.purchases.lines.count` | عدد أصناف الشراء المصدرية | Purchase detail | Exact count of `Purchase_details` rows | Source snapshot | VERIFIED |
-| `legacy.purchase_returns.headers.count` | عدد مرتجعات الشراء المصدرية | Return header | Exact count of `Back_purchase_header` rows | Source snapshot | VERIFIED |
-| `legacy.purchase_returns.lines.count` | عدد أصناف مرتجع الشراء المصدرية | Return detail | Exact count of `Back_purchase_details` rows | Source snapshot | VERIFIED |
-| `legacy.inventory.snapshot_rows.count` | سجلات لقطة المخزون المصدرية | Snapshot row | Exact count of `Product_Amount` rows; not a historical balance | Snapshot capture date only | VERIFIED |
-| `legacy.inventory.change_rows.count` | سجلات تغييرات المخزون المصدرية | Change row | Counts across `Product_amount_*`; not a complete ledger | Source insert date where present | VERIFIED |
-| `legacy.shortcomings.rows.count` | سجلات النواقص المصدرية | Shortcoming row | Exact `Shortcoming` count; matching is incomplete | Source date only after approval | VERIFIED |
-| `legacy.customers.registered.count` | العملاء المسجلون في المصدر | Customer | Exact count of `Customer` rows | Source snapshot | VERIFIED |
-| `legacy.employees.rows.count` | الموظفون/المستخدمون المرشحون | Employee | Exact count of `Employee` rows; no credential data | Source snapshot | VERIFIED |
-| `legacy.financial.rows.count` | السجلات المالية المصدرية غير المصنفة | Financial row | Exact `Gedo_Financial` count; not a ledger | Source snapshot | VERIFIED |
-| `legacy.financial.sales_reference.coverage` | تغطية مرجع البيع المالي | Sales header | Sales headers whose non-zero `gf_id` matches `Gedo_Financial` | Source snapshot | VERIFIED |
-| `legacy.financial.purchase_reference.coverage` | تغطية مرجع الشراء المالي | Purchase header | Purchase headers whose non-zero `gf_id` matches `Gedo_Financial` | Source snapshot | VERIFIED |
+## Verified source snapshot counts (legacy only)
 
-## Proposed operational metrics — blocked pending contracts
+Counts from the dated, isolated source evidence in `01_LEGACY_REPORTING_EVIDENCE.md`: Sales_header 24,656; Sales_details 39,747; Back_sales_header 1,183; Back_Sales_details 1,388; Purchase_header 811; Purchase_details 13,555; Back_purchase_header 3; Back_purchase_details 61; Product_Amount 9,692; Gedo_Financial 25,866. These are source snapshot counts, not operational report totals.
 
-| ID | Arabic name | Required authority and formula gate | Status |
-|---|---|---|---|
-| `ops.sales.posted.count` | عدد فواتير البيع المرحّلة | Sales posting status, exclusion/return policy, date basis | PROPOSED |
-| `ops.sales.posted.value` | قيمة المبيعات المرحّلة | Sales commercial total and decimal/rounding contract | PROPOSED |
-| `ops.purchases.received.count` | عدد فواتير الشراء المستلمة | Purchases receiving/posting state | PROPOSED |
-| `ops.inventory.current.quantity` | الكمية الحالية بالمخزون | Inventory balance source, unit, store, and batch policy | PROPOSED |
-| `ops.inventory.low_stock.count` | عدد الأصناف الناقصة | Approved minimum/reorder policy and unit | PROPOSED |
-| `ops.expiry.expired.count` | عدد الأصناف المنتهية | Inventory expiry precision and as-of timezone | PROPOSED |
-| `ops.expiry.near.count` | عدد الأصناف قرب انتهاء الصلاحية | Owner-approved horizon and batch/quantity grain | PROPOSED |
-| `ops.returns.count` | عدد المرتجعات | Separate return family and idempotent linkage policy | PROPOSED |
-| `ops.reconciliation.exceptions.count` | عدد فروق التسوية | Versioned reconciliation rules and exception states | PROPOSED |
-| `ops.cash.confirmed.inflows` | المقبوضات المؤكدة | CashFinancial posted tender facts only | PROPOSED |
-| `ops.cash.confirmed.outflows` | المدفوعات المؤكدة | CashFinancial posted effects only | PROPOSED |
-| `ops.customer.balance.confirmed` | رصيد العميل المؤكد | CashFinancial balance contract; never source customer money alone | PROPOSED |
-| `ops.supplier.balance.confirmed` | رصيد المورد المؤكد | CashFinancial payable contract; never purchase row alone | PROPOSED |
+## Explicitly unavailable
 
-## Explicitly blocked metrics
-
-| ID | Arabic name | Blocking evidence |
+| ID | Metric | Why unavailable |
 |---|---|---|
-| `finance.net_revenue` | صافي المبيعات | Sales dates, totals, returns, and posting semantics unresolved |
-| `finance.cogs` | تكلفة المبيعات | Unit/cost/bonus/valuation semantics unresolved |
-| `finance.gross_margin` / `finance.gross_profit` | هامش/مجمل الربح | Depends on blocked revenue and COGS |
-| `finance.net_profit` | صافي الربح | No approved accounting scope or expense source |
-| `finance.cash_collected_legacy` | المقبوضات التاريخية | `gf_id`, types, tender, and direction lack codebook |
-| `finance.customer_receivable_legacy` | مديونية العملاء التاريخية | Source money fields and financial directions are unverified |
-| `finance.supplier_payable_legacy` | مديونية الموردين التاريخية | Purchase `gf_id` coverage is 1/811 and semantics are unverified |
-| `inventory.stock_as_of_legacy` | مخزون تاريخي في تاريخ محدد | No complete movement ledger or approved baseline |
-| `inventory.stock_valuation_legacy` | قيمة المخزون التاريخية | Cost/units/valuation policy unresolved |
-| `inventory.turnover_legacy` | معدل دوران المخزون التاريخي | Requires approved stock-as-of and COGS |
-| `sales.historical_business_date` | تاريخ البيع التاريخي المعتمد | `bill_date` is missing for all exact sales headers |
+| `finance.net_revenue` | صافي المبيعات | Returns are shown separately; a cross-document net-sales policy is not approved |
+| `finance.cogs`, `finance.gross_margin`, `finance.net_profit` | تكلفة/هامش/صافي الربح | No supported cost flow, valuation and expense scope that establishes a consistent formula |
+| `inventory.low_stock.count` | النواقص | No approved per-product/store reorder threshold and unit |
+| `inventory.stock.valuation` | قيمة المخزون | Not all positions have an approved cost/unit valuation basis |
+| `inventory.slow_moving` | الرواكد | Snapshot inventory has no established as-of movement history; modern sales-only policy not approved for this category |
+| `sales.discount.value` | الخصومات | Sale line contract does not retain a supported discount amount |
+| `sales.product.quantity_rank` | كمية البيع حسب الصنف | Sale lines can use different units; quantity cannot be safely summed across packaging levels |
+| `sales.category` | المبيعات حسب التصنيف | Classification mapping is not an operational report dimension |
+| `legacy.sales.business_date` | تاريخ البيع التاريخي | Source `bill_date` is missing; source insert time is not a verified sale date |
+| `finance.legacy.opening_balances` | أرصدة المصدر القديمة | Legacy financial type/direction/balance meanings remain unresolved; evidence is never posted or called a balance |
 
-## Deferred metrics
-
-`ops.external_card_tender`, `ops.full_ledger_trial_balance`, `ops.multi_branch_consolidation`, and `ops.budget_forecast` are deferred until their owning domain, data source, security, and product requirements are approved.
+All unavailable metrics must remain labeled unavailable until a versioned domain policy and reconciliation test supports them.

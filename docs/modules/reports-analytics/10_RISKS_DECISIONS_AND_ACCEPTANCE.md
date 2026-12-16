@@ -1,36 +1,9 @@
-# Risks, Decisions, and Acceptance
+# Risks, Decisions, and Verification
 
-## Blocking decisions for owner review
+Basic read-only report aggregates are implemented based on the current owning-domain contracts. The discovery-era “implementation blocked pending owner review” language is obsolete. Product/cost accounting questions stay blocked individually in the metric dictionary.
 
-1. Approve the first report slice and its operational users.
-2. Approve the date-basis vocabulary and cutover policy.
-3. Approve Sales/Purchases posting and return status contracts.
-4. Approve Inventory current/as-of/expiry/unit semantics.
-5. Approve CashFinancial codebook, direction, and balance authority.
-6. Approve customer/employee privacy and export permissions.
-7. Approve freshness targets, reconciliation tolerances, and incident behavior.
+Verified contract choices: modern sales dates use `PostedAtUtc`; a range is UTC inclusive from day through the day after `to`; previous period has the same inclusive day count; weeks start Monday; product popularity counts invoice lines; returns are separate; inventory expiry is a position count with a 90-day threshold; financial figures are posted CashFinancial ledgers only.
 
-## Principal risks
+Acceptance verification covers PostgreSQL report endpoints, date bounds, CSV response, separate financial DTO authorization contract, supplier payment reversal and idempotency, frontend typecheck/build, and real browser rendering on an isolated test database. Real `pharmacore_dev` verification is read-only and reports query timings/counts without copying records.
 
-| Risk | Evidence | Required control |
-|---|---|---|
-| Misleading KPI | Missing sales dates; payment/total anomalies | Central metric dictionary and blocked states |
-| Double-counted stock | Snapshot plus incomplete change history | One Inventory baseline and movement authority |
-| Wrong financial direction | 12 raw type combinations; cross-family `gf_id` reuse | CashFinancial classification before reporting |
-| Duplicate return effect | 12 duplicate composite groups; ID-only ambiguity | Preserve evidence and require idempotency decision |
-| Privacy breach | Customer/employee fields and exports | Server-side scope, minimized fields, audit |
-| Performance regression | Cross-domain filters and totals | Bounded queries, measured plans, integration tests |
-| Historical discontinuity | Sales has no verified business date | Separate date bases and cutover report |
-
-## Acceptance criteria before implementation
-
-- owner approves the metric dictionary entries to implement;
-- each metric has a source owner, grain, date basis, status, units, precision, inclusion/exclusion, and reconciliation rule;
-- domain contracts exist for the facts used by the first slice;
-- migration evidence has source/target IDs and no unexplained loss;
-- UX includes all loading, empty, error, forbidden, stale, blocked, and RTL/accessibility states;
-- export and permission tests are defined before shipping the report endpoint;
-- PostgreSQL integration and reconciliation fixtures pass;
-- the final review confirms no report formula is a hidden posting or balance source.
-
-**Verdict:** READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED.
+Outstanding unavailable measures include COGS/margin/profit, legacy source balances, stock valuation, reorder thresholds, mixed-unit product quantity rankings, discounts, legacy sale business dates, and legacy category analytics.

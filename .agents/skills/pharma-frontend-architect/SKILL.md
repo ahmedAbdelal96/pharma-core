@@ -258,7 +258,7 @@ Read the existing route, module, common API client, and current backend DTO cont
 
 ### Full-stack reporting feature
 
-First confirm the approved report definition, filters, calculations, date semantics, permissions, and acceptable freshness. The backend owns the query, pagination, totals, authorization, and DTO; the frontend owns filters, table/chart presentation, loading/error/empty states, and query caching. Verify the API against real PostgreSQL, then the rendered flow with Playwright. Do not add export, profit formulas, or legacy reconciliation assumptions unless the product requirement defines them.
+Use `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` for approved formulas, date semantics, and metric availability. The backend owns bounded queries, totals, authorization, and DTOs; the frontend owns filters, tables/charts, loading/error/empty states, and query caching. Preserve exact decimal strings and never sum quantities from mixed units in JavaScript. Verify real PostgreSQL and the rendered flow with Playwright. Exports use the typed API service, explicit permission, safe file handling, audit coverage, and the same filters as the report.
 
 ## Relevant references
 

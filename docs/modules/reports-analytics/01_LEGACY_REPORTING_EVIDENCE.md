@@ -1,5 +1,7 @@
 # Legacy Reporting Evidence
 
+This file documents legacy-source meaning and remains separate from current operational report contracts. Modern posted Sales totals and CashFinancial balances are available under the metric dictionary; their availability does not reclassify or combine legacy rows.
+
 **Classification:** evidence record; not an implementation specification
 **Restore:** `PharmaCoreLegacyAnalysis_20261117`
 **Observed state:** `ONLINE`, `READ_ONLY`
@@ -69,4 +71,4 @@
 | `VERIFIED` | Exact aggregate or exact structural/reference observation | Show as source evidence with provenance and scope |
 | `INFERRED` | Reasonable candidate relationship, not source-enforced | Show only as diagnostic and label it |
 | `UNKNOWN` | Meaning, lifecycle, direction, or codebook not established | Do not turn into a KPI or posting |
-| `BLOCKED` | A proposed metric depends on unresolved evidence/owner decision | Keep out of implementation contracts |
+| `BLOCKED` | A legacy-source metric depends on unresolved evidence/owner decision | Keep that legacy metric unavailable; modern contracts may report independently verified facts |

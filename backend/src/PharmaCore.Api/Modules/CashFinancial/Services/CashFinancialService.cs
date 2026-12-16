@@ -287,6 +287,45 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         audit.Record(new AuditEventData("SUPPLIER_PAYMENT_POSTED", "cash-financial", "supplier_payment", "SUCCESS", ResourceType: "supplier", ResourceId: supplierId.ToString(), After: AuditEvidence.Fields(("amountText", amount.ToString("0.####", CultureInfo.InvariantCulture)), ("allocationCount", result.Count)))); await db.SaveChangesAsync(cancellationToken); if (tx is not null) await tx.CommitAsync(cancellationToken); return new(movement.Id, amount.ToString("0.####", CultureInfo.InvariantCulture), "POSTED", result);
     }
 
+    public async Task<SupplierSettlementResult> ReverseSupplierPaymentAsync(Guid movementId, ReverseSupplierPaymentRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("cash.adjustment.approve");
+        var reason = Clean(request.Reason) ?? throw Validation("reason", "سبب عكس دفعة المورد مطلوب.");
+        var key = Clean(request.IdempotencyKey) ?? throw Validation("idempotencyKey", "مفتاح العكس مطلوب.");
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        var original = await db.AccountMovements.SingleOrDefaultAsync(x => x.Id == movementId && x.MovementType == FinancialMovementType.SupplierPayment, cancellationToken)
+            ?? throw new ApplicationNotFoundException("دفعة المورد غير موجودة.");
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM account_movements WHERE id = {original.Id} FOR UPDATE", cancellationToken);
+        var repeated = await db.AccountMovements.SingleOrDefaultAsync(x => x.IdempotencyKey == key && x.ReversesMovementId == original.Id, cancellationToken);
+        if (repeated is not null) { await tx.CommitAsync(cancellationToken); return new(repeated.Id, repeated.AmountText, "REVERSED", []); }
+        if (await db.AccountMovements.AnyAsync(x => x.IdempotencyKey == key, cancellationToken)) throw new ApplicationConflictException("مفتاح العكس مستخدم لحركة مالية أخرى.");
+        if (await db.AccountMovements.AnyAsync(x => x.ReversesMovementId == original.Id, cancellationToken)) throw new ApplicationConflictException("تم عكس دفعة المورد بالفعل.");
+        var allocations = await db.SupplierPaymentAllocations.Where(x => x.AccountMovementId == original.Id).OrderBy(x => x.Id).ToListAsync(cancellationToken);
+        if (allocations.Count == 0) throw new ApplicationConflictException("لا يوجد توزيع محفوظ للدفعة؛ لا يمكن عكسها بأمان.");
+        foreach (var id in allocations.Select(x => x.SupplierPayableId).Distinct().Order())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM supplier_payables WHERE id = {id} FOR UPDATE", cancellationToken);
+        var payables = await db.SupplierPayables.Where(x => allocations.Select(a => a.SupplierPayableId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+        var now = clock.UtcNow;
+        foreach (var allocation in allocations)
+        {
+            if (!payables.TryGetValue(allocation.SupplierPayableId, out var payable)) throw new ApplicationConflictException("مستند المورد المرتبط بالدفعة غير موجود.");
+            payable.OutstandingAmount += allocation.Amount;
+            payable.OutstandingAmountText = payable.OutstandingAmount.ToString("0.####", CultureInfo.InvariantCulture);
+            payable.UpdatedAtUtc = now;
+        }
+        var reversal = new AccountMovement { Id = Guid.NewGuid(), AccountId = original.AccountId, MovementType = FinancialMovementType.Reversal,
+            Amount = -original.Amount, AmountText = (-original.Amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial",
+            SourceDocumentId = original.Id.ToString(), IdempotencyKey = key, ReversesMovementId = original.Id, Reason = reason,
+            ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = now };
+        db.AccountMovements.Add(reversal);
+        audit.Record(new AuditEventData("SUPPLIER_PAYMENT_REVERSED", "cash-financial", "supplier_payment_reverse", "SUCCESS", ResourceType: "account_movement", ResourceId: original.Id.ToString(), Reason: reason,
+            After: AuditEvidence.Fields(("reversalMovementId", reversal.Id), ("restoredAllocationCount", allocations.Count))));
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return new(reversal.Id, reversal.AmountText, "REVERSED", allocations.Select(x => new SupplierPaymentAllocationResponse(x.SupplierPayableId, x.AmountText, payables[x.SupplierPayableId].SourceDocumentId, null, payables[x.SupplierPayableId].BusinessDate)).ToList());
+    }
+
     public async Task<IReadOnlyList<FinancialOpeningBalanceResponse>> QueryOpeningBalancesAsync(FinancialOpeningBalanceStatus? status, CancellationToken cancellationToken = default)
     { Require("cash.balances.view"); var rows = await db.FinancialOpeningBalances.AsNoTracking().Where(x => !status.HasValue || x.Status == status).OrderByDescending(x => x.CreatedAtUtc).Take(300).ToListAsync(cancellationToken); return rows.Select(MapOpening).ToList(); }
 

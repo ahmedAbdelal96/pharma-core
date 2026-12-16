@@ -93,10 +93,17 @@ public sealed class LegacyImportService(
         Require("legacy.import.initiate");
         var backupPath = ResolveBackupPath(request.BackupFileName);
         var source = await sourceReader.ReadBackupAsync(backupPath, cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('pharmacore_legacy_snapshot_baseline', 0));", cancellationToken);
+        var acceptedLineage = await db.LegacyImportSourceSnapshots.AsNoTracking().Where(item => item.IsCurrentBaseline)
+            .OrderByDescending(item => item.CapturedAtUtc).Select(item => item.SourceLineageId).FirstOrDefaultAsync(cancellationToken);
+        if (acceptedLineage is not null && !string.IsNullOrWhiteSpace(request.ExpectedSourceLineageId) && !string.Equals(acceptedLineage, request.ExpectedSourceLineageId, StringComparison.Ordinal))
+            throw new ApplicationConflictException("هوية النسخة المتوقعة لا تطابق خط المصدر المقبول؛ لم يتم تغيير خط الأساس.");
+        if (acceptedLineage is not null && !string.Equals(acceptedLineage, source.SourceLineageId, StringComparison.Ordinal))
+            throw new ApplicationConflictException("النسخة من خط مصدر مختلف؛ لم يتم تغيير خط الأساس.");
         var now = clock.UtcNow;
         var mappingVersion = Clean(request.MappingVersion) ?? "legacy-products-operational-v2";
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Serialize the whole source lineage. Different fingerprints must not calculate
         // their baselines concurrently or allow an older backup to overwrite a newer one.
         var lockKey = source.SourceLineageId;

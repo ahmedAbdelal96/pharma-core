@@ -69,6 +69,7 @@ public sealed record SupplierRefundRequest(Guid StoreLocationId, FinancialAccoun
 
 public sealed record SupplierPaymentAllocationRequest(Guid SupplierPayableId, string AmountText);
 public sealed record SupplierPaymentRequest(Guid StoreLocationId, FinancialAccountType Method, Guid? AccountId, string AmountText, string IdempotencyKey, string? OperatorReference = null, IReadOnlyList<SupplierPaymentAllocationRequest>? Allocations = null);
+public sealed record ReverseSupplierPaymentRequest(string Reason, string IdempotencyKey);
 public sealed record SupplierSettlementResult(Guid MovementId, string AmountText, string Status, IReadOnlyList<SupplierPaymentAllocationResponse> Allocations);
 public sealed record SupplierPaymentAllocationResponse(Guid SupplierPayableId, string AmountText, string SourceDocumentId, string? InvoiceNumber, DateOnly? InvoiceDate);
 public sealed record SupplierPayableResponse(Guid Id, Guid SupplierId, string SourceDocumentId, string? InvoiceNumber, DateOnly? InvoiceDate, string OriginalAmountText, string OutstandingAmountText, DateTimeOffset CreatedAtUtc);

@@ -33,6 +33,8 @@ public sealed class CashFinancialController(ICashFinancialService service, ILega
     public Task<SupplierStatementResponse> SupplierStatement(Guid supplierId, CancellationToken cancellationToken) => service.GetSupplierStatementAsync(supplierId, cancellationToken);
     [HttpPost("suppliers/{supplierId:guid}/payments"), RequirePermission("cash.payment.record")]
     public Task<SupplierSettlementResult> PaySupplier(Guid supplierId, SupplierPaymentRequest request, CancellationToken cancellationToken) => service.PaySupplierAsync(supplierId, request, cancellationToken);
+    [HttpPost("supplier-payments/{movementId:guid}/reverse"), RequirePermission("cash.adjustment.approve")]
+    public Task<SupplierSettlementResult> ReverseSupplierPayment(Guid movementId, ReverseSupplierPaymentRequest request, CancellationToken cancellationToken) => service.ReverseSupplierPaymentAsync(movementId, request, cancellationToken);
     [HttpPost("suppliers/{supplierId:guid}/refunds"), RequirePermission("cash.refund")]
     public Task<SupplierSettlementResult> RefundSupplier(Guid supplierId, SupplierRefundRequest request, CancellationToken cancellationToken) => service.RefundSupplierAsync(supplierId, request, cancellationToken);
     [HttpGet("opening-balances"), RequirePermission("cash.balances.view")]

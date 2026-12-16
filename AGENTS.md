@@ -82,6 +82,14 @@ The approved Identity & Access foundation is now implemented and is a shared pla
 
 PharmaCore includes operational ProductsCatalog, Inventory, POS/Sales, Customers, Suppliers/Purchases, CashFinancial foundations, and LegacyImport workflows. LegacyImport refresh stages immutable source evidence; domain-owned importers may promote verified catalog, opening stock, customers, suppliers, and product-supplier associations under their explicit lifecycle rules. Customer/vendor financial evidence is preserved without posting balances. Supplier/company roles remain separate. Opening-stock refresh serializes on the source-lineage advisory lock and stock-identity row locks; never replace a balance with an older source snapshot or overwrite a position with modern movements.
 
+### Reports & Analytics
+
+- Reports owns read-only projections over current module facts. Use `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` as the formula, scope, date, precision, and unavailable-metric contract.
+- Keep modern posted transactions, legacy source evidence, and reconciled continuity separate. Do not infer profit, COGS, discounts, low-stock thresholds, mixed-unit quantities, stock valuation, or legacy balance direction.
+- Backend permissions are split: operational, financial, employee, migration, and export. Never include account/customer/supplier balances in the operational dashboard DTO. Bound all report periods and exports; audit exports and reject oversize ranges instead of silently truncating.
+- Supplier payment reversal is a permissioned compensating movement linked to the immutable original and restores only its saved payable allocations idempotently.
+- Reject incompatible legacy source lineage before changing the current baseline. Serialize baseline acceptance under a PostgreSQL advisory lock. PostCutover must block every legacy mutation route.
+
 For authorized work, own routine setup, root-cause fixes, and proportionate verification through completion. Local development data is disposable only when its identity is verified; keep ordinary business databases free of fixtures and isolate tests in verified disposable databases. Protect original legacy databases/backups, production data, pharmacy records, and credentials.
 
 ### Implemented packaging/unit safety contract

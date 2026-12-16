@@ -227,6 +227,7 @@ The modern Suppliers/Purchases slice owns supplier master data, supplier-product
 - `references/security.md`: backend authorization and configuration boundaries.
 - `references/performance-scalability.md`: measured query/performance practices.
 - `references/testing-quality.md`: test and reporting requirements.
+- `references/reports-analytics.md`: report metric, aggregation, date, permission, and export boundaries.
 
 ## CashFinancial legacy history
 
@@ -234,6 +235,14 @@ The modern Suppliers/Purchases slice owns supplier master data, supplier-product
 - Link source financial IDs to imported documents only as references. Reused IDs and amount matches do not establish transaction type, direction, settlement, or accounting date.
 - Never create live account movements, customer receivables, supplier payables, or opening balances from `Gedo_Financial`, `Gedo_customers`, `Gedo_Vendors`, `Account_Tree`, or `Cash_depots` without verified accounting semantics and an approved opening-balance basis.
 - Preserve review notes through later snapshot refreshes. All importer tests use verified disposable PostgreSQL databases.
+
+## Reports & Analytics
+
+- The Reports module is read-only and uses `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` as its formula/date/scope contract. Use bounded PostgreSQL projections over owning-module facts; never write another module's records.
+- Keep modern operational facts, legacy evidence, and reconciled continuity separate. Respect operational, financial, employee, migration, and export permissions at the API boundary.
+- Keep amounts as exact decimal strings. Bound periods, result rows, and export size. CSV exports are audited, formula-safe, and reject oversize requests rather than silently truncating.
+- Unsupported profit, COGS, discount, low-stock, valuation, mixed-unit quantity, and legacy financial balance metrics stay unavailable until an owning-domain contract and reconciliation rule exist.
+- Validate accepted LegacyImport source lineage before baseline mutation and serialize global baseline acceptance. Test mismatches and retry paths against isolated PostgreSQL.
 
 ## Final report
 

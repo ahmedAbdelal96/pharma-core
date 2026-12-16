@@ -77,6 +77,41 @@ public sealed class LegacyImportAcceptanceTests
     }
 
     [Fact]
+    public async Task Refresh_rejects_incompatible_expected_lineage_before_changing_the_accepted_baseline()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-lineage-{Guid.NewGuid():N}"); Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(backupDirectory, "snapshot-a.bak"), "snapshot-a");
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173"); await LoginAsync(client);
+            using var accepted = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-a.bak" });
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+            await using var beforeScope = factory.Services.CreateAsyncScope();
+            var beforeDb = beforeScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var beforeSnapshot = await beforeDb.LegacyImportSourceSnapshots.SingleAsync(row => row.IsCurrentBaseline);
+            var beforeRunId = beforeSnapshot.RunId;
+            var beforeLineage = beforeSnapshot.SourceLineageId;
+            using var rejected = await client.PostAsJsonAsync("/api/legacy-import/refresh", new
+            {
+                backupFileName = "snapshot-a.bak",
+                expectedSourceLineageId = "incompatible-fixture-lineage"
+            });
+            Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+            await using var afterScope = factory.Services.CreateAsyncScope();
+            var afterDb = afterScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var afterSnapshots = await afterDb.LegacyImportSourceSnapshots.ToListAsync();
+            var afterBaseline = Assert.Single(afterSnapshots, row => row.IsCurrentBaseline);
+            Assert.Equal(beforeRunId, afterBaseline.RunId);
+            Assert.Equal(beforeLineage, afterBaseline.SourceLineageId);
+            Assert.Equal("fixture-lineage", afterBaseline.SourceLineageId);
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
+
+    [Fact]
     public async Task Unified_refresh_rejects_older_backup_and_does_not_run_domain_stages()
     {
         var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-unified-order-{Guid.NewGuid():N}"); Directory.CreateDirectory(backupDirectory);

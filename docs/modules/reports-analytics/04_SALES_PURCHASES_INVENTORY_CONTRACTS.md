@@ -1,39 +1,21 @@
 # Sales, Purchases, and Inventory Reporting Contracts
 
-## Boundary rule
-
-Reports reads public, typed contracts from owning modules. It does not read private entities, reconstruct posting state from legacy flags, or calculate a domain fact that the owning module has not approved.
+Reports uses operational facts created by their owning domains and queries read-only PostgreSQL projections. The 2026 source evidence described below applies only to legacy rows; it does not block independent modern metrics.
 
 ## Sales
 
-The Sales contract must expose a stable document identity, posting/status state, store, authorized actor, customer outcome (`registered` or explicit walk-in/sentinel), line count, return relationship, commercial snapshots, and the selected date basis. It must preserve legacy source identity and reconciliation status for imported history.
+Posted sales are `SaleDocument.Status=Posted`, filtered by `PostedAtUtc` in UTC. The report sums `SaleDocument.Total` and counts associated `SaleLine` rows. Returns are a separate family, filtered by their posting timestamp; the report does not net their values into sales. A product popularity measure counts lines and does not sum quantities across units.
 
-Current legacy blockers:
-
-- exact sales headers have no `bill_date` and no `bill_number`; only `insert_date` is populated;
-- 24,616 headers use raw customer sentinel `0`;
-- quantities include 89 fractional lines and 2,479 null expiry values;
-- return composite evidence has 12 duplicate pair groups; `details_id` alone cannot identify a line;
-- total/payment arithmetic has anomalies, so `value`, `cash`, `change`, and `net revenue` are not interchangeable.
-
-Reports may initially show source counts and reconciliation diagnostics. It may show sales value only after Sales and CashFinancial publish an approved contract with precision, status, return, and date rules.
+Legacy sales are separate read-only evidence. The exact source had missing `bill_date` and `bill_number`; only `insert_date` is known source chronology. The 24,616 customer sentinel rows remain walk-in evidence. No legacy source revenue, payment, discount, or net-sales amount is calculated.
 
 ## Purchases
 
-The Purchases contract must expose purchase identity, supplier identity outcome, store, receiving/posting state, line quantity/unit, commercial snapshots, return relationship, and date basis. It must distinguish document existence, receipt, and payment.
-
-The simple line-cost diagnostic reconciles 742/811 headers within 0.01 and fails for 69, with a maximum difference of 1,027. Therefore Reports must not label `amount * buy_price` as purchase total, COGS, payable, or cash paid. Fractional quantities and opaque `bouns`, `class`, `back`, and `counter_id` values remain raw evidence.
+Operational activity counts posted `GoodsReceipt` records by `PostedAtUtc`; a partially received purchase document may have more than one receipt. This count is not an invoice total or supplier settlement. Purchase and return details remain in the Purchases module. Historical source purchase arithmetic has 69/811 invoice mismatches beyond 0.01, so source formulas are not substituted for modern approved commercial totals.
 
 ## Inventory
 
-Inventory must publish the authoritative current balance and, later, approved movement/as-of contracts. Each quantity must declare product, store, unit, optional batch/expiry, precision, as-of timestamp, and freshness. A report must not combine `Product_Amount`, purchase history, and sales history into a fabricated balance.
-
-The legacy `Product_Amount` table is a snapshot candidate with 9,692 rows, not a dated historical balance. Change/update sources are populated but incomplete as a replayable ledger; start-stock and store-transfer structures are empty. Shortcomings are not a complete low-stock list because 3,983/6,433 product candidates were unmatched in the current exact evidence.
+Reports displays `StockBalance` positions in their stored unit, store, and expiry. Available and established-zero states are separate. Expiry metrics count positions only. `Product_Amount` remains a legacy snapshot candidate, not an as-of history; change tables are incomplete as a full ledger. No mixed-unit sum, low-stock threshold, or stock valuation is inferred.
 
 ## Returns
 
-Sales and Purchases own return documents. Reports shows returns as a separate document family and must not silently subtract them from sales/purchases. Net views may be added only when the owning module publishes an idempotent return effect and the metric dictionary defines inclusion, date, and duplicate handling.
-
-## Required contract metadata
-
-Every cross-module report response must carry: `sourceOwner`, `metricIds`, `dateBasis`, `asOf`, `freshness`, `scope`, `reconciliationStatus`, `warnings`, and a stable pagination/sort contract. The API must return a structured unavailable/blocked state where a metric is not approved; it must not return a guessed zero.
+Sales and Purchases own their return documents. Reports shows counts separately. Legacy duplicate composite return references and missing business dates remain historical evidence and do not affect modern posted transactions.

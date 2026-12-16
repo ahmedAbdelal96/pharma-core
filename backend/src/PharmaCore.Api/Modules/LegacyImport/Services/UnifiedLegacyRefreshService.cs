@@ -115,7 +115,7 @@ public sealed class UnifiedLegacyRefreshService(
                 SetStage(execution, "ValidatingAndStaging", "Running", clock.UtcNow);
                 await db.SaveChangesAsync(ct);
                 var run = await WithScopeAsync((services, token) => services.GetRequiredService<ILegacyImportService>().RefreshAsync(
-                    new RefreshLegacyBackupRequest(execution.BackupFileName, execution.MappingVersion), token), ct);
+                    new RefreshLegacyBackupRequest(execution.BackupFileName, execution.MappingVersion, expectedLineage), token), ct);
                 var snapshot = await db.LegacyImportSourceSnapshots.AsNoTracking().SingleAsync(row => row.RunId == run.Id, ct);
                 execution.LegacyImportRunId = run.Id;
                 execution.SourceLineageId = snapshot.SourceLineageId;

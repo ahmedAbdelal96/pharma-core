@@ -1,0 +1,22 @@
+namespace PharmaCore.Api.Modules.Reports.DTOs;
+
+public sealed record ReportDashboardResponse(
+    DateOnly From, DateOnly To, string Bucket, DateTimeOffset GeneratedAtUtc,
+    int PostedSalesCount, string PostedSalesValueText, int PostedSalesLines,
+    int PreviousSalesCount, string PreviousSalesValueText,
+    int PostedReturnsCount, int PostedPurchaseReceiptsCount,
+    int AvailableStockPositions, int ZeroStockPositions, int ExpiredPositions, int NearExpiryPositions,
+    IReadOnlyList<ReportDailySalesPoint> DailySales,
+    IReadOnlyList<ReportTopProduct> TopProducts,
+    IReadOnlyList<string> UnavailableMetrics);
+
+public sealed record ReportDailySalesPoint(DateOnly Day, int InvoiceCount, string ValueText, int HeightPercent);
+public sealed record ReportDailyAggregateProjection(DateOnly Day, int Count, decimal Value);
+public sealed record ReportTopProduct(Guid ProductId, string NameAr, int LineCount, string ValueText);
+public sealed record ReportStockRow(Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr, Guid UnitId, string UnitNameAr, string QuantityText, DateOnly? ExpiryDate, string Status, string? SourceKind);
+public sealed record ReportAccountRow(Guid AccountId, string Name, string Type, string Currency, string BalanceText);
+public sealed record ReportSupplierPayableRow(Guid SupplierId, string SupplierNameAr, string BalanceText);
+public sealed record ReportCustomerReceivableRow(Guid CustomerId, string CustomerNameAr, string BalanceText);
+public sealed record ReportFinancialSummary(int ActiveCashAccounts, string ConfirmedCashBalanceText, string CustomerReceivableText, string SupplierPayableText, int PendingOpeningBalances, int ReconciliationExceptions);
+public sealed record ReportMigrationSummary(int LegacyFinancialEvidenceRows, int LegacyFinancialReviewRows, int SourceSalesRows, int SourcePurchaseRows, DateTimeOffset? LastSuccessfulLegacyRefreshUtc);
+public sealed record ReportEmployeePerformance(Guid? UserId, string Name, int SalesCount, string SalesValueText, int ReturnsCount);

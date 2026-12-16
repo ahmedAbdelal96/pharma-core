@@ -30,7 +30,7 @@ We are building a new pharmacy management platform that **starts with the databa
 | Future deployment | Windows pharmacy PC; backend as Windows Service, frontend served as static assets; secure external access |
 | Future hosting | Cloud-capable without rewriting domain/application code; avoid cloud-specific coupling |
 
-**Explicitly NOT decided:** the business-specific reports, complete domain model, all module workflows, the migration policy for every legacy table, and final production hardware settings. Do not invent these as settled requirements.
+**Baseline approval note:** at the time this architecture baseline was approved, business-specific report definitions had not been decided. The Reports & Analytics slice is now separately authorized and implemented under `docs/modules/reports-analytics/`; future formulas must follow its metric dictionary and owning-domain contracts.
 
 **Scope of this document:** coding structure and engineering rules. This document is **not** permission to implement all business modules or reports before their requirements are agreed.
 
@@ -209,7 +209,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddCommonServices(builder.Configuration);
 builder.Services.AddAuthModule();
 builder.Services.AddProductsModule();   // register only implemented modules
-// builder.Services.AddReportsModule(); // when implemented
+builder.Services.AddReportsModule(); // read-only report projections
 
 var app = builder.Build();
 app.UseCommonMiddleware();
@@ -350,6 +350,7 @@ Use shared design tokens and reusable UI primitives. Enforce module import restr
 - All list results are paginated; unbounded exports run through a deliberate export workflow.
 - Finance and stock calculations use well-defined numeric precision, rounding, unit conversions and date conventions—not `double` for money.
 - Reporting may use optimized read-only projections and Dapper for measured slow queries. Do not route every report through dozens of unrelated services or write into other modules' tables.
+- Reports & Analytics has an implemented, separately authorized metric scope in `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md`. Keep financial, employee, migration-evidence, and export endpoints permission-separated; keep legacy evidence distinct from modern posted facts and do not invent unavailable accounting/valuation formulas.
 - Do not expose SQL Server or PostgreSQL ports publicly. External access goes to the authenticated web application via a secure access method (e.g. private network or managed tunnel).
 - Track performance with metrics and realistic test data before adding caching/background services.
 
@@ -384,7 +385,7 @@ Use shared design tokens and reusable UI primitives. Enforce module import restr
 4. **System Settings:** implement only the approved settings/profile contract and its audit requirements.
 5. **Users, Roles, and Permissions:** approve the identity/security contract before implementing authentication workflows.
 6. **Employees:** implement essential employee identity and lifecycle, with optional employee-to-user linkage.
-7. **Additional pharmacy modules:** Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other workflows only after separate approved requirements.
+7. **Additional pharmacy modules:** Products, Inventory, Sales, Purchases, Reports, LegacyImport, and other workflows require a task-specific approved scope. Reports & Analytics is implemented only for formulas and permissions documented in its metric dictionary.
 8. **Quality gates:** unit + PostgreSQL integration + frontend test + a basic E2E smoke test for each approved vertical slice.
 
 **Do not pre-create all module entities, controllers, DTOs, database tables, or frontend pages.** The long-term names in the tree are future module boundaries, not a request to implement them now.

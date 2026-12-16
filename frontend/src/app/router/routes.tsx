@@ -12,6 +12,7 @@ import { salesRoutes } from '@/modules/sales/routes'
 import { customersRoutes } from '@/modules/customers/routes'
 import { cashFinancialRoutes } from '@/modules/cash-financial/routes'
 import { legacyImportRoutes } from '@/modules/legacy-import/routes'
+import { reportsRoutes } from '@/modules/reports/routes'
 
 export const router = createBrowserRouter([
   ...identityPublicRoutes,
@@ -19,7 +20,7 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [{
       element: <AppLayout />,
-      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...inventoryRoutes, ...SUPPLIERS_PURCHASES_ROUTES, ...salesRoutes, ...customersRoutes, ...cashFinancialRoutes, ...systemSettingsRoutes, ...legacyImportRoutes],
+      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...inventoryRoutes, ...SUPPLIERS_PURCHASES_ROUTES, ...salesRoutes, ...customersRoutes, ...cashFinancialRoutes, ...systemSettingsRoutes, ...legacyImportRoutes, ...reportsRoutes],
     }],
   },
 ])
