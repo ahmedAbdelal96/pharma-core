@@ -304,10 +304,10 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
         <div
           ref={mobilePanelRef}
           id="mobile-module-navigation"
-          className="absolute start-0 top-[calc(100%+4px)] z-50 w-[calc(100vw-1.5rem)] max-w-[28rem] overflow-y-auto rounded-xl border border-primary/20 bg-popover p-2.5 shadow-xl shadow-primary/10 ring-1 ring-primary/10 xl:hidden"
+          className="absolute start-0 top-[calc(100%+4px)] z-50 w-[calc(100vw-1.5rem)] max-w-[28rem] overflow-y-auto rounded-xl border border-border bg-popover p-2.5 shadow-lg shadow-slate-950/10 ring-1 ring-slate-950/5 dark:ring-white/5 xl:hidden"
         >
-          <div className="mb-2 flex items-center gap-2 rounded-md bg-primary-muted/60 px-3 py-2 text-sm font-bold text-primary">
-            <Menu className="size-4" aria-hidden="true" />
+          <div className="mb-2 flex items-center gap-2 border-b border-border-subtle px-2 pb-2 text-sm font-bold text-foreground">
+            <Menu className="size-4 text-muted-foreground" aria-hidden="true" />
             <span>أقسام النظام</span>
           </div>
           <nav className="space-y-1" aria-label="أقسام النظام الرئيسية">
@@ -325,13 +325,13 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                         setMobileColumnId(null)
                         requestAnimationFrame(() => mobileModuleTriggerRefs.current[selected.module.id]?.focus())
                       }}
-                      className="mb-1 flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-sm font-semibold text-primary hover:bg-primary-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="mb-1 flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                     >
                       <ChevronDown className="size-4 rotate-90" aria-hidden="true" />
                       <span>رجوع للأقسام</span>
                     </button>
-                    <div className="mb-1 flex items-center gap-2 rounded-md bg-primary-muted/55 px-3 py-2 text-sm font-bold text-primary">
-                      <Icon className="size-4" aria-hidden="true" />
+                    <div className="mb-1 flex items-center gap-2 border-b border-border-subtle px-2 pb-2 text-sm font-bold text-foreground">
+                      <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
                       <span>{selected.module.title}</span>
                     </div>
                     <div className="space-y-1">
@@ -343,7 +343,7 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                               type="button"
                               aria-expanded={isColumnExpanded}
                               onClick={() => setMobileColumnId(isColumnExpanded ? null : column.id)}
-                              className="flex min-h-10 w-full items-center gap-2 rounded-sm bg-primary-muted/45 px-2 text-start text-[13px] font-bold text-primary hover:bg-primary-muted/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              className="flex min-h-10 w-full items-center gap-2 rounded-sm border-b border-border-subtle px-2 text-start text-[13px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                             >
                               <span className="min-w-0 flex-1 truncate">{column.title}</span>
                               <ChevronDown className={cn('size-4 shrink-0 transition-transform', isColumnExpanded && 'rotate-180')} aria-hidden="true" />
@@ -377,7 +377,7 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                       isActive && 'bg-primary-muted font-bold text-primary'
                     )}
                   >
-                    <Icon className="size-[19px] shrink-0 text-primary" aria-hidden="true" />
+                    <Icon className="size-[19px] shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="truncate">{module.title}</span>
                   </NavLink>
                 )
@@ -399,9 +399,9 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                     isActive && 'bg-primary-muted/60 font-bold text-primary'
                   )}
                 >
-                  <Icon className="size-[19px] shrink-0 text-primary" aria-hidden="true" />
+                  <Icon className="size-[19px] shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{module.title}</span>
-                  <ChevronDown className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 </button>
               )
             })}
@@ -491,9 +491,9 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                   )}
                   style={{ width: `${panelWidth}px` }}
                 >
-                  <div className="overflow-y-auto rounded-xl border border-primary/20 bg-popover p-2.5 shadow-xl shadow-primary/10 ring-1 ring-primary/10 animate-in fade-in duration-150">
-                    <div className="mb-2 flex items-center gap-2 rounded-md bg-primary-muted/60 px-3 py-2 text-sm font-bold text-primary">
-                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                  <div className="overflow-y-auto rounded-xl border border-border bg-popover p-2.5 shadow-lg shadow-slate-950/10 ring-1 ring-slate-950/5 animate-in fade-in duration-150 dark:ring-white/5">
+                    <div className="mb-2 flex items-center gap-2 border-b border-border-subtle px-2 pb-2 text-sm font-bold text-foreground">
+                      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span>{module.title}</span>
                     </div>
                     <div
@@ -508,8 +508,8 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                             colIndex > 0 && 'border-s border-border-subtle ps-3'
                           )}
                         >
-                          <div className="mb-1.5 rounded-sm bg-primary-muted/45 px-2 py-1.5">
-                            <h4 className="truncate text-[13px] font-bold text-primary">
+                          <div className="mb-1.5 border-b border-border-subtle px-2 pb-1.5">
+                            <h4 className="truncate text-xs font-bold text-muted-foreground">
                               {col.title}
                             </h4>
                           </div>
@@ -565,10 +565,10 @@ function MegaMenuLink({
       <Icon
         aria-hidden="true"
         className={cn(
-          'size-[19px] shrink-0 text-primary transition-colors',
+          'size-[19px] shrink-0 transition-colors',
           isExactActive
             ? 'text-primary'
-            : 'group-hover:text-primary'
+            : 'text-muted-foreground group-hover:text-primary'
         )}
       />
       <span className="min-w-0 flex-1 truncate text-sm font-semibold leading-5">
