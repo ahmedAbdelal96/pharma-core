@@ -259,10 +259,10 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
           const columnCount = visibleColumns.length
           const panelWidthClass =
             columnCount === 1
-              ? 'w-[min(17.5rem,calc(100vw-1.5rem))]'
+              ? 'w-[min(18rem,calc(100vw-1.5rem))]'
               : columnCount === 2
-              ? 'w-[min(33rem,calc(100vw-1.5rem))]'
-              : 'w-[min(47rem,calc(100vw-1.5rem))]'
+              ? 'w-[min(34rem,calc(100vw-1.5rem))]'
+              : 'w-[min(46rem,calc(100vw-1.5rem))]'
 
           const gridColsClass =
             columnCount === 1
@@ -318,20 +318,19 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                     panelWidthClass
                   )}
                 >
-                  <div className="max-h-[calc(100vh-5rem)] overflow-y-auto rounded-xl border border-slate-200/90 bg-popover p-3 shadow-xl shadow-slate-900/10 ring-1 ring-slate-950/5 animate-in fade-in duration-150 dark:border-slate-700/80 dark:bg-slate-900 dark:ring-white/5">
-                    <div className={cn('grid gap-4', gridColsClass)}>
+                  <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-xl border border-border bg-popover p-2.5 shadow-lg shadow-slate-950/10 ring-1 ring-slate-950/5 animate-in fade-in duration-150 md:max-h-[calc(100dvh-5rem)] dark:ring-white/5">
+                    <div className={cn('grid gap-3', gridColsClass)}>
                       {visibleColumns.map((col, colIndex) => (
                         <div
                           key={col.id}
                           className={cn(
                             'min-w-0',
-                            columnCount === 2 && colIndex > 0 && 'sm:border-s sm:border-slate-100 sm:ps-4 dark:sm:border-slate-800',
-                            columnCount >= 3 && colIndex > 0 && 'md:border-s md:border-slate-100 md:ps-4 dark:md:border-slate-800'
+                            columnCount === 2 && colIndex > 0 && 'sm:border-s sm:border-border-subtle sm:ps-3',
+                            columnCount >= 3 && colIndex > 0 && 'md:border-s md:border-border-subtle md:ps-3'
                           )}
                         >
-                          <div className="mb-1.5 flex items-center gap-2 border-b border-slate-100 px-2.5 pb-1.5 dark:border-slate-800">
-                            <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                            <h4 className="truncate text-[11px] font-bold tracking-wide text-slate-500 dark:text-slate-400">
+                          <div className="mb-1.5 border-b border-border-subtle px-2 pb-1.5">
+                            <h4 className="truncate text-xs font-bold text-muted-foreground">
                               {col.title}
                             </h4>
                           </div>
@@ -378,19 +377,19 @@ function MegaMenuLink({
       onClick={onClick}
       aria-current={isExactActive ? 'page' : undefined}
       className={cn(
-        'group flex min-h-[40px] items-center gap-2.5 rounded-lg px-2.5 py-2 text-start transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+        'group relative flex min-h-10 items-center gap-2 rounded-md px-2 py-1.5 text-start transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
         isExactActive
-          ? 'bg-primary-muted text-primary-hover font-bold ring-1 ring-primary/25 dark:bg-primary/20 dark:text-primary-foreground'
-          : 'text-slate-700 hover:bg-primary-muted/70 hover:text-slate-950 focus-visible:bg-primary-muted/60 dark:text-slate-200 dark:hover:bg-primary/15 dark:hover:text-white'
+          ? 'bg-primary-muted text-primary font-bold before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-primary'
+          : 'text-foreground hover:bg-primary-muted/60 hover:text-primary focus-visible:bg-primary-muted/60'
       )}
     >
       <Icon
         aria-hidden="true"
         className={cn(
-          'size-[18px] shrink-0 transition-colors',
+          'size-[19px] shrink-0 transition-colors',
           isExactActive
             ? 'text-primary'
-            : 'text-slate-500 group-hover:text-primary dark:text-slate-400 dark:group-hover:text-primary'
+            : 'text-muted-foreground group-hover:text-primary'
         )}
       />
       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-5">
@@ -400,10 +399,10 @@ function MegaMenuLink({
         <kbd
           dir="ltr"
           className={cn(
-            'ms-auto shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none transition-colors',
+            'ms-auto shrink-0 rounded-sm bg-muted/70 px-1.5 py-1 font-mono text-[10px] font-semibold leading-none text-muted-foreground transition-colors',
             isExactActive
-              ? 'border-primary/30 bg-white/80 text-primary dark:bg-slate-900/60'
-              : 'border-slate-200 bg-slate-50 text-slate-500 group-hover:border-primary/30 group-hover:bg-white group-hover:text-primary dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+              ? 'bg-primary/10 text-primary'
+              : 'group-hover:bg-background group-hover:text-primary'
           )}
         >
           {item.hotkey}

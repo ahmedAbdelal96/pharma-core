@@ -55,7 +55,7 @@ async function mockAuthAndStatus(page: import('@playwright/test').Page, permissi
   })
 }
 
-test('owner sees all module dropdowns within viewport bounds and compact rows without descriptions', async ({ page }) => {
+test('owner sees all module dropdowns within viewport bounds and compact rows without descriptions', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockAuthAndStatus(page, ALL_PERMISSIONS)
   await page.goto('/platform')
@@ -76,6 +76,11 @@ test('owner sees all module dropdowns within viewport bounds and compact rows wi
     expect(box!.x).toBeGreaterThanOrEqual(8)
     expect(box!.x + box!.width).toBeLessThanOrEqual(1440 - 8)
 
+    if (label === 'المخزون') {
+      const variant = process.env.NAV_SCREENSHOT_VARIANT ?? 'after'
+      await page.screenshot({ path: testInfo.outputPath(`nav-${variant}-owner-desktop-inventory.png`) })
+    }
+
     // Verify compact row height (38-44px)
     const firstLink = panel.locator('a[href]').first()
     const linkBox = await firstLink.boundingBox()
@@ -89,7 +94,7 @@ test('owner sees all module dropdowns within viewport bounds and compact rows wi
   await expect(nav.locator('[role="region"]:visible')).toHaveCount(0)
 })
 
-test('restricted employee sees adaptive 1-column and 2-column dropdowns without empty groups', async ({ page }) => {
+test('restricted employee sees adaptive 1-column and 2-column dropdowns without empty groups', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await mockAuthAndStatus(page, [
     'sales.pos.access',
@@ -117,9 +122,11 @@ test('restricted employee sees adaptive 1-column and 2-column dropdowns without 
   expect(invBox!.width).toBeGreaterThan(400)
   expect(invBox!.width).toBeLessThanOrEqual(560)
   await expect(invPanel).not.toContainText('التهيئة والأرصدة الافتتاحية')
+  const variant = process.env.NAV_SCREENSHOT_VARIANT ?? 'after'
+  await page.screenshot({ path: testInfo.outputPath(`nav-${variant}-restricted-tablet-sales.png`) })
 })
 
-test('dropdowns stay within viewport bounds on smaller viewports without horizontal clipping', async ({ page }) => {
+test('dropdowns stay within viewport bounds on smaller viewports without horizontal clipping', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await mockAuthAndStatus(page, ALL_PERMISSIONS)
   await page.goto('/platform')
@@ -133,4 +140,6 @@ test('dropdowns stay within viewport bounds on smaller viewports without horizon
   expect(box).not.toBeNull()
   expect(box!.x).toBeGreaterThanOrEqual(0)
   expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  const variant = process.env.NAV_SCREENSHOT_VARIANT ?? 'after'
+  await page.screenshot({ path: testInfo.outputPath(`nav-${variant}-owner-mobile-inventory.png`) })
 })

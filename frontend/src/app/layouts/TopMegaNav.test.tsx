@@ -70,7 +70,7 @@ describe('TopMegaNav', () => {
 
     const panel = container.querySelector('#mega-nav-panel-sales')
     expect(panel).toBeTruthy()
-    expect(panel?.className).toContain('w-[min(17.5rem')
+    expect(panel?.className).toContain('w-[min(18rem')
     const grid = panel?.querySelector('.grid')
     expect(grid?.className).toContain('grid-cols-1')
     expect(grid?.className).not.toContain('sm:grid-cols-2')
@@ -81,6 +81,9 @@ describe('TopMegaNav', () => {
     expect(panel?.textContent).not.toContain('الأدراج والحسابات المالية')
     // Descriptions must not be rendered in compact rows
     expect(panel?.textContent).not.toContain('بيع سريع بالباركود')
+    expect(panel?.querySelectorAll('a')).toHaveLength(2)
+    expect(panel?.querySelector('a')?.className).toContain('min-h-10')
+    expect(panel?.querySelector('a')?.className).not.toContain('shadow')
   })
 
   it('uses balanced 2-column layout when 2 groups are permitted and 3-column when 3 groups are permitted', async () => {
@@ -92,7 +95,7 @@ describe('TopMegaNav', () => {
       invTriggerRestricted?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     const twoColPanel = restrictedContainer.querySelector('#mega-nav-panel-inventory')
-    expect(twoColPanel?.className).toContain('w-[min(33rem')
+    expect(twoColPanel?.className).toContain('w-[min(34rem')
     expect(twoColPanel?.querySelector('.grid')?.className).toContain('sm:grid-cols-2')
     expect(twoColPanel?.textContent).not.toContain('التهيئة والأرصدة الافتتاحية')
 
@@ -110,7 +113,7 @@ describe('TopMegaNav', () => {
       invTriggerOwner?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     const threeColPanel = ownerContainer.querySelector('#mega-nav-panel-inventory')
-    expect(threeColPanel?.className).toContain('w-[min(47rem')
+    expect(threeColPanel?.className).toContain('w-[min(46rem')
     expect(threeColPanel?.querySelector('.grid')?.className).toContain('md:grid-cols-3')
   })
 
