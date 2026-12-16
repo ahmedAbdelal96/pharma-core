@@ -258,7 +258,7 @@ Read the existing route, module, common API client, and current backend DTO cont
 
 ### Full-stack reporting feature
 
-Use `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` for approved formulas, date semantics, and metric availability. The backend owns bounded queries, totals, authorization, and DTOs; the frontend owns filters, tables/charts, loading/error/empty states, and query caching. Preserve exact decimal strings and never sum quantities from mixed units in JavaScript. Verify real PostgreSQL and the rendered flow with Playwright. Exports use the typed API service, explicit permission, safe file handling, audit coverage, and the same filters as the report.
+Use `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md` and `03_METRIC_DICTIONARY.md` for the approved catalog, UX, formula, date and availability contract. The backend owns bounded queries, full-filter totals, authorization, and DTOs; the frontend owns filters, tables/charts, loading/error/empty/partial states, and query caching. Use pharmacy business dates, preserve exact decimal/rational strings, and never sum quantities from mixed units in JavaScript. Verify real PostgreSQL and rendered flows with Playwright. Exports use the typed API service, underlying data plus export permissions, safe file handling, audit coverage, and the same filters/scope as the report.
 
 ## Relevant references
 
@@ -268,7 +268,7 @@ Use `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` for approved formul
 - references/arabic-rtl-pharma.md: terminology and mixed-direction handling, not multilingual UI.
 - references/pharmacy-domain-safety.md: safety invariants to review for approved pharmacy workflows.
 - references/ux-laws.md: task-specific interaction and accessibility heuristics.
-- references/verticals/reports-analytics.md: reporting direction and questions requiring approval.
+- references/verticals/reports-analytics.md: approved reporting UX and implementation contract.
 - Other vertical references are conditional domain context; read them only for an approved task and never treat their example workflow as implemented requirements.
 
 ## Final report

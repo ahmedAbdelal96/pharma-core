@@ -238,10 +238,10 @@ The modern Suppliers/Purchases slice owns supplier master data, supplier-product
 
 ## Reports & Analytics
 
-- The Reports module is read-only and uses `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` as its formula/date/scope contract. Use bounded PostgreSQL projections over owning-module facts; never write another module's records.
+- Reports R0 is approved in `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md`; `03_METRIC_DICTIONARY.md` is the formula/date/scope contract. Implement R1–R7 without repeating discovery. Reports is read-only; use typed source-domain read contracts and never write another module's records.
 - Keep modern operational facts, legacy evidence, and reconciled continuity separate. Respect operational, financial, employee, migration, and export permissions at the API boundary.
 - Keep amounts as exact decimal strings. Bound periods, result rows, and export size. CSV exports are audited, formula-safe, and reject oversize requests rather than silently truncating.
-- Unsupported profit, COGS, discount, low-stock, valuation, mixed-unit quantity, and legacy financial balance metrics stay unavailable until an owning-domain contract and reconciliation rule exist.
+- Unsupported cost/profit, discount, due-date/overdue, low-stock, valuation, mixed-unit quantity, and legacy financial balance metrics stay unavailable until an owning-domain contract, policy and reconciliation rule exist.
 - Validate accepted LegacyImport source lineage before baseline mutation and serialize global baseline acceptance. Test mismatches and retry paths against isolated PostgreSQL.
 
 ## Final report

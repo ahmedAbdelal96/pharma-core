@@ -1,7 +1,7 @@
 # Reports module
 
-Reports owns read-only dashboard projections over the PostgreSQL facts held by Sales, Inventory, SuppliersPurchases, CashFinancial, Identity, and LegacyImport. Controllers only bind requests and apply endpoint permissions; `ReportsService` aggregates in PostgreSQL and emits explicit DTOs. Reports never writes operational facts.
+Reports owns the read-only report catalog, metric contracts, query orchestration, provenance/availability, authorized export, and reconciliation presentation. It does not own or mutate Sales, Inventory, Purchases, party, Employee, ProductsCatalog, or CashFinancial facts.
 
-Use the central metric dictionary at `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` before changing formulas or labels. Keep operational, historical source-evidence, and reconciled continuity populations distinct. Leave unsupported metrics unavailable rather than inferring accounting rules.
+The approved implementation specification is [`R0 Reporting Architecture`](../../../../../docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md); formulas and eligibility are in [`03 Metric Dictionary`](../../../../../docs/modules/reports-analytics/03_METRIC_DICTIONARY.md). Current `/reports` APIs and dashboard are an initial runtime slice, not full catalog coverage.
 
-Permission boundaries: operational, finance, employee, migration evidence, and export each use their dedicated report permission. New queries must have bounded period/row limits, exact decimal outputs, stable ordering, audit export metadata, and integration coverage on disposable PostgreSQL.
+New report families use typed read contracts owned by source modules, explicit stable metric IDs, and declared dimensions. Use pharmacy business-date semantics, exact decimal/rational results, stable bounded paging, totals over the complete filtered population, composed permissions, and PostgreSQL reconciliation tests in a verified disposable database. Modern postings, historical evidence and reconciled continuity remain separate.

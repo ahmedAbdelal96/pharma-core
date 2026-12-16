@@ -78,7 +78,7 @@ CashFinancial is a focused pharmacy cash/subledger boundary until the owner appr
 
 ## Reports/Analytics boundary — 2026-11-18
 
-Reports owns cross-domain query/read contracts, metric definitions, provenance/freshness, authorized exports, and reconciliation views. It has no independent business fact source and cannot write Sales, Purchases, Inventory, Customer, Employee, or CashFinancial truth. It consumes only public contracts from those owners and must keep legacy evidence, new posted facts, and reconciled continuity visibly separate. The evidence package is [`reports-analytics/README.md`](../modules/reports-analytics/README.md); implementation remains blocked pending owner approval.
+Reports owns a static typed catalog, metric definitions, read-only query orchestration, provenance/freshness, authorized exports, and reconciliation views. It has no independent business fact source and cannot write Sales, Purchases, Inventory, Customer, Employee, ProductsCatalog, or CashFinancial truth. Source domains own public reporting read contracts. Modern posted facts, historical evidence, and explicitly reconciled continuity remain separate. R0 architecture is approved at [`reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md`](../modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md); R1–R7 are implementation phases, not owner-approval gates.
 
 ## Identity/Employees correction — 2026-11-18
 

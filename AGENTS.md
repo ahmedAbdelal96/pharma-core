@@ -84,9 +84,11 @@ PharmaCore includes operational ProductsCatalog, Inventory, POS/Sales, Customers
 
 ### Reports & Analytics
 
-- Reports owns read-only projections over current module facts. Use `docs/modules/reports-analytics/03_METRIC_DICTIONARY.md` as the formula, scope, date, precision, and unavailable-metric contract.
-- Keep modern posted transactions, legacy source evidence, and reconciled continuity separate. Do not infer profit, COGS, discounts, low-stock thresholds, mixed-unit quantities, stock valuation, or legacy balance direction.
-- Backend permissions are split: operational, financial, employee, migration, and export. Never include account/customer/supplier balances in the operational dashboard DTO. Bound all report periods and exports; audit exports and reject oversize ranges instead of silently truncating.
+- Follow `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md` and its versioned `03_METRIC_DICTIONARY.md`. R0 approves the architecture; implement integrated report slices in the R1–R7 order without repeating discovery.
+- Reports owns read-only orchestration and metric contracts; domain modules own typed reporting read contracts and persisted facts. Keep modern posted transactions, historical source evidence, and explicitly reconciled continuity separate.
+- Use `IPharmacyCalendar` business dates, exact decimal/rational values, explicit row grain, bounded stable server queries, and full-filter totals distinct from page totals. Never aggregate mixed units or turn unknown into zero.
+- Do not infer costs, COGS, discounts, due dates/overdue, low-stock thresholds, stock valuation, legacy dates, or financial direction. Add the owning-domain fact and reconciliation rule before enabling each metric.
+- Apply all underlying data permissions plus report/export permissions to rows, totals, charts, drill-downs, print and export. Store scope is fail-closed. Bound and audit exports; reject oversize ranges rather than silently truncating.
 - Supplier payment reversal is a permissioned compensating movement linked to the immutable original and restores only its saved payable allocations idempotently.
 - Reject incompatible legacy source lineage before changing the current baseline. Serialize baseline acceptance under a PostgreSQL advisory lock. PostCutover must block every legacy mutation route.
 

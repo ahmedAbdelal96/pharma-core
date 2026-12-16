@@ -1,28 +1,18 @@
 # Reports & Analytics
 
-Status: implemented read-only reporting slice (2026-12-16).
+**Architecture status:** R0 implementation specification approved.
+**Runtime status:** Initial dashboard/read-only endpoints exist; the complete catalog/workspaces are planned in R1–R7.
 
-The Reports module projects approved PostgreSQL facts from the owning Sales, Inventory, SuppliersPurchases, CashFinancial, Identity, and LegacyImport tables. It does not post movements or change domain records. Its scope and formulas live in [the metric dictionary](03_METRIC_DICTIONARY.md).
+## Authoritative documents
 
-## Operator experience
+- [R0 reporting architecture and business metrics](R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md) — product decisions, current data capability, 23-report catalog, architecture, UX, security, reconciliation and roadmap.
+- [Central metric dictionary](03_METRIC_DICTIONARY.md) — stable metric IDs, formulas, grain, date, unit, sign, permission, precision, availability and examples.
+- [Legacy reporting evidence](01_LEGACY_REPORTING_EVIDENCE.md) — dated read-only source populations and their verified/inferred/unknown semantics.
 
-Open **التقارير** at `/reports`. The page supports custom periods up to 367 inclusive days, daily/weekly/monthly sales grouping, previous equal-length period comparison, product line activity, posted purchase receipt and sales return counts, current inventory by store/unit/expiry, safe CSV export, and browser printing. Financial balances and employee activity load only when the signed-in user has their corresponding permission. Legacy evidence is a separate section and links to the read-only source history.
+The R0 specification supersedes the former separate discovery, UX, security, performance and acceptance notes. Implementation agents should not repeat discovery or adopt obsolete “wait for report approval” language. Missing domain facts stay unavailable individually and do not block independent verified reports.
 
-## API
+## Current runtime slice
 
-- `GET /api/reports/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD&bucket=day|week|month` (`reports.operational.view`)
-- `GET /api/reports/inventory?storeId=&search=&limit=` (`reports.operational.view`, limit capped at 250)
-- `GET /api/reports/financial-summary`, `accounts`, `suppliers/outstanding`, `customers/outstanding` (`reports.financial.view`)
-- `GET /api/reports/migration-summary` (`reports.migration.view`)
-- `GET /api/reports/employees?from=&to=` (`reports.employee.view`)
-- `GET /api/reports/sales/export.csv?from=&to=` (`reports.export.standard`, at most 10,000 rows)
+The existing `/reports` route is one operational dashboard with server-owned sales/receipt/return and inventory summaries plus permissioned financial, employee, migration and CSV endpoints. The live database baseline has no modern sale/purchase/receipt/movement rows; historical records remain read-only source evidence. See the R0 data baseline before interpreting empty dashboards.
 
-Date filters are UTC: `from` is inclusive and `to` includes the full UTC day. Sales use `PostedAtUtc`; purchases use goods receipt `PostedAtUtc`; return counts use return creation/posting time (`CreatedAtUtc`). Legacy source insertion dates are not treated as business dates.
-
-## Reconciliation and limits
-
-Sales totals sum posted SaleDocument totals. Return documents are counted separately and are not subtracted from sales. Purchase activity counts posted goods receipts; invoice GrandTotal is intentionally not added per receipt because partial receipts can repeat a document. Inventory counts are stock positions, not units or distinct products. Near expiry means an established position with expiry from today through 90 days inclusive; dates without expiry are excluded. Cash balances sum immutable posted account movements (paired transfers net to zero across all accounts); counterparty balances sum outstanding receivable/payable rows.
-
-Profit, margin, COGS, stock valuation, reorder/low-stock, discounts, legacy net sales by business date, and legacy financial balances are not presented: current approved facts do not establish their complete formulas. Product popularity is ranked by sale-line count, not mixed-unit quantity. Employee activity attributes only modern posted documents to the recorded PharmaCore user; it does not import or infer legacy permissions.
-
-Historical sales, purchase, and financial source evidence remains a separate read-only population and can be opened through its owning module. The dashboard does not combine its values with operational totals.
+Report formula changes must update the metric dictionary, source-domain contract, reconciliation tests and all consumer surfaces together. R0 is an architecture/documentation phase; R1–R7 implement the specified workflows.

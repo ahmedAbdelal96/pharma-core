@@ -21,7 +21,7 @@
 | Sales and POS | [`sales-pos/README.md`](sales-pos/README.md) | READY FOR OWNER REVIEW; evidence-backed implementation blocked | Not implemented |
 | Customers | [`customers/README.md`](customers/README.md) | READY FOR OWNER REVIEW; evidence-backed implementation blocked | Not implemented |
 | Cash and Financial Operations | [`cash-financial/README.md`](cash-financial/README.md) | READY FOR OWNER REVIEW; evidence-backed implementation blocked | Not implemented |
-| Reports and Analytics | [`reports-analytics/README.md`](reports-analytics/README.md) | READY FOR OWNER REVIEW; evidence-backed implementation blocked | Not implemented |
+| Reports and Analytics | [`reports-analytics/README.md`](reports-analytics/README.md) | R0 implementation specification approved; R1–R7 remain | Initial dashboard and read-only API slice implemented |
 | Legacy Import | [`legacy-import/README.md`](legacy-import/README.md) | REVIEWED capability brief | No import adapter implemented |
 
 The catalog is not permission to create empty application modules. A module becomes implementation-ready only after its discovery brief, source mapping, ownership, contracts, security, UX, migration reconciliation, and acceptance gates are approved.
