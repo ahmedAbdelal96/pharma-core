@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using System.Security.Claims;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Modules.Reports.Interfaces;
@@ -9,7 +10,7 @@ namespace PharmaCore.Api.Modules.Reports.Controllers;
 [ApiController, Route("api/reports")]
 public sealed class ReportsController(IReportsService reports, IAuditService audit) : ControllerBase
 {
-    [HttpGet("dashboard"), RequirePermission("reports.operational.view")]
+    [HttpGet("dashboard"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.ReportDashboardResponse> Dashboard([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? bucket, CancellationToken ct) => reports.DashboardAsync(from, to, bucket, ct);
 
     [HttpGet("employees"), RequirePermission("reports.employee.view"), RequirePermission("employees.list.view")]
@@ -21,7 +22,7 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     [HttpGet("migration-summary"), RequirePermission("reports.migration.view"), RequirePermission("legacy.staging.view")]
     public Task<DTOs.ReportMigrationSummary> MigrationSummary(CancellationToken ct) => reports.MigrationSummaryAsync(ct);
 
-    [HttpGet("inventory"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view")]
+    [HttpGet("inventory"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<IReadOnlyList<DTOs.ReportStockRow>> Inventory([FromQuery] Guid? storeId, [FromQuery] string? search, [FromQuery] int limit = 100, CancellationToken ct = default) => reports.StockAsync(storeId, search, limit, ct);
 
     [HttpGet("accounts"), RequirePermission("reports.financial.view"), RequirePermission("cash.balances.view")]
@@ -40,28 +41,57 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     [HttpGet("stores"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stores.view")]
     public Task<IReadOnlyList<DTOs.ReportStoreOption>> StoreOptions(CancellationToken ct) => reports.StoreOptionsAsync(ct);
 
-    [HttpGet("sales-analysis"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint")]
-    public Task<DTOs.SalesAnalysisResponse> SalesAnalysis([FromQuery] DTOs.SalesAnalysisRequest request, CancellationToken ct) => reports.SalesAnalysisAsync(request, ct);
+    [HttpGet("customers"), RequirePermission("reports.operational.view"), RequirePermission("customers.view")]
+    public Task<IReadOnlyList<DTOs.ReportCustomerOption>> CustomerOptions([FromQuery] string? search, [FromQuery] Guid? selectedId, [FromQuery] int limit = 20, CancellationToken ct = default) => reports.CustomerOptionsAsync(search, selectedId, limit, ct);
 
-    [HttpGet("stock-availability"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view")]
+    [HttpGet("sales-analysis"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view")]
+    public async Task<IActionResult> SalesAnalysis([FromQuery] DTOs.SalesAnalysisRequest request, CancellationToken ct)
+    {
+        var permissions = CurrentPermissions();
+        if (request.CustomerId.HasValue && !permissions.Contains("customers.view")) return Forbid();
+        var result = await reports.SalesAnalysisAsync(request, ct, permissions.Contains("customers.view"));
+        return Ok(result);
+    }
+
+    [HttpGet("stock-availability"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.StockAvailabilityResponse> StockAvailability([FromQuery] DTOs.StockAvailabilityRequest request, CancellationToken ct) => reports.StockAvailabilityAsync(request, ct);
 
-    [HttpGet("historical-sales"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view")]
+    [HttpGet("historical-sales"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.HistoricalSalesResponse> HistoricalSales([FromQuery] DTOs.HistoricalSalesRequest request, CancellationToken ct) => reports.HistoricalSalesAsync(request, ct);
 
-    [HttpGet("sales-analysis/export.csv"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("reports.export.standard")]
-    public Task<IActionResult> ExportSalesAnalysis([FromQuery] DTOs.SalesAnalysisRequest request, CancellationToken ct) => ExportAsync("sales.analysis", reports.ExportSalesAnalysisCsvAsync(request, ct), ct);
+    [HttpGet("historical-sales/coverage"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.HistoricalSalesCoverageResponse> HistoricalSalesCoverage(CancellationToken ct) => reports.HistoricalSalesCoverageAsync(ct);
 
-    [HttpGet("stock-availability/export.csv"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("reports.export.standard")]
+    [HttpGet("preferences"), Authorize]
+    public Task<DTOs.ReportPreferencesResponse> Preferences(CancellationToken ct) =>
+        reports.GetUserPreferencesAsync(AuthenticatedUserId(), CurrentPermissions(), ct);
+
+    [HttpPut("preferences"), Authorize]
+    public Task<DTOs.ReportPreferencesResponse> UpdatePreferences([FromBody] DTOs.ReportPreferencesRequest request, CancellationToken ct) =>
+        reports.UpdateUserPreferencesAsync(AuthenticatedUserId(), CurrentPermissions(), request, ct);
+
+    [HttpGet("sales-analysis/export.csv"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportSalesAnalysis([FromQuery] DTOs.SalesAnalysisRequest request, CancellationToken ct) => ExportSalesAnalysisAsync(request, ct);
+
+    [HttpGet("stock-availability/export.csv"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
     public Task<IActionResult> ExportStock([FromQuery] DTOs.StockAvailabilityRequest request, CancellationToken ct) => ExportAsync("inventory.availability", reports.ExportStockCsvAsync(request, ct), ct);
 
-    [HttpGet("historical-sales/export.csv"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("reports.export.standard"), RequirePermission("reports.export.sensitive")]
+    [HttpGet("historical-sales/export.csv"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard"), RequirePermission("reports.export.sensitive")]
     public Task<IActionResult> ExportHistoricalSales([FromQuery] DTOs.HistoricalSalesRequest request, CancellationToken ct) => ExportAsync("sales.legacy-activity", reports.ExportHistoricalSalesCsvAsync(request, ct), ct);
+
+    [HttpGet("sales-analysis/export.xlsx"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportSalesAnalysisXlsx([FromQuery] DTOs.SalesAnalysisRequest request, CancellationToken ct) => ExportSalesAnalysisXlsxAsync(request, ct);
+
+    [HttpGet("stock-availability/export.xlsx"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportStockXlsx([FromQuery] DTOs.StockAvailabilityRequest request, CancellationToken ct) => ExportExcelAsync("inventory.availability", "الأرصدة والصلاحية", reports.ExportStockCsvAsync(request, ct), ct);
+
+    [HttpGet("historical-sales/export.xlsx"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard"), RequirePermission("reports.export.sensitive")]
+    public Task<IActionResult> ExportHistoricalSalesXlsx([FromQuery] DTOs.HistoricalSalesRequest request, CancellationToken ct) => ExportExcelAsync("sales.legacy-activity", "نشاط المبيعات القديمة", reports.ExportHistoricalSalesCsvAsync(request, ct), ct);
 
     [HttpGet("sales/export.csv"), RequirePermission("reports.export.standard")]
     public async Task<IActionResult> ExportSales([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct)
     {
-        if (!await HasPermission("reports.operational.view", ct) || !await HasPermission("sales.receipt.reprint", ct)) return Forbid();
+        if (!await HasPermission("reports.operational.view", ct) || !await HasPermission("sales.receipt.reprint", ct) || !await HasPermission("inventory.stores.view", ct)) return Forbid();
         var csv = await reports.ExportSalesCsvAsync(from, to, ct);
         await audit.RecordAndSaveAsync(new AuditEventData("REPORT_EXPORTED", "reports", "sales_csv_export", "SUCCESS", ResourceType: "sales_report", Reason: $"{from:yyyy-MM-dd}..{to:yyyy-MM-dd}"), ct);
         return File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv; charset=utf-8", $"pharmacore-sales-{from:yyyyMMdd}-{to:yyyyMMdd}.csv");
@@ -74,10 +104,48 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
         return File(System.Text.Encoding.UTF8.GetBytes(csv), "text/csv; charset=utf-8", $"pharmacore-{reportId.Replace('.', '-')}-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.csv");
     }
 
+    private async Task<IActionResult> ExportSalesAnalysisAsync(DTOs.SalesAnalysisRequest request, CancellationToken ct)
+    {
+        var includeCustomers = CurrentPermissions().Contains("customers.view");
+        if (request.CustomerId.HasValue && !includeCustomers) return Forbid();
+        return await ExportAsync("sales.analysis", reports.ExportSalesAnalysisCsvAsync(request, ct, includeCustomers), ct);
+    }
+
+    private async Task<IActionResult> ExportSalesAnalysisXlsxAsync(DTOs.SalesAnalysisRequest request, CancellationToken ct)
+    {
+        var includeCustomers = CurrentPermissions().Contains("customers.view");
+        if (request.CustomerId.HasValue && !includeCustomers) return Forbid();
+        return await ExportExcelAsync("sales.analysis", "تحليل المبيعات", reports.ExportSalesAnalysisCsvAsync(request, ct, includeCustomers), ct);
+    }
+
+    private async Task<IActionResult> ExportExcelAsync(string reportId, string title, Task<string> csvTask, CancellationToken ct)
+    {
+        var csv = await csvTask;
+        var filterLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["from"] = "من", ["to"] = "إلى", ["storeId"] = "المخزن", ["customerId"] = "العميل",
+            ["status"] = "حالة الرصيد", ["expiringAfter"] = "الصلاحية من", ["expiringBefore"] = "الصلاحية إلى",
+            ["insertedFrom"] = "إدخال المصدر من", ["insertedTo"] = "إدخال المصدر إلى", ["sourceTable"] = "نوع المستند",
+            ["search"] = "بحث", ["groupBy"] = "التجميع", ["productId"] = "الصنف"
+        };
+        var appliedFilters = Request.Query.Where(pair => filterLabels.ContainsKey(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+            .Select(pair => $"{filterLabels[pair.Key]}: {pair.Value}").ToArray();
+        var filters = appliedFilters.Length == 0 ? "بدون فلاتر إضافية" : string.Join(" · ", appliedFilters);
+        var bytes = PharmaCore.Api.Modules.Reports.Services.ReportWorkbookBuilder.Build(title, filters, csv);
+        await audit.RecordAndSaveAsync(new AuditEventData("REPORT_EXPORTED", "reports", reportId + "_xlsx_export", "SUCCESS", ResourceType: "report", ResourceId: reportId), ct);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"pharmacore-{reportId.Replace('.', '-')}-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.xlsx");
+    }
+
     private async Task<bool> HasPermission(string permission, CancellationToken ct)
     {
         var auth = HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationService>();
         var result = await auth.AuthorizeAsync(User, resource: null, PharmaCore.Api.Common.Authorization.PermissionPolicyProvider.Prefix + permission);
         return result.Succeeded && !ct.IsCancellationRequested;
     }
+
+    private Guid AuthenticatedUserId() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
+        ? userId
+        : throw new UnauthorizedAccessException("تعذر تحديد الحساب الحالي.");
+
+    private ISet<string> CurrentPermissions() => User.FindAll("permission").Select(claim => claim.Value).ToHashSet(StringComparer.Ordinal);
 }

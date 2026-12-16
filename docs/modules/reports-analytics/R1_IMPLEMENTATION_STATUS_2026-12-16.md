@@ -1,5 +1,7 @@
 # PharmaCore R1 Reporting Foundation — Implementation Status
 
+> Archived baseline report. See [the 2026-12-17 implementation status](R1_IMPLEMENTATION_STATUS_2026-12-17.md) for the current results and remaining gaps.
+
 **Date:** 2026-12-16  
 **Baseline:** `1235bf806884676092c8957ec4a38035e4ca0919`  
 **Status:** Initial reporting slice delivered; R1 acceptance remains open.

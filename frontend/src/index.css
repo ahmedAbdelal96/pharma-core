@@ -126,3 +126,95 @@ select,
 textarea {
   font: inherit;
 }
+
+@page {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    background: #fff !important;
+    color: #111827 !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  main[data-report-workspace],
+  main[data-report-workspace] * {
+    visibility: visible !important;
+  }
+
+  main[data-report-workspace] {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #111827 !important;
+    background: #fff !important;
+    font-size: 10pt !important;
+  }
+
+  main[data-report-workspace] a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+
+  main[data-report-workspace] table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 9pt !important;
+  }
+
+  main[data-report-workspace] thead {
+    display: table-header-group !important;
+  }
+
+  main[data-report-workspace] tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  main[data-report-workspace] th,
+  main[data-report-workspace] td {
+    border-bottom: 1px solid #cbd5e1 !important;
+    padding: 5px 7px !important;
+    color: #111827 !important;
+  }
+
+  main[data-report-workspace] th {
+    background: #f1f5f9 !important;
+    font-weight: 700 !important;
+  }
+
+  main[data-report-workspace] [data-slot="card"],
+  main[data-report-workspace] [class*="rounded-"] {
+    box-shadow: none !important;
+  }
+
+  main[data-report-workspace] [aria-label="pagination"],
+  main[data-report-workspace] nav[aria-label="Pagination"] {
+    display: none !important;
+  }
+
+  main[data-report-workspace] > * {
+    break-inside: avoid-page;
+  }
+
+  main[data-report-workspace] > :first-child {
+    display: none !important;
+  }
+
+  main[data-report-workspace] nav[aria-label="شريط التنقل بين الصفحات"] {
+    display: none !important;
+  }
+}

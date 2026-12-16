@@ -30,6 +30,15 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
             Assert.Equal("pharmacore_dev", reader.GetString(0));
             Assert.Equal("on", reader.GetString(1));
         }
+        var appliedMigrations = (await db.Database.GetAppliedMigrationsAsync()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("20261216115639_CatalogSearchIndexes", appliedMigrations);
+        Assert.Contains("20261216215914_ReportsUserPreferences", appliedMigrations);
+        await using (var command = db.Database.GetDbConnection().CreateCommand())
+        {
+            command.CommandText = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(@names)";
+            var parameter = command.CreateParameter(); parameter.ParameterName = "names"; parameter.Value = new[] { "ix_catalog_products_name_ar_trgm", "ix_catalog_products_name_en_trgm", "ix_catalog_products_scientific_name_trgm", "ix_product_identifiers_raw_value_trgm", "ix_catalog_products_legacy_source_id" }; command.Parameters.Add(parameter);
+            Assert.Equal(5L, Convert.ToInt64(await command.ExecuteScalarAsync()));
+        }
 
         var clock = new SystemClock();
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
@@ -40,7 +49,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var finance = await service.FinancialSummaryAsync(CancellationToken.None);
         var migration = await service.MigrationSummaryAsync(CancellationToken.None);
         var inventory = await service.StockAsync(null, null, 250, CancellationToken.None);
-        var catalog = await service.CatalogAsync(new HashSet<string>(["reports.operational.view", "reports.migration.view", "sales.receipt.reprint", "employees.list.view", "inventory.stock.view", "inventory.stores.view"]), CancellationToken.None);
+        var catalog = await service.CatalogAsync(new HashSet<string>(["reports.operational.view", "reports.migration.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stock.view", "inventory.stores.view"]), CancellationToken.None);
         var salesAnalysis = await service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
         var stockReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
         var stockExpiryReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, end.AddDays(30), "expiry", "asc", 1, 25, end), CancellationToken.None);

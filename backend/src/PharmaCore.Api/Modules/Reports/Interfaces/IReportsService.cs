@@ -16,10 +16,14 @@ public interface IReportsService
     Task<string> ExportSalesCsvAsync(DateOnly from, DateOnly to, CancellationToken ct);
     Task<IReadOnlyList<ReportDefinitionResponse>> CatalogAsync(ISet<string> permissions, CancellationToken ct);
     Task<IReadOnlyList<ReportStoreOption>> StoreOptionsAsync(CancellationToken ct);
-    Task<SalesAnalysisResponse> SalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct);
+    Task<IReadOnlyList<ReportCustomerOption>> CustomerOptionsAsync(string? search, Guid? selectedId, int limit, CancellationToken ct);
+    Task<SalesAnalysisResponse> SalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false);
     Task<StockAvailabilityResponse> StockAvailabilityAsync(StockAvailabilityRequest request, CancellationToken ct);
     Task<HistoricalSalesResponse> HistoricalSalesAsync(HistoricalSalesRequest request, CancellationToken ct);
-    Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct);
+    Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false);
     Task<string> ExportStockCsvAsync(StockAvailabilityRequest request, CancellationToken ct);
     Task<string> ExportHistoricalSalesCsvAsync(HistoricalSalesRequest request, CancellationToken ct);
+    Task<ReportPreferencesResponse> GetUserPreferencesAsync(Guid userId, ISet<string> permissions, CancellationToken ct);
+    Task<ReportPreferencesResponse> UpdateUserPreferencesAsync(Guid userId, ISet<string> permissions, ReportPreferencesRequest request, CancellationToken ct);
+    Task<HistoricalSalesCoverageResponse> HistoricalSalesCoverageAsync(CancellationToken ct);
 }

@@ -26,8 +26,9 @@ Metric record requirements (applied to every row below): stable ID and version, 
 ## 1.1 Reporting defaults and current R1 coverage
 
 - Expiry review presets are 30, 60, 90, and 180 days. Slow-moving review may use 30, 60, 90, 180, and 365 days only when the chosen population has a trustworthy sale-date history; legacy insertion chronology does not qualify.
-- Current R1 pages expose a separate operational posted-sales view, current stock positions, and historical sales source activity. The historical activity page filters using source insertion chronology where document dates are absent; those rows do not contribute to operational sales metrics.
-- The initial three pages support pagination, bounded search, summary counts, and CSV/print actions. Grouping, comparison, saved server-side views, XLSX output, and wider R2–R7 metrics are roadmap items and must not be described as available until their implementation and reconciliation tests exist.
+- Current R1 pages expose separate operational posted-sales, stock availability/expiry, and historical source activity views. Historical rows use source insertion chronology when document dates are absent; they do not contribute to operational sales metrics.
+- The three pages support server paging/search/sort, full-filter summary counts, sales day/week/month trend grouping and prior-period comparison, owner-scoped saved views including column visibility, CSV/XLSX, and branded browser printing. CSV/XLSX use the full filtered result up to the explicit 10,000-row cap; larger exports are rejected. Browser print currently labels and prints the displayed page only, with full-result CSV/XLSX offered for all matching rows.
+- Expandable grouped detail tables, persisted default column preferences outside named views, report-wide print pagination, and wider R2–R7 metrics remain future work. Do not describe those capabilities as available until implemented and reconciled.
 - Customer and supplier payment terms, reorder/safety-stock defaults, and inventory planning values require explicit configurable business policy. Do not create a default numeric threshold or infer a due date from an invoice date.
 
 ## 2. Current operational and catalog metrics

@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { reportsApi } from '../services/reports.api'
 import type { ReportFilters } from '../services/reports.api'
 export function useReportDashboard(from?: string, to?: string, bucket?: string) { return useQuery({ queryKey: ['reports', 'dashboard', from, to, bucket], queryFn: () => reportsApi.dashboard(from, to, bucket) }) }
@@ -11,3 +11,9 @@ export function useReportStores() { return useQuery({ queryKey: ['reports', 'sto
 export function useSalesAnalysis(filters: ReportFilters) { return useQuery({ queryKey: ['reports', 'sales-analysis', filters], queryFn: ({ signal }) => reportsApi.salesAnalysis(filters, signal), placeholderData: keepPreviousData, staleTime: 15_000 }) }
 export function useStockAvailability(filters: ReportFilters) { return useQuery({ queryKey: ['reports', 'stock-availability', filters], queryFn: ({ signal }) => reportsApi.stockAvailability(filters, signal), placeholderData: keepPreviousData, staleTime: 15_000 }) }
 export function useHistoricalSales(filters: ReportFilters, enabled = true) { return useQuery({ queryKey: ['reports', 'historical-sales', filters], queryFn: ({ signal }) => reportsApi.historicalSales(filters, signal), enabled, placeholderData: keepPreviousData, staleTime: 30_000 }) }
+export function useHistoricalSalesCoverage() { return useQuery({ queryKey: ['reports', 'historical-sales', 'coverage'], queryFn: ({ signal }) => reportsApi.historicalSalesCoverage(signal), staleTime: 5 * 60_000 }) }
+export function useReportPreferences() { return useQuery({ queryKey: ['reports', 'preferences'], queryFn: ({ signal }) => reportsApi.preferences(signal), staleTime: 0 }) }
+export function useUpdateReportPreferences() {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: reportsApi.updatePreferences, onSuccess: value => { client.setQueryData(['reports', 'preferences'], value) } })
+}

@@ -9,10 +9,11 @@ public sealed record ReportDefinitionResponse(
 
 public sealed record ReportCatalogResponse(IReadOnlyList<ReportDefinitionResponse> Reports, DateOnly BusinessDate, string TimeZoneId);
 public sealed record ReportStoreOption(Guid Id, string NameAr, bool IsPrimary);
+public sealed record ReportCustomerOption(Guid Id, string NameAr, string Code);
 
 public sealed record SalesAnalysisRequest(
     DateOnly? From, DateOnly? To, Guid? StoreId, Guid? CustomerId, string? Search,
-    string? SortBy, string? SortDirection, int Page = 1, int PageSize = 25);
+    string? SortBy, string? SortDirection, int Page = 1, int PageSize = 25, string? GroupBy = "day");
 
 public sealed record SalesAnalysisRow(
     Guid Id, long DocumentNumber, DateTimeOffset? PostedAtUtc, Guid StoreId,
@@ -22,7 +23,8 @@ public sealed record SalesAnalysisRow(
 public sealed record SalesAnalysisResponse(
     DateOnly From, DateOnly To, IReadOnlyList<SalesAnalysisRow> Items,
     int Page, int PageSize, int TotalCount, string TotalValueText,
-    IReadOnlyList<ReportDailySalesPoint> DailyTotals, string Population,
+    int PreviousTotalCount, string PreviousTotalValueText, string? CountChangePercentText, string? ValueChangePercentText,
+    string GroupBy, IReadOnlyList<ReportDailySalesPoint> DailyTotals, string Population,
     DateTimeOffset GeneratedAtUtc);
 
 public sealed record StockAvailabilityRequest(
@@ -60,3 +62,18 @@ public sealed record HistoricalSalesResponse(
     DateTimeOffset GeneratedAtUtc);
 
 public sealed record ReportCsvExportResponse(string Csv, int ExportedRows, string ReportId);
+
+public sealed record SavedReportViewRequest(
+    Guid Id, string ReportId, int DefinitionVersion, string Name,
+    IReadOnlyDictionary<string, string> Filters, IReadOnlyList<string> VisibleColumns);
+
+public sealed record ReportPreferencesRequest(
+    uint ConcurrencyToken, IReadOnlyList<string> FavoriteReportIds,
+    IReadOnlyList<string> RecentReportIds, IReadOnlyList<SavedReportViewRequest> SavedViews);
+
+public sealed record ReportPreferencesResponse(
+    IReadOnlyList<string> FavoriteReportIds, IReadOnlyList<string> RecentReportIds,
+    IReadOnlyList<SavedReportViewRequest> SavedViews, uint ConcurrencyToken,
+    DateTimeOffset UpdatedAtUtc);
+
+public sealed record HistoricalSalesCoverageResponse(DateOnly? FirstInsertedDate, DateOnly? LastInsertedDate, int DocumentsWithSourceDate);

@@ -4636,6 +4636,32 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Reports.Entities.UserReportPreferences", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("PreferencesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("preferences_json");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("report_user_preferences", (string)null);
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.LegacySalesEvidence", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6732,6 +6758,15 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("CatalogProduct");
 
                     b.Navigation("UnitDefinition");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Reports.Entities.UserReportPreferences", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Sales.Entities.LegacySalesLineEvidence", b =>

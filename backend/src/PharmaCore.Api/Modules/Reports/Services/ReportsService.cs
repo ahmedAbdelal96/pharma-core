@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Data;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Common.Exceptions;
@@ -9,6 +10,7 @@ using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.Reports.DTOs;
 using PharmaCore.Api.Modules.Reports.Interfaces;
+using PharmaCore.Api.Modules.Reports.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 
@@ -17,6 +19,91 @@ namespace PharmaCore.Api.Modules.Reports.Services;
 /// <summary>Read-only PostgreSQL projection over owning-module facts. Never posts or mutates business records.</summary>
 public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar) : IReportsService
 {
+    private static readonly JsonSerializerOptions PreferenceJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private sealed record PersistedPreferences(string[] FavoriteReportIds, string[] RecentReportIds, SavedReportViewRequest[] SavedViews);
+
+    public async Task<ReportPreferencesResponse> GetUserPreferencesAsync(Guid userId, ISet<string> permissions, CancellationToken ct)
+    {
+        var entity = await db.UserReportPreferences.AsNoTracking().Where(item => item.UserId == userId)
+            .Select(item => new { item.PreferencesJson, item.UpdatedAtUtc, Token = EF.Property<uint>(item, "xmin") }).SingleOrDefaultAsync(ct);
+        if (entity is null) return new([], [], [], 0, clock.UtcNow);
+        var saved = JsonSerializer.Deserialize<PersistedPreferences>(entity.PreferencesJson, PreferenceJsonOptions) ?? new([], [], []);
+        bool Allowed(string id) => ReportRegistry.CanAccess(id, permissions);
+        var favorites = saved.FavoriteReportIds.Where(Allowed).Distinct(StringComparer.Ordinal).Take(20).ToArray();
+        var recent = saved.RecentReportIds.Where(Allowed).Distinct(StringComparer.Ordinal).Take(8).ToArray();
+        var views = saved.SavedViews.Where(view => Allowed(view.ReportId) && ReportRegistry.CanAccess(view.ReportId, view.DefinitionVersion, permissions))
+            .Where(view => view.Filters.Keys.All(key => ReportRegistry.CanUseFilter(view.ReportId, key, permissions)) && view.VisibleColumns.All(column => ReportRegistry.CanUseColumn(view.ReportId, column, permissions)))
+            .Take(20).ToArray();
+        return new(favorites, recent, views, entity.Token, entity.UpdatedAtUtc);
+    }
+
+    public async Task<ReportPreferencesResponse> UpdateUserPreferencesAsync(Guid userId, ISet<string> permissions, ReportPreferencesRequest request, CancellationToken ct)
+    {
+        if (request.FavoriteReportIds is null || request.RecentReportIds is null || request.SavedViews is null)
+            throw InvalidField("preferences", "راجع إعدادات التقارير وحاول تاني.");
+        if (request.FavoriteReportIds.Count > 20 || request.RecentReportIds.Count > 8 || request.SavedViews.Count > 20)
+            throw InvalidField("preferences", "الحد الأقصى 20 مفضلة و8 تقارير حديثة و20 عرض محفوظ.");
+        var favorites = NormalizeReportIds(request.FavoriteReportIds, permissions, "favoriteReportIds");
+        var recent = NormalizeReportIds(request.RecentReportIds, permissions, "recentReportIds");
+        var views = request.SavedViews.Select(view => NormalizeView(view, permissions)).ToArray();
+        if (views.Select(view => view.Id).Distinct().Count() != views.Length) throw InvalidField("savedViews", "معرفات العروض المحفوظة لازم تكون مختلفة.");
+        var json = JsonSerializer.Serialize(new PersistedPreferences(favorites, recent, views), PreferenceJsonOptions);
+        if (json.Length > 24_000) throw InvalidField("preferences", "حجم إعدادات التقارير أكبر من الحد المسموح.");
+
+        var entity = await db.UserReportPreferences.SingleOrDefaultAsync(item => item.UserId == userId, ct);
+        if (entity is null)
+        {
+            if (request.ConcurrencyToken != 0) throw new ApplicationConflictException("تم حفظ إعدادات التقارير من جهاز آخر. حدّث الصفحة ثم حاول مرة أخرى.");
+            entity = new UserReportPreferences { UserId = userId, PreferencesJson = json, UpdatedAtUtc = clock.UtcNow };
+            db.UserReportPreferences.Add(entity);
+        }
+        else
+        {
+            var currentToken = db.Entry(entity).Property<uint>("xmin").CurrentValue;
+            if (request.ConcurrencyToken == 0 || currentToken != request.ConcurrencyToken) throw new ApplicationConflictException("تم تعديل إعدادات التقارير من جهاز آخر. حدّثها ثم حاول مرة أخرى.");
+            db.Entry(entity).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+            entity.PreferencesJson = json;
+            entity.UpdatedAtUtc = clock.UtcNow;
+        }
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("تم تعديل إعدادات التقارير من جهاز آخر. حدّثها ثم حاول مرة أخرى."); }
+        var token = db.Entry(entity).Property<uint>("xmin").CurrentValue;
+        return new(favorites, recent, views, token, entity.UpdatedAtUtc);
+    }
+
+    public async Task<HistoricalSalesCoverageResponse> HistoricalSalesCoverageAsync(CancellationToken ct)
+    {
+        var dates = await db.LegacySalesEvidence.AsNoTracking()
+            .Where(item => (item.SourceTable == "Sales_header" || item.SourceTable == "Back_sales_header") && item.SourceInsertedAt.HasValue)
+            .GroupBy(_ => 1)
+            .Select(group => new { First = group.Min(item => item.SourceInsertedAt), Last = group.Max(item => item.SourceInsertedAt), Count = group.Count() })
+            .SingleOrDefaultAsync(ct);
+        if (dates is null) return new(null, null, 0);
+        var first = dates.First.HasValue ? pharmacyCalendar.GetBusinessDate(dates.First.Value) : (DateOnly?)null;
+        var last = dates.Last.HasValue ? pharmacyCalendar.GetBusinessDate(dates.Last.Value) : (DateOnly?)null;
+        return new(first, last, dates.Count);
+    }
+
+    private static string[] NormalizeReportIds(IReadOnlyList<string> values, ISet<string> permissions, string field)
+    {
+        var ids = values.Select(value => value?.Trim() ?? "").Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Any(id => !ReportRegistry.CanAccess(id, permissions))) throw InvalidField(field, "في تقارير غير متاحة للصلاحيات الحالية.");
+        return ids;
+    }
+
+    private static SavedReportViewRequest NormalizeView(SavedReportViewRequest view, ISet<string> permissions)
+    {
+        var name = view.Name?.Trim() ?? "";
+        if (view.Id == Guid.Empty || name.Length is < 1 or > 60 || !ReportRegistry.CanAccess(view.ReportId, view.DefinitionVersion, permissions))
+            throw InvalidField("savedViews", "اسم التقرير أو نسخته أو صلاحيات الوصول غير صالحة.");
+        if (view.Filters is null || view.Filters.Count > 20 || view.Filters.Any(item => !ReportRegistry.CanUseFilter(view.ReportId, item.Key, permissions) || item.Value is null || item.Value.Length > 120))
+            throw InvalidField("savedViews", "الفلاتر المحفوظة غير صالحة أو تحتوي على بيانات زيادة.");
+        if (view.VisibleColumns is null || view.VisibleColumns.Count > 20 || view.VisibleColumns.Distinct(StringComparer.Ordinal).Count() != view.VisibleColumns.Count || view.VisibleColumns.Any(column => !ReportRegistry.CanUseColumn(view.ReportId, column, permissions)))
+            throw InvalidField("savedViews", "الأعمدة المحفوظة غير صالحة.");
+        return view with { Name = name, Filters = new Dictionary<string, string>(view.Filters, StringComparer.Ordinal), VisibleColumns = view.VisibleColumns.ToArray() };
+    }
+
     public Task<IReadOnlyList<ReportDefinitionResponse>> CatalogAsync(ISet<string> permissions, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -28,7 +115,21 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             .OrderByDescending(store => store.IsPrimary).ThenBy(store => store.NameAr)
             .Select(store => new ReportStoreOption(store.Id, store.NameAr, store.IsPrimary)).ToListAsync(ct);
 
-    public async Task<SalesAnalysisResponse> SalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct)
+    public async Task<IReadOnlyList<ReportCustomerOption>> CustomerOptionsAsync(string? search, Guid? selectedId, int limit, CancellationToken ct)
+    {
+        var take = Math.Clamp(limit, 1, 30);
+        var query = db.Customers.AsNoTracking().Where(customer => customer.IsActive);
+        var normalized = NormalizeSearch(search);
+        if (normalized is not null)
+        {
+            var pattern = $"%{EscapeLike(normalized)}%";
+            query = query.Where(customer => EF.Functions.ILike(customer.NameAr, pattern, "\\") || EF.Functions.ILike(customer.Code, pattern, "\\"));
+        }
+        return await query.OrderByDescending(customer => selectedId.HasValue && customer.Id == selectedId.Value).ThenBy(customer => customer.NameAr).ThenBy(customer => customer.Id)
+            .Take(take).Select(customer => new ReportCustomerOption(customer.Id, customer.NameAr, customer.Code)).ToListAsync(ct);
+    }
+
+    public async Task<SalesAnalysisResponse> SalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false)
     {
         await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
         var (fromDate, toDate, startUtc, endUtc) = ResolvePeriod(request.From, request.To);
@@ -46,13 +147,59 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         {
             var pattern = $"%{EscapeLike(search)}%";
             query = query.Where(x => EF.Functions.ILike(x.Sale.DocumentNumber.ToString(), pattern, "\\")
-                || (x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, pattern, "\\"))
+                || (includeCustomerDetails && x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, pattern, "\\"))
                 || db.SaleLines.Any(line => line.SaleDocumentId == x.Sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\")));
         }
         var totalCount = await query.CountAsync(ct);
         var total = await query.Select(x => (decimal?)x.Sale.Total).SumAsync(ct) ?? 0m;
+        var grouping = (request.GroupBy ?? "day").Trim().ToLowerInvariant();
+        if (grouping is not ("day" or "week" or "month")) throw InvalidField("groupBy", "اختار تجميع يومي أو أسبوعي أو شهري.");
+        var periodDays = toDate.DayNumber - fromDate.DayNumber + 1;
+        var previousFrom = pharmacyCalendar.GetStartOfBusinessDateUtc(fromDate.AddDays(-periodDays));
+        var previousQuery = from sale in db.SaleDocuments.AsNoTracking()
+                            join customerRow in db.Customers.AsNoTracking() on sale.CustomerId equals customerRow.Id into customerRows
+                            from customer in customerRows.DefaultIfEmpty()
+                            where sale.Status == SaleDocumentStatus.Posted && sale.PostedAtUtc >= previousFrom && sale.PostedAtUtc < startUtc
+                            select new { Sale = sale, Customer = customer };
+        if (request.StoreId.HasValue) previousQuery = previousQuery.Where(x => x.Sale.StoreLocationId == request.StoreId.Value);
+        if (request.CustomerId.HasValue) previousQuery = previousQuery.Where(x => x.Sale.CustomerId == request.CustomerId.Value);
+        if (search is not null)
+        {
+            var previousPattern = $"%{EscapeLike(search)}%";
+            previousQuery = previousQuery.Where(x => EF.Functions.ILike(x.Sale.DocumentNumber.ToString(), previousPattern, "\\")
+                || (includeCustomerDetails && x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, previousPattern, "\\"))
+                || db.SaleLines.Any(line => line.SaleDocumentId == x.Sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, previousPattern, "\\")));
+        }
+        var previousSummary = await previousQuery.GroupBy(_ => 1).Select(group => new { Count = group.Count(), Value = group.Sum(x => x.Sale.Total) }).SingleOrDefaultAsync(ct);
+        var previousCount = previousSummary?.Count ?? 0;
+        var previousValue = previousSummary?.Value ?? 0m;
+        var searchText = search ?? "";
+        var storeText = request.StoreId?.ToString("D") ?? "";
+        var customerText = request.CustomerId?.ToString("D") ?? "";
+        var dailyRows = await db.Database.SqlQuery<ReportDailyAggregateProjection>($"""
+            SELECT (s.posted_at_utc AT TIME ZONE {pharmacyCalendar.PostgreSqlTimeZoneId})::date AS "Day",
+                   count(*)::int AS "Count", coalesce(sum(s.total), 0)::numeric AS "Value"
+            FROM sale_documents s
+            WHERE s.status = 'Posted' AND s.posted_at_utc >= {startUtc} AND s.posted_at_utc < {endUtc}
+              AND (NULLIF({storeText}, '') IS NULL OR s.store_location_id = CAST(NULLIF({storeText}, '') AS uuid))
+              AND (NULLIF({customerText}, '') IS NULL OR s.customer_id = CAST(NULLIF({customerText}, '') AS uuid))
+              AND (NULLIF({searchText}, '') IS NULL
+                   OR strpos(lower(s.document_number::text), lower({searchText})) > 0
+                   OR ({includeCustomerDetails} AND EXISTS (SELECT 1 FROM customers c WHERE c.id = s.customer_id AND strpos(lower(c.name_ar), lower({searchText})) > 0))
+                   OR EXISTS (SELECT 1 FROM sale_lines l WHERE l.sale_document_id = s.id AND strpos(lower(l.product_name_ar_snapshot), lower({searchText})) > 0))
+            GROUP BY "Day" ORDER BY "Day"
+            """).ToListAsync(ct);
+        var groupedDays = dailyRows.GroupBy(row => grouping switch
+            {
+                "week" => row.Day.AddDays(-(((int)row.Day.DayOfWeek + 6) % 7)),
+                "month" => new DateOnly(row.Day.Year, row.Day.Month, 1),
+                _ => row.Day
+            }).OrderBy(group => group.Key).Select(group => (Day: group.Key, Count: group.Sum(row => row.Count), Value: group.Sum(row => row.Value))).ToArray();
+        var dailyPeak = groupedDays.Select(row => row.Value).DefaultIfEmpty(0m).Max();
+        var dailyTotals = groupedDays.Select(row => new ReportDailySalesPoint(row.Day, row.Count, Fmt(row.Value), dailyPeak == 0 ? 0 : (int)Math.Round(row.Value * 100m / dailyPeak, MidpointRounding.AwayFromZero))).ToArray();
         var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
         var sortBy = request.SortBy?.Trim().ToLowerInvariant();
+        if (!includeCustomerDetails && sortBy == "customer") throw InvalidField("sortBy", "ترتيب العميل يحتاج صلاحية عرض العملاء.");
         var ordered = sortBy switch
         {
             "number" => descending ? query.OrderByDescending(x => x.Sale.DocumentNumber).ThenBy(x => x.Sale.Id) : query.OrderBy(x => x.Sale.DocumentNumber).ThenBy(x => x.Sale.Id),
@@ -60,11 +207,12 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             "customer" => descending ? query.OrderByDescending(x => x.Customer == null ? "" : x.Customer.NameAr).ThenBy(x => x.Sale.Id) : query.OrderBy(x => x.Customer == null ? "" : x.Customer.NameAr).ThenBy(x => x.Sale.Id),
             _ => descending ? query.OrderByDescending(x => x.Sale.PostedAtUtc).ThenByDescending(x => x.Sale.Id) : query.OrderBy(x => x.Sale.PostedAtUtc).ThenBy(x => x.Sale.Id)
         };
-        var rows = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new { x.Sale.Id, x.Sale.DocumentNumber, x.Sale.PostedAtUtc, x.Sale.StoreLocationId, StoreName = x.Store.NameAr, x.Sale.CustomerId, CustomerName = x.Customer == null ? "بيع نقدي" : x.Customer.NameAr, x.Sale.TotalText, x.Sale.Currency, LineCount = db.SaleLines.Count(line => line.SaleDocumentId == x.Sale.Id) })
+        var rows = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new { x.Sale.Id, x.Sale.DocumentNumber, x.Sale.PostedAtUtc, x.Sale.StoreLocationId, StoreName = x.Store.NameAr, CustomerId = includeCustomerDetails ? x.Sale.CustomerId : null, CustomerName = includeCustomerDetails ? (x.Customer == null ? "بيع نقدي" : x.Customer.NameAr) : (x.Sale.CustomerId == null ? "بيع نقدي" : "عميل مسجل"), x.Sale.TotalText, x.Sale.Currency, LineCount = db.SaleLines.Count(line => line.SaleDocumentId == x.Sale.Id) })
             .ToListAsync(ct);
         var items = rows.Select(x => new SalesAnalysisRow(x.Id, x.DocumentNumber, x.PostedAtUtc, x.StoreLocationId, x.StoreName, x.CustomerId, x.CustomerName, x.LineCount, x.TotalText, x.Currency)).ToArray();
         await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
-        return new(fromDate, toDate, items, page.Page, page.PageSize, totalCount, Fmt(total), [], "OPERATIONAL_POSTED", clock.UtcNow);
+        return new(fromDate, toDate, items, page.Page, page.PageSize, totalCount, Fmt(total), previousCount, Fmt(previousValue),
+            PercentChange(totalCount, previousCount), PercentChange(total, previousValue), grouping, dailyTotals, "OPERATIONAL_POSTED", clock.UtcNow);
     }
 
     public async Task<StockAvailabilityResponse> StockAvailabilityAsync(StockAvailabilityRequest request, CancellationToken ct)
@@ -151,7 +299,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return new(items, page.Page, page.PageSize, totalCount, totalLines, mappedLines, totalLines - mappedLines, clock.UtcNow);
     }
 
-    public async Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct)
+    public async Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false)
     {
         await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
         var (_, _, startUtc, endUtc) = ResolvePeriod(request.From, request.To);
@@ -167,11 +315,11 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         if (search is not null)
         {
             var pattern = $"%{EscapeLike(search)}%";
-            query = query.Where(x => EF.Functions.ILike(x.Sale.DocumentNumber.ToString(), pattern, "\\") || (x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, pattern, "\\")) || db.SaleLines.Any(line => line.SaleDocumentId == x.Sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\")));
+            query = query.Where(x => EF.Functions.ILike(x.Sale.DocumentNumber.ToString(), pattern, "\\") || (includeCustomerDetails && x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, pattern, "\\")) || db.SaleLines.Any(line => line.SaleDocumentId == x.Sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\")));
         }
         var totalCount = await query.CountAsync(ct);
         if (totalCount > 10000) throw new ApplicationBlockedException("التقرير أكبر من الحد الآمن للتصدير (10,000 فاتورة). ضيّق الفلاتر.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
-        var rows = await query.OrderBy(x => x.Sale.PostedAtUtc).ThenBy(x => x.Sale.Id).Select(x => new { x.Sale.DocumentNumber, x.Sale.PostedAtUtc, Store = x.Store.NameAr, Customer = x.Customer == null ? "بيع نقدي" : x.Customer.NameAr, Lines = db.SaleLines.Count(line => line.SaleDocumentId == x.Sale.Id), x.Sale.TotalText, x.Sale.Currency }).ToListAsync(ct);
+        var rows = await query.OrderBy(x => x.Sale.PostedAtUtc).ThenBy(x => x.Sale.Id).Select(x => new { x.Sale.DocumentNumber, x.Sale.PostedAtUtc, Store = x.Store.NameAr, Customer = includeCustomerDetails ? (x.Customer == null ? "بيع نقدي" : x.Customer.NameAr) : (x.Sale.CustomerId == null ? "بيع نقدي" : "عميل مسجل"), Lines = db.SaleLines.Count(line => line.SaleDocumentId == x.Sale.Id), x.Sale.TotalText, x.Sale.Currency }).ToListAsync(ct);
         await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
         return Csv("رقم الفاتورة,تاريخ الترحيل,المخزن,العميل,عدد السطور,الإجمالي,العملة", rows.Select(x => string.Join(',', CsvText(x.DocumentNumber.ToString(CultureInfo.InvariantCulture)), CsvText(x.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""), CsvText(x.Store), CsvText(x.Customer), x.Lines.ToString(CultureInfo.InvariantCulture), x.TotalText, CsvText(x.Currency))));
     }
@@ -369,4 +517,5 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
     private static string Csv(string header, IEnumerable<string> rows) => "\uFEFF" + header + "\r\n" + string.Join("\r\n", rows);
     private static ApplicationValidationException InvalidField(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
     private static string Fmt(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+    private static string? PercentChange(decimal current, decimal previous) => previous == 0m ? null : Fmt((current - previous) * 100m / previous);
 }
