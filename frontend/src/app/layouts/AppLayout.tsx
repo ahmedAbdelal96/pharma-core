@@ -3,7 +3,7 @@ import { TopBar } from './TopBar'
 
 export function AppLayout() {
   return (
-    <div className="min-h-screen bg-slate-50/50 text-foreground flex flex-col" dir="rtl">
+    <div className="min-h-screen bg-background text-foreground flex flex-col" dir="rtl">
       {/* Sticky Single-Row TopBar with Logo + MegaNav + System Status */}
       <TopBar />
 

@@ -246,8 +246,8 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                 className={cn(
                   'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap',
                   isActive
-                    ? 'bg-primary-muted text-primary border border-primary/20'
-                    : 'text-foreground/80 hover:bg-muted hover:text-foreground'
+                    ? 'bg-primary-muted text-primary-hover border border-primary/35 shadow-2xs'
+                    : 'text-slate-700 hover:bg-muted hover:text-foreground dark:text-slate-200'
                 )}
               >
                 <Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -287,10 +287,10 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
                 className={cn(
                   'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
                   isOpen
-                    ? 'bg-primary text-primary-foreground shadow-sm ring-2 ring-primary/20'
+                    ? 'bg-primary text-primary-foreground shadow-sm ring-2 ring-primary/25'
                     : isActive
-                    ? 'bg-primary-muted text-primary border border-primary/20'
-                    : 'text-foreground/85 hover:bg-muted hover:text-foreground'
+                    ? 'bg-primary-muted text-primary-hover border border-primary/35 shadow-2xs'
+                    : 'text-slate-700 hover:bg-muted hover:text-foreground dark:text-slate-200'
                 )}
               >
                 <Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -380,7 +380,7 @@ function MegaMenuLink({
       className={cn(
         'group flex min-h-[40px] items-center gap-2.5 rounded-lg px-2.5 py-2 text-start transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
         isExactActive
-          ? 'bg-primary-muted text-primary font-bold dark:bg-primary/20 dark:text-primary-foreground'
+          ? 'bg-primary-muted text-primary-hover font-bold ring-1 ring-primary/25 dark:bg-primary/20 dark:text-primary-foreground'
           : 'text-slate-700 hover:bg-primary-muted/70 hover:text-slate-950 focus-visible:bg-primary-muted/60 dark:text-slate-200 dark:hover:bg-primary/15 dark:hover:text-white'
       )}
     >
