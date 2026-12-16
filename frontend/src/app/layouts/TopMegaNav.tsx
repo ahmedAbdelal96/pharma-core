@@ -214,6 +214,9 @@ export function TopMegaNav({ permissions }: TopMegaNavProps) {
     module,
     visibleColumns: getVisibleColumns(module),
   })).filter(({ module, visibleColumns }) => {
+    if (module.permissionSetsAnyOf) {
+      return module.permissionSetsAnyOf.some((requiredSet) => requiredSet.every((permission) => permissions.includes(permission)))
+    }
     if (module.columns && module.columns.length > 0) {
       if (module.permission) {
         return permissions.includes(module.permission) || visibleColumns.length > 0

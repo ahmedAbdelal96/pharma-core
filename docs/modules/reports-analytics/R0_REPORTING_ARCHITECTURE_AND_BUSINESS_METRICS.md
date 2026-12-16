@@ -24,11 +24,13 @@ This document is the implementation contract for the reporting roadmap. The curr
 
 ## 2. Verified implementation and data baseline
 
-### 2.1 Current Reports slice
+### 2.1 Current Reports slice and R1 delivery status
 
-The current backend has `ReportsController` and `ReportsService`, and the frontend has one `/reports` dashboard. Existing endpoints are dashboard, employees, financial summary, migration summary, inventory positions, account balances, top customer/supplier balances, and a sales CSV. Current supported dashboard formulas and security gates are recorded in the metric dictionary. There is no report catalog/search, server-side grouping/paging workspace, saved-view contract, entity 360 workspace, common export contract, or module report entry point yet.
+The original dashboard and bounded summary endpoints remain available. The initial R1 implementation adds a permission-filtered static catalog, report center, shared Arabic workspace filters/printing controls, paged sales analysis, paged stock availability with store/status/expiry filters, a separate historical sales activity view, bounded CSV exports, and standard report-export audit events. Sales, stock, and historical query/exports use bounded projections and repeatable-read snapshots. `RequirePermissionAttribute` supports composed all-of policies, and discovery checks every required permission before returning a definition.
 
-Current queries read owning module tables directly through `PharmaCoreDbContext`. R1 replaces this cross-module entity coupling incrementally with small, typed, read-only reporting contracts owned by the source domains; it must not disrupt current owner-module write services.
+This is an initial useful foundation, not a declaration that all R1 acceptance is complete. The current catalog deliberately advertises only three implemented reports. Remaining R1 gaps include server-owned saved views/preferences (favorites and recents are browser-local only), generic metadata/coverage/grouping and comparison contracts, grouped sales analysis, normalized module-owned reporting readers, workbook export, full report print branding, and populated operational E2E scenarios. Historical source rows with missing dates remain visibly labeled as source insertion time, never sale time. Keep these gaps explicit until implemented and verified; do not add unfinished reports to the catalog.
+
+The current bounded queries still project owning-module entities through `PharmaCoreDbContext`; this preserves read-only behavior but does not yet complete the planned incremental migration to typed source-domain readers. Do not disrupt owner-module write services while closing that boundary.
 
 ### 2.2 Read-only database evidence
 
@@ -91,6 +93,8 @@ These counts describe the local database on the evidence date only; they are not
 | Employees/operations | What activity was performed, by whom, and which exceptions need action? | Modern user-attributed counts after R2/R6; employee identity only through verified account link; sensitive details require employee permissions. Operational exception rows come from owning module review states. |
 
 ## 4. Implementation-ready report catalog
+
+The 23 initial definitions below are the first release slice, not a ceiling. Add related questions as dimensions, comparisons, and drilldowns in these families: sales/demand, customers, suppliers/purchasing, stock risk/capital, products/references, cash/financial operations, employees, and migration quality. Do not multiply pages for each entity when a supported dimension or Entity 360 entry point can reuse the same definition.
 
 All catalog reports use the shared workspace contract in section 9. “Default filters” are always applied unless stated; “dimensions” are only the choices declared for that report. All list-style reports are server-paged and have filtered-result totals distinct from current-page totals.
 
@@ -325,7 +329,7 @@ Moving weighted average is simpler and less layer-heavy, but it blurs the cost o
 
 ### 6.2 Minimal domain extensions before profitability reports
 
-1. Purchases must record the actual received bonus quantity on each `GoodsReceiptLine`, in its received unit, instead of only at purchase-line intent. Partial receipt allocation is otherwise unknowable.
+1. Purchases must record the actual received bonus quantity on each `GoodsReceiptLine`, in its received unit, instead of only at purchase-line intent. Partial receipt allocation is otherwise unknowable. This capture is a prerequisite for new receipts and must precede profitability screens.
 2. At posting, persist each receipt line’s cost basis snapshot and source values: purchase line, exact paid and free quantity, approved packaging version/conversion, allocated discount/charges/tax if later supported, source currency, and valuation state (`VERIFIED`, `PARTIAL`, `UNAVAILABLE`). Current purchase documents set discount/charges to zero and have no tax field; do not synthesize them.
 3. Inventory owns an immutable cost-layer and valuation-movement contract linked to `StockMovement` and `GoodsReceiptLine`. Store source amount and exact normalized quantity; serialize updates with the existing stock identity row locks and deterministic lock ordering. Corrections are compensating entries, never edits to posted cost history.
 4. Sales snapshots the exact cost value/status assigned to each posted sale line, with links to relieved layers. A missing verified cost does not block a valid sale; it makes that line ineligible for profitability and appears in coverage totals.
@@ -342,9 +346,19 @@ Moving weighted average is simpler and less layer-heavy, but it blurs the cost o
 - Transfers preserve source-layer basis and carry cost to the destination; internal pharmacy movement does not create purchase value or profit.
 - Layer costing gives stronger expiry/return traceability and purchase-cost history but increases receipt/sale transaction work and requires durable cost locks. Weighted average reduces layer state but weakens lot traceability. Both require exact concurrency control and immutable movements.
 
-### 6.4 Precision and boundary
+### 6.4 Adopted precision, rounding and boundary
 
-Current authoritative cash values are EGP `numeric(20,4)` and reject unsupported precision rather than round. Exact rational quantity conversion is retained. Cost may be a repeating rational amount even when source money has four decimal places; before enabling a numeric COGS/gross-profit KPI, the owner must accept an explicit cost posting precision and rounding/residual allocation rule. Recommended safe behavior until that decision: retain exact source cost/quantity, mark unrepresentable line cost unavailable for summed profit, expose coverage, and never silently round. Operational profitability is gross commercial contribution after product acquisition cost only; it is not net profit, tax return, or statutory financial statement.
+Current authoritative transaction money remains EGP `numeric(20,4)` and rejects excess input precision. **Adopted cost policy:** retain exact source amount and rational quantity; calculate internal unit cost at scale 12 (`numeric(38,12)`) with midpoint ties rounded away from zero. Monetary cost movements and cost snapshots are recorded at the existing four-decimal money precision using the same explicit midpoint-away-from-zero rule. For a layer, compute each partial release from the unrounded high-precision balance; on complete depletion assign the exact remaining four-decimal layer value, so the final issue absorbs any accumulated rounding residual. Reversing a sale return restores the original sale-line cost proportionally; the final fully returned portion absorbs the remaining original issue residual. Layer selection is deterministic within the selected stock identity: receipt business posting time, receipt ID, receipt line number, then cost-layer ID. Persisted source/transaction amounts are never rewritten or silently rounded. Exact rational quantity conversion is retained. Default display is 2 decimal places, with an exact four-decimal value available in details; percentages default to 2 places. Analytical ratios may offer display precision choices without changing authoritative values. Until receipt layers and sale snapshots are implemented, COGS remains unavailable and coverage must say so. Operational gross contribution is not net profit, a tax return, or a statutory financial statement.
+
+Worked example: a verified EGP 10.0000 receipt cost for 3 free/paid effective units yields internal unit cost `3.333333333333`. Three separate full-unit issues post EGP 3.3333, EGP 3.3333, and EGP 3.3334; their total is exactly EGP 10.0000. A full return of the last unit restores its original EGP 3.3334 cost even if a newer receipt has a different cost.
+
+### 6.5 Forward-looking business capture policies
+
+- Store pharmacy-level default expiry horizons (30/60/90/180 days) and slow-movement windows (30/60/90/180/365 days) as report presets. Default slow-movement definitions use only complete modern posted demand; never call opening snapshot stock “slow-moving” without a declared coverage start.
+- Reorder defaults belong to pharmacy/product planning, with optional per-product/store overrides expressed in one approved reference unit. Supplier lead-time may refine the default. Missing threshold means unavailable, not zero.
+- Customer and supplier payment terms are optional configuration, with an invoice-level due-date override. Aging without a captured due date remains “days since posting,” never “overdue.”
+- Manufacturer, product classification, and supplier are distinct identities. User-owned favorites, recent reports and saved views store only report IDs plus validated filters/grouping/sort/columns and definition version; never results or query expressions.
+- Standard display uses two decimal places for currency and percentages; authoritative four-decimal money remains retrievable. CSV, `.xlsx`, and print outputs share the same authorized report definition, filters and coverage notes.
 
 ## 7. Historical and operational data eligibility
 
@@ -501,6 +515,8 @@ Implementation is delivered in integrated slices; a phase is complete only after
 - **Dependencies/migrations:** No business schema migration initially. Add a bounded Reports-owned user preference table only for cross-device favorites/saved views after the API contract is accepted. Fix current export all-of permission gap and store scope fail-closed behavior.
 - **Acceptance:** Known static report list only; inaccessible reports and metrics absent; date filters use Africa/Cairo; `totalRows` and totals cover all filtered rows; invalid saved views are rejected; export same query and audited.
 
+**Delivery note (2026-12-16):** Initial three-report slice is implemented and verified, but R1 remains **in progress**. See §2.1 for shipped functionality and explicit gaps. In particular, local browser favorites/recents are not a substitute for the specified server-owned saved-view contract, the sales report is not grouped, and CSV/print support does not satisfy the requested `.xlsx` workbook contract.
+
 ### R2 — Sales & Customer Intelligence
 - **Outcome/reports:** `SALE-001..003`, `CUST-001..002`; invoice/product/customer/payment drilldowns; customer statement and current activity.
 - **Dependencies/contracts:** Sales reporting read facts; nullable CustomerId walk-in segment; customer read/security scope; actual return commercial value separated from refunds. Add return business-date/discount fields only if needed and explicitly accepted.
@@ -518,7 +534,7 @@ Implementation is delivered in integrated slices; a phase is complete only after
 
 ### R5 — Financial & Profitability Intelligence
 - **Outcome/reports:** `FIN-001..003`, `PROF-001`; cash movement/statement, counterparty balance, reconciliation, operational gross contribution when eligible.
-- **Dependencies/contracts:** Resolve owner choice for operational cost precision/rounding; implement receipt-layer cost postings, bonus allocation, sale cost snapshots, return cost reversal, transfer cost carry and unknown opening-cost state; add cash-movement BusinessDate/opening date reporting field if needed. Add explicit `reports.cost.view` and composed permissions.
+- **Dependencies/contracts:** Apply the adopted precision/rounding policy in §6.4 when implementing receipt-layer cost postings, bonus allocation, sale cost snapshots, return cost reversal, transfer cost carry, and unknown opening-cost state; add cash-movement BusinessDate/opening-date reporting field if needed. Add explicit `reports.cost.view` and composed permissions.
 - **Acceptance:** Reconcile signed movements and statement closing; no double-counted transfer; full/partial cost coverage honest; no historic ledger replay; profit never uses current price and is suppressed when incomplete.
 
 ### R6 — Management Dashboard & Operational Control
@@ -535,12 +551,11 @@ Implementation is delivered in integrated slices; a phase is complete only after
 
 These do not block R0 or independent report work. The implementation recommendation is listed so the owner can make a concrete decision when that phase is scheduled.
 
-1. **Operational COGS precision/residual allocation:** Recommend exact layer arithmetic with immutable per-movement cost value and a documented EGP rounding/residual rule before any profit headline; do not silently adopt a currency rounding convention. Decide accepted scale and rounding point in R5.
-2. **Inventory planning defaults:** Recommend per-product/store reorder point, lead time and target stock in one approved reference unit, with owner-editable defaults and optional supplier lead time. Do not use a global hard-coded low-stock number. Decide policy/default horizon in R4.
-3. **Slow-moving definition:** Recommend configurable lookback and minimum no-sale duration, based only on modern posted demand and current sellable stock. Do not classify imported snapshot stock as non-moving from incomplete history. Decide initial default window in R4.
-4. **Customer/supplier payment terms:** Recommend optional explicit due date or terms days per transaction/party; until captured, expose age since original entry only and do not say overdue. Decide whether terms are customer/supplier-level or invoice-level in R2/R3.
-5. **Verified category/manufacturer model:** Recommend distinct manufacturer/company and product-classification entities with stable source IDs and non-destructive product links. Keep distributor/supplier role separate. Approve allowed hierarchy/naming during R4 mapping.
-6. **Legacy financial classifications:** Keep all 26,904 evidence rows review-only until source type, direction, reference family and balance meaning are verified against source behavior. No balance guess is required to complete modern finance reports.
+1. **Inventory planning thresholds:** The product/store override model is approved; the initial pharmacy-wide numeric reorder point and target unit still require a pharmacist/owner value. A report may be built with the required state, but must not invent defaults.
+2. **Slow-moving threshold:** Presets are approved; choose the default initial window (recommended 90 days) during operational acceptance. Until then the UI can offer the explicit preset choice and requires complete modern demand coverage.
+3. **Payment terms:** Optional customer/supplier terms with invoice-level due-date override are approved. Actual terms and whether a customer/supplier profile should carry a default require owner configuration; no delinquency is inferred without dates.
+4. **Verified category/manufacturer model:** Keep manufacturer/company, classification and distributor/supplier distinct. Stable IDs and non-destructive links are required; exact classification hierarchy/source evidence remains a mapping task.
+5. **Legacy financial classifications:** Keep all 26,904 evidence rows review-only until source type, direction, reference family and balance meaning are verified against source behavior. No balance guess is required to complete modern finance reports.
 
 ## 15. Completion checklist
 

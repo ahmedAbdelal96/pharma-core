@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Diagnostics;
 using Npgsql;
 using Microsoft.Extensions.Options;
 using PharmaCore.Api.Common.Time;
@@ -39,10 +40,55 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var finance = await service.FinancialSummaryAsync(CancellationToken.None);
         var migration = await service.MigrationSummaryAsync(CancellationToken.None);
         var inventory = await service.StockAsync(null, null, 250, CancellationToken.None);
+        var catalog = await service.CatalogAsync(new HashSet<string>(["reports.operational.view", "reports.migration.view", "sales.receipt.reprint", "employees.list.view", "inventory.stock.view", "inventory.stores.view"]), CancellationToken.None);
+        var salesAnalysis = await service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
+        var stockReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
+        var stockExpiryReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, end.AddDays(30), "expiry", "asc", 1, 25, end), CancellationToken.None);
+        var history = await service.HistoricalSalesAsync(new PharmaCore.Api.Modules.Reports.DTOs.HistoricalSalesRequest(null, null, null, null, null, null, null, "insertedAt", "desc", 1, 25), CancellationToken.None);
+        var salesCsv = await service.ExportSalesAnalysisCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
+        var stockCsv = await service.ExportStockCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
+        await Assert.ThrowsAsync<PharmaCore.Api.Common.Exceptions.ApplicationBlockedException>(() => service.ExportHistoricalSalesCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.HistoricalSalesRequest(null, null, null, null, null, null, null, "insertedAt", "desc", 1, 25), CancellationToken.None));
+        var historyCsv = await service.ExportHistoricalSalesCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.HistoricalSalesRequest(null, new DateOnly(2025, 1, 15), new DateOnly(2025, 1, 15), null, null, null, null, "insertedAt", "desc", 1, 25), CancellationToken.None);
+        var stockTimings = await MeasureAsync(() => service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None));
+        var historyTimings = await MeasureAsync(() => service.HistoricalSalesAsync(new PharmaCore.Api.Modules.Reports.DTOs.HistoricalSalesRequest(null, null, null, null, null, null, null, "insertedAt", "desc", 1, 25), CancellationToken.None));
+        var salesTimings = await MeasureAsync(() => service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None));
         Assert.Equal(start, dashboard.From);
         Assert.InRange(inventory.Count, 0, 250);
-        output.WriteLine($"READ ONLY database=pharmacore_dev period={start:yyyy-MM-dd}..{end:yyyy-MM-dd} sales={dashboard.PostedSalesCount} saleTotal={dashboard.PostedSalesValueText} returns={dashboard.PostedReturnsCount} receipts={dashboard.PostedPurchaseReceiptsCount} stockPositionsAvailable={dashboard.AvailableStockPositions} zeroPositions={dashboard.ZeroStockPositions} expiring={dashboard.ExpiredPositions}/{dashboard.NearExpiryPositions} activeAccounts={finance.ActiveCashAccounts} cashLedger={finance.ConfirmedCashBalanceText} receivable={finance.CustomerReceivableText} supplierPayable={finance.SupplierPayableText} legacyFinancialEvidence={migration.LegacyFinancialEvidenceRows} legacyFinancialNeedsReview={migration.LegacyFinancialReviewRows} legacySalesRows={migration.SourceSalesRows} legacyPurchaseRows={migration.SourcePurchaseRows} inventoryPage={inventory.Count}");
+        Assert.Contains(catalog, item => item.Id == "sales.analysis");
+        Assert.Contains(catalog, item => item.Id == "sales.legacy-activity");
+        Assert.InRange(salesAnalysis.Items.Count, 0, 25);
+        Assert.InRange(stockReport.Items.Count, 0, 25);
+        Assert.All(stockExpiryReport.Items, item => Assert.InRange(item.ExpiryDate!.Value, end, end.AddDays(30)));
+        Assert.InRange(history.Items.Count, 0, 25);
+        Assert.Equal(history.TotalLineCount, history.MappedProductLineCount + history.UnmappedProductLineCount);
+        Assert.StartsWith("\uFEFF", salesCsv);
+        Assert.StartsWith("\uFEFF", stockCsv);
+        Assert.StartsWith("\uFEFF", historyCsv);
+        Assert.Contains("معرف الكاشير بالمصدر", historyCsv);
+        output.WriteLine($"READ ONLY database=pharmacore_dev period={start:yyyy-MM-dd}..{end:yyyy-MM-dd} sales={dashboard.PostedSalesCount} saleTotal={dashboard.PostedSalesValueText} returns={dashboard.PostedReturnsCount} receipts={dashboard.PostedPurchaseReceiptsCount} stockPositionsAvailable={dashboard.AvailableStockPositions} zeroPositions={dashboard.ZeroStockPositions} expiring={dashboard.ExpiredPositions}/{dashboard.NearExpiryPositions} activeAccounts={finance.ActiveCashAccounts} cashLedger={finance.ConfirmedCashBalanceText} receivable={finance.CustomerReceivableText} supplierPayable={finance.SupplierPayableText} legacyFinancialEvidence={migration.LegacyFinancialEvidenceRows} legacyFinancialNeedsReview={migration.LegacyFinancialReviewRows} legacySalesRows={migration.SourceSalesRows} legacyPurchaseRows={migration.SourcePurchaseRows} salesReportTotal={salesAnalysis.TotalCount} stockReportTotal={stockReport.TotalCount} historyReportTotal={history.TotalCount} historyLines={history.TotalLineCount} historyMappedLines={history.MappedProductLineCount}");
+        WriteTiming("sales-analysis-service", salesTimings);
+        WriteTiming("stock-availability-service", stockTimings);
+        WriteTiming("historical-sales-service", historyTimings);
         await transaction.RollbackAsync();
+    }
+
+    private static async Task<double[]> MeasureAsync(Func<Task> operation)
+    {
+        var elapsed = new double[30];
+        for (var i = 0; i < elapsed.Length; i++)
+        {
+            var timer = Stopwatch.StartNew();
+            await operation();
+            elapsed[i] = timer.Elapsed.TotalMilliseconds;
+        }
+        return elapsed;
+    }
+
+    private void WriteTiming(string name, double[] samples)
+    {
+        var ordered = samples.Order().ToArray();
+        double Percentile(double percentile) => ordered[(int)Math.Ceiling(percentile * ordered.Length) - 1];
+        output.WriteLine($"TIMING layer=application-service report={name} samples={samples.Length} firstMs={samples[0]:F1} warmP50Ms={Percentile(0.50):F1} warmP95Ms={Percentile(0.95):F1} warmMaxMs={ordered[^1]:F1} mode=sequential-read-only");
     }
 }
 

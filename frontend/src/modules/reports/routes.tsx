@@ -1,6 +1,20 @@
+import type { ReactNode } from 'react'
 import { RequirePermission } from '@/common/guards/auth-guards'
 import { lazyRoutePage } from '@/common/components/LazyRoutePage'
 
+const ReportsCenterPage = lazyRoutePage(() => import('./pages/ReportsCenterPage').then((module) => ({ default: module.ReportsCenterPage })))
 const ReportsDashboardPage = lazyRoutePage(() => import('./pages/ReportsDashboardPage').then((module) => ({ default: module.ReportsDashboardPage })))
+const SalesAnalysisPage = lazyRoutePage(() => import('./pages/SalesAnalysisPage').then((module) => ({ default: module.SalesAnalysisPage })))
+const StockAvailabilityPage = lazyRoutePage(() => import('./pages/StockAvailabilityPage').then((module) => ({ default: module.StockAvailabilityPage })))
+const HistoricalSalesActivityPage = lazyRoutePage(() => import('./pages/HistoricalSalesActivityPage').then((module) => ({ default: module.HistoricalSalesActivityPage })))
 
-export const reportsRoutes = [{ path: '/reports', element: <RequirePermission permission="reports.operational.view"><ReportsDashboardPage /></RequirePermission> }]
+const op = (element: ReactNode) => <RequirePermission permission="reports.operational.view">{element}</RequirePermission>
+const migrationSales = <RequirePermission permission="employees.list.view"><RequirePermission permission="sales.receipt.reprint"><RequirePermission permission="reports.migration.view"><HistoricalSalesActivityPage /></RequirePermission></RequirePermission></RequirePermission>
+
+export const reportsRoutes = [
+  { path: '/reports', element: <ReportsCenterPage /> },
+  { path: '/reports/dashboard', element: op(<ReportsDashboardPage />) },
+  { path: '/reports/sales', element: <RequirePermission permission="sales.receipt.reprint">{op(<SalesAnalysisPage />)}</RequirePermission> },
+  { path: '/reports/stock', element: <RequirePermission permission="inventory.stock.view">{op(<StockAvailabilityPage />)}</RequirePermission> },
+  { path: '/reports/history', element: migrationSales },
+]

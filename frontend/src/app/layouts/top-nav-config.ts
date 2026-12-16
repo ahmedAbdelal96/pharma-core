@@ -49,11 +49,12 @@ export interface TopNavModule {
   readonly icon: LucideIcon
   readonly directPath?: string
   readonly permission?: string
+  readonly permissionSetsAnyOf?: readonly (readonly string[])[]
   readonly columns?: readonly MegaMenuColumn[]
 }
 
 export const TOP_NAV_MODULES: readonly TopNavModule[] = [
-  { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permission: 'reports.operational.view' },
+  { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permissionSetsAnyOf: [['reports.operational.view', 'sales.receipt.reprint'], ['reports.operational.view', 'inventory.stock.view', 'inventory.stores.view'], ['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view']] },
   {
     id: 'sales',
     title: 'البيع والتحصيل',

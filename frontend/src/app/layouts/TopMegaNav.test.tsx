@@ -6,6 +6,7 @@ import { TopMegaNav } from './TopMegaNav'
 
 const ALL_PERMISSIONS = [
   'reports.operational.view',
+  'reports.migration.view',
   'products.catalog.view',
   'employees.list.view',
   'sales.pos.access',
@@ -84,6 +85,22 @@ describe('TopMegaNav', () => {
     expect(panel?.querySelectorAll('a')).toHaveLength(2)
     expect(panel?.querySelector('a')?.className).toContain('min-h-10')
     expect(panel?.querySelector('a')?.className).not.toContain('shadow')
+  })
+
+  it('shows report discovery to a user with historical reports only', async () => {
+    const container = await renderNav(['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view'])
+    const reportsTrigger = Array.from(container.querySelectorAll('a,button')).find((item) =>
+      item.textContent?.includes('التقارير')
+    )
+    expect(reportsTrigger).toBeTruthy()
+  })
+
+  it('does not reveal report navigation when the user has only one part of a report permission set', async () => {
+    const container = await renderNav(['reports.migration.view'])
+    const reportsTrigger = Array.from(container.querySelectorAll('a,button')).find((item) =>
+      item.textContent?.includes('التقارير')
+    )
+    expect(reportsTrigger).toBeUndefined()
   })
 
   it('uses balanced 2-column layout when 2 groups are permitted and 3-column when 3 groups are permitted', async () => {

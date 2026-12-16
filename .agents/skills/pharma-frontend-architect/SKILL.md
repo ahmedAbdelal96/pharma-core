@@ -258,7 +258,15 @@ Read the existing route, module, common API client, and current backend DTO cont
 
 ### Full-stack reporting feature
 
-Use `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md` and `03_METRIC_DICTIONARY.md` for the approved catalog, UX, formula, date and availability contract. The backend owns bounded queries, full-filter totals, authorization, and DTOs; the frontend owns filters, tables/charts, loading/error/empty/partial states, and query caching. Use pharmacy business dates, preserve exact decimal/rational strings, and never sum quantities from mixed units in JavaScript. Verify real PostgreSQL and rendered flows with Playwright. Exports use the typed API service, underlying data plus export permissions, safe file handling, audit coverage, and the same filters/scope as the report.
+Use `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md` and `03_METRIC_DICTIONARY.md` for the approved catalog, UX, formula, date and availability contract; check their explicit delivery status before promising roadmap features. The backend owns bounded queries, full-filter totals, authorization, and DTOs; the frontend owns filters, tables/charts, loading/error/empty/partial states, and query caching. Use pharmacy business dates, preserve exact decimal/rational strings, and never sum quantities from mixed units in JavaScript. Verify real PostgreSQL and rendered flows with Playwright. Exports use the typed API service, underlying data plus export permissions, safe file handling, audit coverage, and the same filters/scope as the report.
+
+### Reporting workspace implementation pattern
+
+- Add only implemented reports to the server-filtered static catalog. Reuse `modules/reports/components/ReportWorkspace` for page heading, business-time context, date presets, debounced search, reset, print, and CSV action placement. Keep report rows in module-owned pages/hooks/services/types and use shared `DataTable`, `Pagination`, `MoneyDisplay`, `PackQuantityDisplay`, `ExpiryBadge`, `BidiText`, and semantic design tokens.
+- Keep report filters in query keys and send them to the API; use request cancellation, bounded server pagination, stable sort keys, and clear stale/loading/error/empty states. Never present a previous query's data as current, calculate financial totals in React, or merge quantities across units.
+- Separate operational reports from imported historical evidence in headings, dates, totals, navigation, and exports. Label source insertion timestamps; never call them transaction dates. Drill-downs must point to an existing route and preserve context when that route supports it.
+- Provide keyboard-visible focus, accessible labels for filters and controls, mobile-safe tables, and print styles that remove interactive controls. CSV download helpers must use API-generated safe files and surface size/error limits. `window.print()` and CSV do not satisfy an XLSX or polished print-layout requirement by themselves.
+- Current R1 coverage and remaining gaps are recorded in R0 §2.1. In particular, browser-local favorites/recents are device-local convenience only, not user-owned saved views; do not repeat that pattern for cross-device preferences.
 
 ## Relevant references
 

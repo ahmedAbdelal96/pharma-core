@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
@@ -15,6 +17,208 @@ namespace PharmaCore.Api.Modules.Reports.Services;
 /// <summary>Read-only PostgreSQL projection over owning-module facts. Never posts or mutates business records.</summary>
 public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar) : IReportsService
 {
+    public Task<IReadOnlyList<ReportDefinitionResponse>> CatalogAsync(ISet<string> permissions, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(ReportRegistry.GetAuthorized(permissions));
+    }
+
+    public async Task<IReadOnlyList<ReportStoreOption>> StoreOptionsAsync(CancellationToken ct) =>
+        await db.StoreLocations.AsNoTracking().Where(store => store.Lifecycle == StoreLocationLifecycle.Active)
+            .OrderByDescending(store => store.IsPrimary).ThenBy(store => store.NameAr)
+            .Select(store => new ReportStoreOption(store.Id, store.NameAr, store.IsPrimary)).ToListAsync(ct);
+
+    public async Task<SalesAnalysisResponse> SalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var (fromDate, toDate, startUtc, endUtc) = ResolvePeriod(request.From, request.To);
+        var page = new PageRequest(request.Page, request.PageSize);
+        var query = from sale in db.SaleDocuments.AsNoTracking()
+                    join store in db.StoreLocations.AsNoTracking() on sale.StoreLocationId equals store.Id
+                    join customerRow in db.Customers.AsNoTracking() on sale.CustomerId equals customerRow.Id into customers
+                    from customer in customers.DefaultIfEmpty()
+                    where sale.Status == SaleDocumentStatus.Posted && sale.PostedAtUtc >= startUtc && sale.PostedAtUtc < endUtc
+                    select new { Sale = sale, Store = store, Customer = customer };
+        if (request.StoreId.HasValue) query = query.Where(x => x.Sale.StoreLocationId == request.StoreId.Value);
+        if (request.CustomerId.HasValue) query = query.Where(x => x.Sale.CustomerId == request.CustomerId.Value);
+        var search = NormalizeSearch(request.Search);
+        if (search is not null)
+        {
+            var pattern = $"%{EscapeLike(search)}%";
+            query = query.Where(x => EF.Functions.ILike(x.Sale.DocumentNumber.ToString(), pattern, "\\")
+                || (x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, pattern, "\\"))
+                || db.SaleLines.Any(line => line.SaleDocumentId == x.Sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\")));
+        }
+        var totalCount = await query.CountAsync(ct);
+        var total = await query.Select(x => (decimal?)x.Sale.Total).SumAsync(ct) ?? 0m;
+        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var sortBy = request.SortBy?.Trim().ToLowerInvariant();
+        var ordered = sortBy switch
+        {
+            "number" => descending ? query.OrderByDescending(x => x.Sale.DocumentNumber).ThenBy(x => x.Sale.Id) : query.OrderBy(x => x.Sale.DocumentNumber).ThenBy(x => x.Sale.Id),
+            "total" => descending ? query.OrderByDescending(x => x.Sale.Total).ThenBy(x => x.Sale.Id) : query.OrderBy(x => x.Sale.Total).ThenBy(x => x.Sale.Id),
+            "customer" => descending ? query.OrderByDescending(x => x.Customer == null ? "" : x.Customer.NameAr).ThenBy(x => x.Sale.Id) : query.OrderBy(x => x.Customer == null ? "" : x.Customer.NameAr).ThenBy(x => x.Sale.Id),
+            _ => descending ? query.OrderByDescending(x => x.Sale.PostedAtUtc).ThenByDescending(x => x.Sale.Id) : query.OrderBy(x => x.Sale.PostedAtUtc).ThenBy(x => x.Sale.Id)
+        };
+        var rows = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new { x.Sale.Id, x.Sale.DocumentNumber, x.Sale.PostedAtUtc, x.Sale.StoreLocationId, StoreName = x.Store.NameAr, x.Sale.CustomerId, CustomerName = x.Customer == null ? "بيع نقدي" : x.Customer.NameAr, x.Sale.TotalText, x.Sale.Currency, LineCount = db.SaleLines.Count(line => line.SaleDocumentId == x.Sale.Id) })
+            .ToListAsync(ct);
+        var items = rows.Select(x => new SalesAnalysisRow(x.Id, x.DocumentNumber, x.PostedAtUtc, x.StoreLocationId, x.StoreName, x.CustomerId, x.CustomerName, x.LineCount, x.TotalText, x.Currency)).ToArray();
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        return new(fromDate, toDate, items, page.Page, page.PageSize, totalCount, Fmt(total), [], "OPERATIONAL_POSTED", clock.UtcNow);
+    }
+
+    public async Task<StockAvailabilityResponse> StockAvailabilityAsync(StockAvailabilityRequest request, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var page = new PageRequest(request.Page, request.PageSize);
+        var query = from balance in db.StockBalances.AsNoTracking()
+                    join identity in db.StockIdentities.AsNoTracking() on balance.StockIdentityId equals identity.Id
+                    join product in db.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                    join store in db.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
+                    join unit in db.UnitDefinitions.AsNoTracking() on identity.UnitDefinitionId equals unit.Id
+                    select new { Balance = balance, Identity = identity, Product = product, Store = store, Unit = unit };
+        if (request.StoreId.HasValue) query = query.Where(x => x.Identity.StoreLocationId == request.StoreId.Value);
+        var search = NormalizeSearch(request.Search);
+        if (search is not null)
+        {
+            var pattern = $"%{EscapeLike(search)}%";
+            query = query.Where(x => EF.Functions.ILike(x.Product.NameAr, pattern, "\\")
+                || (x.Product.NameEn != null && EF.Functions.ILike(x.Product.NameEn, pattern, "\\"))
+                || db.ProductIdentifiers.Any(identifier => identifier.CatalogProductId == x.Product.Id && EF.Functions.ILike(identifier.NormalizedValue, pattern, "\\")));
+        }
+        if (!string.IsNullOrWhiteSpace(request.Status))
+        {
+            if (!Enum.TryParse<InventoryStockStatus>(request.Status, true, out var status)) throw InvalidField("status", "حالة الرصيد غير معروفة.");
+            query = query.Where(x => x.Balance.Status == status);
+        }
+        if (request.ExpiringAfter.HasValue && request.ExpiringBefore.HasValue && request.ExpiringAfter.Value > request.ExpiringBefore.Value) throw InvalidField("expiry", "فترة الصلاحية لازم تكون صحيحة.");
+        if (request.ExpiringAfter.HasValue) query = query.Where(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate >= request.ExpiringAfter.Value);
+        if (request.ExpiringBefore.HasValue) query = query.Where(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate <= request.ExpiringBefore.Value);
+        var totalCount = await query.CountAsync(ct);
+        var available = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.Available, ct);
+        var zero = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.EstablishedZero, ct);
+        var notEstablished = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.NotEstablished, ct);
+        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var ordered = request.SortBy?.Trim().ToLowerInvariant() switch
+        {
+            "quantity" => descending ? query.OrderByDescending(x => x.Balance.Quantity).ThenBy(x => x.Identity.Id) : query.OrderBy(x => x.Balance.Quantity).ThenBy(x => x.Identity.Id),
+            "expiry" => descending ? query.OrderByDescending(x => x.Identity.ExpiryDate).ThenBy(x => x.Identity.Id) : query.OrderBy(x => x.Identity.ExpiryDate).ThenBy(x => x.Identity.Id),
+            _ => descending ? query.OrderByDescending(x => x.Product.NameAr).ThenBy(x => x.Identity.Id) : query.OrderBy(x => x.Product.NameAr).ThenBy(x => x.Identity.Id)
+        };
+        var items = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new StockAvailabilityRow(x.Product.Id, x.Product.NameAr, x.Store.Id, x.Store.NameAr, x.Unit.Id, x.Unit.NameAr,
+            x.Balance.Quantity == null ? null : x.Balance.Quantity.Value.ToString(), x.Balance.ExactQuantityNumerator, x.Balance.ExactQuantityDenominator,
+            x.Identity.ExpiryDate, x.Identity.BatchIdentityStatus.ToString(), x.Balance.Status.ToString(), x.Balance.EvidenceSource)).ToListAsync(ct);
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        return new(items, page.Page, page.PageSize, totalCount, available, zero, notEstablished, clock.UtcNow);
+    }
+
+    public async Task<HistoricalSalesResponse> HistoricalSalesAsync(HistoricalSalesRequest request, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var page = new PageRequest(request.Page, request.PageSize);
+        var query = db.LegacySalesEvidence.AsNoTracking().Where(x => x.SourceTable == "Sales_header" || x.SourceTable == "Back_sales_header");
+        if (!string.IsNullOrWhiteSpace(request.SourceTable))
+        {
+            if (request.SourceTable is not ("Sales_header" or "Back_sales_header")) throw InvalidField("sourceTable", "اختر فواتير البيع أو مرتجعات البيع القديمة.");
+            query = query.Where(x => x.SourceTable == request.SourceTable);
+        }
+        if (request.InsertedFrom.HasValue) query = query.Where(x => x.SourceInsertedAt >= pharmacyCalendar.GetStartOfBusinessDateUtc(request.InsertedFrom.Value));
+        if (request.InsertedTo.HasValue) query = query.Where(x => x.SourceInsertedAt < pharmacyCalendar.GetStartOfBusinessDateUtc(request.InsertedTo.Value.AddDays(1)));
+        if (request.InsertedFrom.HasValue && request.InsertedTo.HasValue && request.InsertedTo.Value < request.InsertedFrom.Value) throw InvalidField("period", "الفترة لازم تكون صحيحة.");
+        if (request.CustomerId.HasValue) query = query.Where(x => x.CustomerId == request.CustomerId.Value);
+        if (request.StoreId.HasValue) query = query.Where(x => x.StoreLocationId == request.StoreId.Value);
+        if (request.ProductId.HasValue) query = query.Where(x => x.Lines.Any(line => line.CatalogProductId == request.ProductId.Value));
+        var search = NormalizeSearch(request.Search);
+        if (search is not null) query = query.Where(x => x.SourceRecordId.Contains(search) || (x.SourceDocumentNumber != null && x.SourceDocumentNumber.Contains(search)) || (x.CashierSourceId != null && x.CashierSourceId.Contains(search)) || (x.InsertActorSourceId != null && x.InsertActorSourceId.Contains(search)) || x.Lines.Any(line => line.CatalogProductId.HasValue && db.CatalogProducts.Any(p => p.Id == line.CatalogProductId && p.NameAr.Contains(search))));
+        var totalCount = await query.CountAsync(ct);
+        var matchedHeaderIds = query.Select(x => x.Id);
+        var lineSummary = await db.LegacySalesLineEvidence.AsNoTracking()
+            .Where(line => matchedHeaderIds.Contains(line.DocumentId))
+            .GroupBy(_ => 1)
+            .Select(group => new { Total = group.Count(), Mapped = group.Count(line => line.CatalogProductId.HasValue) })
+            .SingleOrDefaultAsync(ct);
+        var totalLines = lineSummary?.Total ?? 0;
+        var mappedLines = lineSummary?.Mapped ?? 0;
+        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var ordered = request.SortBy?.Trim().ToLowerInvariant() switch
+        {
+            "source" => descending ? query.OrderByDescending(x => x.SourceRecordId).ThenBy(x => x.Id) : query.OrderBy(x => x.SourceRecordId).ThenBy(x => x.Id),
+            _ => descending ? query.OrderByDescending(x => x.SourceInsertedAt).ThenByDescending(x => x.Id) : query.OrderBy(x => x.SourceInsertedAt).ThenBy(x => x.Id)
+        };
+        var raw = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new { x.Id, x.SourceTable, x.SourceRecordId, x.SourceDocumentNumber, x.SourceDocumentDate, x.SourceInsertedAt, x.CustomerAttribution, x.CustomerId, CustomerName = db.Customers.Where(c => c.Id == x.CustomerId).Select(c => c.NameAr).FirstOrDefault(), x.StoreLocationId, StoreName = db.StoreLocations.Where(s => s.Id == x.StoreLocationId).Select(s => s.NameAr).FirstOrDefault(), LineCount = x.Lines.Count(), Mapped = x.Lines.Count(l => l.CatalogProductId.HasValue), x.CashierSourceId, CashierEmployeeLinked = x.CashierEmployeeId.HasValue, x.InsertActorSourceId, InsertActorEmployeeLinked = x.InsertActorEmployeeId.HasValue }).ToListAsync(ct);
+        var items = raw.Select(x => new HistoricalSalesRow(x.Id, x.SourceTable, x.SourceRecordId, x.SourceDocumentNumber, x.SourceDocumentDate, x.SourceInsertedAt, x.CustomerAttribution, x.CustomerId, x.CustomerName, x.StoreLocationId, x.StoreName, x.LineCount, x.Mapped, "HISTORICAL_EVIDENCE_ONLY", x.SourceDocumentDate.HasValue ? "SOURCE_DOCUMENT_DATE" : "SOURCE_INSERTION_TIME_NOT_SALE_DATE", x.CashierSourceId, x.CashierEmployeeLinked, x.InsertActorSourceId, x.InsertActorEmployeeLinked)).ToArray();
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        return new(items, page.Page, page.PageSize, totalCount, totalLines, mappedLines, totalLines - mappedLines, clock.UtcNow);
+    }
+
+    public async Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var (_, _, startUtc, endUtc) = ResolvePeriod(request.From, request.To);
+        var query = from sale in db.SaleDocuments.AsNoTracking()
+                    join store in db.StoreLocations.AsNoTracking() on sale.StoreLocationId equals store.Id
+                    join customerRow in db.Customers.AsNoTracking() on sale.CustomerId equals customerRow.Id into customers
+                    from customer in customers.DefaultIfEmpty()
+                    where sale.Status == SaleDocumentStatus.Posted && sale.PostedAtUtc >= startUtc && sale.PostedAtUtc < endUtc
+                    select new { Sale = sale, Store = store, Customer = customer };
+        if (request.StoreId.HasValue) query = query.Where(x => x.Sale.StoreLocationId == request.StoreId.Value);
+        if (request.CustomerId.HasValue) query = query.Where(x => x.Sale.CustomerId == request.CustomerId.Value);
+        var search = NormalizeSearch(request.Search);
+        if (search is not null)
+        {
+            var pattern = $"%{EscapeLike(search)}%";
+            query = query.Where(x => EF.Functions.ILike(x.Sale.DocumentNumber.ToString(), pattern, "\\") || (x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, pattern, "\\")) || db.SaleLines.Any(line => line.SaleDocumentId == x.Sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\")));
+        }
+        var totalCount = await query.CountAsync(ct);
+        if (totalCount > 10000) throw new ApplicationBlockedException("التقرير أكبر من الحد الآمن للتصدير (10,000 فاتورة). ضيّق الفلاتر.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
+        var rows = await query.OrderBy(x => x.Sale.PostedAtUtc).ThenBy(x => x.Sale.Id).Select(x => new { x.Sale.DocumentNumber, x.Sale.PostedAtUtc, Store = x.Store.NameAr, Customer = x.Customer == null ? "بيع نقدي" : x.Customer.NameAr, Lines = db.SaleLines.Count(line => line.SaleDocumentId == x.Sale.Id), x.Sale.TotalText, x.Sale.Currency }).ToListAsync(ct);
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        return Csv("رقم الفاتورة,تاريخ الترحيل,المخزن,العميل,عدد السطور,الإجمالي,العملة", rows.Select(x => string.Join(',', CsvText(x.DocumentNumber.ToString(CultureInfo.InvariantCulture)), CsvText(x.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""), CsvText(x.Store), CsvText(x.Customer), x.Lines.ToString(CultureInfo.InvariantCulture), x.TotalText, CsvText(x.Currency))));
+    }
+
+    public async Task<string> ExportStockCsvAsync(StockAvailabilityRequest request, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var query = from balance in db.StockBalances.AsNoTracking()
+                    join identity in db.StockIdentities.AsNoTracking() on balance.StockIdentityId equals identity.Id
+                    join product in db.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                    join store in db.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
+                    join unit in db.UnitDefinitions.AsNoTracking() on identity.UnitDefinitionId equals unit.Id
+                    select new { Balance = balance, Identity = identity, Product = product, Store = store, Unit = unit };
+        if (request.StoreId.HasValue) query = query.Where(x => x.Identity.StoreLocationId == request.StoreId.Value);
+        var search = NormalizeSearch(request.Search);
+        if (search is not null) { var pattern = $"%{EscapeLike(search)}%"; query = query.Where(x => EF.Functions.ILike(x.Product.NameAr, pattern, "\\") || (x.Product.NameEn != null && EF.Functions.ILike(x.Product.NameEn, pattern, "\\")) || db.ProductIdentifiers.Any(id => id.CatalogProductId == x.Product.Id && EF.Functions.ILike(id.NormalizedValue, pattern, "\\"))); }
+        if (!string.IsNullOrWhiteSpace(request.Status)) { if (!Enum.TryParse<InventoryStockStatus>(request.Status, true, out var status)) throw InvalidField("status", "حالة الرصيد غير معروفة."); query = query.Where(x => x.Balance.Status == status); }
+        if (request.ExpiringAfter.HasValue && request.ExpiringBefore.HasValue && request.ExpiringAfter.Value > request.ExpiringBefore.Value) throw InvalidField("expiry", "فترة الصلاحية لازم تكون صحيحة.");
+        if (request.ExpiringAfter.HasValue) query = query.Where(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate >= request.ExpiringAfter.Value);
+        if (request.ExpiringBefore.HasValue) query = query.Where(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate <= request.ExpiringBefore.Value);
+        var totalCount = await query.CountAsync(ct);
+        if (totalCount > 10000) throw new ApplicationBlockedException("نتائج المخزون أكبر من الحد الآمن للتصدير (10,000 سجل). ضيّق البحث.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
+        var rows = await query.OrderBy(x => x.Product.NameAr).ThenBy(x => x.Identity.Id).Select(x => new { x.Product.NameAr, Store = x.Store.NameAr, Unit = x.Unit.NameAr, Quantity = x.Balance.Quantity == null ? (x.Balance.ExactQuantityNumerator != null && x.Balance.ExactQuantityDenominator != null ? x.Balance.ExactQuantityNumerator + "/" + x.Balance.ExactQuantityDenominator : "غير معتمد") : x.Balance.Quantity.Value.ToString(), Expiry = x.Identity.ExpiryDate, Batch = x.Identity.BatchIdentityStatus.ToString(), Status = x.Balance.Status.ToString(), x.Balance.EvidenceSource }).ToListAsync(ct);
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        return Csv("الصنف,المخزن,الوحدة,الكمية,تاريخ الصلاحية,حالة العبوة,حالة الرصيد,مصدر الإثبات", rows.Select(x => string.Join(',', CsvText(x.NameAr), CsvText(x.Store), CsvText(x.Unit), CsvText(x.Quantity), CsvText(x.Expiry?.ToString("yyyy-MM-dd") ?? "غير محددة"), CsvText(x.Batch), CsvText(x.Status), CsvText(x.EvidenceSource))));
+    }
+
+    public async Task<string> ExportHistoricalSalesCsvAsync(HistoricalSalesRequest request, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var query = db.LegacySalesEvidence.AsNoTracking().Where(x => x.SourceTable == "Sales_header" || x.SourceTable == "Back_sales_header");
+        if (!string.IsNullOrWhiteSpace(request.SourceTable)) { if (request.SourceTable is not ("Sales_header" or "Back_sales_header")) throw InvalidField("sourceTable", "اختر فواتير البيع أو مرتجعات البيع القديمة."); query = query.Where(x => x.SourceTable == request.SourceTable); }
+        if (request.InsertedFrom.HasValue) query = query.Where(x => x.SourceInsertedAt >= pharmacyCalendar.GetStartOfBusinessDateUtc(request.InsertedFrom.Value));
+        if (request.InsertedTo.HasValue) query = query.Where(x => x.SourceInsertedAt < pharmacyCalendar.GetStartOfBusinessDateUtc(request.InsertedTo.Value.AddDays(1)));
+        if (request.InsertedFrom.HasValue && request.InsertedTo.HasValue && request.InsertedTo.Value < request.InsertedFrom.Value) throw InvalidField("period", "الفترة لازم تكون صحيحة.");
+        if (request.CustomerId.HasValue) query = query.Where(x => x.CustomerId == request.CustomerId.Value);
+        if (request.StoreId.HasValue) query = query.Where(x => x.StoreLocationId == request.StoreId.Value);
+        if (request.ProductId.HasValue) query = query.Where(x => x.Lines.Any(line => line.CatalogProductId == request.ProductId.Value));
+        var search = NormalizeSearch(request.Search);
+        if (search is not null) query = query.Where(x => x.SourceRecordId.Contains(search) || (x.SourceDocumentNumber != null && x.SourceDocumentNumber.Contains(search)) || (x.CashierSourceId != null && x.CashierSourceId.Contains(search)) || (x.InsertActorSourceId != null && x.InsertActorSourceId.Contains(search)) || x.Lines.Any(line => line.CatalogProductId.HasValue && db.CatalogProducts.Any(p => p.Id == line.CatalogProductId && p.NameAr.Contains(search))));
+        var totalCount = await query.CountAsync(ct);
+        if (totalCount > 10000) throw new ApplicationBlockedException("سجل المصدر أكبر من الحد الآمن للتصدير (10,000 مستند). ضيّق البحث.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
+        var rows = await query.OrderByDescending(x => x.SourceInsertedAt).ThenBy(x => x.Id).Select(x => new { x.SourceTable, x.SourceRecordId, x.SourceInsertedAt, x.CustomerAttribution, Customer = db.Customers.Where(c => c.Id == x.CustomerId).Select(c => c.NameAr).FirstOrDefault(), Store = db.StoreLocations.Where(s => s.Id == x.StoreLocationId).Select(s => s.NameAr).FirstOrDefault(), Lines = x.Lines.Count(), Mapped = x.Lines.Count(line => line.CatalogProductId.HasValue), x.CashierSourceId, CashierEmployeeLinked = x.CashierEmployeeId.HasValue, x.InsertActorSourceId, InsertActorEmployeeLinked = x.InsertActorEmployeeId.HasValue }).ToListAsync(ct);
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        return Csv("نوع المستند,مرجع المصدر,وقت إدخال المصدر,العميل المرتبط,المخزن المرتبط,معرف الكاشير بالمصدر,ربط الكاشير بموظف,معرف مدخل السجل بالمصدر,ربط المدخل بموظف,عدد السطور,سطور مرتبطة بصنف,أساس التاريخ", rows.Select(x => string.Join(',', CsvText(x.SourceTable), CsvText(x.SourceRecordId), CsvText(x.SourceInsertedAt?.ToString("O", CultureInfo.InvariantCulture) ?? ""), CsvText(x.Customer ?? x.CustomerAttribution), CsvText(x.Store ?? "غير مربوط"), CsvText(x.CashierSourceId ?? "غير مسجل"), CsvText(x.CashierEmployeeLinked ? "مربوط" : "غير مربوط"), CsvText(x.InsertActorSourceId ?? "غير مسجل"), CsvText(x.InsertActorEmployeeLinked ? "مربوط" : "غير مربوط"), x.Lines.ToString(CultureInfo.InvariantCulture), x.Mapped.ToString(CultureInfo.InvariantCulture), CsvText("وقت إدخال المصدر وليس تاريخ البيع"))));
+    }
+
     public async Task<ReportDashboardResponse> DashboardAsync(DateOnly? from, DateOnly? to, string? bucket, CancellationToken ct)
     {
         var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
@@ -140,5 +344,29 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return "\uFEFFرقم الفاتورة,وقت الترحيل UTC,الإجمالي,الحالة\r\n" + string.Join("\r\n", rows.Select(x => string.Join(',', Csv(x.DocumentNumber.ToString(CultureInfo.InvariantCulture)), Csv(x.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""), Csv(x.TotalText), Csv(x.Status.ToString()))));
     }
 
+    private (DateOnly From, DateOnly To, DateTimeOffset StartUtc, DateTimeOffset EndUtc) ResolvePeriod(DateOnly? from, DateOnly? to)
+    {
+        var end = to ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var start = from ?? end.AddDays(-29);
+        if (end < start || end.DayNumber - start.DayNumber > 366) throw InvalidField("period", "الفترة لازم تكون صحيحة وبحد أقصى سنة.");
+        return (start, end, pharmacyCalendar.GetStartOfBusinessDateUtc(start), pharmacyCalendar.GetStartOfBusinessDateUtc(end.AddDays(1)));
+    }
+
+    private static string? NormalizeSearch(string? value)
+    {
+        var normalized = value?.Trim();
+        if (string.IsNullOrEmpty(normalized)) return null;
+        if (normalized.Length > 120) throw InvalidField("search", "البحث لا يزيد عن 120 حرفًا.");
+        return normalized;
+    }
+
+    private static string EscapeLike(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+    private static string CsvText(string value)
+    {
+        var safe = value.StartsWith('=') || value.StartsWith('+') || value.StartsWith('-') || value.StartsWith('@') || value.StartsWith('\t') || value.StartsWith('\r') ? "'" + value : value;
+        return "\"" + safe.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+    }
+    private static string Csv(string header, IEnumerable<string> rows) => "\uFEFF" + header + "\r\n" + string.Join("\r\n", rows);
+    private static ApplicationValidationException InvalidField(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
     private static string Fmt(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
 }
