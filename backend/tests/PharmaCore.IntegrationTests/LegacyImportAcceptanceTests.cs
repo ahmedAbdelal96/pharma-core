@@ -16,6 +16,8 @@ using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.LegacyImport.Interfaces;
+using PharmaCore.Api.Modules.LegacyImport.Services;
+using PharmaCore.Api.Modules.LegacyImport.DTOs;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 using Xunit.Abstractions;
 
@@ -26,6 +28,150 @@ public sealed class LegacyImportAcceptanceTests
     private readonly ITestOutputHelper output;
 
     public LegacyImportAcceptanceTests(ITestOutputHelper output) => this.output = output;
+
+    [Fact]
+    public async Task Unified_refresh_runs_all_domains_and_reuses_completed_snapshot_without_duplicates()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-unified-{Guid.NewGuid():N}"); Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            foreach (var name in new[] { "snapshot-a.bak", "snapshot-b.bak", "snapshot-concurrent.bak" }) await File.WriteAllTextAsync(Path.Combine(backupDirectory, name), name);
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+
+            using var firstResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-a.bak" });
+            Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+            var first = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Completed", first.GetProperty("status").GetString());
+            Assert.Equal("Completed", first.GetProperty("sourceStageStatus").GetString());
+            Assert.Equal("Completed", first.GetProperty("productsStageStatus").GetString());
+            Assert.Equal("Completed", first.GetProperty("inventoryStageStatus").GetString());
+            Assert.Equal("Completed", first.GetProperty("businessStageStatus").GetString());
+            Assert.True(first.GetProperty("productsResult").ValueKind == JsonValueKind.Object);
+            Assert.True(first.GetProperty("inventoryResult").ValueKind == JsonValueKind.Object);
+            Assert.True(first.GetProperty("businessResult").ValueKind == JsonValueKind.Object);
+            var workflowId = first.GetProperty("id").GetGuid();
+            using var state = await client.GetAsync($"/api/legacy-import/workflows/{workflowId}");
+            Assert.Equal(HttpStatusCode.OK, state.StatusCode);
+            using var latest = await client.GetAsync("/api/legacy-import/workflows/latest");
+            Assert.Equal(HttpStatusCode.OK, latest.StatusCode);
+
+            using var repeatedResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-a.bak" });
+            Assert.Equal(HttpStatusCode.OK, repeatedResponse.StatusCode);
+            var repeated = await repeatedResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(workflowId, repeated.GetProperty("id").GetGuid());
+            Assert.Equal(first.GetProperty("legacyImportRunId").GetGuid(), repeated.GetProperty("legacyImportRunId").GetGuid());
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(1, await db.LegacyImportRuns.CountAsync());
+            Assert.Equal(3, await db.LegacyFinancialEvidence.CountAsync());
+            Assert.Equal(2, await db.LegacyProductMappings.CountAsync());
+            Assert.Equal(1, await db.UnifiedLegacyRefreshExecutions.CountAsync());
+            Assert.Equal(0, await db.AccountMovements.CountAsync());
+            Assert.Equal(0, await db.CustomerReceivables.CountAsync());
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Unified_refresh_rejects_older_backup_and_does_not_run_domain_stages()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-unified-order-{Guid.NewGuid():N}"); Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            foreach (var name in new[] { "snapshot-new.bak", "snapshot-old.bak" }) await File.WriteAllTextAsync(Path.Combine(backupDirectory, name), name);
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173"); await LoginAsync(client);
+            using var newestResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-new.bak" });
+            Assert.Equal(HttpStatusCode.OK, newestResponse.StatusCode);
+            Assert.Equal("Completed", (await newestResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+            await using var beforeScope = factory.Services.CreateAsyncScope();
+            var beforeDb = beforeScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var productCount = await beforeDb.CatalogProducts.CountAsync();
+            var stockCount = await beforeDb.StockBalances.CountAsync();
+            using var olderResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-old.bak" });
+            Assert.Equal(HttpStatusCode.OK, olderResponse.StatusCode);
+            var older = await olderResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Rejected", older.GetProperty("status").GetString());
+            Assert.Equal("OlderSnapshot", older.GetProperty("failureCode").GetString());
+            Assert.Equal("Pending", older.GetProperty("productsStageStatus").GetString());
+            await using var afterScope = factory.Services.CreateAsyncScope();
+            var afterDb = afterScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(productCount, await afterDb.CatalogProducts.CountAsync());
+            Assert.Equal(stockCount, await afterDb.StockBalances.CountAsync());
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Unified_refresh_retry_resumes_at_failed_stage_and_keeps_completed_stage_results()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-unified-retry-{Guid.NewGuid():N}"); Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            foreach (var name in new[] { "snapshot-a.bak", "snapshot-b.bak" }) await File.WriteAllTextAsync(Path.Combine(backupDirectory, name), name);
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory, failBusinessImportOnce: true);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173"); await LoginAsync(client);
+            using var failedResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-a.bak" });
+            Assert.Equal(HttpStatusCode.OK, failedResponse.StatusCode);
+            var failed = await failedResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Failed", failed.GetProperty("status").GetString());
+            Assert.Equal("Completed", failed.GetProperty("productsStageStatus").GetString());
+            Assert.Equal("Completed", failed.GetProperty("inventoryStageStatus").GetString());
+            Assert.Equal("Failed", failed.GetProperty("businessStageStatus").GetString());
+            var importedProductCount = failed.GetProperty("productsResult").GetProperty("importedCount").GetInt32();
+            var workflowId = failed.GetProperty("id").GetGuid();
+            await using (var interruptedScope = factory.Services.CreateAsyncScope())
+            {
+                var interruptedDb = interruptedScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+                var interruptedExecution = await interruptedDb.UnifiedLegacyRefreshExecutions.SingleAsync(row => row.Id == workflowId);
+                interruptedExecution.Status = PharmaCore.Api.Modules.LegacyImport.Entities.UnifiedLegacyRefreshStatus.Running;
+                interruptedExecution.FailureCode = null;
+                await interruptedDb.SaveChangesAsync();
+            }
+            using var retryResponse = await client.PostAsync($"/api/legacy-import/workflows/{workflowId}/retry", null);
+            Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+            var retried = await retryResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Completed", retried.GetProperty("status").GetString());
+            Assert.Equal(importedProductCount, retried.GetProperty("productsResult").GetProperty("importedCount").GetInt32());
+            Assert.Equal(2, retried.GetProperty("attemptCount").GetInt32());
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(1, await db.LegacyImportRuns.CountAsync());
+            Assert.Equal(3, await db.LegacyFinancialEvidence.CountAsync());
+            Assert.Equal(1, await db.UnifiedLegacyRefreshExecutions.CountAsync());
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Unified_legacy_refresh_is_disabled_in_post_cutover_mode()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-unified-mode-{Guid.NewGuid():N}"); Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(backupDirectory, "snapshot-a.bak"), "fixture");
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory, mode: "PostCutover");
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173"); await LoginAsync(client);
+            using var mode = await client.GetAsync("/api/legacy-import/mode");
+            Assert.Equal("PostCutover", (await mode.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("mode").GetString());
+            using var response = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-a.bak" });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(0, await db.UnifiedLegacyRefreshExecutions.CountAsync());
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
 
     [Fact]
     public async Task Refresh_is_repeatable_preserves_snapshots_and_never_promotes_operational_rows()
@@ -594,20 +740,49 @@ public sealed class LegacyImportAcceptanceTests
 
 public sealed class LegacyImportFixtureFactory : PharmaCoreWebApplicationFactory
 {
-    public LegacyImportFixtureFactory(string backupDirectory) => BackupDirectory = backupDirectory;
+    public LegacyImportFixtureFactory(string backupDirectory, bool failBusinessImportOnce = false, string mode = "PreCutover")
+    {
+        BackupDirectory = backupDirectory;
+        FailBusinessImportOnce = failBusinessImportOnce;
+        Mode = mode;
+    }
 
     public string BackupDirectory { get; }
+    public bool FailBusinessImportOnce { get; }
+    public string Mode { get; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("LegacyImport:BackupDirectory", BackupDirectory);
+        builder.UseSetting("LegacyImport:Mode", Mode);
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ILegacySourceReader>();
             services.AddSingleton<ILegacySourceReader, DeterministicLegacySourceReader>();
+            if (FailBusinessImportOnce)
+            {
+                services.RemoveAll<ILegacyBusinessImportService>();
+                services.AddScoped<LegacyBusinessImportService>();
+                services.AddSingleton<FailOnceBusinessImportControl>();
+                services.AddScoped<ILegacyBusinessImportService>(provider => new FailOnceBusinessImportService(
+                    provider.GetRequiredService<LegacyBusinessImportService>(), provider.GetRequiredService<FailOnceBusinessImportControl>()));
+            }
         });
     }
+}
+
+public sealed class FailOnceBusinessImportControl
+{
+    private int failed;
+    public bool TryFail() => Interlocked.Exchange(ref failed, 1) == 0;
+}
+
+public sealed class FailOnceBusinessImportService(ILegacyBusinessImportService inner, FailOnceBusinessImportControl control) : ILegacyBusinessImportService
+{
+    public Task<LegacyBusinessImportResponse> PreviewAsync(Guid runId, CancellationToken cancellationToken = default) => inner.PreviewAsync(runId, cancellationToken);
+    public Task<LegacyBusinessImportResponse> ImportAsync(Guid runId, CancellationToken cancellationToken = default)
+        => control.TryFail() ? throw new InvalidOperationException("sanitized test interruption") : inner.ImportAsync(runId, cancellationToken);
 }
 
 public sealed class DeterministicLegacySourceReader : ILegacySourceReader

@@ -1,8 +1,12 @@
 import { apiClient } from '@/common/api/api-client'
-import type { LegacyBackup, LegacyBusinessImportResult, LegacyImportRun, LegacyOpeningStockImportResult, LegacyProductPromotion, PagedLegacyImportChanges, PagedLegacyProductReadiness } from '../types/legacy-import.types'
+import type { LegacyBackup, LegacyBusinessImportResult, LegacyImportRun, LegacyOpeningStockImportResult, LegacyProductPromotion, PagedLegacyImportChanges, PagedLegacyProductReadiness, LegacyRefreshMode, UnifiedLegacyRefresh } from '../types/legacy-import.types'
 
 export const legacyImportApi = {
   backups: () => apiClient.get<readonly LegacyBackup[]>('/legacy-import/backups', { activity: 'background' }),
+  mode: () => apiClient.get<LegacyRefreshMode>('/legacy-import/mode', { activity: 'background' }),
+  latestWorkflow: () => apiClient.get<UnifiedLegacyRefresh | null>('/legacy-import/workflows/latest', { activity: 'background' }),
+  startWorkflow: (backupFileName: string) => apiClient.post<UnifiedLegacyRefresh>('/legacy-import/workflows', { backupFileName }, { activity: 'user' }),
+  retryWorkflow: (executionId: string) => apiClient.post<UnifiedLegacyRefresh>(`/legacy-import/workflows/${executionId}/retry`, {}, { activity: 'user' }),
   upload: (file: File) => { const body = new FormData(); body.append('file', file); return apiClient.post<LegacyBackup>('/legacy-import/upload', body, { activity: 'user' }) },
   refresh: (backupFileName: string) => apiClient.post<LegacyImportRun>('/legacy-import/refresh', { backupFileName }, { activity: 'user' }),
   latest: () => apiClient.get<LegacyImportRun>('/legacy-import/runs/latest', { activity: 'background' }),

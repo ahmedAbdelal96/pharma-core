@@ -63,6 +63,13 @@ if (LocalLegacyBusinessImportCommand.IsRequested(args))
     return;
 }
 
+if (LocalUnifiedLegacyRefreshCommand.IsRequested(args))
+{
+    var result = await LocalUnifiedLegacyRefreshCommand.ExecuteAsync(app.Services, app.Configuration, app.Environment, args);
+    Console.WriteLine($"Unified local legacy refresh: status={result.Status}; stage={result.CurrentStage}; failure={result.FailureCode ?? "none"}; attempts={result.Attempts}; sourceBackupAt={result.SourceBackupStartedAtUtc:O}; products={result.ProductRows}; inventory={result.InventoryRows}; customers={result.CustomerRows}; suppliers={result.SupplierRows}; productSuppliers={result.ProductSupplierRows}; financialEvidence={result.FinancialEvidenceRows}; elapsedMs={result.ElapsedMilliseconds}");
+    return;
+}
+
 app.UseCommonMiddleware();
 app.UseRouting();
 app.UseCors("Frontend");

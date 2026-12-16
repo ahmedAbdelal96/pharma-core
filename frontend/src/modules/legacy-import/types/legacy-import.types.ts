@@ -5,6 +5,46 @@ export interface LegacyBackup {
   readonly originalFileName?: string | null
 }
 
+export interface UnifiedLegacyRefresh {
+  readonly id: string
+  readonly legacyImportRunId: string | null
+  readonly backupFileName: string
+  readonly mappingVersion: string
+  readonly status: 'Running' | 'Completed' | 'Rejected' | 'Failed' | string
+  readonly currentStage: string
+  readonly sourceStageStatus: string
+  readonly productsStageStatus: string
+  readonly inventoryStageStatus: string
+  readonly businessStageStatus: string
+  readonly failureCode: string | null
+  readonly sourceLineageId: string | null
+  readonly sourceDatabaseName: string | null
+  readonly snapshotFingerprint: string | null
+  readonly sourceBackupStartedAtUtc: string | null
+  readonly sourceCapturedAtUtc: string | null
+  readonly isCurrentBaseline: boolean
+  readonly productRows: number
+  readonly inventoryRows: number
+  readonly customerRows: number
+  readonly supplierRows: number
+  readonly productSupplierRows: number
+  readonly financialEvidenceRows: number
+  readonly productsResult: LegacyProductPromotion | null
+  readonly inventoryResult: LegacyOpeningStockImportResult | null
+  readonly businessResult: LegacyBusinessImportResult | null
+  readonly attemptCount: number
+  readonly startedAtUtc: string
+  readonly updatedAtUtc: string
+  readonly completedAtUtc: string | null
+  readonly lastSuccessfulUpdateAtUtc: string | null
+}
+
+export interface LegacyRefreshMode {
+  readonly mode: string
+  readonly canUpdateAll: boolean
+  readonly messageAr: string
+}
+
 export interface LegacyImportRun {
   readonly id: string
   readonly status: 'Processing' | 'Completed' | 'Failed'

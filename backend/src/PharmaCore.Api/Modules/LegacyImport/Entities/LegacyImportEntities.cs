@@ -24,6 +24,42 @@ public enum LegacyMappingStatus
     Deferred
 }
 
+public enum UnifiedLegacyRefreshStatus
+{
+    Running,
+    Completed,
+    Rejected,
+    Failed
+}
+
+/// <summary>Durable orchestration checkpoint for one coordinated backup refresh.</summary>
+public sealed class UnifiedLegacyRefreshExecution
+{
+    public Guid Id { get; set; }
+    public string BackupFileName { get; set; } = string.Empty;
+    public string MappingVersion { get; set; } = string.Empty;
+    public Guid? LegacyImportRunId { get; set; }
+    public string? SourceLineageId { get; set; }
+    public string? SourceDatabaseName { get; set; }
+    public string? SnapshotFingerprint { get; set; }
+    public DateTimeOffset? SourceBackupStartedAtUtc { get; set; }
+    public UnifiedLegacyRefreshStatus Status { get; set; }
+    public string CurrentStage { get; set; } = "ValidatingAndStaging";
+    public string SourceStageStatus { get; set; } = "Pending";
+    public string ProductsStageStatus { get; set; } = "Pending";
+    public string InventoryStageStatus { get; set; } = "Pending";
+    public string BusinessStageStatus { get; set; } = "Pending";
+    public string? ProductsResultJson { get; set; }
+    public string? InventoryResultJson { get; set; }
+    public string? BusinessResultJson { get; set; }
+    public string? FailureCode { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public int AttemptCount { get; set; }
+    public DateTimeOffset StartedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public DateTimeOffset? CompletedAtUtc { get; set; }
+}
+
 public sealed class LegacyImportRun
 {
     public Guid Id { get; set; }

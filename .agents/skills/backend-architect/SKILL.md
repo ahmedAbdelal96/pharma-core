@@ -240,6 +240,8 @@ Report the outcome in the user's language, changed files, contracts or decisions
 
 ## LegacyImport permanent rules
 
+- Unified owner refresh is coordinated by a durable PostgreSQL execution record and one advisory lock. Persist source, product, opening-stock, and business stage results before moving forward; retries skip completed stages and reuse domain idempotency. Validate source lineage and chronology before any promotion. `LegacyImport:Mode` defaults to fail-safe `PostCutover`; after cutover, all legacy mutation routes must remain blocked. Preserve receiving-module ownership and never post historical finance evidence as current movements.
+
 - LegacyImport reads only an isolated, dated local SQL Server/LocalDB backup restore. Runtime code must reject live/non-local SQL Server data sources, never store a `.bak` in the repository, and must verify the restored analysis database is `ONLINE` and read-only before reading it.
 - LegacyImport backup selection must inspect every `RESTORE HEADERONLY` row, choose one unambiguous complete database backup, preserve its source database identity/creation time and FILE position, and pass that same FILE position to `VERIFYONLY`, `FILELISTONLY`, and `RESTORE DATABASE`. Never silently choose the first set or restore a differential/log-only set.
 - Stable source identity is `(source_lineage_id, source_table, source_record_id/canonical_source_key)`; a backup fingerprint and immutable snapshot bind every observation. Preserve raw source text, raw identifiers, and row fingerprints. A new fingerprint creates a new snapshot; an identical lineage/fingerprint refresh is idempotent.

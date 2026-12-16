@@ -3400,6 +3400,143 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.UnifiedLegacyRefreshExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_count");
+
+                    b.Property<string>("BackupFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("backup_file_name");
+
+                    b.Property<string>("BusinessResultJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("business_result_json");
+
+                    b.Property<string>("BusinessStageStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("business_stage_status");
+
+                    b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at_utc");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("CurrentStage")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("current_stage");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("failure_code");
+
+                    b.Property<string>("InventoryResultJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("inventory_result_json");
+
+                    b.Property<string>("InventoryStageStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("inventory_stage_status");
+
+                    b.Property<Guid?>("LegacyImportRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("legacy_import_run_id");
+
+                    b.Property<string>("MappingVersion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("mapping_version");
+
+                    b.Property<string>("ProductsResultJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("products_result_json");
+
+                    b.Property<string>("ProductsStageStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("products_stage_status");
+
+                    b.Property<string>("SnapshotFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("snapshot_fingerprint");
+
+                    b.Property<DateTimeOffset?>("SourceBackupStartedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("source_backup_started_at_utc");
+
+                    b.Property<string>("SourceDatabaseName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_database_name");
+
+                    b.Property<string>("SourceLineageId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("source_lineage_id");
+
+                    b.Property<string>("SourceStageStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_stage_status");
+
+                    b.Property<DateTimeOffset>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LegacyImportRunId")
+                        .IsUnique()
+                        .HasFilter("legacy_import_run_id IS NOT NULL");
+
+                    b.HasIndex("Status", "StartedAtUtc");
+
+                    b.ToTable("legacy_unified_refresh_executions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_legacy_unified_refresh_business_stage", "business_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+
+                            t.HasCheckConstraint("ck_legacy_unified_refresh_inventory_stage", "inventory_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+
+                            t.HasCheckConstraint("ck_legacy_unified_refresh_products_stage", "products_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+
+                            t.HasCheckConstraint("ck_legacy_unified_refresh_source_stage", "source_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+
+                            t.HasCheckConstraint("ck_legacy_unified_refresh_status", "status IN ('Running','Completed','Rejected','Failed')");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6094,6 +6231,14 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired();
 
                     b.Navigation("SourceSnapshot");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.UnifiedLegacyRefreshExecution", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportRun", null)
+                        .WithMany()
+                        .HasForeignKey("LegacyImportRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductIdentifier", b =>

@@ -46,6 +46,8 @@ The cutover contract must define whether a record created or changed after the f
 
 ## 5. Rollback and forward recovery
 
+The implemented local unified coordinator persists progress between the source staging, product, opening-stock, and business-history stages. A retry uses the same execution/run IDs and does not repeat a completed stage. A new backup must pass source identity and chronology checks; receiving services enforce their own source-lineage idempotency and modern-movement protections. PostgreSQL advisory locking rejects a second concurrent unified refresh. This recovery mechanism is for pre-cutover imports only. `LegacyImport:Mode=PostCutover` blocks upload, staging, promotion, and all unified refresh mutations after cutover; operators must use normal PharmaCore workflows for current data.
+
 Rollback is a controlled exposure decision, not a destructive database reset. Before production activation, the run may enter `RolledBackPreActivation` by restoring the isolated target and preserving the rehearsal evidence. After operational writes begin, the run enters `ForwardRecoveryRequired`; the preferred response is:
 
 - stop new writes or enter a controlled maintenance state;

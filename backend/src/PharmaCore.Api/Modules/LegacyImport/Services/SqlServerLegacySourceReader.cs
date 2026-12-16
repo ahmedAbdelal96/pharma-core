@@ -16,6 +16,7 @@ public sealed class LegacyImportOptions
     public string SqlServerConnectionString { get; set; } = string.Empty;
     public string SourceLineageId { get; set; } = "legacy-pharmacy-sqlserver";
     public string AnalysisDatabasePrefix { get; set; } = "PharmaCoreLegacyImport";
+    public string Mode { get; set; } = "PostCutover";
     public long MaxUploadBytes { get; set; } = 5L * 1024 * 1024 * 1024;
     public int UploadRetentionDays { get; set; } = 30;
     public int AnalysisRetentionDays { get; set; } = 14;

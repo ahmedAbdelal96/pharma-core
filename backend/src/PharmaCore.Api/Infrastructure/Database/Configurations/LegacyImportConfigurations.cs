@@ -4,6 +4,48 @@ using PharmaCore.Api.Modules.LegacyImport.Entities;
 
 namespace PharmaCore.Api.Infrastructure.Database.Configurations;
 
+public sealed class UnifiedLegacyRefreshExecutionConfiguration : IEntityTypeConfiguration<UnifiedLegacyRefreshExecution>
+{
+    public void Configure(EntityTypeBuilder<UnifiedLegacyRefreshExecution> builder)
+    {
+        builder.ToTable("legacy_unified_refresh_executions", table =>
+        {
+            table.HasCheckConstraint("ck_legacy_unified_refresh_status", "status IN ('Running','Completed','Rejected','Failed')");
+            table.HasCheckConstraint("ck_legacy_unified_refresh_source_stage", "source_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+            table.HasCheckConstraint("ck_legacy_unified_refresh_products_stage", "products_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+            table.HasCheckConstraint("ck_legacy_unified_refresh_inventory_stage", "inventory_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+            table.HasCheckConstraint("ck_legacy_unified_refresh_business_stage", "business_stage_status IN ('Pending','Running','Completed','Failed','Rejected')");
+        });
+        builder.HasKey(row => row.Id);
+        builder.Property(row => row.Id).HasColumnName("id");
+        builder.Property(row => row.BackupFileName).HasColumnName("backup_file_name").HasMaxLength(260).IsRequired();
+        builder.Property(row => row.MappingVersion).HasColumnName("mapping_version").HasMaxLength(100).IsRequired();
+        builder.Property(row => row.LegacyImportRunId).HasColumnName("legacy_import_run_id");
+        builder.Property(row => row.SourceLineageId).HasColumnName("source_lineage_id").HasMaxLength(120);
+        builder.Property(row => row.SourceDatabaseName).HasColumnName("source_database_name").HasMaxLength(200);
+        builder.Property(row => row.SnapshotFingerprint).HasColumnName("snapshot_fingerprint").HasMaxLength(64);
+        builder.Property(row => row.SourceBackupStartedAtUtc).HasColumnName("source_backup_started_at_utc");
+        builder.Property(row => row.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(row => row.CurrentStage).HasColumnName("current_stage").HasMaxLength(60).IsRequired();
+        builder.Property(row => row.SourceStageStatus).HasColumnName("source_stage_status").HasMaxLength(20).IsRequired();
+        builder.Property(row => row.ProductsStageStatus).HasColumnName("products_stage_status").HasMaxLength(20).IsRequired();
+        builder.Property(row => row.InventoryStageStatus).HasColumnName("inventory_stage_status").HasMaxLength(20).IsRequired();
+        builder.Property(row => row.BusinessStageStatus).HasColumnName("business_stage_status").HasMaxLength(20).IsRequired();
+        builder.Property(row => row.ProductsResultJson).HasColumnName("products_result_json").HasColumnType("jsonb");
+        builder.Property(row => row.InventoryResultJson).HasColumnName("inventory_result_json").HasColumnType("jsonb");
+        builder.Property(row => row.BusinessResultJson).HasColumnName("business_result_json").HasColumnType("jsonb");
+        builder.Property(row => row.FailureCode).HasColumnName("failure_code").HasMaxLength(80);
+        builder.Property(row => row.CreatedByUserId).HasColumnName("created_by_user_id");
+        builder.Property(row => row.AttemptCount).HasColumnName("attempt_count").IsRequired();
+        builder.Property(row => row.StartedAtUtc).HasColumnName("started_at_utc").IsRequired();
+        builder.Property(row => row.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+        builder.Property(row => row.CompletedAtUtc).HasColumnName("completed_at_utc");
+        builder.HasIndex(row => row.LegacyImportRunId).IsUnique().HasFilter("legacy_import_run_id IS NOT NULL");
+        builder.HasIndex(row => new { row.Status, row.StartedAtUtc });
+        builder.HasOne<LegacyImportRun>().WithMany().HasForeignKey(row => row.LegacyImportRunId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public sealed class LegacyImportRunConfiguration : IEntityTypeConfiguration<LegacyImportRun>
 {
     public void Configure(EntityTypeBuilder<LegacyImportRun> builder)

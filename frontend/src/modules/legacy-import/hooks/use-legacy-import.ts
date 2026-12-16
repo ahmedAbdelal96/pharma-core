@@ -5,6 +5,7 @@ import type { LegacyBackup } from '../types/legacy-import.types'
 export const legacyImportKeys = {
   backups: ['legacy-import', 'backups'] as const,
   latest: ['legacy-import', 'latest'] as const,
+  workflow: ['legacy-import', 'workflow'] as const,
   changes: (runId: string, page: number) => ['legacy-import', 'changes', runId, page] as const,
   productReadiness: (runId: string, page: number, status: string) => ['legacy-import', 'product-readiness', runId, page, status] as const,
 }
@@ -15,6 +16,24 @@ export function useLegacyBackups() {
 
 export function useLatestLegacyImport() {
   return useQuery({ queryKey: legacyImportKeys.latest, queryFn: legacyImportApi.latest, retry: false })
+}
+
+export function useLegacyRefreshMode() {
+  return useQuery({ queryKey: ['legacy-import', 'mode'], queryFn: legacyImportApi.mode, retry: false })
+}
+
+export function useUnifiedLegacyRefresh(pollWhileStarting = false) {
+  return useQuery({ queryKey: legacyImportKeys.workflow, queryFn: legacyImportApi.latestWorkflow, retry: false, refetchInterval: (query) => query.state.data?.status === 'Running' || pollWhileStarting ? 1500 : false })
+}
+
+export function useStartUnifiedLegacyRefresh() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: (backupFileName: string) => legacyImportApi.startWorkflow(backupFileName), onSuccess: (data) => { queryClient.setQueryData(legacyImportKeys.workflow, data); void queryClient.invalidateQueries({ queryKey: legacyImportKeys.latest }) } })
+}
+
+export function useRetryUnifiedLegacyRefresh() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: (executionId: string) => legacyImportApi.retryWorkflow(executionId), onSuccess: (data) => { queryClient.setQueryData(legacyImportKeys.workflow, data); void queryClient.invalidateQueries({ queryKey: legacyImportKeys.latest }) } })
 }
 
 export function useLegacyImportChanges(runId: string | undefined, page: number) {

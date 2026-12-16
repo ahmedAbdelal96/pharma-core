@@ -290,6 +290,8 @@ Report the user-visible result, module/API contracts used, files changed, tests 
 
 ## LegacyImport permanent rules
 
+- Make the normal `/legacy-import` owner journey one primary action: select/upload one backup, run one unified refresh, and view durable per-stage progress/results. Poll only while the execution is running; expose resume for failed work and preserve the existing advanced module controls only as maintenance tools. Show source backup date, last successful refresh, stage states, counts, and safe failure codes. Respect the backend `PreCutover`/`PostCutover` mode and explain when legacy writes are blocked.
+
 - The `/legacy-import` screen is an Arabic RTL staging console, not a product or stock administration screen. Use the shared `Combobox`, `DataTable`, `Pagination`, `EmptyState`, `ErrorState`, `Badge`, and `FormActions`; never use raw tables, ad-hoc selects, or direct `fetch` from the page.
 - Keep the daily flow on one screen: `اختيار/رفع النسخة → فحص وتحديث البيانات → عرض النتائج`. The file picker uploads a `.bak` through the typed API service; it never exposes a server path, SQL credential, or general file-management UI. Preserve the existing server-folder selection as a useful alternative.
 - Gate the page with `legacy.staging.view` and the refresh action with `legacy.import.initiate`, while keeping the backend authoritative. The copy must clearly say `دليل مرحلي فقط` and never imply that a refresh created products, prices, balances, invoices, payments, or finance effects.

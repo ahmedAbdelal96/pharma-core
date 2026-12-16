@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<ILegacyImportService, LegacyImportService>();
         services.AddScoped<ILegacySourceReader, SqlServerLegacySourceReader>();
         services.AddScoped<ILegacyBusinessImportService, LegacyBusinessImportService>();
+        services.AddScoped<IUnifiedLegacyRefreshService, UnifiedLegacyRefreshService>();
         return services;
     }
 }
