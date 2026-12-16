@@ -6,6 +6,8 @@ import { TopMegaNav } from './TopMegaNav'
 
 const ALL_PERMISSIONS = [
   'reports.operational.view',
+  'products.catalog.view',
+  'employees.list.view',
   'sales.pos.access',
   'sales.receipt.reprint',
   'sales.return',
@@ -70,15 +72,13 @@ describe('TopMegaNav', () => {
 
     const panel = container.querySelector('#mega-nav-panel-sales')
     expect(panel).toBeTruthy()
-    expect(panel?.className).toContain('w-[min(18rem')
     const grid = panel?.querySelector('.grid')
-    expect(grid?.className).toContain('grid-cols-1')
-    expect(grid?.className).not.toContain('sm:grid-cols-2')
-    expect(grid?.className).not.toContain('md:grid-cols-3')
+    expect(grid?.getAttribute('style')).toContain('auto-fit')
+    expect(Number.parseInt(panel?.getAttribute('style')?.match(/width: (\d+)px/)?.[1] ?? '0', 10)).toBeLessThan(300)
     expect(panel?.textContent).toContain('شاشة البيع')
     expect(panel?.textContent).toContain('F9')
     expect(panel?.textContent).not.toContain('دليل العملاء')
-    expect(panel?.textContent).not.toContain('الأدراج والحسابات المالية')
+    expect(panel?.textContent).not.toContain('الحسابات المالية')
     // Descriptions must not be rendered in compact rows
     expect(panel?.textContent).not.toContain('بيع سريع بالباركود')
     expect(panel?.querySelectorAll('a')).toHaveLength(2)
@@ -95,8 +95,8 @@ describe('TopMegaNav', () => {
       invTriggerRestricted?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     const twoColPanel = restrictedContainer.querySelector('#mega-nav-panel-inventory')
-    expect(twoColPanel?.className).toContain('w-[min(34rem')
-    expect(twoColPanel?.querySelector('.grid')?.className).toContain('sm:grid-cols-2')
+    expect(twoColPanel?.querySelector('.grid')?.getAttribute('style')).toContain('auto-fit')
+    expect(Number.parseInt(twoColPanel?.getAttribute('style')?.match(/width: (\d+)px/)?.[1] ?? '0', 10)).toBeLessThan(560)
     expect(twoColPanel?.textContent).not.toContain('التهيئة والأرصدة الافتتاحية')
 
     await act(async () => {
@@ -113,14 +113,15 @@ describe('TopMegaNav', () => {
       invTriggerOwner?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     const threeColPanel = ownerContainer.querySelector('#mega-nav-panel-inventory')
-    expect(threeColPanel?.className).toContain('w-[min(46rem')
-    expect(threeColPanel?.querySelector('.grid')?.className).toContain('md:grid-cols-3')
+    expect(threeColPanel?.querySelector('.grid')?.getAttribute('style')).toContain('auto-fit')
+    expect(Number.parseInt(threeColPanel?.getAttribute('style')?.match(/width: (\d+)px/)?.[1] ?? '0', 10)).toBeLessThan(800)
   })
 
   it('marks active destination with aria-current="page" and dismisses on Escape and outside click', async () => {
     const container = await renderNav(ALL_PERMISSIONS, '/platform')
-    const platformTrigger = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('النظام والمنصة')
+    const desktopNav = container.querySelector('nav[aria-label="أقسام النظام الرئيسية"]')
+    const platformTrigger = Array.from(desktopNav?.querySelectorAll('button') ?? []).find((b) =>
+      b.textContent?.includes('النظام')
     )
     expect(platformTrigger).toBeTruthy()
 
@@ -158,7 +159,7 @@ describe('TopMegaNav', () => {
       b.textContent?.includes('البيع والتحصيل')
     )
     const purchasesTrigger = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('المشتريات والتوريد')
+      b.textContent?.includes('المشتريات')
     )
 
     await act(async () => {
@@ -171,5 +172,40 @@ describe('TopMegaNav', () => {
     })
     expect(container.querySelector('#mega-nav-panel-sales')).toBeNull()
     expect(container.querySelector('#mega-nav-panel-purchases')).toBeTruthy()
+  })
+
+  it('keeps mobile navigation compact, permission-filtered, and keyboard dismissible', async () => {
+    const container = await renderNav(['inventory.stock.view', 'inventory.history.view', 'inventory.count.view'])
+    const mobileTrigger = container.querySelector<HTMLButtonElement>('[aria-controls="mobile-module-navigation"]')
+    expect(mobileTrigger).toBeTruthy()
+
+    await act(async () => {
+      mobileTrigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const mobilePanel = container.querySelector('#mobile-module-navigation')
+    expect(mobilePanel).toBeTruthy()
+    expect(mobilePanel?.textContent).toContain('المخزون')
+    expect(mobilePanel?.textContent).not.toContain('الموظفون')
+
+    const inventoryTrigger = Array.from(mobilePanel?.querySelectorAll('button') ?? []).find((button) =>
+      button.textContent?.includes('المخزون')
+    )
+    await act(async () => {
+      inventoryTrigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(mobilePanel?.textContent).toContain('حركات يومية')
+    expect(mobilePanel?.textContent).not.toContain('الصلاحية والتشغيلات')
+    const auditGroup = Array.from(mobilePanel?.querySelectorAll('button') ?? []).find((button) =>
+      button.textContent?.includes('الجرد والرقابة')
+    )
+    await act(async () => {
+      auditGroup?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(mobilePanel?.textContent).toContain('جلسات الجرد')
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(container.querySelector('#mobile-module-navigation')).toBeNull()
+    expect(document.activeElement).toBe(mobileTrigger)
   })
 })

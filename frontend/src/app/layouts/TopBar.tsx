@@ -30,9 +30,9 @@ export function TopBar({
     (userName ? ['inventory.stock.view', 'suppliers.view', 'purchases.view'] : [])
 
   return (
-    <header className="sticky top-0 z-40 flex w-full flex-col border-b border-border bg-white px-4 shadow-xs dark:border-slate-800 dark:bg-slate-900 md:h-14 md:flex-row md:items-center md:justify-between sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 flex w-full flex-wrap items-center justify-between border-b border-border bg-white px-4 shadow-xs dark:border-slate-800 dark:bg-slate-900 xl:h-14 xl:flex-nowrap sm:px-6 lg:px-8">
       {/* Right side (in RTL): Brand Logo + Top Navigation */}
-      <div className="flex h-14 shrink-0 items-center gap-4 sm:gap-6 md:h-full">
+      <div className="flex h-14 min-w-0 flex-1 items-center gap-4 sm:gap-6">
         <Link to="/" className="flex items-center gap-2 group shrink-0">
           <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs group-hover:bg-primary-hover transition-colors">
             <Activity className="size-4.5" />
@@ -43,13 +43,13 @@ export function TopBar({
         </Link>
 
         {/* The Single-Row Top Mega Navigation */}
-        <div className="hidden h-full md:flex md:items-center">
+        <div className="hidden h-full min-w-0 flex-1 items-center xl:flex">
           <TopMegaNav permissions={permissions} />
         </div>
       </div>
 
       {/* Left side (in RTL): Clean User Avatar & System Dropdown */}
-      <div className="flex items-center shrink-0">
+      <div className="flex h-14 shrink-0 items-center">
         <UserProfileDropdown
           pharmacyName={pharmacyName}
           branchName={branchName}
@@ -57,7 +57,7 @@ export function TopBar({
           userRole={userRole}
         />
       </div>
-      <div className="-mx-4 flex max-w-full border-t border-slate-200 px-3 dark:border-slate-800 md:hidden">
+      <div className="-mx-4 flex max-w-full items-center border-t border-border px-3 xl:hidden">
         <TopMegaNav permissions={permissions} />
       </div>
     </header>

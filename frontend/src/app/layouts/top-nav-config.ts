@@ -65,17 +65,17 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
         { id: 'sales-returns', title: 'مرتجعات البيع', path: '/sales/returns', description: 'مراجعة أهلية المرتجع قبل رد المخزون أو المبلغ', icon: ArrowLeftRight, permission: 'sales.return' },
       ] },
       { id: 'sales-directory', title: 'دليل العملاء', items: [{ id: 'sales-customers', title: 'العملاء', path: '/customers', description: 'هوية العميل وحدود الآجل المعتمدة', icon: Users, permission: 'customers.view' }] },
-      { id: 'sales-financial', title: 'الأدراج والحسابات المالية', items: [{ id: 'financial-accounts', title: 'حسابات التحصيل والأدراج', path: '/financial-accounts', description: 'أدراج النقدية ومحافظ إنستا باي والدفع الإلكتروني', icon: WalletCards, permission: 'cash.balances.view' }, { id: 'financial-operations', title: 'تشغيل الخزنة والتحصيل', path: '/financial-operations', description: 'تحصيل العملاء وسداد الموردين وحركات النقدية والأرصدة الافتتاحية', icon: WalletCards, permission: 'cash.balances.view' }, { id: 'financial-history', title: 'الدليل المالي التاريخي', path: '/financial-history', description: 'بحث ومطابقة الحركات المالية القديمة دون التأثير على الأرصدة', icon: WalletCards, permission: 'cash.balances.view' }] },
+      { id: 'sales-financial', title: 'الحسابات المالية', items: [{ id: 'financial-accounts', title: 'الأدراج والحسابات', path: '/financial-accounts', description: 'أدراج النقدية ومحافظ إنستا باي والدفع الإلكتروني', icon: WalletCards, permission: 'cash.balances.view' }, { id: 'financial-operations', title: 'الخزنة والتحصيل', path: '/financial-operations', description: 'تحصيل العملاء وسداد الموردين وحركات النقدية والأرصدة الافتتاحية', icon: WalletCards, permission: 'cash.balances.view' }, { id: 'financial-history', title: 'حركات مالية قديمة', path: '/financial-history', description: 'بحث ومطابقة الحركات المالية القديمة دون التأثير على الأرصدة', icon: WalletCards, permission: 'cash.balances.view' }] },
     ],
   },
   {
     id: 'purchases',
-    title: 'المشتريات والتوريد',
+    title: 'المشتريات',
     icon: ShoppingCart,
     columns: [
       {
         id: 'purchases-docs',
-        title: 'فواتير التوريد والمشتريات',
+        title: 'المشتريات',
         items: [
           {
             id: 'purchases-list',
@@ -87,7 +87,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
           },
           {
             id: 'purchases-new',
-            title: 'تسجيل فاتورة شراء جديدة',
+            title: 'فاتورة شراء جديدة',
             path: '/purchases/new',
             description: 'إدخال أصناف فاتورة جديدة، وحدات الشراء، والبونص',
             icon: ShoppingCart,
@@ -97,11 +97,11 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
       },
       {
         id: 'purchases-suppliers',
-        title: 'شركات التوزيع والموردين',
+        title: 'الموردون',
         items: [
           {
             id: 'suppliers-list',
-            title: 'دليل الموردين وشركات التوزيع',
+            title: 'الموردون وشركات التوزيع',
             path: '/suppliers',
             description: 'إدارة شركات التوزيع، بيانات التواصل، وقوائم الأصناف',
             icon: Building2,
@@ -118,7 +118,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
     columns: [
       {
         id: 'inventory-ops',
-        title: 'العمليات والحركات اليومية',
+        title: 'حركات يومية',
         items: [
           {
             id: 'inventory-stock',
@@ -130,7 +130,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
           },
           {
             id: 'inventory-movements',
-            title: 'سجل حركات المخزن',
+            title: 'حركات المخزن',
             path: '/inventory/movements',
             description: 'تتبع الحركات الواردة والصادرة والأثر المخزني',
             icon: ArrowLeftRight,
@@ -138,7 +138,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
           },
           {
             id: 'inventory-adjustments',
-            title: 'تسوية رصيد الصنف',
+            title: 'تسوية رصيد صنف',
             path: '/inventory/adjustments',
             description: 'تسجيل عجز أو زيادة أو كسر في الأدوية',
             icon: SlidersHorizontal,
@@ -156,11 +156,11 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
       },
       {
         id: 'inventory-audit',
-        title: 'الجرد والرقابة المخزنية',
+        title: 'الجرد والرقابة',
         items: [
           {
             id: 'inventory-counts',
-            title: 'جلسات جرد الصيدلية',
+            title: 'جلسات الجرد',
             path: '/inventory/counts',
             description: 'إنشاء ومراجعة جلسات الجرد واعتماد الفروقات',
             icon: ClipboardCheck,
@@ -168,7 +168,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
           },
           {
             id: 'inventory-reconciliation',
-            title: 'مطابقة الأرصدة والقرارات',
+            title: 'مطابقة الأرصدة',
             path: '/inventory/reconciliation',
             description: 'متابعة بوابات القرارات ومطابقة الرصيد القديم والحديث',
             icon: Scale,
@@ -176,7 +176,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
           },
           {
             id: 'inventory-expiry',
-            title: 'الصلاحيات والتشغيلات',
+            title: 'الصلاحية والتشغيلات',
             path: '/inventory/expiry',
             description: 'متابعة تواريخ انتهاء الأدوية وأرقام التشغيلات',
             icon: CalendarClock,
@@ -186,11 +186,11 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
       },
       {
         id: 'inventory-setup',
-        title: 'التهيئة والأرصدة الافتتاحية',
+        title: 'المخازن والأرصدة',
         items: [
           {
             id: 'inventory-stores',
-            title: 'دليل المخازن والفروع',
+            title: 'المخازن والفروع',
             path: '/inventory/stores',
             description: 'إدارة المخزن الرئيسي ورفوف البيع السريع وتفعيلها',
             icon: Warehouse,
@@ -198,7 +198,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
           },
           {
             id: 'inventory-opening',
-            title: 'تسجيل رصيد بداية يدوي',
+            title: 'رصيد افتتاحي',
             path: '/inventory/opening-balances',
             description: 'إدخال وتدقيق واعتماد أرصدة البداية للمستودع',
             icon: FileSpreadsheet,
@@ -210,15 +210,17 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
   },
   {
     id: 'catalog',
-    title: 'الأصناف والكتالوج',
+    title: 'الأصناف',
     icon: PackageSearch,
     directPath: '/products',
+    permission: 'products.catalog.view',
   },
   {
     id: 'employees',
     title: 'الموظفون',
     icon: UserRound,
     directPath: '/employees',
+    permission: 'employees.list.view',
   },
   {
     id: 'identity-access',
@@ -227,7 +229,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
     columns: [
       {
         id: 'identity-users-roles',
-        title: 'الحسابات والتراخيص',
+        title: 'الحسابات والصلاحيات',
         items: [
           {
             id: 'identity-users',
@@ -249,7 +251,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
       },
       {
         id: 'identity-audit-sessions',
-        title: 'المراقبة والجلسات',
+        title: 'التدقيق والجلسات',
         items: [
           {
             id: 'identity-audit',
@@ -279,12 +281,12 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
   },
   {
     id: 'platform-tools',
-    title: 'النظام والمنصة',
+    title: 'النظام',
     icon: Activity,
     columns: [
       {
         id: 'platform-system',
-        title: 'إعدادات وتشغيل النظام',
+        title: 'إعدادات النظام',
         items: [
           {
             id: 'system-settings',

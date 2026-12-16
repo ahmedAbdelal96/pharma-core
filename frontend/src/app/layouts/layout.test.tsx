@@ -65,7 +65,8 @@ describe('Pharmacy Layout Components', () => {
     expect(host.textContent).toContain('PharmaCore')
     expect(host.textContent).toContain('الصيدلي المناوب')
     expect(host.textContent).toContain('المخزون')
-    expect(host.textContent).toContain('الأصناف والكتالوج')
+    expect(host.textContent).toContain('المشتريات')
+    expect(host.querySelector('a[href="/products"]')).toBeNull()
 
     // Click on user dropdown trigger to open menu and assert branch / pharmacy name
     const userDropdownBtn = host.querySelector('button[aria-label="قائمة المستخدم والنظام"]')
