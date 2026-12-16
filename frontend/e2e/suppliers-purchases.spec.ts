@@ -358,7 +358,7 @@ test('Purchases: Operator views invoices and navigates workflow states', async (
   // Open invoice detail
   await page.getByText('INV-2026-001').click()
   await expect(page).toHaveURL(new RegExp(`/purchases/${purchaseId}`))
-  await expect(page.getByRole('table').getByText('مسودة', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByText('مسودة', { exact: true }).last()).toBeVisible()
 
   // Submit for review
   await page.getByRole('button', { name: /إرسال للمراجعة/ }).click()

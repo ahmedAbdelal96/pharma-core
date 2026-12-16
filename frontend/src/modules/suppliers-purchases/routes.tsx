@@ -1,10 +1,12 @@
 import type { RouteObject } from 'react-router-dom'
-import { SuppliersPage } from './pages/SuppliersPage'
-import { SupplierDetailPage } from './pages/SupplierDetailPage'
-import { PurchasesListPage } from './pages/PurchasesListPage'
-import { PurchaseFormPage } from './pages/PurchaseFormPage'
-import { PurchaseDetailPage } from './pages/PurchaseDetailPage'
 import { RequirePermission } from '@/common/guards/auth-guards'
+import { lazyRoutePage } from '@/common/components/LazyRoutePage'
+
+const SuppliersPage = lazyRoutePage(() => import('./pages/SuppliersPage').then((module) => ({ default: module.SuppliersPage })))
+const SupplierDetailPage = lazyRoutePage(() => import('./pages/SupplierDetailPage').then((module) => ({ default: module.SupplierDetailPage })))
+const PurchasesListPage = lazyRoutePage(() => import('./pages/PurchasesListPage').then((module) => ({ default: module.PurchasesListPage })))
+const PurchaseFormPage = lazyRoutePage(() => import('./pages/PurchaseFormPage').then((module) => ({ default: module.PurchaseFormPage })))
+const PurchaseDetailPage = lazyRoutePage(() => import('./pages/PurchaseDetailPage').then((module) => ({ default: module.PurchaseDetailPage })))
 
 export const SUPPLIERS_PURCHASES_ROUTES: RouteObject[] = [
   {

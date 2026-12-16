@@ -1,7 +1,9 @@
 import type { RouteObject } from 'react-router-dom'
-import { FinancialAccountsPage } from './pages/FinancialAccountsPage'
-import { LegacyFinancialHistoryPage } from './pages/LegacyFinancialHistoryPage'
-import { FinancialOperationsPage } from './pages/FinancialOperationsPage'
+import { lazyRoutePage } from '@/common/components/LazyRoutePage'
+
+const FinancialAccountsPage = lazyRoutePage(() => import('./pages/FinancialAccountsPage').then((module) => ({ default: module.FinancialAccountsPage })))
+const LegacyFinancialHistoryPage = lazyRoutePage(() => import('./pages/LegacyFinancialHistoryPage').then((module) => ({ default: module.LegacyFinancialHistoryPage })))
+const FinancialOperationsPage = lazyRoutePage(() => import('./pages/FinancialOperationsPage').then((module) => ({ default: module.FinancialOperationsPage })))
 
 export const cashFinancialRoutes: RouteObject[] = [
   {

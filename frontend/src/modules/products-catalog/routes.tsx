@@ -1,10 +1,12 @@
 import type { RouteObject } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { RequirePermission } from '@/common/guards/auth-guards'
-import { ProductDetailPage } from './pages/ProductDetailPage'
-import { ProductFormPage } from './pages/ProductFormPage'
-import { ProductsPage } from './pages/ProductsPage'
-import { ProductPackagingPage } from './pages/ProductPackagingPage'
+import { lazyRoutePage } from '@/common/components/LazyRoutePage'
+
+const ProductDetailPage = lazyRoutePage(() => import('./pages/ProductDetailPage').then((module) => ({ default: module.ProductDetailPage })))
+const ProductFormPage = lazyRoutePage(() => import('./pages/ProductFormPage').then((module) => ({ default: module.ProductFormPage })))
+const ProductsPage = lazyRoutePage(() => import('./pages/ProductsPage').then((module) => ({ default: module.ProductsPage })))
+const ProductPackagingPage = lazyRoutePage(() => import('./pages/ProductPackagingPage').then((module) => ({ default: module.ProductPackagingPage })))
 
 const protectedRoute = (element: ReactNode) => <RequirePermission permission="products.catalog.view">{element}</RequirePermission>
 

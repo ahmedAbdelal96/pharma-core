@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.CashFinancial.Entities;
@@ -472,7 +473,7 @@ public sealed class SalesPosAcceptanceTests
         durations.Sort();
         var p50 = durations[durations.Count / 2];
         var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
-        Console.WriteLine($"POS synthetic catalog performance: products=2000 pageSize=50 samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)}");
+        Console.WriteLine($"POS synthetic catalog performance: products=2000 pageSize=50 samples={durations.Count} p50Ms={p50} p95Ms={p95} maxMs={durations.Max()} queryCountPerRequest={string.Join(',', queryCounts)}");
         Assert.InRange(queryCounts.Max(), 1, 20);
     }
 
@@ -500,8 +501,16 @@ public sealed class SalesPosAcceptanceTests
             queryCounts.Add(commandCounter.Count);
         }
 
+        commandCounter.Reset();
+        var correctnessFirstWatch = Stopwatch.StartNew();
         using var correctnessFirstResponse = await fixture.Client.GetAsync($"/api/sales/pos/products?storeLocationId={fixture.StoreId}&search={Uri.EscapeDataString("قبول بحث")}&page=1&pageSize=50");
+        correctnessFirstWatch.Stop();
+        var firstPageQuery = (commandCounter.LongestCommandMilliseconds, commandCounter.LongestCommandSummary);
+        commandCounter.Reset();
+        var correctnessSecondWatch = Stopwatch.StartNew();
         using var correctnessSecondResponse = await fixture.Client.GetAsync($"/api/sales/pos/products?storeLocationId={fixture.StoreId}&search={Uri.EscapeDataString("قبول بحث")}&page=2&pageSize=50");
+        correctnessSecondWatch.Stop();
+        var secondPageQuery = (commandCounter.LongestCommandMilliseconds, commandCounter.LongestCommandSummary);
         Assert.Equal(HttpStatusCode.OK, correctnessFirstResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, correctnessSecondResponse.StatusCode);
         var correctnessFirst = await correctnessFirstResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -523,7 +532,7 @@ public sealed class SalesPosAcceptanceTests
         durations.Sort();
         var p50 = durations[durations.Count / 2];
         var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
-        Console.WriteLine($"POS representative search performance: products=2000 representative=100 pageSize=25 samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)} states=approved-packaging/active-price/stock/expired/unavailable/unpriced/ambiguous");
+        Console.WriteLine($"POS representative search performance: products=2000 representative=100 pageSize=25 samples={durations.Count} p50Ms={p50} p95Ms={p95} maxMs={durations.Max()} queryCountPerRequest={string.Join(',', queryCounts)} correctnessPage1Ms={correctnessFirstWatch.ElapsedMilliseconds} correctnessPage1LongestSqlMs={firstPageQuery.LongestCommandMilliseconds} correctnessPage1LongestSql={firstPageQuery.LongestCommandSummary} correctnessPage2Ms={correctnessSecondWatch.ElapsedMilliseconds} correctnessPage2LongestSqlMs={secondPageQuery.LongestCommandMilliseconds} correctnessPage2LongestSql={secondPageQuery.LongestCommandSummary} states=approved-packaging/active-price/stock/expired/unavailable/unpriced/ambiguous");
         Assert.InRange(queryCounts.Max(), 1, 20);
     }
 
@@ -563,7 +572,7 @@ public sealed class SalesPosAcceptanceTests
         durations.Sort();
         var p50 = durations[durations.Count / 2];
         var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
-        Console.WriteLine($"POS 100-line checkout performance: samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)}");
+        Console.WriteLine($"POS 100-line checkout performance: samples={durations.Count} p50Ms={p50} p95Ms={p95} maxMs={durations.Max()} queryCountPerRequest={string.Join(',', queryCounts)}");
         var finalBalance = await ReadBalanceAsync(fixture, fixture.StockForReturn);
         Assert.Equal("0", finalBalance.Numerator);
         Assert.Equal("1", finalBalance.Denominator);
@@ -601,7 +610,7 @@ public sealed class SalesPosAcceptanceTests
         durations.Sort();
         var p50 = durations[durations.Count / 2];
         var p95 = durations[(int)Math.Ceiling(durations.Count * 0.95) - 1];
-        Console.WriteLine($"POS distinct-100-line checkout performance: distinctProducts=500 batches=5 samples={durations.Count} p50Ms={p50} p95Ms={p95} queryCountPerRequest={string.Join(',', queryCounts)} lockWaitSamples=not-observed deadlocks=0 sqlstate40001=0");
+        Console.WriteLine($"POS distinct-100-line checkout performance: distinctProducts=500 batches=5 samples={durations.Count} p50Ms={p50} p95Ms={p95} maxMs={durations.Max()} queryCountPerRequest={string.Join(',', queryCounts)} lockWaitSamples=not-observed deadlocks=0 sqlstate40001=0");
 
         await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
@@ -916,12 +925,21 @@ public sealed class SalesPosAcceptanceTests
     {
         private readonly IDisposable subscription;
         private int count;
+        private long longestCommandTicks;
+        private string longestCommandSummary = "none";
 
         public EfCommandCounter() => subscription = DiagnosticListener.AllListeners.Subscribe(this);
 
         public int Count => Volatile.Read(ref count);
+        public double LongestCommandMilliseconds => TimeSpan.FromTicks(Interlocked.Read(ref longestCommandTicks)).TotalMilliseconds;
+        public string LongestCommandSummary => longestCommandSummary;
 
-        public void Reset() => Interlocked.Exchange(ref count, 0);
+        public void Reset()
+        {
+            Interlocked.Exchange(ref count, 0);
+            Interlocked.Exchange(ref longestCommandTicks, 0);
+            longestCommandSummary = "none";
+        }
 
         public void OnNext(DiagnosticListener value)
         {
@@ -931,6 +949,15 @@ public sealed class SalesPosAcceptanceTests
         public void OnNext(KeyValuePair<string, object?> value)
         {
             if (value.Key == "Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting") Interlocked.Increment(ref count);
+            if (value.Key == "Microsoft.EntityFrameworkCore.Database.Command.CommandExecuted" && value.Value is CommandExecutedEventData data)
+            {
+                var ticks = data.Duration.Ticks;
+                if (ticks > Interlocked.Read(ref longestCommandTicks))
+                {
+                    Interlocked.Exchange(ref longestCommandTicks, ticks);
+                    longestCommandSummary = string.Join(' ', data.Command.CommandText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(12));
+                }
+            }
         }
 
         public void Dispose() => subscription.Dispose();

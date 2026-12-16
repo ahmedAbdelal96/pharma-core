@@ -130,3 +130,7 @@ The integration and migration rehearsal checks used an isolated temporary Postgr
 - Documentation: PASS; `docs/modules/sales-pos/10_...` through `14_...` were added, the module README and UX study were aligned with the current Dialog/no-Drawer frontend contract, and no Sales/POS entities, migrations, APIs, or React screens were added.
 - Architecture governance: `scripts/test-architecture.ps1`, `scripts/check-legacy-ownership.ps1`, `scripts/check-legacy-table-coverage.ps1`, and `scripts/check-final-review.ps1` PASS. `scripts/check-architecture.ps1` FAILED on a pre-existing Frontend private import (`suppliers-purchases` → `products-catalog/hooks`); this backend/documentation task did not alter Frontend files.
 - Backend/frontend builds and feature tests: NOT RUN by design; this task added only documentation and a read-only SQL profile, with no application implementation change.
+
+## Final engineering closure (2026-12-16)
+
+See [`docs/operations/FINAL_ENGINEERING_CLOSURE_2026-12-16.md`](../operations/FINAL_ENGINEERING_CLOSURE_2026-12-16.md) for the local catalog migration, pre/post migration backups and isolated restore drill, representative imported-data PostgreSQL timings and plans, bundle measurements, test results, and deployment rehearsal. The release scripts live under `scripts/release/`. The real LocalDB-backed promotion E2E remained blocked without progress; do not represent it as passed.

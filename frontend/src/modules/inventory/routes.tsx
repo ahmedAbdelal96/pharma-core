@@ -1,17 +1,19 @@
 import type { ReactNode } from 'react'
 import type { RouteObject } from 'react-router-dom'
 import { RequirePermission } from '@/common/guards/auth-guards'
-import { InventoryAdjustmentsPage } from './pages/InventoryAdjustmentsPage'
-import { InventoryCountDetailPage } from './pages/InventoryCountDetailPage'
-import { InventoryCountsPage } from './pages/InventoryCountsPage'
-import { InventoryExpiryPage } from './pages/InventoryExpiryPage'
-import { InventoryMovementsPage } from './pages/InventoryMovementsPage'
-import { InventoryOpeningBalancesPage } from './pages/InventoryOpeningBalancesPage'
-import { InventoryReconciliationPage } from './pages/InventoryReconciliationPage'
-import { InventoryStockDetailPage } from './pages/InventoryStockDetailPage'
-import { InventoryStockPage } from './pages/InventoryStockPage'
-import { InventoryStoresPage } from './pages/InventoryStoresPage'
-import { InventoryTransfersPage } from './pages/InventoryTransfersPage'
+import { lazyRoutePage } from '@/common/components/LazyRoutePage'
+
+const InventoryAdjustmentsPage = lazyRoutePage(() => import('./pages/InventoryAdjustmentsPage').then((module) => ({ default: module.InventoryAdjustmentsPage })))
+const InventoryCountDetailPage = lazyRoutePage(() => import('./pages/InventoryCountDetailPage').then((module) => ({ default: module.InventoryCountDetailPage })))
+const InventoryCountsPage = lazyRoutePage(() => import('./pages/InventoryCountsPage').then((module) => ({ default: module.InventoryCountsPage })))
+const InventoryExpiryPage = lazyRoutePage(() => import('./pages/InventoryExpiryPage').then((module) => ({ default: module.InventoryExpiryPage })))
+const InventoryMovementsPage = lazyRoutePage(() => import('./pages/InventoryMovementsPage').then((module) => ({ default: module.InventoryMovementsPage })))
+const InventoryOpeningBalancesPage = lazyRoutePage(() => import('./pages/InventoryOpeningBalancesPage').then((module) => ({ default: module.InventoryOpeningBalancesPage })))
+const InventoryReconciliationPage = lazyRoutePage(() => import('./pages/InventoryReconciliationPage').then((module) => ({ default: module.InventoryReconciliationPage })))
+const InventoryStockDetailPage = lazyRoutePage(() => import('./pages/InventoryStockDetailPage').then((module) => ({ default: module.InventoryStockDetailPage })))
+const InventoryStockPage = lazyRoutePage(() => import('./pages/InventoryStockPage').then((module) => ({ default: module.InventoryStockPage })))
+const InventoryStoresPage = lazyRoutePage(() => import('./pages/InventoryStoresPage').then((module) => ({ default: module.InventoryStoresPage })))
+const InventoryTransfersPage = lazyRoutePage(() => import('./pages/InventoryTransfersPage').then((module) => ({ default: module.InventoryTransfersPage })))
 
 const protect = (permission: string, element: ReactNode) => (
   <RequirePermission permission={permission}>{element}</RequirePermission>

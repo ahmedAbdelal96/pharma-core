@@ -1,13 +1,15 @@
 import type { RouteObject } from 'react-router-dom'
-import { AuditPage } from './pages/AuditPage'
-import { ChangePasswordPage } from './pages/ChangePasswordPage'
-import { ForbiddenPage } from './pages/ForbiddenPage'
-import { LoginPage } from './pages/LoginPage'
-import { MyAccountPage } from './pages/MyAccountPage'
-import { RolesPage } from './pages/RolesPage'
-import { SessionsPage } from './pages/SessionsPage'
-import { UsersPage } from './pages/UsersPage'
-import { UserDetailPage } from './pages/UserDetailPage'
+import { lazyRoutePage } from '@/common/components/LazyRoutePage'
+
+const AuditPage = lazyRoutePage(() => import('./pages/AuditPage').then((module) => ({ default: module.AuditPage })))
+const ChangePasswordPage = lazyRoutePage(() => import('./pages/ChangePasswordPage').then((module) => ({ default: module.ChangePasswordPage })))
+const ForbiddenPage = lazyRoutePage(() => import('./pages/ForbiddenPage').then((module) => ({ default: module.ForbiddenPage })))
+const LoginPage = lazyRoutePage(() => import('./pages/LoginPage').then((module) => ({ default: module.LoginPage })))
+const MyAccountPage = lazyRoutePage(() => import('./pages/MyAccountPage').then((module) => ({ default: module.MyAccountPage })))
+const RolesPage = lazyRoutePage(() => import('./pages/RolesPage').then((module) => ({ default: module.RolesPage })))
+const SessionsPage = lazyRoutePage(() => import('./pages/SessionsPage').then((module) => ({ default: module.SessionsPage })))
+const UsersPage = lazyRoutePage(() => import('./pages/UsersPage').then((module) => ({ default: module.UsersPage })))
+const UserDetailPage = lazyRoutePage(() => import('./pages/UserDetailPage').then((module) => ({ default: module.UserDetailPage })))
 
 export const identityPublicRoutes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },

@@ -181,3 +181,10 @@ backend/src/PharmaCore.Api/Modules/<ModuleName>/
 
 - Use the configured `PharmacyTime:TimeZoneId` through the shared `IPharmacyCalendar` for business dates, report ranges/buckets, expiry decisions, and financial operation dates. Store and exchange instants in UTC; do not derive business dates from server-local time, browser-local time, or UTC date truncation.
 - The frontend reads the authoritative date and zone from `/api/platform/business-time`. Tests must cover a boundary where UTC and `Africa/Cairo` fall on different calendar days. Convert local day ranges to UTC bounds for filtering indexed timestamps; use the same configured IANA zone for PostgreSQL grouping.
+
+## Release and performance verification
+
+- Use `scripts/release/Publish-Release.ps1` for a clean staged Release artifact; keep its output outside the repository. Inject secret connection settings through process environment/secret storage and never put them in manifests or logs.
+- Before a PostgreSQL upgrade, take and verify an ACL-restricted `Backup-Postgres.ps1` archive. Restore drills must use a new `pharmacore_restore_*` or `pharmacore_test_*` database; never restore over an existing or active database.
+- Measure query performance on representative imported data with `scripts/profile-pharmacore-dev-reads.ps1` and inspect PostgreSQL plans before changing indexes. Clearly label cache state, workload, sample size, and whether timings are SQL-only or end-to-end. Synthetic write load belongs only in verified `pharmacore_test_*` databases.
+- Lazy-load route pages through the shared `LazyRoutePage` helper. Keep common navigation and cashier-critical POS interaction responsive; inspect production chunk sizes after route changes.
