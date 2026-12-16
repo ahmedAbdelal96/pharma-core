@@ -39,7 +39,7 @@ Synthetic POS acceptance used only `pharmacore_test_rc_metrics_20261216`. A 2,00
 
 ## Frontend and test closure
 
-- Route-level `React.lazy` splitting covers 47 page components. Local production build reduced the initial JS chunk from 1,106.56 kB (284.4 kB gzip) to 452.79 kB (142.20 kB gzip), removing Vite's 500 kB warning. Largest individual page chunk was 92.88 kB.
+- Route-level `React.lazy` splitting covers 47 page components. Local production build reduced the initial JS chunk from 1,106.56 kB (284.4 kB gzip) to 420.25 kB (132.63 kB gzip), removing Vite's 500 kB warning. Largest individual page chunk was 92.88 kB.
 - Typecheck, lint, and Vitest passed: 15 files, 92 tests. Chromium was installed for Playwright. A stale supplier test expected a status in the table after the UI had moved it next to the invoice title; the locator was corrected. The full mocked Chromium E2E rerun passed 24/24.
 - Backend build passed with 0 warnings/errors. Backend unit tests passed 6/6. Focused `SalesPosAcceptanceTests` passed 25/25 against `pharmacore_test_rc_metrics_20261216` (PostgreSQL 17).
 - The LocalDB-backed legacy-product promotion rehearsal was started against a generated sanitized fixture and an isolated `pharmacore_test_*` database. It does not read or modify the original backup. After 18 minutes it remained blocked without test progress or an active PostgreSQL/SQL Server request and was stopped; this specific real-browser promotion check is unresolved. The app was separately started from the Release artifact against the isolated restored database and health/auth challenge were verified.
@@ -52,3 +52,4 @@ Release scripts under `scripts/release/` provide a staged clean `npm ci`/build, 
 The targeted `dotnet format --verify-no-changes` check reported existing charset/import-order/whitespace findings throughout `SalesPosAcceptanceTests.cs`, including lines outside the focused diagnostics change. These were not bulk-reformatted because that would create a broad formatting-only diff mixed into a performance-test change; `git diff --check`, .NET build, TypeScript, ESLint, and frontend tests are the scoped quality gates. A dedicated repository-wide formatting cleanup remains follow-up work.
 
 Production readiness remains unclaimed. External acceptance is still needed for owner login/permissions, pharmacy-specific financial opening decisions, live hardware (printer/scanner), production domains/credentials/infrastructure, and operational recovery targets. Historical financial evidence remains preserved and review-only; this closure does not post balances or cut over operations.
+
