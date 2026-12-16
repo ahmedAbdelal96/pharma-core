@@ -26,6 +26,8 @@ public sealed class SuppliersController(ISuppliersPurchasesService service) : Co
     [HttpPut("{supplierId:guid}")]
     [RequirePermission("suppliers.edit")]
     public async Task<ActionResult<SupplierResponse>> Update(Guid supplierId, UpdateSupplierRequest request, CancellationToken cancellationToken) => Ok(await service.UpdateSupplierAsync(supplierId, request, cancellationToken));
+    [HttpPost("bulk-lifecycle"), RequirePermission("suppliers.edit")]
+    public Task<BulkSupplierLifecycleResponse> BulkLifecycle(BulkSupplierLifecycleRequest request, CancellationToken cancellationToken) => service.BulkSetSupplierLifecycleAsync(request, cancellationToken);
 
     [HttpPost("{supplierId:guid}/products")]
     [RequirePermission("suppliers.associations.edit")]

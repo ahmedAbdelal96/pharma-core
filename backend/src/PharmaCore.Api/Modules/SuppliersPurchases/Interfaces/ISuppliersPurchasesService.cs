@@ -10,6 +10,7 @@ public interface ISuppliersPurchasesService
     Task<SupplierResponse> CreateSupplierAsync(CreateSupplierRequest request, CancellationToken cancellationToken = default);
     Task<SupplierResponse> GetSupplierAsync(Guid supplierId, CancellationToken cancellationToken = default);
     Task<SupplierResponse> UpdateSupplierAsync(Guid supplierId, UpdateSupplierRequest request, CancellationToken cancellationToken = default);
+    Task<BulkSupplierLifecycleResponse> BulkSetSupplierLifecycleAsync(BulkSupplierLifecycleRequest request, CancellationToken cancellationToken = default);
     Task<SupplierAssociationResponse> AddAssociationAsync(Guid supplierId, CreateSupplierAssociationRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<SupplierAssociationResponse>> QueryAssociationsAsync(Guid supplierId, QuerySupplierAssociationsRequest request, CancellationToken cancellationToken = default);
     Task<SupplierAssociationResponse> UpdateAssociationAsync(Guid supplierId, Guid associationId, UpdateSupplierAssociationRequest request, CancellationToken cancellationToken = default);

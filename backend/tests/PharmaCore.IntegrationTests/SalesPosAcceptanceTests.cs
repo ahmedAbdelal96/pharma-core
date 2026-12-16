@@ -15,6 +15,7 @@ using PharmaCore.Api.Modules.Identity.Services;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
+using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 
 namespace PharmaCore.IntegrationTests;
 
@@ -594,6 +595,92 @@ public sealed class SalesPosAcceptanceTests
         Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
         Assert.Equal(collectionPayload.GetProperty("movementIds")[0].GetGuid(), (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("movementIds")[0].GetGuid());
     }
+
+    [Fact]
+    public async Task Manual_cash_movements_are_idempotent_reversible_and_reconciled_without_balance_adjustment()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        using var deposit = await fixture.Client.PostAsJsonAsync("/api/cash-financial/movements", new { accountId = await GetDefaultAccountIdAsync(fixture), operation = "Deposit", amountText = "125.25", reason = "إيداع عهدة", idempotencyKey = "cash-deposit-test" });
+        Assert.Equal(HttpStatusCode.OK, deposit.StatusCode);
+        var first = await deposit.Content.ReadFromJsonAsync<JsonElement>();
+        using var duplicate = await fixture.Client.PostAsJsonAsync("/api/cash-financial/movements", new { accountId = await GetDefaultAccountIdAsync(fixture), operation = "Deposit", amountText = "125.25", reason = "إيداع عهدة", idempotencyKey = "cash-deposit-test" });
+        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        Assert.Equal(first.GetProperty("movementIds")[0].GetString(), (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("movementIds")[0].GetString());
+        using var reverse = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/movements/{first.GetProperty("movementIds")[0].GetGuid()}/reverse", new { reason = "إلغاء خطأ إدخال", idempotencyKey = "cash-deposit-reverse" });
+        Assert.Equal(HttpStatusCode.OK, reverse.StatusCode);
+        using var reconcile = await fixture.Client.PostAsJsonAsync("/api/cash-financial/reconciliations", new { accountId = await GetDefaultAccountIdAsync(fixture), businessDate = DateOnly.FromDateTime(DateTime.UtcNow), countedBalanceText = "0", reason = "مطابقة الاختبار" });
+        Assert.Equal(HttpStatusCode.OK, reconcile.StatusCode);
+        var accountId = await GetDefaultAccountIdAsync(fixture); await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(2, await db.AccountMovements.CountAsync(x => x.IdempotencyKey.StartsWith("cash-deposit-test") || x.IdempotencyKey.StartsWith("cash-deposit-reverse")));
+        Assert.Equal(0m, await db.AccountMovements.Where(x => x.AccountId == accountId).SumAsync(x => x.Amount));
+        Assert.Equal(0m, (await db.CashBalanceReconciliations.SingleAsync()).Variance);
+        var posted = await db.AccountMovements.SingleAsync(x => x.IdempotencyKey == "cash-deposit-test"); posted.Reason = "تعديل ممنوع";
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task Supplier_payments_and_refunds_update_only_the_allocated_statement_balance()
+    {
+        await using var fixture = await CreateFixtureAsync(); var supplierId = Guid.NewGuid(); var now = DateTimeOffset.UtcNow;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>(); var owner = await db.UserAccounts.SingleAsync(x => x.Username == "sales-owner");
+            db.Suppliers.Add(new Supplier { Id = supplierId, Code = "SUP-FIN-" + supplierId.ToString("N")[..10], NameAr = "مورد اختبار مالي", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now });
+            db.SupplierPayables.AddRange(new SupplierPayable { Id = Guid.NewGuid(), SupplierId = supplierId, SourceDocumentId = "PURCHASE-TEST", OriginalAmount = 100m, OutstandingAmount = 100m, OriginalAmountText = "100", OutstandingAmountText = "100", IdempotencyKey = "test-payable-invoice", BusinessDate = DateOnly.FromDateTime(now.UtcDateTime), CreatedAtUtc = now, UpdatedAtUtc = now }, new SupplierPayable { Id = Guid.NewGuid(), SupplierId = supplierId, SourceDocumentId = "RETURN-TEST", OriginalAmount = 0m, OutstandingAmount = -12m, OriginalAmountText = "0", OutstandingAmountText = "-12", IdempotencyKey = "test-payable-credit", BusinessDate = DateOnly.FromDateTime(now.UtcDateTime), CreatedAtUtc = now, UpdatedAtUtc = now });
+            await db.SaveChangesAsync();
+        }
+        using var payment = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/suppliers/{supplierId}/payments", new { storeLocationId = fixture.StoreId, method = "CashDrawer", accountId = await GetDefaultAccountIdAsync(fixture), amountText = "25", idempotencyKey = "supplier-payment-test" }); Assert.Equal(HttpStatusCode.OK, payment.StatusCode);
+        using var repeat = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/suppliers/{supplierId}/payments", new { storeLocationId = fixture.StoreId, method = "CashDrawer", accountId = await GetDefaultAccountIdAsync(fixture), amountText = "25", idempotencyKey = "supplier-payment-test" }); Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+        using var refund = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/suppliers/{supplierId}/refunds", new { storeLocationId = fixture.StoreId, method = "CashDrawer", accountId = await GetDefaultAccountIdAsync(fixture), amountText = "5", idempotencyKey = "supplier-refund-test" }); Assert.Equal(HttpStatusCode.OK, refund.StatusCode);
+        await using var verify = fixture.Factory.Services.CreateAsyncScope(); var verifyDb = verify.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(75m, await verifyDb.SupplierPayables.Where(x => x.SourceDocumentId == "PURCHASE-TEST").Select(x => x.OutstandingAmount).SingleAsync());
+        Assert.Equal(-7m, await verifyDb.SupplierPayables.Where(x => x.SourceDocumentId == "RETURN-TEST").Select(x => x.OutstandingAmount).SingleAsync());
+        Assert.Equal(1, await verifyDb.AccountMovements.CountAsync(x => x.IdempotencyKey == "supplier-payment-test"));
+        Assert.Equal(1, await verifyDb.AccountMovements.CountAsync(x => x.IdempotencyKey == "supplier-refund-test"));
+    }
+
+    [Fact]
+    public async Task Opening_balance_distinguishes_verified_zero_and_requires_independent_approval()
+    {
+        await using var fixture = await CreateFixtureAsync(); var accountId = await GetDefaultAccountIdAsync(fixture);
+        var payload = new { targetType = "CashAccount", targetId = accountId, amountText = "0", effectiveDate = DateOnly.FromDateTime(DateTime.UtcNow), reason = "اعتماد رصيد صفر بعد الجرد", idempotencyKey = "zero-opening-test", sourceEvidenceIds = Array.Empty<Guid>() };
+        using var response = await fixture.Client.PostAsJsonAsync("/api/cash-financial/opening-balances", payload); Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var opening = await response.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal("PendingApproval", opening.GetProperty("status").GetString());
+        using var duplicate = await fixture.Client.PostAsJsonAsync("/api/cash-financial/opening-balances", payload); Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode); Assert.Equal(opening.GetProperty("id").GetGuid(), (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        using var selfApproval = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/opening-balances/{opening.GetProperty("id").GetGuid()}/review", new { decision = "approve" }); Assert.Equal(HttpStatusCode.Forbidden, selfApproval.StatusCode);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(1, await db.FinancialOpeningBalances.CountAsync(x => x.TargetId == accountId));
+        Assert.Equal(0, await db.AccountMovements.CountAsync(x => x.AccountId == accountId));
+    }
+
+    [Fact]
+    public async Task Bulk_customer_and_supplier_lifecycle_updates_are_explicit_audited_and_leave_credit_alone()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var client = fixture.Client;
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+
+        var customerResponse = await client.PostAsJsonAsync("/api/customers", new { code = "C-BULK-" + suffix, nameAr = "عميل مراجعة الحالة", creditEligible = false });
+        Assert.Equal(HttpStatusCode.OK, customerResponse.StatusCode);
+        var customerId = (await customerResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var customerUpdate = await client.PostAsJsonAsync("/api/customers/bulk-lifecycle", new { customerIds = new[] { customerId }, isActive = false, reason = "مراجعة حالة العميل" });
+        Assert.Equal(HttpStatusCode.OK, customerUpdate.StatusCode);
+        var customer = await client.GetFromJsonAsync<JsonElement>($"/api/customers/{customerId}");
+        Assert.False(customer.GetProperty("isActive").GetBoolean());
+        Assert.False(customer.GetProperty("creditEligible").GetBoolean());
+
+        var supplierResponse = await client.PostAsJsonAsync("/api/suppliers", new { code = "S-BULK-" + suffix, nameAr = "مورد مراجعة الحالة" });
+        Assert.Equal(HttpStatusCode.Created, supplierResponse.StatusCode);
+        var supplierId = (await supplierResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var supplierUpdate = await client.PostAsJsonAsync("/api/suppliers/bulk-lifecycle", new { supplierIds = new[] { supplierId }, lifecycle = "Inactive", reason = "مراجعة اعتماد المورد" });
+        Assert.Equal(HttpStatusCode.OK, supplierUpdate.StatusCode);
+        var supplier = await client.GetFromJsonAsync<JsonElement>($"/api/suppliers/{supplierId}");
+        Assert.Equal("Inactive", supplier.GetProperty("lifecycle").GetString());
+        Assert.Equal(0, supplier.GetProperty("associationCount").GetInt32());
+    }
+
+    private static async Task<Guid> GetDefaultAccountIdAsync(Fixture fixture)
+    { await using var scope = fixture.Factory.Services.CreateAsyncScope(); return await scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>().FinancialAccounts.Where(x => x.StoreLocationId == fixture.StoreId && x.IsDefault).Select(x => x.Id).SingleAsync(); }
     [Fact]
     public async Task Checkout_is_idempotent_and_last_stock_is_serialized_in_real_postgresql()
     {
@@ -772,7 +859,7 @@ public sealed class SalesPosAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE sale_checkout_attempts, sale_print_attempts, sale_return_lines, sale_returns, sale_payment_allocations, sale_lines, sale_documents, customer_collection_allocations, account_movements, customer_receivable_adjustments, customer_receivables, financial_accounts, stock_movements, stock_balances, stock_identities, store_locations, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, customers, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE cash_balance_reconciliations, financial_opening_balances, supplier_payable_adjustments, supplier_payment_allocations, supplier_payables, sale_checkout_attempts, sale_print_attempts, sale_return_lines, sale_returns, sale_payment_allocations, sale_lines, sale_documents, customer_collection_allocations, account_movements, customer_receivable_adjustments, customer_receivables, financial_accounts, stock_movements, stock_balances, stock_identities, store_locations, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, customers, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IdentityCatalogSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("sales-owner", "مالك اختبار المبيعات", "Sales1234!"));
         var owner = await db.UserAccounts.SingleAsync(item => item.Username == "sales-owner");

@@ -33,3 +33,5 @@ public sealed class UpdateCustomerRequest
 }
 
 public sealed record CustomerResponse(Guid Id, string Code, string NameAr, string? Phone, bool IsActive, bool CreditEligible, string? CreditLimitText, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, uint ConcurrencyToken, string? NameEn = null, string? Mobile = null, string? Telephone = null, string? Address = null, string? LegacySourceId = null, string? LegacyActiveRaw = null, string? LegacyDeletedRaw = null, bool LegacyLifecycleReviewRequired = false);
+public sealed record BulkCustomerLifecycleRequest(IReadOnlyList<Guid> CustomerIds, bool IsActive, string Reason);
+public sealed record BulkCustomerLifecycleResponse(int ChangedCount, IReadOnlyList<Guid> CustomerIds, bool IsActive);

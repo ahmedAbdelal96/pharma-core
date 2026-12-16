@@ -242,6 +242,8 @@ export interface CreateReceiptLineRequest {
 export interface CreateReceiptRequest {
   idempotencyKey: string
   lines: CreateReceiptLineRequest[]
+  cashDrawerAccountId?: string | null
+  paymentAmountText?: string | null
 }
 
 export interface ReturnLine {

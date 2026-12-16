@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
 
@@ -112,8 +113,10 @@ public sealed class GoodsReceiptConfiguration : IEntityTypeConfiguration<GoodsRe
         b.Property(x => x.IdempotencyKey).HasMaxLength(500).IsRequired();
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
         b.Property(x => x.FinancialStatus).HasMaxLength(40).IsRequired();
+        b.Property(x => x.PaymentAmountText).HasMaxLength(120);
         b.Property(x => x.LastPostingError).HasMaxLength(2000);
         b.HasOne(x => x.PurchaseDocument).WithMany(x => x.Receipts).HasForeignKey(x => x.PurchaseDocumentId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<FinancialAccount>().WithMany().HasForeignKey(x => x.CashDrawerAccountId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.PurchaseDocumentId, x.Status });
         b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();

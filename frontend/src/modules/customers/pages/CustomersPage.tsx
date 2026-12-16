@@ -1,6 +1,9 @@
 import { useState } from 'react'
-import { Plus, Settings, Users, Wallet } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CheckSquare, Plus, Settings, Users, Wallet } from 'lucide-react'
 import { Badge, Button, Card, DataTable, PageHeader, Pagination, SearchField } from '@/common/components'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/common/components/ui/dialog'
+import { Input } from '@/common/components/ui/input'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
 import { usePosContext } from '@/modules/sales/public'
@@ -8,6 +11,7 @@ import { useCustomers } from '../hooks/use-customers'
 import { CustomerPickerDialog } from '../components/CustomerPickerDialog'
 import { CustomerEditDialog } from '../components/CustomerEditDialog'
 import { CustomerReceivablesDialog } from '../components/CustomerReceivablesDialog'
+import { customersApi } from '../services/customers.api'
 import type { Customer } from '../types/customers.types'
 
 export function CustomersPage() {
@@ -16,6 +20,15 @@ export function CustomersPage() {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
   const [receivablesCustomer, setReceivablesCustomer] = useState<Customer | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [lifecycleDialog, setLifecycleDialog] = useState(false)
+  const [lifecycleTarget, setLifecycleTarget] = useState(true)
+  const [lifecycleReason, setLifecycleReason] = useState('')
+  const queryClient = useQueryClient()
+  const lifecycleMutation = useMutation({
+    mutationFn: () => customersApi.bulkLifecycle({ customerIds: selectedIds, isActive: lifecycleTarget, reason: lifecycleReason.trim() }),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['customers'] }); setSelectedIds([]); setLifecycleDialog(false); setLifecycleReason('') },
+  })
 
   const user = useCurrentUser()
   const posContext = usePosContext()
@@ -28,6 +41,7 @@ export function CustomersPage() {
   const query = useCustomers({ page, pageSize: 25, search, includeInactive: true })
 
   const columns: ColumnDef<Customer>[] = [
+    ...(canEdit ? [{ id: 'select', header: 'تحديد', cell: ({ row }: { row: Customer }) => <input aria-label={`تحديد ${row.nameAr}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id))} /> }] : []),
     {
       id: 'name',
       header: 'العميل',
@@ -121,6 +135,11 @@ export function CustomersPage() {
       />
 
       <Card className="p-4">
+        {canEdit && <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">المحدد: {selectedIds.length}</span>
+          <Button type="button" size="sm" variant="outline" disabled={!selectedIds.length} onClick={() => { setLifecycleTarget(true); setLifecycleDialog(true) }}>تفعيل المحدد</Button>
+          <Button type="button" size="sm" variant="outline" disabled={!selectedIds.length} onClick={() => { setLifecycleTarget(false); setLifecycleDialog(true) }}>إيقاف المحدد</Button>
+        </div>}
         <SearchField
           value={search}
           onChange={(value) => {
@@ -172,6 +191,15 @@ export function CustomersPage() {
         onOpenChange={(open) => !open && setReceivablesCustomer(null)}
         canCollect={canCollect && Boolean(posContext.data?.storeLocationId)}
       />
+      <Dialog open={lifecycleDialog} onOpenChange={setLifecycleDialog} size="md">
+        <DialogHeader><DialogTitle>{lifecycleTarget ? 'تفعيل العملاء المحددين' : 'إيقاف العملاء المحددين'}</DialogTitle></DialogHeader>
+        <DialogContent>
+          <p className="text-sm text-muted-foreground">سيتم تغيير حالة {selectedIds.length} عميل فقط. أهلية البيع الآجل لا تتغير.</p>
+          <label className="space-y-1 text-sm font-medium">سبب التعديل<Input value={lifecycleReason} onChange={(event) => setLifecycleReason(event.target.value)} maxLength={500} /></label>
+          {lifecycleMutation.isError && <p role="alert" className="text-sm text-destructive">تعذر حفظ تغيير الحالة. راجع البيانات والصلاحية ثم أعد المحاولة.</p>}
+        </DialogContent>
+        <DialogFooter showCancel><Button type="button" disabled={!lifecycleReason.trim() || lifecycleMutation.isPending} onClick={() => lifecycleMutation.mutate()}><CheckSquare className="size-4" /> اعتماد التغيير</Button></DialogFooter>
+      </Dialog>
     </div>
   )
 }

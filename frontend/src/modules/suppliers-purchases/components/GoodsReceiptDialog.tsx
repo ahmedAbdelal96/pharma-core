@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useFinancialAccounts } from '@/modules/cash-financial'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/common/components/ui/dialog'
 import { Input } from '@/common/components/ui/input'
 import { Button } from '@/common/components/ui/button'
@@ -42,12 +43,18 @@ export function GoodsReceiptDialog({
   const receiveMutation = useReceivePurchase()
   const createPurchaseStockIdentityMutation = useCreatePurchaseStockIdentity()
   const { data: eligibleIdentitiesData, refetch: refetchIdentities } = useEligibleStockIdentities(purchase.id)
+  const { data: drawerAccountsPage } = useFinancialAccounts({ storeLocationId: purchase.storeLocationId, page: 1, pageSize: 100 })
+  const drawerAccounts = (drawerAccountsPage?.items ?? []).filter((item) => item.type === 'CashDrawer' && item.isActive)
+  const [paymentAmountText, setPaymentAmountText] = useState('')
+  const [cashDrawerAccountId, setCashDrawerAccountId] = useState('')
 
   const linesToReceive = targetLine ? [targetLine] : purchase.lines
 
   useEffect(() => {
     if (open) {
       setErrorMessage(null)
+      setPaymentAmountText('')
+      setCashDrawerAccountId('')
       // Reset session key for new dialog session
       setSessionKey(`rcpt-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
 
@@ -168,6 +175,7 @@ export function GoodsReceiptDialog({
         data: {
           idempotencyKey: `${sessionKey}-${purchase.id}`,
           lines: payloadLines,
+          ...(paymentAmountText.trim() ? { paymentAmountText: paymentAmountText.trim(), cashDrawerAccountId } : {}),
         },
       })
       onOpenChange(false)
@@ -207,6 +215,19 @@ export function GoodsReceiptDialog({
             <span className="font-bold text-foreground font-mono">
               فاتورة: {purchase.invoiceNumber}
             </span>
+          </div>
+
+          <div className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-2">
+            <FormField label="دفعة نقدية للمورد الآن (اختياري)">
+              <Input value={paymentAmountText} onChange={(event) => setPaymentAmountText(event.target.value)} inputMode="decimal" placeholder="0.00" dir="ltr" />
+            </FormField>
+            <FormField label="درج النقدية">
+              <select value={cashDrawerAccountId} onChange={(event) => setCashDrawerAccountId(event.target.value)} disabled={!paymentAmountText.trim()} className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm" required={Boolean(paymentAmountText.trim())}>
+                <option value="">اختر درج النقدية</option>
+                {drawerAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </select>
+            </FormField>
+            <p className="sm:col-span-2 text-xs text-muted-foreground">الدفعة لا تتجاوز إجمالي الفاتورة، وتُرحّل مع الاستلام النهائي في حركة مالية واحدة. اتركها فارغة لو الفاتورة آجل أو ستُسدد لاحقًا.</p>
           </div>
 
           <div className="space-y-3 max-h-[50vh] overflow-y-auto pe-1">

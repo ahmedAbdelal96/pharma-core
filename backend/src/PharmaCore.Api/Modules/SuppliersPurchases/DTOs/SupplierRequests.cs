@@ -36,6 +36,9 @@ public sealed class UpdateSupplierRequest : CreateSupplierRequest
     public uint ConcurrencyToken { get; set; }
 }
 
+public sealed record BulkSupplierLifecycleRequest(IReadOnlyList<Guid> SupplierIds, SupplierLifecycle Lifecycle, string Reason);
+public sealed record BulkSupplierLifecycleResponse(int ChangedCount, IReadOnlyList<Guid> SupplierIds, SupplierLifecycle Lifecycle);
+
 public sealed class CreateSupplierAssociationRequest
 {
     [Required] public Guid CatalogProductId { get; set; }

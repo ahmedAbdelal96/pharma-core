@@ -1,14 +1,14 @@
 # CashFinancial — Backend, PostgreSQL, and Cross-Module Contracts
 
-This document defines future boundaries only. No controller, service, entity, migration, or endpoint is implemented by this study.
+This document records implemented CashFinancial contracts and their remaining boundaries.
 
 ## Module boundary
 
-CashFinancial will live inside the existing one-project ASP.NET Core modular monolith and one `PharmaCoreDbContext`. Future implementation must use the canonical module folders, one `DependencyInjection.cs`, thin controllers, service-owned rules, explicit DTOs, and central EF configurations/migrations. Do not add a generic repository, MediatR/CQRS, internal HTTP, broker, distributed transaction, or extra project without measured approval.
+CashFinancial lives inside the existing one-project ASP.NET Core modular monolith and one `PharmaCoreDbContext`. Controllers remain thin; services own posting, validation, and idempotency; EF configurations and migrations remain centralized. No extra service, broker, or accounting ERP is required.
 
 ## Public contract shapes
 
-The exact DTO names and routes require owner approval. The conceptual contracts are:
+The implemented API includes account and movement operations, customer collections and receivables, supplier statements/payments/refunds, opening-balance review, cash-count reconciliation, and legacy evidence review. New tender references are operator-attested; no external provider confirmation is claimed.
 
 | Contract | Required input | Required output/status |
 |---|---|---|
@@ -24,15 +24,15 @@ Responses must use the existing direct DTO/ProblemDetails conventions and correl
 
 ## Transaction coordination
 
-The owning commercial module calls a small public CashFinancial contract inside the same process. The service validates source status, authorization, precision, idempotency, and effect uniqueness. Where document and effect must be atomic, one PostgreSQL transaction covers both. No remote call occurs inside that transaction. Pending states are explicit and recoverable; retries are idempotent.
+The owning commercial module calls a small public CashFinancial contract inside the same process. A completed new purchase receipt and its supplier payable/status share one PostgreSQL transaction; posted returns create supplier credits. Unsupported monetary precision is retained as `FinancialReviewRequired` rather than rounded. Customer/supplier settlements and paired transfers are transactional. No remote call occurs inside a transaction.
 
 ## PostgreSQL design principles
 
-- Use `numeric`/C# `decimal` with an owner-approved precision/scale and documented rounding policy; do not port SQL Server `money`/`float` blindly.
+- EGP effects use PostgreSQL `numeric(20,4)` and C# `decimal`; requests with greater precision are rejected rather than rounded.
 - Keep source IDs as typed source mappings, preserving source table and source identifier; do not overload a target numeric key across source namespaces.
 - Use non-null, check, unique, foreign-key, and idempotency constraints where the approved workflow requires them.
 - Use UTC instants for technical timestamps and explicit business dates for pharmacy operations.
-- Keep posted effects immutable and add reversal links rather than destructive updates.
+- Posted account movements are immutable through both the application and a PostgreSQL trigger. Manual movements and paired transfers have permissioned compensating reversals; sale/purchase corrections stay with their owning documents.
 - Query histories with server-side pagination, stable ordering, no tracking, and projections.
 - Add audit fields only after actor/action/reason/retention requirements are approved; do not create a speculative generic audit subsystem.
 
@@ -43,3 +43,5 @@ Sales owns sale/return commercial totals and line snapshots; Purchases owns purc
 ## Security
 
 The backend is authoritative for finance permissions. Manual adjustments, refunds, supplier payments, and customer collections require explicit policies and object-level checks. No legacy password/hash or source credential is reused. Do not expose raw financial codes or source notes to a caller without a documented permission and privacy need.
+
+Opening balances require explicit amount, date, reason, and optional evidence links. The same target cannot have multiple pending/approved openings, and operational activity is rechecked at approval to prevent double-counting. A verified zero is an approved opening without a movement. Historical legacy financial rows remain evidence only and do not create live balances. Cash reconciliation stores a counted/book comparison and does not automatically adjust the account.

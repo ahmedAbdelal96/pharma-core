@@ -25,6 +25,7 @@ import type {
 } from '../types/purchases.types'
 
 export const suppliersApi = {
+  bulkLifecycle: (request: { supplierIds: string[]; lifecycle: 'Active' | 'Inactive' | 'Blocked'; reason: string }) => apiClient.post<{ changedCount: number }>('/suppliers/bulk-lifecycle', request),
   query: (params: QuerySuppliersRequest = {}) => {
     const search = new URLSearchParams()
     if (params.page) search.set('page', String(params.page))

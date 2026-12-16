@@ -63,7 +63,7 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
         { id: 'sales-returns', title: 'مرتجعات البيع', path: '/sales/returns', description: 'مراجعة أهلية المرتجع قبل رد المخزون أو المبلغ', icon: ArrowLeftRight, permission: 'sales.return' },
       ] },
       { id: 'sales-directory', title: 'دليل العملاء', items: [{ id: 'sales-customers', title: 'العملاء', path: '/customers', description: 'هوية العميل وحدود الآجل المعتمدة', icon: Users, permission: 'customers.view' }] },
-      { id: 'sales-financial', title: 'الأدراج والحسابات المالية', items: [{ id: 'financial-accounts', title: 'حسابات التحصيل والأدراج', path: '/financial-accounts', description: 'أدراج النقدية ومحافظ إنستا باي والدفع الإلكتروني', icon: WalletCards, permission: 'cash.balances.view' }, { id: 'financial-history', title: 'الدليل المالي التاريخي', path: '/financial-history', description: 'بحث ومطابقة الحركات المالية القديمة دون التأثير على الأرصدة', icon: WalletCards, permission: 'cash.balances.view' }] },
+      { id: 'sales-financial', title: 'الأدراج والحسابات المالية', items: [{ id: 'financial-accounts', title: 'حسابات التحصيل والأدراج', path: '/financial-accounts', description: 'أدراج النقدية ومحافظ إنستا باي والدفع الإلكتروني', icon: WalletCards, permission: 'cash.balances.view' }, { id: 'financial-operations', title: 'تشغيل الخزنة والتحصيل', path: '/financial-operations', description: 'تحصيل العملاء وسداد الموردين وحركات النقدية والأرصدة الافتتاحية', icon: WalletCards, permission: 'cash.balances.view' }, { id: 'financial-history', title: 'الدليل المالي التاريخي', path: '/financial-history', description: 'بحث ومطابقة الحركات المالية القديمة دون التأثير على الأرصدة', icon: WalletCards, permission: 'cash.balances.view' }] },
     ],
   },
   {

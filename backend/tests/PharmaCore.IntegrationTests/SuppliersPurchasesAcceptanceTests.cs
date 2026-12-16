@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PharmaCore.Api.Infrastructure.Bootstrap;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.DTOs;
+using PharmaCore.Api.Modules.CashFinancial.DTOs;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Inventory.Entities;
@@ -50,6 +51,9 @@ public sealed class SuppliersPurchasesAcceptanceTests
         var storeId = store.GetProperty("id").GetGuid();
         var activateStore = await client.PostAsJsonAsync($"/api/inventory/stores/{storeId}/activate", new { concurrencyToken = store.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مخزن الاختبار" });
         Assert.Equal(HttpStatusCode.OK, activateStore.StatusCode);
+        var drawerResponse = await client.PostAsJsonAsync("/api/cash-financial/accounts", new CreateFinancialAccountRequest { StoreLocationId = storeId, Type = PharmaCore.Api.Modules.CashFinancial.Entities.FinancialAccountType.CashDrawer, Name = "درج مشتريات اختباري" });
+        Assert.Equal(HttpStatusCode.OK, drawerResponse.StatusCode);
+        var drawerId = (await drawerResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
 
         var supplierResponse = await client.PostAsJsonAsync("/api/suppliers", new { code = "SUP-001", nameAr = "مورد اختباري" });
         Assert.Equal(HttpStatusCode.Created, supplierResponse.StatusCode);
@@ -150,7 +154,7 @@ public sealed class SuppliersPurchasesAcceptanceTests
             permissionDb.UserPermissionOverrides.Add(new UserPermissionOverride { Id = Guid.NewGuid(), UserAccountId = ownerId, PermissionId = permissionId, IsGranted = false, Reason = "اختبار منع ترحيل استلام المشتريات", GrantedAtUtc = DateTimeOffset.UtcNow, GrantedByUserId = ownerId });
             await permissionDb.SaveChangesAsync();
         }
-        var deniedCompletion = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-002", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });
+        var deniedCompletion = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-002", cashDrawerAccountId = drawerId, paymentAmountText = "12.5", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });
         Assert.Equal(HttpStatusCode.Forbidden, deniedCompletion.StatusCode);
         await using (var permissionScope = factory.Services.CreateAsyncScope())
         {
@@ -161,15 +165,34 @@ public sealed class SuppliersPurchasesAcceptanceTests
             permissionDb.UserPermissionOverrides.Remove(deny);
             await permissionDb.SaveChangesAsync();
         }
-        var completionReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-002", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });
-        Assert.Equal(HttpStatusCode.OK, completionReceipt.StatusCode);
+        var completionRequest = new { idempotencyKey = "receipt-002", cashDrawerAccountId = drawerId, paymentAmountText = "12.5", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } };
+        var completionReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", completionRequest);
+        Assert.True(completionReceipt.StatusCode == HttpStatusCode.OK, await completionReceipt.Content.ReadAsStringAsync());
+        var repeatedCompletion = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", completionRequest);
+        Assert.True(repeatedCompletion.StatusCode == HttpStatusCode.OK, await repeatedCompletion.Content.ReadAsStringAsync());
+        var completionReceiptId = (await completionReceipt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var completedPurchase = await client.GetFromJsonAsync<JsonElement>($"/api/purchases/{purchaseId}");
         Assert.Equal("Posted", completedPurchase.GetProperty("status").GetString());
+        await using (var financeScope = factory.Services.CreateAsyncScope())
+        {
+            var financeDb = financeScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var payable = await financeDb.SupplierPayables.SingleAsync(item => item.SourceDocumentId == purchaseId.ToString());
+            Assert.Equal(37.5m, payable.OriginalAmount);
+            Assert.Equal(25m, payable.OutstandingAmount);
+            Assert.Equal(1, await financeDb.AccountMovements.CountAsync(item => item.MovementType == PharmaCore.Api.Modules.CashFinancial.Entities.FinancialMovementType.SupplierPayment && item.IdempotencyKey == $"purchase-receipt-payment:{completionReceiptId}"));
+            Assert.Equal(0, await financeDb.AccountMovements.CountAsync(item => item.SourceModule == "Purchases"));
+        }
 
         var returnResponse = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/returns", new { idempotencyKey = "return-001", reason = "مرتجع اختبار", lines = new[] { new { originalPurchaseLineId = purchaseLineId, originalReceiptLineId = receiptLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });
         Assert.Equal(HttpStatusCode.OK, returnResponse.StatusCode);
         var returnBody = await returnResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(returnBody.GetProperty("status").GetString() == "Posted", returnBody.ToString());
+        await using (var financeScope = factory.Services.CreateAsyncScope())
+        {
+            var financeDb = financeScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(12.5m, (await financeDb.SupplierPayables.SingleAsync(item => item.SourceDocumentId == purchaseId.ToString())).OutstandingAmount);
+            Assert.Equal("SupplierCreditPosted", (await financeDb.PurchaseReturnDocuments.SingleAsync(item => item.Id == returnBody.GetProperty("id").GetGuid())).FinancialStatus);
+        }
         var changedReturn = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/returns", new { idempotencyKey = "return-001", reason = "سبب مختلف", lines = new[] { new { originalPurchaseLineId = purchaseLineId, originalReceiptLineId = receiptLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });
         Assert.Equal(HttpStatusCode.Conflict, changedReturn.StatusCode);
         var overReturn = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/returns", new { idempotencyKey = "return-002", reason = "مرتجع زائد", lines = new[] { new { originalPurchaseLineId = purchaseLineId, originalReceiptLineId = receiptLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "2" } } });
@@ -205,7 +228,7 @@ public sealed class SuppliersPurchasesAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE purchase_return_lines, purchase_return_documents, goods_receipt_lines, goods_receipts, purchase_lines, purchase_documents, supplier_product_associations, suppliers, stock_count_lines, legacy_stock_snapshots, opening_stock_baselines, stock_balances, stock_movements, stock_identities, stock_count_sessions, store_locations, product_identifiers, product_packaging_levels, product_packaging_definitions, unit_definitions, catalog_products, employees, employee_jobs, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE cash_balance_reconciliations, financial_opening_balances, supplier_payable_adjustments, supplier_payment_allocations, supplier_payables, account_movements, purchase_return_lines, purchase_return_documents, goods_receipt_lines, goods_receipts, purchase_lines, purchase_documents, supplier_product_associations, suppliers, stock_count_lines, legacy_stock_snapshots, opening_stock_baselines, stock_balances, stock_movements, stock_identities, stock_count_sessions, store_locations, product_identifiers, product_packaging_levels, product_packaging_definitions, unit_definitions, catalog_products, employees, employee_jobs, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("owner", "مالك اختبار المشتريات", "Owner1234!"));
         return factory;
     }

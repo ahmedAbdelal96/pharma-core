@@ -12,6 +12,9 @@ public sealed class AccountMovement
     public string? SourceLineId { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
     public string? OperatorReference { get; set; }
+    public string? Reason { get; set; }
+    public Guid? ReversesMovementId { get; set; }
+    public Guid? TransferGroupId { get; set; }
     public ExternalReconciliationStatus ExternalReconciliationStatus { get; set; }
     public Guid? ActorUserId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }

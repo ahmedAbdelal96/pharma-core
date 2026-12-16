@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Modules.CashFinancial.DTOs;
+using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.CashFinancial.Interfaces;
 
 namespace PharmaCore.Api.Modules.CashFinancial.Controllers;
@@ -23,6 +24,27 @@ public sealed class CashFinancialController(ICashFinancialService service, ILega
     public Task<FinancialAccountResponse> UpdateAccount(Guid accountId, UpdateFinancialAccountRequest request, CancellationToken cancellationToken) => service.UpdateAccountAsync(accountId, request, cancellationToken);
     [HttpPost("collections"), RequirePermission("cash.payment.record")]
     public Task<SaleSettlementResult> Collect(CustomerCollectionRequest request, CancellationToken cancellationToken) => service.CollectCustomerAsync(request, cancellationToken);
+
+    [HttpPost("movements"), RequirePermission("cash.movement.record")]
+    public Task<CashMovementResult> PostMovement(CashMovementRequest request, CancellationToken cancellationToken) => service.PostCashMovementAsync(request, cancellationToken);
+    [HttpPost("movements/{movementId:guid}/reverse"), RequirePermission("cash.adjustment.approve")]
+    public Task<CashMovementResult> ReverseMovement(Guid movementId, ReverseCashMovementRequest request, CancellationToken cancellationToken) => service.ReverseCashMovementAsync(movementId, request, cancellationToken);
+    [HttpGet("suppliers/{supplierId:guid}/statement"), RequirePermission("purchases.financial.view")]
+    public Task<SupplierStatementResponse> SupplierStatement(Guid supplierId, CancellationToken cancellationToken) => service.GetSupplierStatementAsync(supplierId, cancellationToken);
+    [HttpPost("suppliers/{supplierId:guid}/payments"), RequirePermission("cash.payment.record")]
+    public Task<SupplierSettlementResult> PaySupplier(Guid supplierId, SupplierPaymentRequest request, CancellationToken cancellationToken) => service.PaySupplierAsync(supplierId, request, cancellationToken);
+    [HttpPost("suppliers/{supplierId:guid}/refunds"), RequirePermission("cash.refund")]
+    public Task<SupplierSettlementResult> RefundSupplier(Guid supplierId, SupplierRefundRequest request, CancellationToken cancellationToken) => service.RefundSupplierAsync(supplierId, request, cancellationToken);
+    [HttpGet("opening-balances"), RequirePermission("cash.balances.view")]
+    public Task<IReadOnlyList<FinancialOpeningBalanceResponse>> OpeningBalances([FromQuery] FinancialOpeningBalanceStatus? status, CancellationToken cancellationToken) => service.QueryOpeningBalancesAsync(status, cancellationToken);
+    [HttpPost("opening-balances"), RequirePermission("cash.adjustment.approve")]
+    public Task<FinancialOpeningBalanceResponse> CreateOpeningBalance(CreateFinancialOpeningBalanceRequest request, CancellationToken cancellationToken) => service.CreateOpeningBalanceAsync(request, cancellationToken);
+    [HttpPost("opening-balances/{id:guid}/review"), RequirePermission("cash.adjustment.approve")]
+    public Task<FinancialOpeningBalanceResponse> ReviewOpeningBalance(Guid id, ReviewFinancialOpeningBalanceRequest request, CancellationToken cancellationToken) => service.ReviewOpeningBalanceAsync(id, request, cancellationToken);
+    [HttpPost("reconciliations"), RequirePermission("cash.reconcile")]
+    public Task<CashBalanceReconciliationResponse> Reconcile(CashBalanceReconciliationRequest request, CancellationToken cancellationToken) => service.ReconcileCashAsync(request, cancellationToken);
+    [HttpGet("reconciliations"), RequirePermission("cash.reconcile")]
+    public Task<IReadOnlyList<CashBalanceReconciliationResponse>> Reconciliations([FromQuery] Guid? accountId, CancellationToken cancellationToken) => service.QueryReconciliationsAsync(accountId, cancellationToken);
 
     [HttpGet("legacy/evidence"), RequirePermission("cash.balances.view")]
     public Task<PagedResult<LegacyFinancialEvidenceResponse>> LegacyEvidence([FromQuery] QueryLegacyFinancialEvidenceRequest request, CancellationToken cancellationToken) => legacy.QueryAsync(request, cancellationToken);

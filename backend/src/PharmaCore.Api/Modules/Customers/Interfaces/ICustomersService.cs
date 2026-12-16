@@ -9,4 +9,5 @@ public interface ICustomersService
     Task<CustomerResponse> CreateAsync(CreateCustomerRequest request, CancellationToken cancellationToken = default);
     Task<CustomerResponse> UpdateAsync(Guid customerId, UpdateCustomerRequest request, CancellationToken cancellationToken = default);
     Task<CustomerResponse> GetAsync(Guid customerId, CancellationToken cancellationToken = default);
+    Task<BulkCustomerLifecycleResponse> BulkSetLifecycleAsync(BulkCustomerLifecycleRequest request, CancellationToken cancellationToken = default);
 }

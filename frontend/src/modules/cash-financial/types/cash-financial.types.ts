@@ -50,6 +50,15 @@ export interface AccountMovement {
   createdAtUtc: string
 }
 
+export type CashOperation = 'Deposit' | 'Withdrawal' | 'Expense' | 'OtherIncome' | 'Transfer'
+export interface CashMovementRequest { accountId: string; destinationAccountId?: string | null; operation: CashOperation; amountText: string; reason: string; idempotencyKey: string; operatorReference?: string | null }
+export interface SupplierStatement { supplierId: string; supplierNameAr: string; totalDueText: string; creditDueText: string; items: { id: string; supplierId: string; sourceDocumentId: string; invoiceNumber: string | null; invoiceDate: string | null; originalAmountText: string; outstandingAmountText: string; createdAtUtc: string }[] }
+export type OpeningTarget = 'CashAccount' | 'Customer' | 'Supplier'
+export interface FinancialOpeningBalance { id: string; targetType: OpeningTarget; targetId: string; amountText: string; effectiveDate: string; reason: string; sourceEvidenceIds: string[]; status: 'PendingApproval' | 'Approved' | 'Rejected'; createdByUserId: string; approvedByUserId: string | null; createdAtUtc: string; approvedAtUtc: string | null; reviewNote: string | null }
+export interface CreateOpeningBalanceRequest { targetType: OpeningTarget; targetId: string; amountText: string; effectiveDate: string; reason: string; idempotencyKey: string; sourceEvidenceIds?: string[] }
+export interface CashReconciliationRequest { accountId: string; businessDate: string; countedBalanceText: string; reason: string }
+export interface CashReconciliationResponse { id: string; accountId: string; businessDate: string; bookBalanceText: string; countedBalanceText: string; varianceText: string; status: string; reason: string; actorUserId: string; createdAtUtc: string }
+
 export interface LegacyFinancialEvidence {
   id: string
   sourceTable: string

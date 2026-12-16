@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus, Search, Building2, Phone, MapPin, Eye, Edit2 } from 'lucide-react'
 import { Button } from '@/common/components/ui/button'
@@ -11,6 +12,8 @@ import type { SupplierSummary, SupplierLifecycle } from '../types/purchases.type
 import { SupplierDialog } from '../components/SupplierDialog'
 import { useCurrentUser } from '@/modules/identity'
 import { cn } from '@/common/utils/cn'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/common/components/ui/dialog'
+import { suppliersApi } from '../services/purchases.api'
 
 export function SuppliersPage() {
   const [page, setPage] = useState(1)
@@ -19,6 +22,15 @@ export function SuppliersPage() {
   const [lifecycleFilter, setLifecycleFilter] = useState<SupplierLifecycle | ''>('')
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingSupplier, setEditingSupplier] = useState<SupplierSummary | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [lifecycleDialog, setLifecycleDialog] = useState(false)
+  const [targetLifecycle, setTargetLifecycle] = useState<SupplierLifecycle>('Active')
+  const [lifecycleReason, setLifecycleReason] = useState('')
+  const queryClient = useQueryClient()
+  const lifecycleMutation = useMutation({
+    mutationFn: () => suppliersApi.bulkLifecycle({ supplierIds: selectedIds, lifecycle: targetLifecycle, reason: lifecycleReason.trim() }),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['suppliers'] }); setSelectedIds([]); setLifecycleDialog(false); setLifecycleReason('') },
+  })
 
   const { data: user } = useCurrentUser()
   const canCreate = user?.permissions.includes('suppliers.create') ?? false
@@ -32,6 +44,7 @@ export function SuppliersPage() {
   })
 
   const columns: ColumnDef<SupplierSummary>[] = [
+    ...(canEdit ? [{ id: 'select', header: 'تحديد', cell: ({ row }: { row: SupplierSummary }) => <input aria-label={`تحديد ${row.nameAr}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id))} /> }] : []),
     {
       id: 'code',
       header: 'كود المورد',
@@ -196,6 +209,12 @@ export function SuppliersPage() {
         </select>
       </div>
 
+      {canEdit && <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span>المحدد: {selectedIds.length}</span>
+        <Button type="button" size="sm" variant="outline" disabled={!selectedIds.length} onClick={() => { setTargetLifecycle('Active'); setLifecycleDialog(true) }}>اعتماد المحدد للتوريد</Button>
+        <Button type="button" size="sm" variant="outline" disabled={!selectedIds.length} onClick={() => { setTargetLifecycle('Inactive'); setLifecycleDialog(true) }}>إيقاف المحدد</Button>
+      </div>}
+
       {/* Data Table */}
       <DataTable
         columns={columns}
@@ -217,6 +236,15 @@ export function SuppliersPage() {
         onOpenChange={setIsDialogOpen}
         supplier={editingSupplier}
       />
+      <Dialog open={lifecycleDialog} onOpenChange={setLifecycleDialog} size="md">
+        <DialogHeader><DialogTitle>{targetLifecycle === 'Active' ? 'اعتماد الموردين المحددين للتوريد' : 'إيقاف الموردين المحددين'}</DialogTitle></DialogHeader>
+        <DialogContent>
+          <p className="text-sm text-muted-foreground">سيتم تعديل حالة {selectedIds.length} مورد محدد فقط. لن تتغير أرصدة الموردين أو أهلية الشراء.</p>
+          <label className="space-y-1 text-sm font-medium">سبب التعديل<Input value={lifecycleReason} onChange={(event) => setLifecycleReason(event.target.value)} maxLength={500} /></label>
+          {lifecycleMutation.isError && <p role="alert" className="text-sm text-destructive">تعذر حفظ تغيير الحالة. راجع البيانات والصلاحية ثم أعد المحاولة.</p>}
+        </DialogContent>
+        <DialogFooter showCancel><Button type="button" disabled={!lifecycleReason.trim() || lifecycleMutation.isPending} onClick={() => lifecycleMutation.mutate()}>اعتماد التغيير</Button></DialogFooter>
+      </Dialog>
     </div>
   )
 }

@@ -17,4 +17,6 @@ public sealed class CustomersController(ICustomersService service) : ControllerB
     public Task<CustomerResponse> Create(CreateCustomerRequest request, CancellationToken cancellationToken) => service.CreateAsync(request, cancellationToken);
     [HttpPut("{customerId:guid}"), RequirePermission("customers.edit")]
     public Task<CustomerResponse> Update(Guid customerId, UpdateCustomerRequest request, CancellationToken cancellationToken) => service.UpdateAsync(customerId, request, cancellationToken);
+    [HttpPost("bulk-lifecycle"), RequirePermission("customers.edit")]
+    public Task<BulkCustomerLifecycleResponse> BulkLifecycle(BulkCustomerLifecycleRequest request, CancellationToken cancellationToken) => service.BulkSetLifecycleAsync(request, cancellationToken);
 }

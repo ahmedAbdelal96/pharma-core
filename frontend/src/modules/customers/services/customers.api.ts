@@ -6,6 +6,7 @@ export const customersApi = {
   get: (id: string) => apiClient.get<Customer>(`/customers/${id}`),
   create: (request: CreateCustomerRequest) => apiClient.post<Customer>('/customers', request),
   update: (id: string, request: UpdateCustomerRequest) => apiClient.put<Customer>(`/customers/${id}`, request),
+  bulkLifecycle: (request: { customerIds: string[]; isActive: boolean; reason: string }) => apiClient.post<{ changedCount: number }>('/customers/bulk-lifecycle', request),
   receivables: (id: string, page = 1, pageSize = 25) => apiClient.get<CustomerReceivablePage>(`/cash-financial/customers/${id}/receivables?page=${page}&pageSize=${pageSize}`),
   collect: (request: CustomerCollectionRequest) => apiClient.post('/cash-financial/collections', request),
 }

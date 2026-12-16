@@ -92,6 +92,11 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<CustomerReceivable> CustomerReceivables => Set<CustomerReceivable>();
     public DbSet<CustomerReceivableAdjustment> CustomerReceivableAdjustments => Set<CustomerReceivableAdjustment>();
     public DbSet<CustomerCollectionAllocation> CustomerCollectionAllocations => Set<CustomerCollectionAllocation>();
+    public DbSet<SupplierPayable> SupplierPayables => Set<SupplierPayable>();
+    public DbSet<SupplierPaymentAllocation> SupplierPaymentAllocations => Set<SupplierPaymentAllocation>();
+    public DbSet<SupplierPayableAdjustment> SupplierPayableAdjustments => Set<SupplierPayableAdjustment>();
+    public DbSet<FinancialOpeningBalance> FinancialOpeningBalances => Set<FinancialOpeningBalance>();
+    public DbSet<CashBalanceReconciliation> CashBalanceReconciliations => Set<CashBalanceReconciliation>();
     public DbSet<LegacyFinancialEvidence> LegacyFinancialEvidence => Set<LegacyFinancialEvidence>();
     public DbSet<LegacyFinancialEvidenceLink> LegacyFinancialEvidenceLinks => Set<LegacyFinancialEvidenceLink>();
     public DbSet<SaleDocument> SaleDocuments => Set<SaleDocument>();

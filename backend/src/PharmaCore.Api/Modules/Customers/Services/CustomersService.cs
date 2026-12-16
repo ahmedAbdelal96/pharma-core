@@ -65,6 +65,14 @@ public sealed class CustomersService(PharmaCoreDbContext db, ICurrentUserContext
         return Map(entity, db.Entry(entity).Property<uint>("xmin").CurrentValue);
     }
 
+    public async Task<BulkCustomerLifecycleResponse> BulkSetLifecycleAsync(BulkCustomerLifecycleRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("customers.edit"); var requestedIds = request.CustomerIds ?? []; var ids = requestedIds.Distinct().ToArray(); if (ids.Length == 0 || ids.Length > 200 || ids.Length != requestedIds.Count) throw Validation("customerIds", "اختر من 1 إلى 200 عميل بدون تكرار."); var reason = Clean(request.Reason) ?? throw Validation("reason", "سبب مراجعة الحالة مطلوب."); if (reason.Length > 500) throw Validation("reason", "السبب طويل أكثر من اللازم.");
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken); var rows = await db.Customers.Where(x => ids.Contains(x.Id)).OrderBy(x => x.Id).ToListAsync(cancellationToken); if (rows.Count != ids.Length) throw new ApplicationNotFoundException("بعض العملاء المحددين لم يعودوا موجودين.");
+        foreach (var row in rows) { row.IsActive = request.IsActive; row.LegacyLifecycleReviewRequired = false; row.UpdatedByUserId = user.UserId; row.UpdatedAtUtc = clock.UtcNow; }
+        audit.Record(new AuditEventData("CUSTOMER_LIFECYCLE_BULK_UPDATED", "customers", "customer_bulk_lifecycle", "SUCCESS", Reason: reason, After: AuditEvidence.Fields(("customerIds", ids), ("isActive", request.IsActive), ("changedCount", rows.Count)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return new(rows.Count, rows.Select(x => x.Id).ToArray(), request.IsActive);
+    }
+
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static decimal? ParseLimit(string? value)

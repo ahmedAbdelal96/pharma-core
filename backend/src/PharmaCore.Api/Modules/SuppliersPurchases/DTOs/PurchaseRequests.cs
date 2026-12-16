@@ -54,6 +54,8 @@ public sealed class CreateReceiptRequest
 {
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
     [MinLength(1)] public List<CreateReceiptLineRequest> Lines { get; set; } = [];
+    public Guid? CashDrawerAccountId { get; set; }
+    [StringLength(120)] public string? PaymentAmountText { get; set; }
 }
 
 public sealed class CreateReceiptLineRequest

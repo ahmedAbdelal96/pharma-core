@@ -28,7 +28,52 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         b.ToTable("account_movements", t => { t.HasCheckConstraint("ck_account_movements_source_non_empty", "btrim(source_module) <> '' AND btrim(source_document_id) <> ''"); t.HasCheckConstraint("ck_account_movements_amount_non_zero", "amount <> 0"); });
         b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.AccountId).HasColumnName("account_id").IsRequired(); b.Property(x => x.MovementType).HasColumnName("movement_type").HasConversion<string>().HasMaxLength(30).IsRequired();
         b.Property(x => x.Amount).HasColumnName("amount").HasPrecision(20, 4).IsRequired(); b.Property(x => x.AmountText).HasColumnName("amount_text").HasMaxLength(40).IsRequired(); b.Property(x => x.SourceModule).HasColumnName("source_module").HasMaxLength(50).IsRequired(); b.Property(x => x.SourceDocumentId).HasColumnName("source_document_id").HasMaxLength(120).IsRequired(); b.Property(x => x.SourceLineId).HasColumnName("source_line_id").HasMaxLength(120); b.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(500).IsRequired(); b.Property(x => x.OperatorReference).HasColumnName("operator_reference").HasMaxLength(200); b.Property(x => x.ExternalReconciliationStatus).HasColumnName("external_reconciliation_status").HasConversion<string>().HasMaxLength(30).IsRequired(); b.Property(x => x.ActorUserId).HasColumnName("actor_user_id"); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
-        b.HasIndex(x => x.IdempotencyKey).IsUnique(); b.HasIndex(x => new { x.SourceModule, x.SourceDocumentId, x.SourceLineId }); b.HasOne(x => x.Account).WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(500);
+        b.Property(x => x.ReversesMovementId).HasColumnName("reverses_movement_id");
+        b.Property(x => x.TransferGroupId).HasColumnName("transfer_group_id");
+        b.HasIndex(x => x.IdempotencyKey).IsUnique(); b.HasIndex(x => new { x.SourceModule, x.SourceDocumentId, x.SourceLineId }); b.HasIndex(x => x.ReversesMovementId).IsUnique().HasFilter("reverses_movement_id IS NOT NULL"); b.HasIndex(x => x.TransferGroupId); b.HasOne(x => x.Account).WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict); b.HasOne<AccountMovement>().WithMany().HasForeignKey(x => x.ReversesMovementId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class SupplierPayableConfiguration : IEntityTypeConfiguration<SupplierPayable>
+{
+    public void Configure(EntityTypeBuilder<SupplierPayable> b)
+    {
+        b.ToTable("supplier_payables", t => { t.HasCheckConstraint("ck_supplier_payables_original_nonnegative", "original_amount >= 0"); t.HasCheckConstraint("ck_supplier_payables_precision", "original_amount = round(original_amount, 4) AND outstanding_amount = round(outstanding_amount, 4)"); });
+        b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.SupplierId).HasColumnName("supplier_id").IsRequired(); b.Property(x => x.SourceDocumentId).HasColumnName("source_document_id").HasMaxLength(120).IsRequired(); b.Property(x => x.OriginalAmount).HasColumnName("original_amount").HasPrecision(20,4).IsRequired(); b.Property(x => x.OutstandingAmount).HasColumnName("outstanding_amount").HasPrecision(20,4).IsRequired(); b.Property(x => x.OriginalAmountText).HasColumnName("original_amount_text").HasMaxLength(40).IsRequired(); b.Property(x => x.OutstandingAmountText).HasColumnName("outstanding_amount_text").HasMaxLength(40).IsRequired(); b.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(500).IsRequired(); b.Property(x => x.BusinessDate).HasColumnName("business_date").IsRequired(); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired(); b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+        b.HasIndex(x => x.IdempotencyKey).IsUnique(); b.HasIndex(x => new { x.SupplierId, x.BusinessDate, x.CreatedAtUtc }); b.HasIndex(x => new { x.SupplierId, x.SourceDocumentId }).IsUnique(); b.HasOne<PharmaCore.Api.Modules.SuppliersPurchases.Entities.Supplier>().WithMany().HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class SupplierPaymentAllocationConfiguration : IEntityTypeConfiguration<SupplierPaymentAllocation>
+{
+    public void Configure(EntityTypeBuilder<SupplierPaymentAllocation> b)
+    {
+        b.ToTable("supplier_payment_allocations", t => t.HasCheckConstraint("ck_supplier_payment_allocations_positive", "amount > 0")); b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.AccountMovementId).HasColumnName("account_movement_id").IsRequired(); b.Property(x => x.SupplierPayableId).HasColumnName("supplier_payable_id").IsRequired(); b.Property(x => x.Amount).HasColumnName("amount").HasPrecision(20,4).IsRequired(); b.Property(x => x.AmountText).HasColumnName("amount_text").HasMaxLength(40).IsRequired(); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired(); b.HasIndex(x => new { x.AccountMovementId, x.SupplierPayableId }).IsUnique(); b.HasOne<AccountMovement>().WithMany().HasForeignKey(x => x.AccountMovementId).OnDelete(DeleteBehavior.Cascade); b.HasOne<SupplierPayable>().WithMany().HasForeignKey(x => x.SupplierPayableId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class SupplierPayableAdjustmentConfiguration : IEntityTypeConfiguration<SupplierPayableAdjustment>
+{
+    public void Configure(EntityTypeBuilder<SupplierPayableAdjustment> b)
+    {
+        b.ToTable("supplier_payable_adjustments", t => t.HasCheckConstraint("ck_supplier_payable_adjustments_positive", "amount > 0")); b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.SupplierPayableId).HasColumnName("supplier_payable_id").IsRequired(); b.Property(x => x.SourceDocumentId).HasColumnName("source_document_id").HasMaxLength(120).IsRequired(); b.Property(x => x.Amount).HasColumnName("amount").HasPrecision(20,4).IsRequired(); b.Property(x => x.AmountText).HasColumnName("amount_text").HasMaxLength(40).IsRequired(); b.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(500).IsRequired(); b.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(1000).IsRequired(); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired(); b.HasIndex(x => x.IdempotencyKey).IsUnique(); b.HasOne<SupplierPayable>().WithMany().HasForeignKey(x => x.SupplierPayableId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class FinancialOpeningBalanceConfiguration : IEntityTypeConfiguration<FinancialOpeningBalance>
+{
+    public void Configure(EntityTypeBuilder<FinancialOpeningBalance> b)
+    {
+        b.ToTable("financial_opening_balances", t => { t.HasCheckConstraint("ck_financial_opening_balances_amount_nonnegative", "amount >= 0"); t.HasCheckConstraint("ck_financial_opening_balances_reason", "btrim(reason) <> ''"); t.HasCheckConstraint("ck_financial_opening_balances_status", "status IN ('PendingApproval','Approved','Rejected')"); }); b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.TargetType).HasColumnName("target_type").HasConversion<string>().HasMaxLength(30).IsRequired(); b.Property(x => x.TargetId).HasColumnName("target_id").IsRequired(); b.Property(x => x.Amount).HasColumnName("amount").HasPrecision(20,4).IsRequired(); b.Property(x => x.AmountText).HasColumnName("amount_text").HasMaxLength(40).IsRequired(); b.Property(x => x.EffectiveDate).HasColumnName("effective_date").IsRequired(); b.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(1000).IsRequired(); b.Property(x => x.SourceEvidenceIdsJson).HasColumnName("source_evidence_ids_json").HasColumnType("jsonb").IsRequired(); b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30).IsRequired(); b.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(500).IsRequired(); b.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id").IsRequired(); b.Property(x => x.ApprovedByUserId).HasColumnName("approved_by_user_id"); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired(); b.Property(x => x.ApprovedAtUtc).HasColumnName("approved_at_utc"); b.Property(x => x.PostedMovementId).HasColumnName("posted_movement_id"); b.Property(x => x.ReviewNote).HasColumnName("review_note").HasMaxLength(500); b.HasIndex(x => x.IdempotencyKey).IsUnique(); b.HasIndex(x => new { x.TargetType, x.TargetId }).IsUnique().HasFilter("status IN ('PendingApproval','Approved')"); b.HasIndex(x => x.Status); b.HasOne<AccountMovement>().WithMany().HasForeignKey(x => x.PostedMovementId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class CashBalanceReconciliationConfiguration : IEntityTypeConfiguration<CashBalanceReconciliation>
+{
+    public void Configure(EntityTypeBuilder<CashBalanceReconciliation> b)
+    {
+        b.ToTable("cash_balance_reconciliations"); b.HasKey(x => x.Id); b.Property(x => x.Id).HasColumnName("id"); b.Property(x => x.AccountId).HasColumnName("account_id").IsRequired(); b.Property(x => x.BusinessDate).HasColumnName("business_date").IsRequired(); b.Property(x => x.BookBalance).HasColumnName("book_balance").HasPrecision(20,4).IsRequired(); b.Property(x => x.BookBalanceText).HasColumnName("book_balance_text").HasMaxLength(40).IsRequired(); b.Property(x => x.CountedBalance).HasColumnName("counted_balance").HasPrecision(20,4).IsRequired(); b.Property(x => x.CountedBalanceText).HasColumnName("counted_balance_text").HasMaxLength(40).IsRequired(); b.Property(x => x.Variance).HasColumnName("variance").HasPrecision(20,4).IsRequired(); b.Property(x => x.VarianceText).HasColumnName("variance_text").HasMaxLength(40).IsRequired(); b.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(1000).IsRequired(); b.Property(x => x.ActorUserId).HasColumnName("actor_user_id").IsRequired(); b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired(); b.HasIndex(x => new { x.AccountId, x.BusinessDate, x.CreatedAtUtc }); b.HasOne<FinancialAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
