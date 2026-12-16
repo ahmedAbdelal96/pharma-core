@@ -6,3 +6,5 @@ public sealed record PlatformStatusResponse(
     string DatabaseProvider,
     bool DatabaseConnected,
     DateTimeOffset CheckedAtUtc);
+
+public sealed record PlatformBusinessTimeResponse(DateOnly BusinessDate, string TimeZoneId, DateTimeOffset CurrentTimeUtc);

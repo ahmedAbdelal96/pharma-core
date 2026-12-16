@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useFinancialAccounts } from '@/modules/cash-financial'
+import { useFinancialAccounts } from '@/modules/cash-financial/public'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/common/components/ui/dialog'
 import { Input } from '@/common/components/ui/input'
 import { Button } from '@/common/components/ui/button'

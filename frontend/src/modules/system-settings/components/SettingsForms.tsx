@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '@/common/api/api-error'
-import { Alert, AlertDescription, AlertTitle, Button, FormActions, FormField, FormSection, Input, Textarea } from '@/common/components'
+import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, FormActions, FormField, FormSection, Input, Textarea } from '@/common/components'
 import type { BarcodeLabelConfig, PharmacyProfile, ReceiptPrintConfig } from '../types/system-settings.types'
 import { useUpdateBarcodeLabelConfig, useUpdatePharmacyProfile, useUpdateReceiptPrintConfig } from '../hooks/use-system-settings'
 import { Building2, CheckCircle2, FileText, Info, Phone, Printer } from 'lucide-react'
@@ -81,7 +81,7 @@ export function ReceiptPrintForm({ data, canEdit, onDirtyChange }: { readonly da
 }
 
 function ReceiptPreview({ form, onClose, onPrint }: { readonly form: { receiptPharmacyName: string; receiptPharmacyPhone: string; headerText: string; footerText: string; copiesPerTransaction: number }; readonly onClose: () => void; readonly onPrint: () => void }) {
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" dir="rtl"><div className="flex items-center justify-between border-b pb-3"><h2 className="font-bold">معاينة فاتورة تجريبية</h2><Button type="button" variant="ghost" size="sm" onClick={onClose}>إغلاق</Button></div><div className="mx-auto my-5 max-w-xs border border-dashed border-slate-300 p-5 text-center text-sm" dangerouslySetInnerHTML={{ __html: buildReceiptMarkup(form) }} /><div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>إلغاء</Button><Button type="button" onClick={onPrint}><Printer className="size-4" />طلب الطباعة</Button></div></div></div>
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose() }} size="md"><DialogContent><DialogHeader><DialogTitle>معاينة فاتورة تجريبية</DialogTitle></DialogHeader><article className="print-receipt print-rtl mx-auto my-5 max-w-xs border border-dashed p-5 text-center text-sm"><h1 className="print-receipt__title">{form.receiptPharmacyName || 'اسم الصيدلية'}</h1><p className="print-receipt__phone print-ltr">{form.receiptPharmacyPhone || 'رقم التليفون'}</p><hr className="print-receipt__rule" /><p className="print-receipt__sample whitespace-pre-line">{form.headerText || 'أهلاً وسهلاً بكم'}<br />عينة فاتورة — ليست عملية بيع حقيقية<br />{form.footerText || 'شكراً لزيارتكم'}</p><p className="print-receipt__meta">عدد النسخ عند الحفظ: <span className="print-ltr">{form.copiesPerTransaction}</span></p></article><DialogFooter><Button type="button" variant="outline" onClick={onClose}>إلغاء</Button><Button type="button" onClick={onPrint}><Printer className="size-4" />طلب الطباعة</Button></DialogFooter></DialogContent></Dialog>
 }
 
 export function BarcodeLabelForm({ data, canEdit, onDirtyChange }: { readonly data?: BarcodeLabelConfig; readonly canEdit: boolean; readonly onDirtyChange?: (dirty: boolean) => void }) {

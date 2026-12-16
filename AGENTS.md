@@ -176,3 +176,8 @@ backend/src/PharmaCore.Api/Modules/<ModuleName>/
 - The legacy purchase schema has no explicit purchase unit. Keep raw quantity and opaque `counter_id`; do not guess conversions or return links. Keep `Temp_Purchase_*` in staging, separate from completed documents.
 - Use deterministic `LEG-{Vendor ID}` supplier codes only when the source code is missing or unusable, retain the original source code, and block suppliers without a verified name. Activate lifecycle only from documented source evidence; preserve manual corrections on later backup refreshes.
 - Verify repeat imports, source/target document and line counts, and zero stock/financial effects against the current baseline. Run purchasing receipt tests only against a verified disposable PostgreSQL test database.
+
+## Pharmacy business calendar
+
+- Use the configured `PharmacyTime:TimeZoneId` through the shared `IPharmacyCalendar` for business dates, report ranges/buckets, expiry decisions, and financial operation dates. Store and exchange instants in UTC; do not derive business dates from server-local time, browser-local time, or UTC date truncation.
+- The frontend reads the authoritative date and zone from `/api/platform/business-time`. Tests must cover a boundary where UTC and `Africa/Cairo` fall on different calendar days. Convert local day ranges to UTC bounds for filtering indexed timestamps; use the same configured IANA zone for PostgreSQL grouping.

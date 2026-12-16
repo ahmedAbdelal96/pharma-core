@@ -21,7 +21,7 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useQuery } from '@tanstack/react-query'
-import { cashFinancialApi } from '@/modules/cash-financial'
+import { cashFinancialApi } from '@/modules/cash-financial/public'
 import { sumExact } from '@/common/utils/exact-money'
 import { customersApi } from '../services/customers.api'
 import { useCustomerReceivables } from '../hooks/use-customers'

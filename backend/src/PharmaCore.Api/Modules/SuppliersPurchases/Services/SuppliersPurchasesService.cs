@@ -30,7 +30,8 @@ public sealed class SuppliersPurchasesService(
     ICurrentUserContext currentUser,
     IAuditService auditService,
     IClock clock,
-    ICashFinancialService cashFinancial) : ISuppliersPurchasesService
+    ICashFinancialService cashFinancial,
+    IPharmacyCalendar pharmacyCalendar) : ISuppliersPurchasesService
 {
     public async Task<PagedResult<SupplierResponse>> QuerySuppliersAsync(QuerySuppliersRequest request, CancellationToken cancellationToken = default)
     {
@@ -548,7 +549,7 @@ public sealed class SuppliersPurchasesService(
         {
             try
             {
-                await cashFinancial.PostPurchaseReturnCreditAsync(document.PurchaseDocumentId, document.SupplierId, document.Id, DateOnly.FromDateTime(clock.UtcNow.UtcDateTime), returnValue, cancellationToken);
+                await cashFinancial.PostPurchaseReturnCreditAsync(document.PurchaseDocumentId, document.SupplierId, document.Id, pharmacyCalendar.GetBusinessDate(clock.UtcNow), returnValue, cancellationToken);
                 document.FinancialStatus = "SupplierCreditPosted";
             }
             catch (ApplicationConflictException ex)

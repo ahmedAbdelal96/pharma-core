@@ -2,6 +2,7 @@
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Logging;
 using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Platform.DTOs;
 using PharmaCore.Api.Modules.Platform.Interfaces;
@@ -12,8 +13,16 @@ public sealed class PlatformService(
     PharmaCoreDbContext dbContext,
     IHostEnvironment hostEnvironment,
     IDailyLogReader dailyLogReader,
-    ILogger<PlatformService> logger) : IPlatformService
+    ILogger<PlatformService> logger,
+    IClock clock,
+    IPharmacyCalendar pharmacyCalendar) : IPlatformService
 {
+    public PlatformBusinessTimeResponse GetBusinessTime()
+    {
+        var now = clock.UtcNow;
+        return new(pharmacyCalendar.GetBusinessDate(now), pharmacyCalendar.TimeZoneId, now);
+    }
+
     public async Task<PlatformStatusResponse> GetStatusAsync(CancellationToken cancellationToken)
     {
         var connected = await dbContext.Database.CanConnectAsync(cancellationToken);

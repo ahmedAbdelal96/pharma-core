@@ -21,6 +21,12 @@ public sealed class PlatformController(IPlatformService platformService, IHostEn
         return response.DatabaseConnected ? Ok(response) : StatusCode(StatusCodes.Status503ServiceUnavailable, response);
     }
 
+    [HttpGet("business-time")]
+    [RequirePermission("platform.status.view")]
+    [ProducesResponseType<PlatformBusinessTimeResponse>(StatusCodes.Status200OK)]
+    public ActionResult<PlatformBusinessTimeResponse> GetBusinessTime()
+        => Ok(platformService.GetBusinessTime());
+
     [AllowAnonymous]
     [HttpGet("database-identity")]
     [ProducesResponseType<DatabaseIdentityResponse>(StatusCodes.Status200OK)]

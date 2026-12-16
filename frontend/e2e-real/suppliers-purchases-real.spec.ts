@@ -294,10 +294,10 @@ test.describe.serial('Real Chromium Suppliers & Purchases Acceptance Suite', () 
     await receiptDialog.getByRole('button', { name: 'تثبيت موضع المخزون' }).click()
 
     // Stock identity is now created and auto-selected
-    await expect(receiptDialog.locator('select').first()).not.toHaveValue('')
+    await expect(receiptDialog.locator('select[required]')).toHaveValue(/.+/)
 
     // 3. Partial Receipt: receive 4 out of 10
-    const qtyInput = receiptDialog.locator('input[type="text"]').first()
+    const qtyInput = receiptDialog.getByRole('textbox', { name: 'الكمية المستلمة الآن في هذا المحضر' })
     await qtyInput.fill('4')
     await receiptDialog.getByRole('button', { name: 'تأكيد وترحيل محضر الاستلام للمخزون' }).click()
 
@@ -308,7 +308,7 @@ test.describe.serial('Real Chromium Suppliers & Purchases Acceptance Suite', () 
     // 4. Second Receipt: receive remaining 6
     await page.getByRole('button', { name: /استلام البضاعة بالمخزن/ }).click()
     await expect(receiptDialog).toBeVisible()
-    const qtyInput2 = receiptDialog.locator('input[type="text"]').first()
+    const qtyInput2 = receiptDialog.getByRole('textbox', { name: 'الكمية المستلمة الآن في هذا المحضر' })
     await qtyInput2.fill('6')
     await receiptDialog.getByRole('button', { name: 'تأكيد وترحيل محضر الاستلام للمخزون' }).click()
 

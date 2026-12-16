@@ -24,6 +24,12 @@ public static class CommonServiceExtensions
         services.AddHttpContextAccessor();
         services.AddSingleton<IDailyLogReader, DailyFileLogReader>();
         services.AddSingleton<IClock, SystemClock>();
+        services.AddOptions<PharmacyTimeOptions>()
+            .Bind(configuration.GetSection(PharmacyTimeOptions.SectionName))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.TimeZoneId)
+                && TryFindTimeZone(options.TimeZoneId), "PharmacyTime:TimeZoneId must be a recognized time zone ID.")
+            .ValidateOnStart();
+        services.AddSingleton<IPharmacyCalendar, PharmacyCalendar>();
         services.AddOptions<CsrfOptions>()
             .Configure(options =>
             {
@@ -54,5 +60,12 @@ public static class CommonServiceExtensions
         });
 
         return services;
+    }
+
+    private static bool TryFindTimeZone(string timeZoneId)
+    {
+        try { _ = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId); return true; }
+        catch (TimeZoneNotFoundException) { return false; }
+        catch (InvalidTimeZoneException) { return false; }
     }
 }

@@ -7,8 +7,8 @@ test('real Chromium reaches the LegacyImport staging screen and PostgreSQL-backe
   await loginOwner(page)
   await page.goto('/legacy-import')
 
-  await expect(page.getByRole('heading', { name: 'فحص النسخة القديمة' })).toBeVisible()
-  await expect(page.getByText('دليل مرحلي فقط', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'تحديث بيانات الصيدلية' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'ملف النسخة الاحتياطية' })).toBeVisible()
   await expect(page.getByText('مفيش نسخ احتياطية في المجلد', { exact: true })).toBeVisible()
 
   const response = await page.evaluate(async () => {

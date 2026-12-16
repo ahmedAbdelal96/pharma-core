@@ -6,6 +6,12 @@ export type PlatformStatusResponse = {
   checkedAtUtc: string
 }
 
+export type PlatformBusinessTime = {
+  businessDate: string
+  timeZoneId: string
+  currentTimeUtc: string
+}
+
 export type PlatformLogLevel = 'Information' | 'Warning' | 'Error' | 'Critical' | 'Debug' | 'Trace'
 
 export type PlatformLog = {

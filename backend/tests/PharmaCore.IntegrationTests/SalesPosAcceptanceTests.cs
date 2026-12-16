@@ -86,6 +86,46 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Reports_and_platform_clock_use_Africa_Cairo_business_day_boundaries()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var firstAt = new DateTimeOffset(2026, 12, 16, 21, 59, 0, TimeSpan.Zero);
+        var nextDayAt = new DateTimeOffset(2026, 12, 16, 22, 0, 0, TimeSpan.Zero);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            db.SaleDocuments.AddRange(
+                new SaleDocument
+                {
+                    Id = Guid.NewGuid(), DocumentNumber = long.MaxValue - 10, StoreLocationId = fixture.StoreId,
+                    Status = SaleDocumentStatus.Posted, Total = 10m, TotalText = "10", IdempotencyKey = "cairo-day-before-midnight",
+                    RequestFingerprint = "cairo-day-before-midnight", CreatedAtUtc = firstAt, PostedAtUtc = firstAt,
+                    ReceiptSnapshotJson = "{}", CashChangeText = "0"
+                },
+                new SaleDocument
+                {
+                    Id = Guid.NewGuid(), DocumentNumber = long.MaxValue - 11, StoreLocationId = fixture.StoreId,
+                    Status = SaleDocumentStatus.Posted, Total = 20m, TotalText = "20", IdempotencyKey = "cairo-day-after-midnight",
+                    RequestFingerprint = "cairo-day-after-midnight", CreatedAtUtc = nextDayAt, PostedAtUtc = nextDayAt,
+                    ReceiptSnapshotJson = "{}", CashChangeText = "0"
+                });
+            await db.SaveChangesAsync();
+        }
+
+        using var timeResponse = await fixture.Client.GetAsync("/api/platform/business-time");
+        Assert.Equal(HttpStatusCode.OK, timeResponse.StatusCode);
+        var time = await timeResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Africa/Cairo", time.GetProperty("timeZoneId").GetString());
+
+        using var reportResponse = await fixture.Client.GetAsync("/api/reports/dashboard?from=2026-12-16&to=2026-12-16&bucket=day");
+        Assert.Equal(HttpStatusCode.OK, reportResponse.StatusCode);
+        var report = await reportResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, report.GetProperty("postedSalesCount").GetInt32());
+        Assert.Equal("10", report.GetProperty("postedSalesValueText").GetString());
+        Assert.Equal("2026-12-16", report.GetProperty("dailySales")[0].GetProperty("day").GetString());
+    }
+
+    [Fact]
     public async Task Primary_store_switch_is_atomic_and_database_unique_constraint_rejects_a_second_primary()
     {
         await using var fixture = await CreateFixtureAsync();

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Exceptions;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.Inventory.Entities;
@@ -12,31 +13,34 @@ using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 namespace PharmaCore.Api.Modules.Reports.Services;
 
 /// <summary>Read-only PostgreSQL projection over owning-module facts. Never posts or mutates business records.</summary>
-public sealed class ReportsService(PharmaCoreDbContext db) : IReportsService
+public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar) : IReportsService
 {
     public async Task<ReportDashboardResponse> DashboardAsync(DateOnly? from, DateOnly? to, string? bucket, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
         var end = to ?? today;
         var start = from ?? end.AddDays(-29);
         if (end < start || end.DayNumber - start.DayNumber > 366) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
         var grouping = (bucket ?? "day").Trim().ToLowerInvariant();
         if (grouping is not ("day" or "week" or "month")) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["bucket"] = ["التجميع اليومي أو الأسبوعي أو الشهري فقط."] });
-        var fromUtc = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
-        var untilUtc = new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var fromUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(start);
+        var untilUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(end.AddDays(1));
 
         var sales = db.SaleDocuments.AsNoTracking().Where(x => x.Status == SaleDocumentStatus.Posted && x.PostedAtUtc >= fromUtc && x.PostedAtUtc < untilUtc);
         var salesSummary = await sales.GroupBy(_ => 1).Select(g => new { Count = g.Count(), Value = g.Sum(x => x.Total) }).SingleOrDefaultAsync(ct);
         var previousStart = start.AddDays(-(end.DayNumber - start.DayNumber + 1));
-        var previousFromUtc = new DateTimeOffset(previousStart.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var previousFromUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(previousStart);
         var previous = await db.SaleDocuments.AsNoTracking().Where(x => x.Status == SaleDocumentStatus.Posted && x.PostedAtUtc >= previousFromUtc && x.PostedAtUtc < fromUtc)
             .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Value = g.Sum(x => x.Total) }).SingleOrDefaultAsync(ct);
         var lines = await db.SaleLines.AsNoTracking().Where(x => sales.Select(s => s.Id).Contains(x.SaleDocumentId)).CountAsync(ct);
         var dailyRows = await db.Database.SqlQuery<ReportDailyAggregateProjection>($"""
-            SELECT (posted_at_utc AT TIME ZONE 'UTC')::date AS "Day", count(*)::int AS "Count", coalesce(sum(total), 0)::numeric AS "Value"
-            FROM sale_documents
-            WHERE status = 'Posted' AND posted_at_utc >= {fromUtc} AND posted_at_utc < {untilUtc}
-            GROUP BY (posted_at_utc AT TIME ZONE 'UTC')::date
+            SELECT "Day", count(*)::int AS "Count", coalesce(sum(total), 0)::numeric AS "Value"
+            FROM (
+                SELECT (posted_at_utc AT TIME ZONE {pharmacyCalendar.PostgreSqlTimeZoneId})::date AS "Day", total
+                FROM sale_documents
+                WHERE status = 'Posted' AND posted_at_utc >= {fromUtc} AND posted_at_utc < {untilUtc}
+            ) AS business_day_sales
+            GROUP BY "Day"
             ORDER BY "Day"
             """).ToListAsync(ct);
         var grouped = dailyRows.Select(x => (Day: x.Day, x.Count, x.Value)).GroupBy(x => grouping switch { "week" => x.Day.AddDays(-(((int)x.Day.DayOfWeek + 6) % 7)), "month" => new DateOnly(x.Day.Year, x.Day.Month, 1), _ => x.Day })
@@ -54,16 +58,16 @@ public sealed class ReportsService(PharmaCoreDbContext db) : IReportsService
         var zeroCount = await db.StockBalances.AsNoTracking().CountAsync(x => x.Status == InventoryStockStatus.EstablishedZero, ct);
         var returns = await db.SaleReturns.AsNoTracking().CountAsync(x => x.Status == SaleReturnStatus.Posted && x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < untilUtc, ct);
         var receipts = await db.GoodsReceipts.AsNoTracking().CountAsync(x => x.Status == GoodsReceiptStatus.Posted && x.PostedAtUtc >= fromUtc && x.PostedAtUtc < untilUtc, ct);
-        return new(start, end, grouping, DateTimeOffset.UtcNow, salesSummary?.Count ?? 0, Fmt(salesSummary?.Value ?? 0), lines, previous?.Count ?? 0, Fmt(previous?.Value ?? 0), returns, receipts,
+        return new(start, end, grouping, clock.UtcNow, salesSummary?.Count ?? 0, Fmt(salesSummary?.Value ?? 0), lines, previous?.Count ?? 0, Fmt(previous?.Value ?? 0), returns, receipts,
             inventoryCounts?.Available ?? 0, zeroCount, inventoryCounts?.Expired ?? 0, inventoryCounts?.Near ?? 0,
             daily, top, ["صافي الربح وهامش الربح وتكلفة البضاعة: غير متاحة لعدم وجود قاعدة تقييم معتمدة.", "حد النواقص: غير متاح لعدم وجود حد إعادة طلب معتمد.", "تاريخ المبيعات التاريخية: وقت إدخال المصدر فقط ولا يمثل تاريخ البيع."]);
     }
 
     public async Task<IReadOnlyList<ReportEmployeePerformance>> EmployeePerformanceAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        var end = to ?? DateOnly.FromDateTime(DateTime.UtcNow); var start = from ?? end.AddDays(-29);
+        var end = to ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow); var start = from ?? end.AddDays(-29);
         if (end < start || end.DayNumber - start.DayNumber > 366) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
-        var fromUtc = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)); var untilUtc = new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var fromUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(start); var untilUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(end.AddDays(1));
         var sales = await db.SaleDocuments.AsNoTracking().Where(x => x.Status == SaleDocumentStatus.Posted && x.PostedAtUtc >= fromUtc && x.PostedAtUtc < untilUtc)
             .GroupBy(x => x.ActorUserId).Select(g => new { UserId = g.Key, Count = g.Count(), Value = g.Sum(x => x.Total) }).ToListAsync(ct);
         var returnGroups = await db.SaleReturns.AsNoTracking().Where(x => x.Status == SaleReturnStatus.Posted && x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < untilUtc)
@@ -128,7 +132,7 @@ public sealed class ReportsService(PharmaCoreDbContext db) : IReportsService
     public async Task<string> ExportSalesCsvAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
         if (to < from || to.DayNumber - from.DayNumber > 366) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
-        var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)); var end = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var start = pharmacyCalendar.GetStartOfBusinessDateUtc(from); var end = pharmacyCalendar.GetStartOfBusinessDateUtc(to.AddDays(1));
         var query = db.SaleDocuments.AsNoTracking().Where(x => x.Status == SaleDocumentStatus.Posted && x.PostedAtUtc >= start && x.PostedAtUtc < end);
         if (await query.CountAsync(ct) > 10000) throw new ApplicationBlockedException("عدد الفواتير أكبر من الحد الآمن للتصدير (10,000). ضيّق الفترة الزمنية.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
         var rows = await query.OrderBy(x => x.PostedAtUtc).ThenBy(x => x.DocumentNumber).Select(x => new { x.DocumentNumber, x.PostedAtUtc, x.TotalText, x.Status }).ToListAsync(ct);

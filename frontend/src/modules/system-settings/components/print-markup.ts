@@ -15,6 +15,13 @@ export function renderDemoBarcodeSvg(value: string = DEMO_BARCODE_VALUE): string
   const error = validateDemoBarcodeValue(value)
   if (error) throw new Error(error)
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  drawDemoBarcode(svg, value)
+  return svg.outerHTML
+}
+
+export function drawDemoBarcode(svg: SVGSVGElement, value: string = DEMO_BARCODE_VALUE): void {
+  const error = validateDemoBarcodeValue(value)
+  if (error) throw new Error(error)
   JsBarcode(svg, value, {
     format: DEMO_BARCODE_SYMBOLOGY,
     displayValue: false,
@@ -40,7 +47,6 @@ export function renderDemoBarcodeSvg(value: string = DEMO_BARCODE_VALUE): string
   svg.setAttribute('role', 'img')
   svg.setAttribute('aria-label', `باركود ${value}`)
   svg.setAttribute('data-symbology', DEMO_BARCODE_SYMBOLOGY)
-  return svg.outerHTML
 }
 
 export interface ReceiptPrintFormValues {

@@ -27,7 +27,8 @@ public sealed class InventoryCoreService(
     IProductPackagingReader packagingReader,
     ICurrentUserContext currentUser,
     IAuditService auditService,
-    IClock clock) : IInventoryCoreService
+    IClock clock,
+    IPharmacyCalendar pharmacyCalendar) : IInventoryCoreService
 {
     private static readonly IReadOnlyList<string> OpeningDecisionCodes =
         ["INV-D03", "INV-D04", "INV-D06", "INV-D09", "INV-D12"];
@@ -1275,7 +1276,7 @@ public sealed class InventoryCoreService(
         // therefore take the strict batch/expiry gate below.
         if (request.MovementType is (StockMovementType.Sale or StockMovementType.Receipt or StockMovementType.PurchaseReturn) && !request.ExpectedCatalogProductId.HasValue)
         {
-            if (identity.ExpiryDate.HasValue && identity.ExpiryDate.Value < DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date))
+            if (identity.ExpiryDate.HasValue && identity.ExpiryDate.Value < pharmacyCalendar.GetBusinessDate(clock.UtcNow))
                 throw new ApplicationBlockedException("لا يمكن ترحيل حركة على هوية منتهية الصلاحية.", ["INV-D08"]);
             return;
         }
@@ -1290,7 +1291,7 @@ public sealed class InventoryCoreService(
             throw new ApplicationBlockedException("هوية الصلاحية فقط تحتاج تاريخ صلاحية مثبتًا قبل البيع.", ["INV-D08"]);
         if (identity.BatchIdentityStatus == BatchIdentityStatus.Absent && identity.ExpiryDate.HasValue)
             throw new ApplicationBlockedException("هوية التشغيلة الغائبة لا يمكن أن تحمل تاريخ صلاحية غير مثبت.", ["INV-D07"]);
-        if (identity.ExpiryDate.HasValue && identity.ExpiryDate.Value < DateOnly.FromDateTime(clock.UtcNow.UtcDateTime.Date))
+        if (identity.ExpiryDate.HasValue && identity.ExpiryDate.Value < pharmacyCalendar.GetBusinessDate(clock.UtcNow))
             throw new ApplicationBlockedException("لا يمكن ترحيل حركة على هوية منتهية الصلاحية.", ["INV-D08"]);
     }
 

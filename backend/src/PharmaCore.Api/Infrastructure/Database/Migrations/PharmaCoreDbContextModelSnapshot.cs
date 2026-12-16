@@ -4201,6 +4201,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LegacySourceId")
+                        .HasDatabaseName("ix_catalog_products_legacy_source_id");
+
                     b.HasIndex("Lifecycle");
 
                     b.HasIndex("NameAr");

@@ -4,23 +4,31 @@ import { Link } from 'react-router-dom'
 import { Button, Card, CardContent, DataTable, KpiCard, MoneyDisplay, PageHeader, SearchField } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
+import { usePharmacyTime } from '@/modules/platform'
 import { reportsApi } from '../services/reports.api'
 import { useReportDashboard, useReportEmployees, useReportFinance, useReportInventory, useReportMigration } from '../hooks/use-reports'
 import type { ReportStockRow } from '../types/reports.types'
 
-const today = () => new Date().toISOString().slice(0, 10)
-const monthAgo = () => { const d = new Date(); d.setDate(d.getDate() - 29); return d.toISOString().slice(0, 10) }
+const shiftDate = (value: string, days: number) => {
+  const date = new Date(`${value}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
 const count = (value: number) => new Intl.NumberFormat('ar-EG').format(value)
 
 export function ReportsDashboardPage() {
   const user = useCurrentUser()
+  const pharmacyTime = usePharmacyTime()
   const permissions = useMemo(() => new Set(user.data?.permissions ?? []), [user.data?.permissions])
-  const [from, setFrom] = useState(monthAgo)
-  const [to, setTo] = useState(today)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const businessDate = pharmacyTime.data?.businessDate ?? ''
+  const effectiveTo = to || businessDate
+  const effectiveFrom = from || (businessDate ? shiftDate(businessDate, -29) : '')
   const [bucket, setBucket] = useState('day')
   const [search, setSearch] = useState('')
-  const dashboard = useReportDashboard(from, to, bucket)
-  const employees = useReportEmployees(from, to, permissions.has('reports.employee.view'))
+  const dashboard = useReportDashboard(effectiveFrom || undefined, effectiveTo || undefined, bucket)
+  const employees = useReportEmployees(effectiveFrom, effectiveTo, permissions.has('reports.employee.view') && Boolean(effectiveFrom && effectiveTo))
   const finance = useReportFinance(permissions.has('reports.financial.view'))
   const migration = useReportMigration(permissions.has('reports.migration.view'))
   const stock = useReportInventory(search)
@@ -33,12 +41,13 @@ export function ReportsDashboardPage() {
     { id: 'status', header: 'الحالة', accessorKey: 'status' },
   ]
   const download = async () => {
-    const { blob, filename } = await reportsApi.exportSales(from, to)
+    if (!effectiveFrom || !effectiveTo) return
+    const { blob, filename } = await reportsApi.exportSales(effectiveFrom, effectiveTo)
     const href = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = href; link.download = filename; link.click(); URL.revokeObjectURL(href)
   }
   return <main className="space-y-5 p-4 md:p-6 print:p-0">
     <PageHeader title="التقارير ومتابعة الصيدلية" subtitle="ملخص تشغيل من فواتير PharmaCore المرحلة وأرصدة المخزون الحالية. بيانات المصدر القديم تظهر منفصلة كدليل تاريخي." secondaryActions={<div className="flex gap-2 print:hidden"><Button variant="outline" onClick={() => window.print()}><Printer className="me-2 size-4"/>طباعة</Button>{permissions.has('reports.export.standard') && <Button variant="outline" onClick={download}><Download className="me-2 size-4"/>تصدير المبيعات CSV</Button>}</div>} />
-    <div className="flex flex-wrap items-end gap-3 print:hidden"><label className="text-sm">من تاريخ<input className="mt-1 block rounded-md border bg-background p-2" type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label className="text-sm">إلى تاريخ<input className="mt-1 block rounded-md border bg-background p-2" type="date" value={to} onChange={e => setTo(e.target.value)} /></label><div className="flex gap-1" role="group" aria-label="تجميع اتجاه البيع">{[['day', 'يومي'], ['week', 'أسبوعي'], ['month', 'شهري']].map(([key, label]) => <Button key={key} variant={bucket === key ? 'default' : 'outline'} onClick={() => setBucket(key)}>{label}</Button>)}</div><Button variant="outline" onClick={() => { void dashboard.refetch(); void finance.refetch() }}><RefreshCw className="me-2 size-4"/>تحديث</Button><Link className="text-sm font-semibold text-primary underline" to="/sales/invoices">فواتير البيع</Link></div>
+    <div className="flex flex-wrap items-end gap-3 print:hidden"><label className="text-sm">من تاريخ<input className="mt-1 block rounded-md border bg-background p-2" type="date" value={effectiveFrom} onChange={e => setFrom(e.target.value)} /></label><label className="text-sm">إلى تاريخ<input className="mt-1 block rounded-md border bg-background p-2" type="date" value={effectiveTo} onChange={e => setTo(e.target.value)} /></label><div className="flex gap-1" role="group" aria-label="تجميع اتجاه البيع">{[['day', 'يومي'], ['week', 'أسبوعي'], ['month', 'شهري']].map(([key, label]) => <Button key={key} variant={bucket === key ? 'default' : 'outline'} onClick={() => setBucket(key)}>{label}</Button>)}</div><Button variant="outline" onClick={() => { void dashboard.refetch(); void finance.refetch() }}><RefreshCw className="me-2 size-4"/>تحديث</Button><Link className="text-sm font-semibold text-primary underline" to="/sales/invoices">فواتير البيع</Link></div>
     {dashboard.isError ? <Card><CardContent className="text-destructive">تعذر تحميل ملخص التقارير. <Button variant="outline" onClick={() => void dashboard.refetch()}>إعادة المحاولة</Button></CardContent></Card> : <>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard title="فواتير البيع المرحلة" value={d ? count(d.postedSalesCount) : '…'} subtitle={`إجمالي ${d?.postedSalesValueText ?? '—'} ج.م • الفترة السابقة: ${d?.previousSalesCount ?? '—'} فاتورة / ${d?.previousSalesValueText ?? '—'} ج.م`} accent="green" />
@@ -56,7 +65,7 @@ export function ReportsDashboardPage() {
       {permissions.has('reports.financial.view') && <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{finance.data ? <><KpiCard title="رصيد الحسابات المالية" value={<MoneyDisplay value={finance.data.confirmedCashBalanceText} currency="EGP" size="lg"/>} subtitle={`${count(finance.data.activeCashAccounts)} حساب نشط`} accent="green"/><KpiCard title="مديونية العملاء المؤكدة" value={<MoneyDisplay value={finance.data.customerReceivableText} currency="EGP" size="lg"/>} accent="blue"/><KpiCard title="مستحقات الموردين المؤكدة" value={<MoneyDisplay value={finance.data.supplierPayableText} currency="EGP" size="lg"/>} accent="amber"/><KpiCard title="أرصدة بداية تنتظر اعتماد" value={count(finance.data.pendingOpeningBalances)} /><KpiCard title="فروق مطابقة نقدية" value={count(finance.data.reconciliationExceptions)} accent="destructive"/></> : <Card><CardContent>ملخص الحسابات جارٍ تحميله أو غير متاح.</CardContent></Card>}</section>}
       {permissions.has('reports.migration.view') && migration.data && <Card><CardContent><h2 className="mb-2 text-lg font-bold">الدليل التاريخي وجودة الاستيراد</h2><p>سجلات مالية قديمة محفوظة كدليل: {count(migration.data.legacyFinancialEvidenceRows)}، تحتاج مراجعة: {count(migration.data.legacyFinancialReviewRows)}.</p><p>صفوف مبيعات قديمة: {count(migration.data.sourceSalesRows)}، مشتريات قديمة: {count(migration.data.sourcePurchaseRows)}.</p><p>آخر تحديث ناجح: {migration.data.lastSuccessfulLegacyRefreshUtc ? new Date(migration.data.lastSuccessfulLegacyRefreshUtc).toLocaleString('ar-EG') : 'لا يوجد تحديث مسجل'}.</p><Link className="mt-2 inline-block text-primary underline" to="/legacy-import">مراجعة الاستيراد</Link><Link className="ms-4 inline-block text-primary underline" to="/sales/history">سجل المبيعات التاريخي</Link></CardContent></Card>}
       <Card><CardContent><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">الرصيد حسب المخزن والصلاحية</h2><SearchField value={search} onChange={setSearch} placeholder="ابحث عن صنف" /></div><DataTable columns={stockColumns} data={stock.data ?? []} isLoading={stock.isLoading} error={stock.error as Error | null} onRetry={() => void stock.refetch()} getRowId={(r, i) => `${r.productId}-${r.storeId}-${r.unitId}-${r.expiryDate ?? 'none'}-${i}`} emptyTitle="لا توجد أرصدة مطابقة" /></CardContent></Card>
-      <Card><CardContent><h2 className="mb-2 text-lg font-bold">المقاييس غير المتاحة</h2><ul className="list-inside list-disc text-sm text-muted-foreground">{d?.unavailableMetrics.map(text => <li key={text}>{text}</li>)}</ul><p className="mt-3 text-xs text-muted-foreground">أساس الفترة: وقت ترحيل فاتورة PharmaCore بالتوقيت العالمي، من اليوم الأول شاملًا إلى اليوم التالي لتاريخ النهاية. التاريخ التاريخي للمصدر لا يُخلط مع هذا التقرير.</p></CardContent></Card>
+      <Card><CardContent><h2 className="mb-2 text-lg font-bold">المقاييس غير المتاحة</h2><ul className="list-inside list-disc text-sm text-muted-foreground">{d?.unavailableMetrics.map(text => <li key={text}>{text}</li>)}</ul><p className="mt-3 text-xs text-muted-foreground">أساس الفترة: يوم العمل بتوقيت الصيدلية ({pharmacyTime.data?.timeZoneId ?? 'جارٍ تحديد التوقيت'})، وحد النهاية شامل. التاريخ التاريخي للمصدر لا يُخلط مع هذا التقرير.</p></CardContent></Card>
     </>}
   </main>
 }

@@ -11,19 +11,19 @@ test('real Chromium uploads and refreshes a sanitized SQL Server backup into Pos
   await loginOwner(page)
   await page.goto('/legacy-import')
   await page.locator('input[type="file"]').setInputFiles(fixturePath)
-  await expect(page.getByRole('button', { name: 'فحص وتحديث البيانات' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'تحديث كل البيانات' })).toBeEnabled()
   await expect(page.locator('#legacy-backup')).toContainText('sanitized-')
-  await page.getByRole('button', { name: 'فحص وتحديث البيانات' }).click()
+  await page.getByRole('button', { name: 'تحديث كل البيانات' }).click()
 
-  await expect(page.getByText('تم فحص البيانات', { exact: true })).toBeVisible({ timeout: 120_000 })
-  await expect(page.getByText('رقم الـ FILE:', { exact: false })).toBeVisible()
-  await expect(page.getByText('الأحدث حسب وقت المصدر', { exact: false })).toBeVisible()
-  await expect(page.getByText('دليل مراجعة فقط', { exact: false })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'حالة آخر تحديث موحّد' })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByRole('heading', { name: 'ملخص التحديث الموحّد' })).toBeVisible()
+  await expect(page.getByText('مخزون المصدر:', { exact: false })).toBeVisible()
 
   const latest = await page.evaluate(async () => {
     const response = await fetch('/api/legacy-import/runs/latest', { credentials: 'include' })
-    return await response.json() as { backupSetPosition: number; productRowCount: number; inventoryRowCount: number; isCurrentBaseline: boolean }
+    return await response.json() as { status: string; backupSetPosition: number; productRowCount: number; inventoryRowCount: number; isCurrentBaseline: boolean }
   })
+  expect(latest.status).toBe('Completed')
   expect(latest.backupSetPosition).toBe(2)
   expect(latest.productRowCount).toBe(1)
   expect(latest.inventoryRowCount).toBe(1)

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Common.Quantities;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Inventory.DTOs;
 using PharmaCore.Api.Modules.Inventory.Entities;
@@ -17,7 +18,9 @@ namespace PharmaCore.Api.Modules.Inventory.Services;
 public sealed class InventoryReadService(
     PharmaCoreDbContext dbContext,
     IProductsCatalogReader productsReader,
-    IProductPackagingReader packagingReader) : IInventoryReadService
+    IProductPackagingReader packagingReader,
+    IClock clock,
+    IPharmacyCalendar pharmacyCalendar) : IInventoryReadService
 {
     public async Task<PagedResult<InventoryStockItemResponse>> QueryStockAsync(QueryInventoryStockRequest request, CancellationToken cancellationToken = default)
     {
@@ -100,7 +103,7 @@ public sealed class InventoryReadService(
 
     public async Task<StockIdentityResponse> ResolveSaleStockIdentityAsync(Guid productId, Guid storeLocationId, Guid unitDefinitionId, CancellationToken cancellationToken = default)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
         var candidates = await dbContext.StockIdentities.AsNoTracking().Include(x => x.StoreLocation).Include(x => x.Balance)
             .Where(x => x.CatalogProductId == productId && x.StoreLocationId == storeLocationId && x.UnitDefinitionId == unitDefinitionId && x.Provenance == "MODERN" && x.StoreLocation.Lifecycle == StoreLocationLifecycle.Active && x.Balance != null && x.Balance.Status == InventoryStockStatus.Available && (x.ExpiryDate == null || x.ExpiryDate >= today) && (x.BatchIdentityStatus == BatchIdentityStatus.Verified || x.BatchIdentityStatus == BatchIdentityStatus.Absent || x.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly))
             .OrderBy(x => x.Id).ToListAsync(cancellationToken);
@@ -116,7 +119,7 @@ public sealed class InventoryReadService(
         return await query.OrderBy(item => item.CatalogProductId).ThenBy(item => item.StoreLocationId).ThenBy(item => item.Id).ToListAsync(cancellationToken);
     }
 
-    private static InventoryStockItemResponse MapProduct(ProductCatalogReferenceResponse product, IReadOnlyList<StockIdentity> positions, Guid? requestedStoreId, ProductPackagingSnapshotResponse? packaging)
+    private InventoryStockItemResponse MapProduct(ProductCatalogReferenceResponse product, IReadOnlyList<StockIdentity> positions, Guid? requestedStoreId, ProductPackagingSnapshotResponse? packaging)
     {
         var reasons = new List<string>();
         var storeScopeStatus = requestedStoreId.HasValue ? "FILTERED_STORE" : "ALL_STORES";
@@ -140,7 +143,7 @@ public sealed class InventoryReadService(
         {
             if (requestedStoreId.HasValue && distinctUnits == 1 && positions.All(p => p.StoreLocationId == requestedStoreId.Value))
             {
-                var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+                var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
                 var saleable = positions.Where(p => p.Provenance == "MODERN" && p.StoreLocation.Lifecycle == StoreLocationLifecycle.Active && p.Balance?.Status == InventoryStockStatus.Available && (p.ExpiryDate is null || p.ExpiryDate >= today) && p.BatchIdentityStatus is BatchIdentityStatus.Absent or BatchIdentityStatus.Verified or BatchIdentityStatus.ExpiryOnly).ToList();
                 var quantityTotal = saleable.Sum(p => p.Balance!.Quantity ?? 0m);
                 reasons.Add("MULTIPLE_STOCK_POSITIONS_REQUIRE_EXPLICIT_BATCH_OR_EXPIRY_SCOPE");
@@ -155,7 +158,7 @@ public sealed class InventoryReadService(
 
         var position = positions[0];
         var status = position.Provenance == "LEGACY_EVIDENCE" ? InventoryStockStatus.UnresolvedUnit : position.Balance?.Status ?? (position.StoreLocation.Lifecycle == StoreLocationLifecycle.Active ? InventoryStockStatus.NotEstablished : InventoryStockStatus.UnresolvedStore);
-        if (position.ExpiryDate is DateOnly expiry && expiry < DateOnly.FromDateTime(DateTime.UtcNow.Date))
+        if (position.ExpiryDate is DateOnly expiry && expiry < pharmacyCalendar.GetBusinessDate(clock.UtcNow))
             return new InventoryStockItemResponse(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.UnitEvidenceStatus, product.UnitEvidenceMessage, "UNAVAILABLE", position.Balance?.Quantity?.ToString(CultureInfo.InvariantCulture), position.UnitDefinitionId.ToString(), requestedStoreId.HasValue ? "FILTERED_STORE" : "SINGLE_POSITION", position.Balance?.EvidenceSource ?? "NO_APPROVED_OPENING_BALANCE", ["EXPIRED_POSITION_NOT_SELLABLE"], position.StoreLocationId, position.StoreLocation.NameAr, position.Id, position.ExpiryDate, position.BatchIdentityStatus, position.UnitDefinitionId, position.Balance?.AsOfUtc, FormatOperational(position.Balance?.Quantity), FormatPackagingDisplay(position, packaging), position.Balance?.ExactQuantityNumerator, position.Balance?.ExactQuantityDenominator);
         if (position.Balance is null) reasons.Add("INVENTORY_BASELINE_NOT_APPROVED");
         if (position.Provenance == "LEGACY_EVIDENCE") reasons.Add("LEGACY_UNIT_MAPPING_REQUIRES_RECONCILIATION");

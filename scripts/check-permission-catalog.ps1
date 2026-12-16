@@ -22,9 +22,10 @@ $catalogFile = (Resolve-Path -LiteralPath $CatalogPath).Path
 $rolesFile = (Resolve-Path -LiteralPath $RolesPath).Path
 $reconciliationFile = (Resolve-Path -LiteralPath $ReconciliationPath).Path
 $codeRowPattern = '^\|\s*`([a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+){1,3})`\s*\|'
-# Permission references are dotted literals. Exclude dotted path fragments such as
-# `/modules/products-catalog/types` so module imports do not become false positives.
-$permissionLikePattern = '(?<![/\\-])\b([a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+){1,3})\b'
+# Permission references are quoted dotted string literals. Restricting the scan
+# to literals avoids treating ordinary property access (for example, `rows.map`
+# or `query.error`) as an undeclared permission.
+$permissionLikePattern = '["'']([a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+){1,3})["'']'
 
 function Read-CatalogRows {
     param([string]$Path)

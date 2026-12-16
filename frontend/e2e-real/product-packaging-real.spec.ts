@@ -38,7 +38,7 @@ test('real Chromium creates, approves, previews, and reads packaging through API
   await numericInputs.nth(2).fill('30')
   await page.getByRole('button', { name: 'حفظ كمسودة' }).click()
   await expect(page.getByText('مسودة', { exact: true }).first()).toBeVisible()
-  await expect(page.getByText('v1', { exact: true })).toBeVisible()
+  await expect(page.getByText('v1', { exact: true }).first()).toBeVisible()
 
   await page.getByRole('button', { name: 'اعتماد الإصدار' }).click()
   await page.getByRole('dialog').locator('input').fill('اختبار قبول حقيقي للتحويل والإصدار المعتمد')

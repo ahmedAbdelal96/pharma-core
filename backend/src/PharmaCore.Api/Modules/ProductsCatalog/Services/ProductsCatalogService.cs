@@ -32,19 +32,24 @@ public sealed class ProductsCatalogService(
     {
         var query = dbContext.CatalogProducts.AsNoTracking();
         var search = Clean(request.Search);
+        if (request.Lifecycle.HasValue) query = query.Where(item => item.Lifecycle == request.Lifecycle.Value);
+        if (!string.IsNullOrWhiteSpace(request.IdentifierKind)) query = query.Where(item => item.Identifiers.Any(identifier => identifier.ReviewState != "REJECTED" && identifier.ReviewState != "COLLISION" && identifier.Kind == request.IdentifierKind));
+
         if (search is not null)
         {
             var normalized = NormalizeIdentifier(search);
-            query = query.Where(item =>
-                EF.Functions.ILike(item.NameAr, $"%{search}%") ||
-                (item.NameEn != null && EF.Functions.ILike(item.NameEn, $"%{search}%")) ||
-                (item.ScientificNameCandidate != null && EF.Functions.ILike(item.ScientificNameCandidate, $"%{search}%")) ||
-                item.LegacySourceId == search ||
-                item.Identifiers.Any(identifier => identifier.ReviewState != "REJECTED" && identifier.ReviewState != "COLLISION" && (identifier.NormalizedValue == normalized || EF.Functions.ILike(identifier.RawValue, $"%{search}%"))));
+            var matchingProductIds = query.Where(item => EF.Functions.ILike(item.NameAr, $"%{search}%")).Select(item => item.Id)
+                .Union(query.Where(item => item.NameEn != null && EF.Functions.ILike(item.NameEn, $"%{search}%")).Select(item => item.Id))
+                .Union(query.Where(item => item.ScientificNameCandidate != null && EF.Functions.ILike(item.ScientificNameCandidate, $"%{search}%")).Select(item => item.Id))
+                .Union(query.Where(item => item.LegacySourceId == search).Select(item => item.Id))
+                .Union(dbContext.ProductIdentifiers.AsNoTracking()
+                    .Where(identifier => identifier.ReviewState != "REJECTED" && identifier.ReviewState != "COLLISION" && identifier.NormalizedValue == normalized)
+                    .Select(identifier => identifier.CatalogProductId))
+                .Union(dbContext.ProductIdentifiers.AsNoTracking()
+                    .Where(identifier => identifier.ReviewState != "REJECTED" && identifier.ReviewState != "COLLISION" && EF.Functions.ILike(identifier.RawValue, $"%{search}%"))
+                    .Select(identifier => identifier.CatalogProductId));
+            query = query.Where(item => matchingProductIds.Contains(item.Id));
         }
-
-        if (request.Lifecycle.HasValue) query = query.Where(item => item.Lifecycle == request.Lifecycle.Value);
-        if (!string.IsNullOrWhiteSpace(request.IdentifierKind)) query = query.Where(item => item.Identifiers.Any(identifier => identifier.ReviewState != "REJECTED" && identifier.ReviewState != "COLLISION" && identifier.Kind == request.IdentifierKind));
 
         var page = new PageRequest(request.Page, request.PageSize);
         var total = await query.CountAsync(cancellationToken);

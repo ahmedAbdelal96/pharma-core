@@ -40,7 +40,7 @@ import {
   useCustomerReceivables,
   useCustomers,
   type Customer,
-} from '@/modules/customers'
+} from '@/modules/customers/public'
 import { salesApi } from '../services/sales.api'
 import { useCheckout, usePosContext, useResolveIdentifier } from '../hooks/use-sales'
 import type {
@@ -643,7 +643,7 @@ export function SalesPage() {
                   lines.map((line) => (line.key === row.key ? { ...line, stockIdentityId: value } : line))
                 )
               }
-              options={positions.filter((stock) => stock.stockStatus.toUpperCase() === 'AVAILABLE' && (!stock.expiryDate || stock.expiryDate >= new Date().toISOString().slice(0, 10))).map((stock) => ({
+              options={positions.filter((stock) => stock.stockStatus.toUpperCase() === 'AVAILABLE').map((stock) => ({
                 value: stock.id,
                 label: stock.batchReference
                   ? `تشغيلة: ${stock.batchReference} · ${stock.quantity ?? 'غير محدد'}`

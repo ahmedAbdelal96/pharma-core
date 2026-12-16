@@ -1,15 +1,83 @@
-# PharmaCore development setup
+# Local development setup
 
-The root `README.md` is the quick-start guide. This document records the non-negotiable local setup boundaries.
+This guide targets the current modular PharmaCore application. The root [README](../../README.md) has the short path; this page records safe setup details.
 
-1. Install .NET SDK 10, Node.js 20+, PostgreSQL 17+, and (for isolated legacy analysis) SQL Server LocalDB. Docker is optional.
-2. Copy `backend/src/PharmaCore.Api/appsettings.Development.example.json` to the ignored `appsettings.Development.json`; set a local `ConnectionStrings:PharmaCore` and never commit credentials.
-3. From the repository root run `dotnet tool restore`, `dotnet restore backend/PharmaCore.slnx`, then apply migrations with `PHARMACORE_MIGRATION_CONNECTION_STRING` and `dotnet ef database update`.
-4. Bootstrap the local owner once with `PHARMACORE_BOOTSTRAP_PASSWORD` and `dotnet run --project backend/src/PharmaCore.Api -- --bootstrap --username owner --display-name "مالك النظام"`. The password is one-time input and must be changed at first login.
-5. Run `npm ci` from `frontend/`, then start the API on port 5080 and Vite on port 5173.
-6. Use only verified disposable `pharmacore_test_*` PostgreSQL databases for integration tests. Normal development setup does not run demo/business seed scripts.
-7. LocalDB analysis restores only an explicitly selected backup to an isolated database and marks the analysis copy read-only. Never point it at the live legacy server or modify original `.bak` files.
+## Requirements
 
-The frontend defaults to the Vite proxy and expects the API at `http://localhost:5080`. For a different origin, set `VITE_API_BASE_URL` in an ignored `frontend/.env.local` file.
+- .NET SDK 10.x.
+- Node.js 20+ and npm.
+- PostgreSQL 17+ for the application and PostgreSQL-backed tests.
+- SQL Server LocalDB only when analyzing a dated legacy backup in an isolated read-only database.
+- Chromium for real-browser acceptance tests.
 
-The API uses PostgreSQL-backed opaque sessions in every environment. Configure the database and run the explicit Identity bootstrap command for a local owner account; no JWT signing key or anonymous settings write is required.
+Docker is optional. No application runtime connection to SQL Server or the legacy pharmacy system is supported.
+
+## Local database and owner
+
+Create a local PostgreSQL database named `pharmacore_dev`, then copy `backend/src/PharmaCore.Api/appsettings.Development.example.json` to `backend/src/PharmaCore.Api/appsettings.Development.json` and configure `ConnectionStrings:PharmaCore`. The development settings file is ignored by Git and must not be committed.
+
+Apply forward migrations only to the database identity you selected:
+
+```powershell
+dotnet tool restore
+$env:PHARMACORE_MIGRATION_CONNECTION_STRING = "Host=localhost;Port=5432;Database=pharmacore_dev;Username=<local-user>;Password=<local-secret>"
+dotnet ef database update --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj --startup-project backend/src/PharmaCore.Api/PharmaCore.Api.csproj
+Remove-Item Env:PHARMACORE_MIGRATION_CONNECTION_STRING
+```
+
+On a genuinely empty first-install database, bootstrap once. Omitting the password environment variable makes the command prompt without echoing the password. Change the initial password through the application after first sign-in. Never reuse legacy passwords or include a password in a command line or repository file.
+
+```powershell
+dotnet run --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj -- --bootstrap --username owner --display-name "مالك الصيدلية"
+```
+
+The bootstrap command is intentionally one-time and fails when identity/audit evidence already exists. For an existing database, use its existing account recovery workflow rather than rerunning bootstrap.
+
+## Start the application
+
+In one terminal:
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+dotnet run --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj --urls http://localhost:5080
+```
+
+In another terminal:
+
+```powershell
+Push-Location frontend
+npm ci
+npm run dev
+Pop-Location
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` and `/health` to port 5080. The API's `/health` includes PostgreSQL readiness; development Swagger is at `/swagger`.
+
+## Time and security configuration
+
+`PharmacyTime:TimeZoneId` is the pharmacy's business calendar. The configured default is `Africa/Cairo`. Keep event timestamps in UTC; derive local business dates, daily report buckets, expiry decisions, and financial operation dates through the shared backend calendar. The frontend obtains its business date and zone from `/api/platform/business-time` rather than the workstation clock.
+
+Production must provide PostgreSQL through `ConnectionStrings__PharmaCore` from a secret store/environment, set the canonical `Frontend__Origin` and `Security__Csrf__AllowedOrigins__0`, configure `PharmacyTime__TimeZoneId`, and leave `LegacyImport__Mode=PostCutover`. Do not copy local development settings into production. Review [release-candidate operations](../operations/PHARMACORE_RELEASE_CANDIDATE_READINESS.md) before deployment.
+
+## Tests and fixtures
+
+Keep `pharmacore_dev` free of synthetic/demo business records. Integration and real-browser tests create synthetic fixtures only after verifying a disposable database whose name begins `pharmacore_test_`. Set `PHARMACORE_TEST_CONNECTION_STRING` and `ConnectionStrings__PharmaCore` to that same isolated database for the corresponding test run. Never point fixture tests at `pharmacore_dev` or a production database. The read-only reports database verification accepts a separate `PHARMACORE_REPORTS_READONLY_CONNECTION_STRING` and must be granted read-only credentials.
+
+```powershell
+dotnet test backend/tests/PharmaCore.UnitTests/PharmaCore.UnitTests.csproj
+dotnet test backend/tests/PharmaCore.IntegrationTests/PharmaCore.IntegrationTests.csproj
+
+Push-Location frontend
+npm ci
+npm run typecheck
+npm run lint
+npm test -- --run
+npm run build
+Pop-Location
+```
+
+For real Chromium, use `npm run test:e2e:real` from `frontend/` with the disposable DB variables described above. The config refuses an already-running API, performs a database preflight, and runs sequentially.
+
+## Legacy backup boundary
+
+Use the documented LocalDB restore/analyzer scripts with a uniquely named, isolated restore explicitly marked read-only. Keep source `.bak` files unmodified. Legacy refresh is a pre-cutover workflow; the safe default is `PostCutover`, which blocks mutations. Do not set `PreCutover` in an operational deployment or refresh after PharmaCore becomes the source of truth.

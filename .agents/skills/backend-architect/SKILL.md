@@ -272,3 +272,9 @@ Report the outcome in the user's language, changed files, contracts or decisions
 ## Delivery ownership and local data
 
 For explicitly authorized bounded work, own routine environment setup, investigate and fix root causes, and continue through proportionate verification without waiting on ordinary technical issues. Local development data may be reset only after verifying the exact disposable database identity. Keep normal business databases free of demo and test records; execute fixtures only on verified disposable test databases. Protect production data, original legacy databases/backups, and credentials. Keep unresolved legacy meanings as review evidence and do not turn them into operational stock or financial facts.
+
+## Pharmacy business calendar
+
+- Resolve business dates via `Common/Time/IPharmacyCalendar` and `PharmacyTime:TimeZoneId`; keep persisted instants UTC. This applies to report boundaries and day buckets, expiry decisions, and financial operational dates. Do not use `DateTime.UtcNow.Date`, server-local time, or browser date as a business calendar.
+- Filter timestamp columns with UTC bounds derived from the configured local business date; PostgreSQL aggregation uses the calendar's corresponding IANA zone. `/api/platform/business-time` is the frontend contract for current business date/zone. Add a regression for a UTC/Cairo date-boundary transition whenever the affected behavior changes.
+- Catalog substring search is indexed with PostgreSQL `pg_trgm` GIN indexes. Keep name/source/identifier match branches separately unioned by product ID so PostgreSQL can use each index instead of evaluating a broad `OR`/correlated scan. Preserve lifecycle, review-state, and identifier ambiguity rules; benchmark the generated plan against catalog-sized data before changing search behavior.

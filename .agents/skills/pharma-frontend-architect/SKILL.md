@@ -317,3 +317,8 @@ Report the user-visible result, module/API contracts used, files changed, tests 
 ## Delivery ownership
 
 For explicitly authorized feature work, resolve routine implementation and environment issues autonomously, follow the backend contract, and verify the actual user flow with proportionate checks. Do not use fake business data in ordinary databases; test fixtures belong in verified disposable test environments. Preserve unresolved migration semantics as visible review states and never present them as approved operational values.
+
+## Pharmacy business calendar
+
+- Use the platform `usePharmacyTime()` contract (`/api/platform/business-time`) for pharmacy business date and configured zone. Do not derive report defaults, expiry eligibility, or financial operation dates from `new Date()`, UTC date strings, or the workstation timezone.
+- Treat the server's ISO business-date string as a calendar date, not an instant. Keep exact money/quantity values as strings and leave authoritative timezone conversion and date-range filtering to the backend. Cover business-date differences at the Cairo UTC boundary in the real API/browser journey when these screens change.

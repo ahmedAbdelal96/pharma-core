@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Combobox, FormField, Input, PageHeader } from '@/common/components'
-import { customersApi } from '@/modules/customers'
-import { suppliersApi } from '@/modules/suppliers-purchases'
+import { customersApi } from '@/modules/customers/public'
+import { suppliersApi } from '@/modules/suppliers-purchases/public'
+import { usePharmacyTime } from '@/modules/platform'
 import { cashFinancialApi } from '../services/cash-financial.api'
 import type { CashOperation, OpeningTarget } from '../types/cash-financial.types'
 
-const today = new Date().toISOString().slice(0, 10)
 const idempotency = () => crypto.randomUUID()
 
 export function FinancialOperationsPage() {
   const cache = useQueryClient()
+  const pharmacyTime = usePharmacyTime()
   const accountsQuery = useQuery({ queryKey: ['cash-financial', 'accounts', 'operations'], queryFn: () => cashFinancialApi.accounts({ page: 1, pageSize: 100 }) })
   const suppliersQuery = useQuery({ queryKey: ['suppliers', 'finance-picker'], queryFn: () => suppliersApi.query({ page: 1, pageSize: 100 }) })
   const customersQuery = useQuery({ queryKey: ['customers', 'finance-picker'], queryFn: () => customersApi.list({ page: 1, pageSize: 100, activeOnly: true }) })
@@ -29,7 +30,8 @@ export function FinancialOperationsPage() {
   const [supplierId, setSupplierId] = useState('')
   const [targetType, setTargetType] = useState<OpeningTarget>('CashAccount')
   const [targetId, setTargetId] = useState('')
-  const [effectiveDate, setEffectiveDate] = useState(today)
+  const [effectiveDate, setEffectiveDate] = useState('')
+  const businessDate = effectiveDate || pharmacyTime.data?.businessDate || ''
   const selectedAccount = accounts.find((x) => x.id === accountId)
   const accountOptions = useMemo(() => accounts.filter((x) => x.isActive).map((x) => ({ value: x.id, label: x.name, description: x.type })), [accounts])
   const targetOptions = targetType === 'CashAccount' ? accountOptions : targetType === 'Customer' ? customers.map((x) => ({ value: x.id, label: x.nameAr, description: x.code })) : suppliers.map((x) => ({ value: x.id, label: x.nameAr, description: x.code }))
@@ -58,12 +60,12 @@ export function FinancialOperationsPage() {
     catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر تسجيل التحصيل') }
   }
   async function createOpening() {
-    try { await cashFinancialApi.createOpeningBalance({ targetType, targetId, amountText: amount, effectiveDate, reason, idempotencyKey: idempotency() }); setMessage('تم إرسال الرصيد للمراجعة والاعتماد'); setAmount(''); setReason(''); await cache.invalidateQueries({ queryKey: ['cash-financial', 'opening-balances'] }) }
+    try { await cashFinancialApi.createOpeningBalance({ targetType, targetId, amountText: amount, effectiveDate: businessDate, reason, idempotencyKey: idempotency() }); setMessage('تم إرسال الرصيد للمراجعة والاعتماد'); setAmount(''); setReason(''); await cache.invalidateQueries({ queryKey: ['cash-financial', 'opening-balances'] }) }
     catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر إرسال الرصيد') }
   }
   async function reconcile() {
     if (!accountId) return
-    try { const result = await cashFinancialApi.reconcileCash({ accountId, businessDate: effectiveDate, countedBalanceText: amount, reason }); setMessage(`فرق العهدة: ${result.varianceText} ج.م — سُجل للمراجعة دون تعديل الرصيد الدفتري`); setAmount('') }
+    try { const result = await cashFinancialApi.reconcileCash({ accountId, businessDate, countedBalanceText: amount, reason }); setMessage(`فرق العهدة: ${result.varianceText} ج.م — سُجل للمراجعة دون تعديل الرصيد الدفتري`); setAmount('') }
     catch (error) { setMessage(error instanceof Error ? error.message : 'تعذرت المطابقة') }
   }
 
@@ -75,10 +77,10 @@ export function FinancialOperationsPage() {
       {tab === 'opening' ? <>
         <FormField label="نوع الرصيد"><Combobox value={targetType} onChange={(v) => { const next = (v ?? 'CashAccount') as OpeningTarget; setTargetType(next); setTargetId('') }} options={[{ value: 'CashAccount', label: 'خزنة / حساب نقدي' }, { value: 'Customer', label: 'عميل' }, { value: 'Supplier', label: 'مورد' }]} /></FormField>
         <FormField label="الحساب أو الطرف"><Combobox value={targetId} onChange={(v) => setTargetId(v ?? '')} options={targetOptions} placeholder="اختر من القائمة" /></FormField>
-        <FormField label="التاريخ"><Input type="date" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} /></FormField>
+        <FormField label="التاريخ"><Input type="date" value={businessDate} onChange={(e) => setEffectiveDate(e.target.value)} disabled={!businessDate} /></FormField>
         <FormField label="الرصيد بالجنيه" hint="الصفر المعتمد يختلف عن عدم وجود رصيد مُراجع."><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></FormField>
         <FormField label="سبب الرصيد / مرجع المستند"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></FormField>
-        <Button onClick={createOpening} disabled={!targetId || !amount || !reason}>إرسال للاعتماد</Button>
+        <Button onClick={createOpening} disabled={!businessDate || !targetId || !amount || !reason}>إرسال للاعتماد</Button>
         <section className="md:col-span-2 space-y-2"><h3 className="font-bold">أرصدة تنتظر الاعتماد</h3>{(openingsQuery.data ?? []).map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3"><span>{row.targetType} · {row.amountText} ج.م · {row.reason}</span><div className="flex gap-2"><Button size="sm" onClick={async () => { try { await cashFinancialApi.reviewOpeningBalance(row.id, 'approve'); setMessage('تم اعتماد الرصيد'); await cache.invalidateQueries({ queryKey: ['cash-financial', 'opening-balances'] }) } catch (e) { setMessage(e instanceof Error ? e.message : 'تعذر الاعتماد') } }}>اعتماد</Button><Button size="sm" variant="outline" onClick={async () => { try { await cashFinancialApi.reviewOpeningBalance(row.id, 'reject', 'غير معتمد بعد المراجعة'); await cache.invalidateQueries({ queryKey: ['cash-financial', 'opening-balances'] }) } catch (e) { setMessage(e instanceof Error ? e.message : 'تعذر الرفض') } }}>رفض</Button></div></div>)}</section>
       </> : <>
         {tab === 'customer' && <FormField label="العميل"><Combobox value={customerId} onChange={(v) => setCustomerId(v ?? '')} options={customers.map((x) => ({ value: x.id, label: x.nameAr, description: x.code }))} placeholder="ابحث عن العميل" /></FormField>}
@@ -88,7 +90,7 @@ export function FinancialOperationsPage() {
         {tab === 'cash' && operation === 'Transfer' && <FormField label="حساب الوجهة"><Combobox value={destinationId} onChange={(v) => setDestinationId(v ?? '')} options={accountOptions.filter((x) => x.value !== accountId)} /></FormField>}
         <FormField label="المبلغ بالجنيه"><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></FormField>
         <FormField label="البيان / السبب"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></FormField>
-        <div className="flex flex-wrap gap-2">{tab === 'cash' ? <Button onClick={submitCash} disabled={!accountId || !amount || !reason || (operation === 'Transfer' && !destinationId)}>تسجيل الحركة</Button> : tab === 'customer' ? <Button onClick={submitCollection} disabled={!customerId || !accountId || !amount}>تسجيل التحصيل</Button> : <><Button onClick={submitSupplierPayment} disabled={!supplierId || !accountId || !amount}>تسجيل الدفعة</Button><Button variant="outline" onClick={refundSupplier} disabled={!supplierId || !accountId || !amount}>استلام رد من المورد</Button></>}{tab === 'cash' && <Button variant="outline" onClick={reconcile} disabled={!accountId || !amount || !reason}>مطابقة العهدة بالرصيد المدخل</Button>}</div>
+        <div className="flex flex-wrap gap-2">{tab === 'cash' ? <Button onClick={submitCash} disabled={!accountId || !amount || !reason || (operation === 'Transfer' && !destinationId)}>تسجيل الحركة</Button> : tab === 'customer' ? <Button onClick={submitCollection} disabled={!customerId || !accountId || !amount}>تسجيل التحصيل</Button> : <><Button onClick={submitSupplierPayment} disabled={!supplierId || !accountId || !amount}>تسجيل الدفعة</Button><Button variant="outline" onClick={refundSupplier} disabled={!supplierId || !accountId || !amount}>استلام رد من المورد</Button></>}{tab === 'cash' && <Button variant="outline" onClick={reconcile} disabled={!businessDate || !accountId || !amount || !reason}>مطابقة العهدة بالرصيد المدخل</Button>}</div>
       </>}
     </CardContent></Card>
     {tab === 'supplier' && supplierId && <SupplierStatementCard supplierId={supplierId} />}

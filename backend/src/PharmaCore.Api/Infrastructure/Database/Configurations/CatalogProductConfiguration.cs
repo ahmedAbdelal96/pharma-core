@@ -72,6 +72,7 @@ public sealed class CatalogProductConfiguration : IEntityTypeConfiguration<Catal
         builder.HasIndex(item => item.NameAr);
         builder.HasIndex(item => item.NameEn);
         builder.HasIndex(item => item.Lifecycle);
+        builder.HasIndex(item => item.LegacySourceId).HasDatabaseName("ix_catalog_products_legacy_source_id");
         builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
