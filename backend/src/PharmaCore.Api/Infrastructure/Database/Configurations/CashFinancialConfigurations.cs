@@ -63,3 +63,65 @@ public sealed class CustomerCollectionAllocationConfiguration : IEntityTypeConfi
         b.HasIndex(x => new { x.AccountMovementId, x.CustomerReceivableId }).IsUnique(); b.HasOne(x => x.AccountMovement).WithMany().HasForeignKey(x => x.AccountMovementId).OnDelete(DeleteBehavior.Cascade); b.HasOne(x => x.CustomerReceivable).WithMany().HasForeignKey(x => x.CustomerReceivableId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+public sealed class LegacyFinancialEvidenceConfiguration : IEntityTypeConfiguration<LegacyFinancialEvidence>
+{
+    public void Configure(EntityTypeBuilder<LegacyFinancialEvidence> b)
+    {
+        b.ToTable("legacy_financial_evidence", t =>
+        {
+            t.HasCheckConstraint("ck_legacy_financial_evidence_identity", "btrim(source_lineage_id) <> '' AND btrim(source_table) <> '' AND btrim(source_record_id) <> '' AND btrim(source_fingerprint) <> ''");
+            t.HasCheckConstraint("ck_legacy_financial_evidence_review_status", "review_status IN ('NeedsReview','ReviewedDeferred')");
+        });
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasColumnName("id");
+        b.Property(x => x.SourceLineageId).HasColumnName("source_lineage_id").HasMaxLength(120).IsRequired();
+        b.Property(x => x.SourceTable).HasColumnName("source_table").HasMaxLength(120).IsRequired();
+        b.Property(x => x.SourceRecordId).HasColumnName("source_record_id").HasMaxLength(240).IsRequired();
+        b.Property(x => x.SourceFingerprint).HasColumnName("source_fingerprint").HasMaxLength(64).IsRequired();
+        b.Property(x => x.EvidenceKind).HasColumnName("evidence_kind").HasMaxLength(50).IsRequired();
+        b.Property(x => x.ClassificationStatus).HasColumnName("classification_status").HasMaxLength(60).IsRequired();
+        b.Property(x => x.SourceInsertedAtText).HasColumnName("source_inserted_at_text").HasMaxLength(50);
+        b.Property(x => x.SourceDate).HasColumnName("source_date");
+        b.Property(x => x.AmountText).HasColumnName("amount_text").HasMaxLength(80);
+        b.Property(x => x.CustomerId).HasColumnName("customer_id");
+        b.Property(x => x.SupplierId).HasColumnName("supplier_id");
+        b.Property(x => x.ActorSourceId).HasColumnName("actor_source_id").HasMaxLength(120);
+        b.Property(x => x.ActorNameAr).HasColumnName("actor_name_ar").HasMaxLength(160);
+        b.Property(x => x.SafeFieldsJson).HasColumnName("safe_fields_json").HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.RawEvidenceJson).HasColumnName("raw_evidence_json").HasColumnType("jsonb").IsRequired();
+        b.Property(x => x.IsCurrentSnapshot).HasColumnName("is_current_snapshot").IsRequired();
+        b.Property(x => x.ReviewStatus).HasColumnName("review_status").HasMaxLength(30).IsRequired();
+        b.Property(x => x.ReviewNote).HasColumnName("review_note").HasMaxLength(500);
+        b.Property(x => x.ReviewedByUserId).HasColumnName("reviewed_by_user_id");
+        b.Property(x => x.ReviewedAtUtc).HasColumnName("reviewed_at_utc");
+        b.Property(x => x.ImportedAtUtc).HasColumnName("imported_at_utc").IsRequired();
+        b.HasIndex(x => new { x.SourceLineageId, x.SourceTable, x.SourceRecordId, x.SourceFingerprint }).IsUnique();
+        b.HasIndex(x => new { x.SourceLineageId, x.SourceTable, x.SourceRecordId, x.IsCurrentSnapshot });
+        b.HasIndex(x => new { x.SourceDate, x.EvidenceKind });
+        b.HasIndex(x => x.CustomerId);
+        b.HasIndex(x => x.SupplierId);
+        b.HasMany(x => x.Links).WithOne(x => x.FinancialEvidence).HasForeignKey(x => x.FinancialEvidenceId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class LegacyFinancialEvidenceLinkConfiguration : IEntityTypeConfiguration<LegacyFinancialEvidenceLink>
+{
+    public void Configure(EntityTypeBuilder<LegacyFinancialEvidenceLink> b)
+    {
+        b.ToTable("legacy_financial_evidence_links");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasColumnName("id");
+        b.Property(x => x.FinancialEvidenceId).HasColumnName("financial_evidence_id").IsRequired();
+        b.Property(x => x.RelationshipKind).HasColumnName("relationship_kind").HasMaxLength(50).IsRequired();
+        b.Property(x => x.RelatedSourceTable).HasColumnName("related_source_table").HasMaxLength(120).IsRequired();
+        b.Property(x => x.RelatedSourceRecordId).HasColumnName("related_source_record_id").HasMaxLength(240).IsRequired();
+        b.Property(x => x.TargetDocumentId).HasColumnName("target_document_id");
+        b.Property(x => x.TargetLineId).HasColumnName("target_line_id");
+        b.Property(x => x.ResolutionStatus).HasColumnName("resolution_status").HasMaxLength(50).IsRequired();
+        b.Property(x => x.ReferenceField).HasColumnName("reference_field").HasMaxLength(120).IsRequired();
+        b.HasIndex(x => new { x.FinancialEvidenceId, x.RelationshipKind, x.RelatedSourceTable, x.RelatedSourceRecordId, x.ReferenceField }).IsUnique();
+        b.HasIndex(x => new { x.RelatedSourceTable, x.RelatedSourceRecordId });
+        b.HasIndex(x => x.TargetDocumentId);
+    }
+}

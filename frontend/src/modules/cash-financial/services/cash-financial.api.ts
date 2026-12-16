@@ -6,6 +6,9 @@ import type {
   CreateFinancialAccountRequest,
   FinancialAccount,
   UpdateFinancialAccountRequest,
+  LegacyFinancialEvidence,
+  LegacyFinancialEvidenceDetail,
+  ReviewLegacyFinancialEvidenceRequest,
 } from '../types/cash-financial.types'
 
 const qs = (params: Record<string, string | number | undefined>) =>
@@ -29,4 +32,9 @@ export const cashFinancialApi = {
 
   updateAccount: (accountId: string, request: UpdateFinancialAccountRequest) =>
     apiClient.put<FinancialAccount>(`/cash-financial/accounts/${accountId}`, request),
+
+  legacyEvidence: (params: { search?: string; sourceTable?: string; customerId?: string; supplierId?: string; fromDate?: string; toDate?: string; page?: number; pageSize?: number }) =>
+    apiClient.get<BackendPagedResult<LegacyFinancialEvidence>>(`/cash-financial/legacy/evidence?${qs(params)}`, { activity: 'background' }),
+  legacyEvidenceDetail: (id: string) => apiClient.get<LegacyFinancialEvidenceDetail>(`/cash-financial/legacy/evidence/${id}`, { activity: 'background' }),
+  reviewLegacyEvidence: (id: string, request: ReviewLegacyFinancialEvidenceRequest) => apiClient.put<LegacyFinancialEvidenceDetail>(`/cash-financial/legacy/evidence/${id}/review`, request),
 }

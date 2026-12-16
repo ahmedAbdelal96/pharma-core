@@ -123,7 +123,7 @@ public sealed class LegacyImportService(
             existing.Run.SupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Vendor");
             existing.Run.CompanyRowCount = source.BusinessRows.Count(item => item.SourceTable == "Companys");
             existing.Run.ProductSupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Product_Vendor");
-            existing.Run.FinancialEvidenceRowCount = source.BusinessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial");
+            existing.Run.FinancialEvidenceRowCount = source.BusinessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial" or "Account_Tree" or "Cash_depots" or "Co_bank" or "Tuning_accounts_reason");
             if (backfilled || existing.Run.CustomerRowCount > 0) await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Map(existing.Run, source.BackupFingerprint, true);
@@ -209,7 +209,7 @@ public sealed class LegacyImportService(
         run.SupplierRowCount = businessRows.Count(item => item.SourceTable == "Vendor");
         run.CompanyRowCount = businessRows.Count(item => item.SourceTable == "Companys");
         run.ProductSupplierRowCount = businessRows.Count(item => item.SourceTable == "Product_Vendor");
-        run.FinancialEvidenceRowCount = businessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial");
+        run.FinancialEvidenceRowCount = businessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial" or "Account_Tree" or "Cash_depots" or "Co_bank" or "Tuning_accounts_reason");
         run.NewCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.New);
         run.ChangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Changed);
         run.UnchangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Unchanged);
@@ -677,6 +677,7 @@ public sealed class LegacyImportService(
         "Employee" => "Employees",
         "Sale_classes" => "Sales",
         "Gedo_Financial" => "CashFinancial",
+        "Account_Tree" or "Cash_depots" or "Co_bank" or "Tuning_accounts_reason" => "CashFinancial",
         "Companys" => "CompanyReferences",
         "Product_Vendor" => "ProductSuppliers",
         "Purchase_header" or "Purchase_details" or "Back_purchase_header" or "Back_purchase_details" or "Temp_Purchase_header" or "Temp_Purchase_details" => "Purchases",

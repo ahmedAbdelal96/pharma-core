@@ -49,3 +49,29 @@ export interface AccountMovement {
   externalReconciliationStatus: string
   createdAtUtc: string
 }
+
+export interface LegacyFinancialEvidence {
+  id: string
+  sourceTable: string
+  sourceRecordId: string
+  evidenceKind: string
+  classificationStatus: string
+  reviewStatus: string
+  sourceDateText: string | null
+  amountText: string | null
+  customerId: string | null
+  customerNameAr: string | null
+  supplierId: string | null
+  supplierNameAr: string | null
+  actorNameAr: string | null
+  relationshipCount: number
+  reviewNote: string | null
+}
+
+export interface LegacyFinancialEvidenceDetail extends LegacyFinancialEvidence {
+  sourceFields: Record<string, string | null>
+  relationships: { relationshipKind: string; relatedSourceTable: string; relatedSourceRecordId: string; targetDocumentId: string | null; targetLineId: string | null; resolutionStatus: string; referenceField: string }[]
+  importedAtUtc: string
+}
+
+export interface ReviewLegacyFinancialEvidenceRequest { reviewNote: string }

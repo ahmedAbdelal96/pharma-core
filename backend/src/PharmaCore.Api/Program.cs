@@ -56,6 +56,13 @@ if (BootstrapCommand.IsRequested(args))
     return;
 }
 
+if (LocalLegacyBusinessImportCommand.IsRequested(args))
+{
+    var result = await LocalLegacyBusinessImportCommand.ExecuteAsync(app.Services, app.Configuration, app.Environment, args);
+    Console.WriteLine($"Legacy refresh/import completed: run={result.RunId}; sourceRows={result.SourceRows}; financialRows={result.FinancialRows}; importedFinancialVersions={result.FinancialVersions}; unchangedFinancialRows={result.UnchangedFinancialRows}; relationships={result.Relationships}; matched={result.MatchedRelationships}; unmatched={result.UnmatchedRelationships}; reusedFinancialIds={result.ReusedFinancialIds}; amountComparisons={System.Text.Json.JsonSerializer.Serialize(result.AmountComparisons)}; pendingReview={result.PendingReview}; customersActivatedFromRegisteredSales={result.CustomersActivatedFromSalesEvidence}; activeLegacyCustomers={result.ActiveLegacyCustomers}; activeLegacySuppliers={result.ActiveLegacySuppliers}; activeProductSupplierLinks={result.ActiveProductSupplierLinks}; financialAccounts={result.FinancialAccounts}; primaryCashDrawer={result.PrimaryCashDrawerId}; primaryCashDrawerCreated={result.PrimaryCashDrawerCreated}; drawerMovementBalance={result.PrimaryDrawerMovementBalance}; accountMovements={result.AccountMovements}; receivables={result.CustomerReceivables}; openingStockMovements={result.OpeningStockMovementRows}; stockIdentities={result.StockIdentities}; stockBalances={result.StockBalances}; openingBaselines={result.OpeningStockBaselines}; elapsedMs={result.ElapsedMilliseconds}");
+    return;
+}
+
 app.UseCommonMiddleware();
 app.UseRouting();
 app.UseCors("Frontend");

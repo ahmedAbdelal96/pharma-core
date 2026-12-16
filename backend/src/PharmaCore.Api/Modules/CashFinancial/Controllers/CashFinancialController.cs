@@ -7,7 +7,7 @@ using PharmaCore.Api.Modules.CashFinancial.Interfaces;
 namespace PharmaCore.Api.Modules.CashFinancial.Controllers;
 
 [ApiController, Route("api/cash-financial")]
-public sealed class CashFinancialController(ICashFinancialService service) : ControllerBase
+public sealed class CashFinancialController(ICashFinancialService service, ILegacyFinancialArchive legacy) : ControllerBase
 {
     [HttpGet("checkout-context/{storeLocationId:guid}"), RequirePermission("sales.pos.access")]
     public Task<CheckoutFinancialContext> CheckoutContext(Guid storeLocationId, CancellationToken cancellationToken) => service.GetCheckoutContextAsync(storeLocationId, cancellationToken);
@@ -23,4 +23,16 @@ public sealed class CashFinancialController(ICashFinancialService service) : Con
     public Task<FinancialAccountResponse> UpdateAccount(Guid accountId, UpdateFinancialAccountRequest request, CancellationToken cancellationToken) => service.UpdateAccountAsync(accountId, request, cancellationToken);
     [HttpPost("collections"), RequirePermission("cash.payment.record")]
     public Task<SaleSettlementResult> Collect(CustomerCollectionRequest request, CancellationToken cancellationToken) => service.CollectCustomerAsync(request, cancellationToken);
+
+    [HttpGet("legacy/evidence"), RequirePermission("cash.balances.view")]
+    public Task<PagedResult<LegacyFinancialEvidenceResponse>> LegacyEvidence([FromQuery] QueryLegacyFinancialEvidenceRequest request, CancellationToken cancellationToken) => legacy.QueryAsync(request, cancellationToken);
+
+    [HttpGet("legacy/evidence/{id:guid}"), RequirePermission("cash.balances.view")]
+    public Task<LegacyFinancialEvidenceDetailResponse> LegacyEvidenceDetail(Guid id, CancellationToken cancellationToken) => legacy.GetAsync(id, cancellationToken);
+
+    [HttpGet("legacy/reconciliation/{runId:guid}"), RequirePermission("cash.reconcile")]
+    public Task<LegacyFinancialReconciliationResponse> LegacyReconciliation(Guid runId, CancellationToken cancellationToken) => legacy.ReconcileAsync(runId, cancellationToken);
+
+    [HttpPut("legacy/evidence/{id:guid}/review"), RequirePermission("cash.reconcile")]
+    public Task<LegacyFinancialEvidenceDetailResponse> ReviewLegacyEvidence(Guid id, ReviewLegacyFinancialEvidenceRequest request, CancellationToken cancellationToken) => legacy.ReviewDeferredAsync(id, request, cancellationToken);
 }

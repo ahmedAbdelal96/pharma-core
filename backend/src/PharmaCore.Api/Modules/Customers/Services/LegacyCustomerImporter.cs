@@ -71,8 +71,10 @@ public sealed class LegacyCustomerImporter(PharmaCoreDbContext db, ICurrentUserC
             changes += ApplyIfSourceOwned(nameof(customer.Telephone), customer.Telephone, Clean(row.Telephone), previous, value => customer.Telephone = value, out conflict); manualConflict |= conflict;
             changes += ApplyIfSourceOwned(nameof(customer.Address), customer.Address, Clean(row.Address), previous, value => customer.Address = value, out conflict); manualConflict |= conflict;
             changes += ApplyIfSourceOwned(nameof(customer.Phone), customer.Phone, Clean(row.Mobile) ?? Clean(row.Telephone), previous, value => customer.Phone = value, out conflict); manualConflict |= conflict;
+            var lifecycleManuallyReviewed = !customer.LegacyLifecycleReviewRequired;
             ApplyEvidence(customer, row, now);
-            if (customer.LegacyLifecycleReviewRequired && IsSourceEligible(row)) { customer.IsActive = true; customer.LegacyLifecycleReviewRequired = false; }
+            if (lifecycleManuallyReviewed) customer.LegacyLifecycleReviewRequired = false;
+            else if (customer.LegacyLifecycleReviewRequired && IsSourceEligible(row)) { customer.IsActive = true; customer.LegacyLifecycleReviewRequired = false; }
             customer.UpdatedByUserId = user.UserId; customer.UpdatedAtUtc = now;
             updated += changes > 0 ? 1 : 0;
             unchanged += changes == 0 ? 1 : 0;

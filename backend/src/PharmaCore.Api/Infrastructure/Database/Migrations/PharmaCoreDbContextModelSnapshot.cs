@@ -372,6 +372,201 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.LegacyFinancialEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActorNameAr")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("actor_name_ar");
+
+                    b.Property<string>("ActorSourceId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("actor_source_id");
+
+                    b.Property<string>("AmountText")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("amount_text");
+
+                    b.Property<string>("ClassificationStatus")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("classification_status");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("EvidenceKind")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("evidence_kind");
+
+                    b.Property<DateTimeOffset>("ImportedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("imported_at_utc");
+
+                    b.Property<bool>("IsCurrentSnapshot")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_current_snapshot");
+
+                    b.Property<string>("RawEvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("raw_evidence_json");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("review_note");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("review_status");
+
+                    b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at_utc");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.Property<string>("SafeFieldsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("safe_fields_json");
+
+                    b.Property<DateOnly?>("SourceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("source_date");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("source_fingerprint");
+
+                    b.Property<string>("SourceInsertedAtText")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("source_inserted_at_text");
+
+                    b.Property<string>("SourceLineageId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("source_lineage_id");
+
+                    b.Property<string>("SourceRecordId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("source_record_id");
+
+                    b.Property<string>("SourceTable")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("source_table");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("SourceDate", "EvidenceKind");
+
+                    b.HasIndex("SourceLineageId", "SourceTable", "SourceRecordId", "IsCurrentSnapshot");
+
+                    b.HasIndex("SourceLineageId", "SourceTable", "SourceRecordId", "SourceFingerprint")
+                        .IsUnique()
+                        .HasDatabaseName("IX_legacy_financial_evidence_source_lineage_id_source_table_s~1");
+
+                    b.ToTable("legacy_financial_evidence", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_legacy_financial_evidence_identity", "btrim(source_lineage_id) <> '' AND btrim(source_table) <> '' AND btrim(source_record_id) <> '' AND btrim(source_fingerprint) <> ''");
+
+                            t.HasCheckConstraint("ck_legacy_financial_evidence_review_status", "review_status IN ('NeedsReview','ReviewedDeferred')");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.LegacyFinancialEvidenceLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("FinancialEvidenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("financial_evidence_id");
+
+                    b.Property<string>("ReferenceField")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("reference_field");
+
+                    b.Property<string>("RelatedSourceRecordId")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("related_source_record_id");
+
+                    b.Property<string>("RelatedSourceTable")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("related_source_table");
+
+                    b.Property<string>("RelationshipKind")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("relationship_kind");
+
+                    b.Property<string>("ResolutionStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("resolution_status");
+
+                    b.Property<Guid?>("TargetDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_document_id");
+
+                    b.Property<Guid?>("TargetLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_line_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TargetDocumentId");
+
+                    b.HasIndex("RelatedSourceTable", "RelatedSourceRecordId");
+
+                    b.HasIndex("FinancialEvidenceId", "RelationshipKind", "RelatedSourceTable", "RelatedSourceRecordId", "ReferenceField")
+                        .IsUnique();
+
+                    b.ToTable("legacy_financial_evidence_links", (string)null);
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Customers.Entities.Customer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5576,6 +5771,17 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.LegacyFinancialEvidenceLink", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.CashFinancial.Entities.LegacyFinancialEvidence", "FinancialEvidence")
+                        .WithMany("Links")
+                        .HasForeignKey("FinancialEvidenceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FinancialEvidence");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.Employee", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.Employees.Entities.Job", null)
@@ -6193,6 +6399,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasForeignKey("PharmaCore.Api.Modules.SystemSettings.Entities.ReceiptPrintConfig", "PlatformInstallationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.CashFinancial.Entities.LegacyFinancialEvidence", b =>
+                {
+                    b.Navigation("Links");
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.UserAccount", b =>

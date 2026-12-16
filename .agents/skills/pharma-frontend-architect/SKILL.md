@@ -303,6 +303,13 @@ Report the user-visible result, module/API contracts used, files changed, tests 
 - Supplier detail screens distinguish legacy buy/tax/sell/discount source evidence from current `LastBuyPrice`; never present unverified legacy commercial text as an approved price. Customer/supplier directory cards show preserved contact and source identity without promoting raw source lifecycle flags to active status.
 - Frontend tests cover permission denial, empty backup directory, refresh loading/error/success, repeated fingerprint response, review badges, server pagination, RTL keyboard flow, and the honest no-operational-mutation message. A mocked browser interaction is not real import E2E; real Chromium must run against the API and PostgreSQL when that gate is claimed.
 
+## CashFinancial legacy history
+
+- Present legacy finance as read-only historical evidence with server-side search, date/party filters, pagination, source-field details, and relationship status. Label source insertion timestamps as such.
+- Keep unknown accounting direction and balance meaning visible. Do not format an ambiguous source amount as a posted balance or imply that a linked document was settled.
+- Keep modern account movements and customer statements separate from legacy history; use exact backend-provided money strings.
+- The `cash.reconcile` review action can record a reasoned deferral in a focused dialog. Clearly state that deferral does not post or approve an opening balance; require a useful reason and refresh the evidence list/detail after saving.
+
 ## Delivery ownership
 
 For explicitly authorized feature work, resolve routine implementation and environment issues autonomously, follow the backend contract, and verify the actual user flow with proportionate checks. Do not use fake business data in ordinary databases; test fixtures belong in verified disposable test environments. Preserve unresolved migration semantics as visible review states and never present them as approved operational values.

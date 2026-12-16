@@ -15,6 +15,7 @@ using PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
 using PharmaCore.Api.Modules.SuppliersPurchases.Interfaces;
 using PharmaCore.Api.Modules.Sales.DTOs;
 using PharmaCore.Api.Modules.Sales.Interfaces;
+using PharmaCore.Api.Modules.CashFinancial.Interfaces;
 
 namespace PharmaCore.Api.Modules.LegacyImport.Services;
 
@@ -25,7 +26,8 @@ public sealed class LegacyBusinessImportService(
     ICurrentUserContext user,
     IAuditService audit,
     ILegacyPurchaseImporter purchaseImporter,
-    ILegacySalesArchive salesArchive) : ILegacyBusinessImportService
+    ILegacySalesArchive salesArchive,
+    ILegacyFinancialArchive financialArchive) : ILegacyBusinessImportService
 {
     public Task<LegacyBusinessImportResponse> PreviewAsync(Guid runId, CancellationToken cancellationToken = default)
     {
@@ -67,12 +69,14 @@ public sealed class LegacyBusinessImportService(
         var supplierResult = await supplierImporter.ImportAsync(suppliers, productSuppliers, apply, cancellationToken);
         var purchaseResult = await purchaseImporter.ImportAsync(snapshot.SourceLineageId, rows, apply, cancellationToken);
         var salesResult = await salesArchive.ImportAsync(snapshot.SourceLineageId, rows, apply, cancellationToken);
+        var financialResult = await financialArchive.ImportAsync(snapshot.SourceLineageId, rows, apply, cancellationToken);
         var exceptions = customerResult.Exceptions.Select(item => new LegacyBusinessImportException("Customer", item.SourceRecordId, item.Reason))
             .Concat(supplierResult.Exceptions.Select(item => new LegacyBusinessImportException(item.SourceTable, item.SourceRecordId, item.Reason)))
             .Concat(salesResult.ExceptionDetails.Select(item => new LegacyBusinessImportException(item.SourceTable, item.SourceRecordId, item.Reason)))
+            .Concat(financialResult.Exceptions.Select(reason => new LegacyBusinessImportException("Gedo_Financial", "reconciliation", reason)))
             .OrderBy(item => item.SourceTable, StringComparer.Ordinal).ThenBy(item => item.SourceRecordId, StringComparer.Ordinal).ToList();
         var companyCount = rows.Count(item => item.SourceTable == "Companys");
-        var financialCount = rows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial");
+        var financialCount = rows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial" or "Account_Tree" or "Cash_depots" or "Co_bank" or "Tuning_accounts_reason");
         if (apply)
         {
             audit.Record(new AuditEventData("LEGACY_PURCHASE_EVIDENCE_IMPORTED", "legacy-import", "business_import", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: runId.ToString(), Reason: "Imported historical purchase evidence without posting stock or financial effects", After: AuditEvidence.Fields(("purchaseDocuments", purchaseResult.PurchaseDocuments), ("returnDocuments", purchaseResult.ReturnDocuments), ("lines", purchaseResult.LinesImported), ("exceptions", purchaseResult.Exceptions))));
@@ -81,7 +85,7 @@ public sealed class LegacyBusinessImportService(
             await db.SaveChangesAsync(cancellationToken);
             await transaction!.CommitAsync(cancellationToken);
         }
-        return new(runId, apply, companyCount, financialCount, customerResult, supplierResult, exceptions.Count, exceptions, purchaseResult, salesResult);
+        return new(runId, apply, companyCount, financialCount, customerResult, supplierResult, exceptions.Count, exceptions, purchaseResult, salesResult, financialResult);
     }
 
     private static LegacyCustomerImportRow ToCustomer(string lineage, LegacyBusinessObservation row) => new(

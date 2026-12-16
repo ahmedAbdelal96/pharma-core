@@ -9,6 +9,7 @@ public static class DependencyInjection
     public static IServiceCollection AddCashFinancialModule(this IServiceCollection services)
     {
         services.AddScoped<ICashFinancialService, CashFinancialService>();
+        services.AddScoped<ILegacyFinancialArchive, LegacyFinancialArchive>();
         return services;
     }
 }

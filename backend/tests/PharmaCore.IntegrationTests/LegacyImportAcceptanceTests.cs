@@ -301,6 +301,14 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(1, result.GetProperty("sales").GetProperty("anonymousWalkInSales").GetInt32());
             Assert.Equal(2, result.GetProperty("sales").GetProperty("linkedReturnLines").GetInt32());
             Assert.Equal(1, result.GetProperty("sales").GetProperty("financialEvidenceRowsPreserved").GetInt32());
+            var financial = result.GetProperty("financial");
+            Assert.Equal(3, financial.GetProperty("archivedRows").GetInt32());
+            Assert.Equal(1, financial.GetProperty("financialTransactions").GetInt32());
+            Assert.Equal(2, financial.GetProperty("partyHistoryRows").GetInt32());
+            Assert.True(financial.GetProperty("relationshipOccurrences").GetInt32() > 0);
+            Assert.True(financial.GetProperty("matchedRelationships").GetInt32() > 0);
+            Assert.True(financial.GetProperty("unmatchedRelationships").GetInt32() > 0);
+            Assert.Equal(3, financial.GetProperty("rowsAwaitingReview").GetInt32());
 
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
@@ -334,6 +342,8 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(0, await db.SaleDocuments.CountAsync());
             Assert.Equal(0, await db.SaleReturns.CountAsync());
             Assert.Equal(0, await db.AccountMovements.CountAsync());
+            Assert.Equal(3, await db.LegacyFinancialEvidence.CountAsync());
+            Assert.Equal(0, await db.CustomerReceivableAdjustments.CountAsync());
             var snapshotIdForEmployee = await db.LegacyImportSourceSnapshots.Where(snapshot => snapshot.RunId == runId).Select(snapshot => snapshot.Id).SingleAsync();
             var employeeEvidence = await db.LegacyBusinessObservations.SingleAsync(item => item.SourceSnapshotId == snapshotIdForEmployee && item.SourceTable == "Employee");
             Assert.DoesNotContain("pass", employeeEvidence.RawDataJson, StringComparison.OrdinalIgnoreCase);
@@ -346,6 +356,36 @@ public sealed class LegacyImportAcceptanceTests
             var archivedReturns = await db.LegacySalesEvidence.Include(item => item.Lines).SingleAsync(item => item.SourceTable == "Back_sales_header");
             Assert.Equal(2, archivedReturns.Lines.Count(item => item.OriginalSaleLineId.HasValue));
             Assert.All(archivedReturns.Lines, line => { Assert.Equal("100", line.OriginalSalesSourceId); Assert.Equal("10", line.OriginalDetailsSourceId); });
+
+            using var financialHistory = await client.GetAsync("/api/cash-financial/legacy/evidence?sourceTable=Gedo_Financial&page=1&pageSize=10");
+            Assert.Equal(HttpStatusCode.OK, financialHistory.StatusCode);
+            var historyPage = await financialHistory.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(1, historyPage.GetProperty("totalCount").GetInt32());
+            var evidenceId = historyPage.GetProperty("items")[0].GetProperty("id").GetGuid();
+            using var financialDetail = await client.GetAsync($"/api/cash-financial/legacy/evidence/{evidenceId}");
+            Assert.Equal(HttpStatusCode.OK, financialDetail.StatusCode);
+            var detail = await financialDetail.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("UnclassifiedAccountingDirection", detail.GetProperty("classificationStatus").GetString());
+            Assert.Equal("100", detail.GetProperty("sourceFields").GetProperty("gf_id").GetString());
+            using var deferFinancial = await client.PutAsJsonAsync($"/api/cash-financial/legacy/evidence/{evidenceId}/review", new { reviewNote = "اتجاه القيد يحتاج مستند مؤيد" });
+            Assert.Equal(HttpStatusCode.OK, deferFinancial.StatusCode);
+            var deferred = await deferFinancial.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("ReviewedDeferred", deferred.GetProperty("reviewStatus").GetString());
+            Assert.Equal("اتجاه القيد يحتاج مستند مؤيد", deferred.GetProperty("reviewNote").GetString());
+            using var reconciliation = await client.GetAsync($"/api/cash-financial/legacy/reconciliation/{runId}");
+            Assert.Equal(HttpStatusCode.OK, reconciliation.StatusCode);
+            var reconciliationResult = await reconciliation.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(0, reconciliationResult.GetProperty("openingBalancesPosted").GetInt32());
+
+            using var repeatedBusinessImport = await client.PostAsync($"/api/legacy-import/runs/{runId}/business", null);
+            Assert.Equal(HttpStatusCode.OK, repeatedBusinessImport.StatusCode);
+            await using var repeatedScope = factory.Services.CreateAsyncScope();
+            var repeatedDb = repeatedScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(3, await repeatedDb.LegacyFinancialEvidence.CountAsync());
+            Assert.Equal(0, await repeatedDb.AccountMovements.CountAsync());
+            var repeatedEvidence = await repeatedDb.LegacyFinancialEvidence.SingleAsync(item => item.Id == evidenceId);
+            Assert.Equal("ReviewedDeferred", repeatedEvidence.ReviewStatus);
+            Assert.Equal("اتجاه القيد يحتاج مستند مؤيد", repeatedEvidence.ReviewNote);
 
             using var salesHistory = await client.GetAsync("/api/sales/legacy?page=1&pageSize=10&kind=SalesReturn&from=2026-03-01&to=2026-03-01&customerSearch=نقد");
             Assert.Equal(HttpStatusCode.OK, salesHistory.StatusCode);
@@ -438,7 +478,7 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal("تصحيح يدوي للعميل", customer.NameAr);
             Assert.Equal("01000000099", customer.Phone);
             Assert.True(customer.IsActive);
-            Assert.True(customer.LegacyLifecycleReviewRequired);
+            Assert.False(customer.LegacyLifecycleReviewRequired);
             Assert.Equal(SupplierLifecycle.Active, supplier.Lifecycle);
             Assert.Equal("01000000098", supplier.Phone);
             Assert.Equal("MANUAL-CODE", association.SupplierProductCode);
@@ -547,7 +587,7 @@ public sealed class LegacyImportAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_sales_line_evidence, legacy_sales_evidence, legacy_purchase_line_evidence, legacy_purchase_evidence, legacy_stock_snapshots, opening_stock_baselines, legacy_business_observations, legacy_store_observations, legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, stock_identities, store_locations, supplier_product_associations, suppliers, customers, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, financial_accounts, sale_returns, sale_return_lines, sale_documents, sale_lines, sale_payment_allocations, sale_print_attempts, sale_checkout_attempts, purchase_documents, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_financial_evidence_links, legacy_financial_evidence, legacy_sales_line_evidence, legacy_sales_evidence, legacy_purchase_line_evidence, legacy_purchase_evidence, legacy_stock_snapshots, opening_stock_baselines, legacy_business_observations, legacy_store_observations, legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, stock_identities, store_locations, supplier_product_associations, suppliers, customers, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, financial_accounts, sale_returns, sale_return_lines, sale_documents, sale_lines, sale_payment_allocations, sale_print_attempts, sale_checkout_attempts, purchase_documents, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("owner", "مالك استيراد الاختبار", "Owner1234!"));
     }
 }
@@ -617,7 +657,7 @@ public sealed class DeterministicLegacySourceReader : ILegacySourceReader
             Business("Back_purchase_details", "back_purchase_id=900|details_id=10", new Dictionary<string, string?> { ["back_purchase_id"] = "900", ["details_id"] = "10", ["product_id"] = "1", ["amount"] = "1", ["counter_id"] = "9", ["buy_price"] = "10.00", ["exp_date"] = "2028-01-01T00:00:00.0000000" }),
             Business("Temp_Purchase_header", "temp_purchase_id=700", new Dictionary<string, string?> { ["temp_purchase_id"] = "700", ["vendor_id"] = "1", ["store_id"] = "1", ["bill_number"] = "TEMP-700" }),
             Business("Temp_Purchase_details", "details_id=1|temp_purchase_id=700", new Dictionary<string, string?> { ["details_id"] = "1", ["temp_purchase_id"] = "700", ["product_id"] = "1", ["amount"] = "1" })
-            ,Business("Sales_header", "sales_id=100", new Dictionary<string, string?> { ["sales_id"] = "100", ["customer_id"] = "1", ["store_id"] = "1", ["bill_number"] = null, ["bill_date"] = null, ["insert_date"] = "2026-03-01T11:30:00.0000000", ["cashier_id"] = "4", ["insert_uid"] = "4", ["class"] = "1", ["total_bill"] = "15.00" })
+            ,Business("Sales_header", "sales_id=100", new Dictionary<string, string?> { ["sales_id"] = "100", ["customer_id"] = "1", ["store_id"] = "1", ["bill_number"] = null, ["bill_date"] = null, ["insert_date"] = "2026-03-01T11:30:00.0000000", ["cashier_id"] = "4", ["insert_uid"] = "4", ["class"] = "1", ["gf_id"] = "100", ["total_bill"] = "15.00" })
             ,Business("Sales_details", "sales_id=100|details_id=10", new Dictionary<string, string?> { ["sales_id"] = "100", ["details_id"] = "10", ["product_id"] = "1", ["amount"] = "1", ["sale_unit"] = "3", ["sale_unit_change"] = "30", ["sell_price"] = "15.00", ["total_sell"] = "15.00" })
             ,Business("Sales_header", "sales_id=101", new Dictionary<string, string?> { ["sales_id"] = "101", ["customer_id"] = "0", ["store_id"] = "1", ["bill_number"] = null, ["bill_date"] = null, ["insert_date"] = "2026-03-01T11:45:00.0000000", ["cashier_id"] = "4", ["insert_uid"] = "4", ["class"] = "0", ["total_bill"] = "15.00" })
             ,Business("Sales_details", "sales_id=101|details_id=11", new Dictionary<string, string?> { ["sales_id"] = "101", ["details_id"] = "11", ["product_id"] = "1", ["amount"] = "1", ["sale_unit"] = "3", ["sale_unit_change"] = "30", ["sell_price"] = "15.00", ["total_sell"] = "15.00" })

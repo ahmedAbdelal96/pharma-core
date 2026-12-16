@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | READY FOR OWNER REVIEW — IMPLEMENTATION BLOCKED |
+| Status | Historical financial evidence archive implemented; operational financial reconciliation remains evidence-gated |
 | Evidence date | 2026-11-18 |
 | Owner | CashFinancial |
 | Evidence source | `PharmaCoreLegacyAnalysis_20261117`, isolated LocalDB, `READ_ONLY=True` |
@@ -11,7 +11,7 @@
 
 ## Purpose
 
-This package reconstructs the legacy financial evidence and defines a practical, pharmacy-focused CashFinancial design for owner review. It does not implement financial tables, APIs, postings, payments, imports, or screens. Legacy values are classified as `VERIFIED`, `INFERRED`, `UNKNOWN`, or `PROPOSED`; a source-row match is never treated as an accounting codebook.
+This package documents the legacy financial evidence and CashFinancial implementation. A versioned historical evidence archive, relationship reconciliation API, and Arabic search/detail screen are implemented. Modern sales tender, refunds, customer collections, and customer receivables remain owned by the CashFinancial domain. Legacy amounts are not posted because the source does not establish financial direction, settlement semantics, or a trustworthy opening-balance basis. Legacy values are classified as `VERIFIED`, `INFERRED`, `UNKNOWN`, or `PROPOSED`; a source-row match is never treated as an accounting codebook.
 
 ## Study map
 
@@ -25,6 +25,7 @@ This package reconstructs the legacy financial evidence and defines a practical,
 8. [`08_BACKEND_POSTGRESQL_CONTRACTS.md`](08_BACKEND_POSTGRESQL_CONTRACTS.md) — future module boundaries, PostgreSQL principles, and cross-module contracts.
 9. [`09_MIGRATION_RECONCILIATION_AND_OPENING_BALANCES.md`](09_MIGRATION_RECONCILIATION_AND_OPENING_BALANCES.md) — deterministic staging, opening-balance policy, and reconciliation gates.
 10. [`10_RISKS_DECISIONS_AND_ACCEPTANCE.md`](10_RISKS_DECISIONS_AND_ACCEPTANCE.md) — unresolved owner decisions, review checklist, and readiness verdict.
+11. [`11_LEGACY_FINANCIAL_MIGRATION_IMPLEMENTATION.md`](11_LEGACY_FINANCIAL_MIGRATION_IMPLEMENTATION.md) — implemented evidence archive, deterministic links, and no-posting boundary.
 
 ## Verified baseline
 
