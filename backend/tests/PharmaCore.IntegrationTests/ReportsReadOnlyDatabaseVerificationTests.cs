@@ -42,7 +42,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
 
         var clock = new SystemClock();
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
-        var service = new ReportsService(db, clock, calendar);
+        var service = new ReportsService(db, clock, calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db));
         var end = calendar.GetBusinessDate(clock.UtcNow);
         var start = end.AddDays(-29);
         var dashboard = await service.DashboardAsync(start, end, "day", CancellationToken.None);
@@ -53,6 +53,20 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var salesAnalysis = await service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
         var stockReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
         var stockExpiryReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, end.AddDays(30), "expiry", "asc", 1, 25, end), CancellationToken.None);
+        var salesReader = new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar);
+        var inventoryReader = new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock);
+        var salesScope = new PharmaCore.Api.Modules.Sales.Interfaces.SalesReportReadQuery(start, end, null, null, null, null, null, 1, 25, "day", true);
+        var groupedSales = new Dictionary<PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension, PharmaCore.Api.Modules.Sales.Interfaces.SalesGroupedReadResult>();
+        foreach (var dimension in Enum.GetValues<PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension>())
+            groupedSales[dimension] = await salesReader.ReadGroupsAsync(new(salesScope, dimension, 1, 1000, true), CancellationToken.None);
+        var stockScope = new PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportingQuery(null, null, null, null, null, null, null, 1, 25);
+        var groupedStock = new Dictionary<PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension, PharmaCore.Api.Modules.Inventory.Interfaces.InventoryGroupedResult>();
+        foreach (var dimension in Enum.GetValues<PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension>())
+            groupedStock[dimension] = await inventoryReader.ReadGroupsAsync(new(stockScope, dimension, 1, 1000), CancellationToken.None);
+        var historicalScope = new PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesReadQuery(null, new DateOnly(2025, 1, 15), new DateOnly(2025, 1, 15), null, null, null, null, null, null, 1, 25, true, true, true);
+        var historicalGroups = new Dictionary<PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension, PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupedResult>();
+        foreach (var dimension in Enum.GetValues<PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension>())
+            historicalGroups[dimension] = await salesReader.ReadHistoricalGroupsAsync(new(historicalScope, dimension, dimension == PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Actor ? "Cashier" : null, 1, 1000), CancellationToken.None);
         var history = await service.HistoricalSalesAsync(new PharmaCore.Api.Modules.Reports.DTOs.HistoricalSalesRequest(null, null, null, null, null, null, null, "insertedAt", "desc", 1, 25), CancellationToken.None);
         var salesCsv = await service.ExportSalesAnalysisCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
         var stockCsv = await service.ExportStockCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
@@ -61,6 +75,8 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var stockTimings = await MeasureAsync(() => service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None));
         var historyTimings = await MeasureAsync(() => service.HistoricalSalesAsync(new PharmaCore.Api.Modules.Reports.DTOs.HistoricalSalesRequest(null, null, null, null, null, null, null, "insertedAt", "desc", 1, 25), CancellationToken.None));
         var salesTimings = await MeasureAsync(() => service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None));
+        var groupedSalesTimings = await MeasureAsync(async () => await salesReader.ReadGroupsAsync(new(salesScope, PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate, 1, 25, true), CancellationToken.None));
+        var groupedStockTimings = await MeasureAsync(async () => await inventoryReader.ReadGroupsAsync(new(stockScope, PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Unit, 1, 25), CancellationToken.None));
         Assert.Equal(start, dashboard.From);
         Assert.InRange(inventory.Count, 0, 250);
         Assert.Contains(catalog, item => item.Id == "sales.analysis");
@@ -70,6 +86,48 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.All(stockExpiryReport.Items, item => Assert.InRange(item.ExpiryDate!.Value, end, end.AddDays(30)));
         Assert.InRange(history.Items.Count, 0, 25);
         Assert.Equal(history.TotalLineCount, history.MappedProductLineCount + history.UnmappedProductLineCount);
+        Assert.Equal(salesAnalysis.TotalCount, groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate].FilteredInvoiceCount);
+        Assert.Equal(salesAnalysis.TotalValueText, groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate].FilteredInvoiceValueText);
+        Assert.Equal(groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate].FilteredLineCount,
+            groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate].Items.Sum(item => item.SaleLineCount));
+        Assert.Equal(groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate].FilteredLineValueText,
+            groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate].Items.Sum(item => decimal.Parse(item.LineValueText ?? "0", System.Globalization.CultureInfo.InvariantCulture)).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(stockReport.TotalCount, groupedStock[PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Product].FilteredPositionCount);
+        Assert.Equal(groupedStock[PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Product].FilteredPositionCount,
+            groupedStock[PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Store].FilteredPositionCount);
+        Assert.Equal(historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Product].FilteredHeaderCount,
+            historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer].FilteredHeaderCount);
+        Assert.Equal(historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Product].FilteredLineCount,
+            historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Product].MappedLineCount + historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Product].UnmappedLineCount);
+        if (groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.Product].Items.FirstOrDefault() is { } productGroup)
+        {
+            var detail = await salesReader.ReadGroupDetailsAsync(new(new(salesScope, PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.Product, 1, 1, true), productGroup.Key, 1, 100), CancellationToken.None);
+            Assert.Equal(productGroup.SaleLineCount, detail.TotalCount);
+            Assert.Equal(productGroup.LineValueText, detail.GrainValueText);
+        }
+        if (groupedStock[PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Product].Items.FirstOrDefault() is { } stockGroup)
+        {
+            var detail = await inventoryReader.ReadGroupDetailsAsync(new(new(stockScope, PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Product, 1, 1), stockGroup.Key, 1, 100), CancellationToken.None);
+            Assert.Equal(stockGroup.PositionCount, detail.TotalCount);
+        }
+        if (historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer].Items.FirstOrDefault() is { } historyGroup)
+        {
+            var detailQuery = historicalScope with { GroupDimension = PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer, GroupKey = historyGroup.Key };
+            var detail = await salesReader.ReadHistoricalAsync(detailQuery, CancellationToken.None);
+            Assert.Equal(historyGroup.HeaderCount, detail.TotalCount);
+            Assert.Equal(historyGroup.LineCount, detail.TotalLineCount);
+        }
+        if (historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Product].Items.FirstOrDefault() is { } historyProductGroup)
+        {
+            var detailQuery = historicalScope with { GroupDimension = PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Product, GroupKey = historyProductGroup.Key };
+            var detail = await salesReader.ReadHistoricalAsync(detailQuery, CancellationToken.None);
+            Assert.Equal(historyProductGroup.HeaderCount, detail.TotalCount);
+            Assert.Equal(historyProductGroup.LineCount, detail.TotalLineCount);
+            Assert.Equal(historyProductGroup.MappedLineCount, detail.MappedProductLineCount);
+        }
+        var historicalGroupPage = await salesReader.ReadHistoricalGroupsAsync(new(historicalScope, PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer, null, 999, 1), CancellationToken.None);
+        Assert.Equal(historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer].TotalGroupCount, historicalGroupPage.TotalGroupCount);
+        Assert.Equal(historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer].FilteredHeaderCount, historicalGroupPage.FilteredHeaderCount);
         Assert.StartsWith("\uFEFF", salesCsv);
         Assert.StartsWith("\uFEFF", stockCsv);
         Assert.StartsWith("\uFEFF", historyCsv);
@@ -78,7 +136,23 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         WriteTiming("sales-analysis-service", salesTimings);
         WriteTiming("stock-availability-service", stockTimings);
         WriteTiming("historical-sales-service", historyTimings);
+        WriteTiming("sales-groups-business-date", groupedSalesTimings);
+        WriteTiming("inventory-groups-unit", groupedStockTimings);
+        output.WriteLine($"GROUPED reconciliation=matched sales={groupedSales.Count} stock={groupedStock.Count} salesInvoices={groupedSales[PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate].FilteredInvoiceCount} stockPositions={groupedStock[PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Unit].FilteredPositionCount}");
+        await WritePlanAsync(db, output, "sales-store-groups", "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) SELECT store_location_id, count(*), sum(total) FROM sale_documents WHERE status='Posted' AND posted_at_utc >= now() - interval '30 days' GROUP BY store_location_id");
+        await WritePlanAsync(db, output, "inventory-position-groups", "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) SELECT i.catalog_product_id, i.store_location_id, i.unit_definition_id, count(*), sum(b.quantity) FROM stock_identities i JOIN stock_balances b ON b.stock_identity_id=i.id GROUP BY i.catalog_product_id, i.store_location_id, i.unit_definition_id");
+        await WritePlanAsync(db, output, "historical-sales-customer-groups", "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) SELECT e.\"SourceTable\", e.\"CustomerId\", count(*), sum((SELECT count(*) FROM legacy_sales_line_evidence l WHERE l.\"DocumentId\"=e.\"Id\")), sum((SELECT count(*) FROM legacy_sales_line_evidence l WHERE l.\"DocumentId\"=e.\"Id\" AND l.\"CatalogProductId\" IS NOT NULL)) FROM legacy_sales_evidence e WHERE e.\"SourceTable\" IN ('Sales_header','Back_sales_header') AND e.\"SourceInsertedAt\" >= timestamptz '2025-01-15 00:00:00+00' AND e.\"SourceInsertedAt\" < timestamptz '2025-01-16 00:00:00+00' GROUP BY e.\"SourceTable\",e.\"CustomerId\"");
         await transaction.RollbackAsync();
+    }
+
+    private static async Task WritePlanAsync(PharmaCoreDbContext db, ITestOutputHelper output, string name, string sql)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = sql;
+        await using var reader = await command.ExecuteReaderAsync();
+        var lines = new List<string>();
+        while (await reader.ReadAsync()) lines.Add(reader.GetString(0));
+        output.WriteLine($"PLAN name={name} {string.Join(" | ", lines)}");
     }
 
     private static async Task<double[]> MeasureAsync(Func<Task> operation)
@@ -95,9 +169,9 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
 
     private void WriteTiming(string name, double[] samples)
     {
-        var ordered = samples.Order().ToArray();
+        var ordered = samples.Skip(1).Order().ToArray();
         double Percentile(double percentile) => ordered[(int)Math.Ceiling(percentile * ordered.Length) - 1];
-        output.WriteLine($"TIMING layer=application-service report={name} samples={samples.Length} firstMs={samples[0]:F1} warmP50Ms={Percentile(0.50):F1} warmP95Ms={Percentile(0.95):F1} warmMaxMs={ordered[^1]:F1} mode=sequential-read-only");
+        output.WriteLine($"TIMING layer=application-service report={name} samples={samples.Length} coldFirstMs={samples[0]:F1} warmSamples={ordered.Length} warmP50Ms={Percentile(0.50):F1} warmP95Ms={Percentile(0.95):F1} warmMaxMs={ordered[^1]:F1} mode=sequential-read-only");
     }
 }
 

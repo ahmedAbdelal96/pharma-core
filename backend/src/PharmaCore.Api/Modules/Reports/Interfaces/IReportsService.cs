@@ -18,8 +18,14 @@ public interface IReportsService
     Task<IReadOnlyList<ReportStoreOption>> StoreOptionsAsync(CancellationToken ct);
     Task<IReadOnlyList<ReportCustomerOption>> CustomerOptionsAsync(string? search, Guid? selectedId, int limit, CancellationToken ct);
     Task<SalesAnalysisResponse> SalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false);
+    Task<SalesGroupedResponse> SalesGroupsAsync(SalesGroupedRequest request, CancellationToken ct, bool includeCustomerIdentity, bool includeEmployeeIdentity);
+    Task<SalesGroupDetailsResponse> SalesGroupDetailsAsync(SalesGroupDetailsRequest request, CancellationToken ct, bool includeCustomerIdentity, bool includeEmployeeIdentity);
     Task<StockAvailabilityResponse> StockAvailabilityAsync(StockAvailabilityRequest request, CancellationToken ct);
+    Task<InventoryGroupedResponse> InventoryGroupsAsync(InventoryGroupedRequest request, CancellationToken ct);
+    Task<StockAvailabilityResponse> InventoryGroupDetailsAsync(InventoryGroupDetailsRequest request, CancellationToken ct);
     Task<HistoricalSalesResponse> HistoricalSalesAsync(HistoricalSalesRequest request, CancellationToken ct);
+    Task<HistoricalSalesGroupedResponse> HistoricalSalesGroupsAsync(HistoricalSalesGroupedRequest request, CancellationToken ct);
+    Task<HistoricalSalesResponse> HistoricalSalesGroupDetailsAsync(HistoricalSalesGroupDetailsRequest request, CancellationToken ct);
     Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false);
     Task<string> ExportStockCsvAsync(StockAvailabilityRequest request, CancellationToken ct);
     Task<string> ExportHistoricalSalesCsvAsync(HistoricalSalesRequest request, CancellationToken ct);

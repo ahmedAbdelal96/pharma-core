@@ -9,6 +9,7 @@ public static class DependencyInjection
     public static IServiceCollection AddInventoryModule(this IServiceCollection services)
     {
         services.AddScoped<IInventoryReadService, InventoryReadService>();
+        services.AddScoped<IInventoryReportingReader, InventoryReportingReader>();
         services.AddScoped<IInventoryCoreService, InventoryCoreService>();
         services.AddScoped<ILegacyOpeningStockImportService, LegacyOpeningStockImportService>();
         return services;

@@ -1,0 +1,577 @@
+using System.Data;
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using PharmaCore.Api.Common.Exceptions;
+using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Common.Time;
+using PharmaCore.Api.Infrastructure.Database;
+using PharmaCore.Api.Modules.Customers.Entities;
+using PharmaCore.Api.Modules.Employees.Entities;
+using PharmaCore.Api.Modules.Sales.Entities;
+using PharmaCore.Api.Modules.Sales.Interfaces;
+
+namespace PharmaCore.Api.Modules.Sales.Services;
+
+/// <summary>Read-only PostgreSQL reporting projections owned by Sales.</summary>
+public sealed class SalesReportingReader(
+    PharmaCoreDbContext db,
+    IPharmacyCalendar calendar) : ISalesReportingReader
+{
+    private sealed class DailyAggregate
+    {
+        public DateOnly Day { get; set; }
+        public int InvoiceCount { get; set; }
+        public decimal InvoiceValue { get; set; }
+        public decimal LineValue { get; set; }
+        public int LineCount { get; set; }
+        public int TotalGroups { get; set; }
+    }
+
+    public async Task<SalesReportReadResult> ReadAnalysisAsync(SalesReportReadQuery request, CancellationToken cancellationToken = default)
+    {
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
+        var bounds = ResolveBounds(request.From, request.To);
+        var page = new PageRequest(request.Page, request.PageSize);
+        var current = BuildInvoiceQuery(request, bounds.StartUtc, bounds.EndUtc);
+        var totalCount = await current.CountAsync(cancellationToken);
+        var totalValue = await current.SumAsync(item => (decimal?)item.Total, cancellationToken) ?? 0m;
+        var periodLength = request.To.DayNumber - request.From.DayNumber + 1;
+        var priorStart = calendar.GetStartOfBusinessDateUtc(request.From.AddDays(-periodLength));
+        var prior = BuildInvoiceQuery(request with { From = request.From.AddDays(-periodLength), To = request.From.AddDays(-1) }, priorStart, bounds.StartUtc);
+        var priorCount = await prior.CountAsync(cancellationToken);
+        var priorValue = await prior.SumAsync(item => (decimal?)item.Total, cancellationToken) ?? 0m;
+
+        var groupBy = NormalizeTimeGroup(request.GroupBy);
+        var dayExpression = groupBy switch
+        {
+            "week" => $"date_trunc('week', (s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}'))::date",
+            "month" => $"date_trunc('month', (s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}'))::date",
+            _ => $"(s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}')::date"
+        };
+        // The only interpolated SQL fragment is selected from these fixed literals. All values remain parameters.
+        var storeText = request.StoreId?.ToString("D") ?? string.Empty;
+        var customerText = request.CustomerId?.ToString("D") ?? string.Empty;
+        var search = NormalizeSearch(request.Search) ?? string.Empty;
+        var days = await db.Database.SqlQuery<DailyAggregate>($"""
+            SELECT {dayExpression} AS "Day", count(*)::int AS "InvoiceCount", coalesce(sum(s.total), 0)::numeric AS "InvoiceValue",
+                   0::numeric AS "LineValue", 0::int AS "LineCount", 0::int AS "TotalGroups"
+            FROM sale_documents s
+            WHERE s.status = 'Posted' AND s.posted_at_utc >= {bounds.StartUtc} AND s.posted_at_utc < {bounds.EndUtc}
+              AND (NULLIF({storeText}, '') IS NULL OR s.store_location_id = CAST(NULLIF({storeText}, '') AS uuid))
+              AND (NULLIF({customerText}, '') IS NULL OR s.customer_id = CAST(NULLIF({customerText}, '') AS uuid))
+              AND (NULLIF({search}, '') IS NULL OR strpos(lower(s.document_number::text), lower({search})) > 0
+                OR ({request.IncludeCustomerIdentity} AND EXISTS (SELECT 1 FROM customers c WHERE c.id = s.customer_id AND strpos(lower(c.name_ar), lower({search})) > 0))
+                OR EXISTS (SELECT 1 FROM sale_lines l WHERE l.sale_document_id = s.id AND strpos(lower(l.product_name_ar_snapshot), lower({search})) > 0))
+            GROUP BY 1 ORDER BY 1
+            """).ToListAsync(cancellationToken);
+        var peak = days.Select(item => item.InvoiceValue).DefaultIfEmpty(0m).Max();
+        var trends = days.Select(item => new SalesReportTrendPoint(
+            item.Day,
+            item.InvoiceCount,
+            Format(item.InvoiceValue),
+            peak == 0 ? 0 : (int)Math.Round(item.InvoiceValue * 100m / peak, MidpointRounding.AwayFromZero))).ToArray();
+
+        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var ordered = request.SortBy?.Trim().ToLowerInvariant() switch
+        {
+            "number" => descending ? current.OrderByDescending(item => item.DocumentNumber).ThenBy(item => item.Id) : current.OrderBy(item => item.DocumentNumber).ThenBy(item => item.Id),
+            "total" => descending ? current.OrderByDescending(item => item.Total).ThenBy(item => item.Id) : current.OrderBy(item => item.Total).ThenBy(item => item.Id),
+            _ => descending ? current.OrderByDescending(item => item.PostedAtUtc).ThenByDescending(item => item.Id) : current.OrderBy(item => item.PostedAtUtc).ThenBy(item => item.Id)
+        };
+        var raw = await ordered.Skip(page.Skip).Take(page.PageSize)
+            .Select(sale => new
+            {
+                Sale = sale,
+                StoreName = db.StoreLocations.Where(store => store.Id == sale.StoreLocationId).Select(store => store.NameAr).FirstOrDefault() ?? "",
+                CustomerName = request.IncludeCustomerIdentity
+                    ? (sale.CustomerId == null ? "بيع نقدي" : db.Customers.Where(customer => customer.Id == sale.CustomerId).Select(customer => customer.NameAr).FirstOrDefault() ?? "عميل غير مرتبط")
+                    : (sale.CustomerId == null ? "بيع نقدي" : "عميل مسجل"),
+                LineCount = db.SaleLines.Count(line => line.SaleDocumentId == sale.Id)
+            }).ToListAsync(cancellationToken);
+        var rows = raw.Select(item => new SalesReportReadRow(
+            item.Sale.Id, item.Sale.DocumentNumber, item.Sale.PostedAtUtc, item.Sale.StoreLocationId,
+            item.StoreName, request.IncludeCustomerIdentity ? item.Sale.CustomerId : null,
+            item.CustomerName, item.LineCount, item.Sale.TotalText, item.Sale.Currency)).ToArray();
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
+        return new(request.From, request.To, rows, page.Page, page.PageSize, totalCount, Format(totalValue),
+            priorCount, Format(priorValue), Percent(totalCount, priorCount), Percent(totalValue, priorValue),
+            groupBy, trends, Format(peak));
+    }
+
+    public async Task<HistoricalSalesReadResult> ReadHistoricalAsync(HistoricalSalesReadQuery request, CancellationToken ct = default)
+    {
+        if (request.InsertedFrom.HasValue && request.InsertedTo.HasValue && request.InsertedTo < request.InsertedFrom)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة."] });
+        if (request.SourceTable is not null && request.SourceTable is not ("Sales_header" or "Back_sales_header"))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["sourceTable"] = ["اختر فواتير البيع أو مرتجعات البيع القديمة."] });
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var query = db.LegacySalesEvidence.AsNoTracking().Where(x => x.SourceTable == "Sales_header" || x.SourceTable == "Back_sales_header");
+        if (request.SourceTable is not null) query = query.Where(x => x.SourceTable == request.SourceTable);
+        if (request.InsertedFrom is { } from) query = query.Where(x => x.SourceInsertedAt >= calendar.GetStartOfBusinessDateUtc(from));
+        if (request.InsertedTo is { } to) query = query.Where(x => x.SourceInsertedAt < calendar.GetStartOfBusinessDateUtc(to.AddDays(1)));
+        if (request.CustomerId.HasValue) query = query.Where(x => x.CustomerId == request.CustomerId);
+        if (request.StoreId.HasValue) query = query.Where(x => x.StoreLocationId == request.StoreId);
+        if (request.ProductId.HasValue) query = query.Where(x => x.Lines.Any(line => line.CatalogProductId == request.ProductId));
+        query = ApplyHistoricalGroupFilter(query, request.GroupDimension, request.GroupKey, request.ActorRole);
+        var search = NormalizeSearch(request.Search);
+        if (search is not null) query = query.Where(x => x.SourceRecordId.Contains(search)
+            || (x.SourceDocumentNumber != null && x.SourceDocumentNumber.Contains(search))
+            || (x.CashierSourceId != null && x.CashierSourceId.Contains(search))
+            || (x.InsertActorSourceId != null && x.InsertActorSourceId.Contains(search))
+            || x.Lines.Any(line => line.CatalogProductId.HasValue && db.CatalogProducts.Any(product => product.Id == line.CatalogProductId && product.NameAr.Contains(search))));
+        var total = await query.CountAsync(ct);
+        var matchingIds = query.Select(x => x.Id);
+        var matchingLines = db.LegacySalesLineEvidence.AsNoTracking().Where(line => matchingIds.Contains(line.DocumentId));
+        Guid? groupedProductId = null;
+        if (request.GroupDimension == HistoricalSalesGroupDimension.Product)
+        {
+            if (request.GroupKey == "unmapped") matchingLines = matchingLines.Where(line => line.CatalogProductId == null);
+            else if (Guid.TryParse(request.GroupKey, out var parsedProductId)) { groupedProductId = parsedProductId; matchingLines = matchingLines.Where(line => line.CatalogProductId == parsedProductId); }
+            else throw InvalidGroupKey();
+        }
+        var lineSummary = await matchingLines
+            .GroupBy(_ => 1).Select(group => new { Count = group.Count(), Mapped = group.Count(line => line.CatalogProductId.HasValue) }).SingleOrDefaultAsync(ct);
+        var page = new PageRequest(request.Page, request.PageSize);
+        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var ordered = request.SortBy?.Trim().ToLowerInvariant() switch
+        {
+            "source" => descending ? query.OrderByDescending(x => x.SourceRecordId).ThenByDescending(x => x.Id) : query.OrderBy(x => x.SourceRecordId).ThenBy(x => x.Id),
+            _ => descending ? query.OrderByDescending(x => x.SourceInsertedAt).ThenByDescending(x => x.Id) : query.OrderBy(x => x.SourceInsertedAt).ThenBy(x => x.Id)
+        };
+        var rows = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new HistoricalSalesReadRow(
+            x.Id, x.SourceTable, x.SourceRecordId, x.SourceDocumentNumber, x.SourceDocumentDate, x.SourceInsertedAt,
+            x.CustomerAttribution, request.IncludeCustomerIdentity ? x.CustomerId : null,
+            request.IncludeCustomerIdentity ? db.Customers.Where(customer => customer.Id == x.CustomerId).Select(customer => customer.NameAr).FirstOrDefault() : null,
+            request.IncludeStoreIdentity ? x.StoreLocationId : null,
+            request.IncludeStoreIdentity ? db.StoreLocations.Where(store => store.Id == x.StoreLocationId).Select(store => store.NameAr).FirstOrDefault() : null,
+            request.GroupDimension == HistoricalSalesGroupDimension.Product
+                ? x.Lines.Count(line => groupedProductId.HasValue ? line.CatalogProductId == groupedProductId.Value : line.CatalogProductId == null)
+                : x.Lines.Count(),
+            request.GroupDimension == HistoricalSalesGroupDimension.Product
+                ? x.Lines.Count(line => groupedProductId.HasValue && line.CatalogProductId == groupedProductId.Value)
+                : x.Lines.Count(line => line.CatalogProductId.HasValue),
+            request.IncludeActorIdentity ? x.CashierSourceId : null, x.CashierEmployeeId.HasValue,
+            request.IncludeActorIdentity ? x.InsertActorSourceId : null, x.InsertActorEmployeeId.HasValue)).ToListAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+        var totalLines = lineSummary?.Count ?? 0;
+        var mapped = lineSummary?.Mapped ?? 0;
+        return new(rows, page.Page, page.PageSize, total, totalLines, mapped, totalLines - mapped);
+    }
+
+    public async Task<HistoricalSalesCoverage> ReadHistoricalCoverageAsync(CancellationToken ct = default)
+    {
+        var coverage = await db.LegacySalesEvidence.AsNoTracking()
+            .Where(item => (item.SourceTable == "Sales_header" || item.SourceTable == "Back_sales_header") && item.SourceInsertedAt.HasValue)
+            .GroupBy(_ => 1)
+            .Select(group => new { First = group.Min(item => item.SourceInsertedAt), Last = group.Max(item => item.SourceInsertedAt), Count = group.Count() })
+            .SingleOrDefaultAsync(ct);
+        return coverage is null ? new(null, null, 0) : new(coverage.First, coverage.Last, coverage.Count);
+    }
+
+    public async Task<HistoricalSalesGroupedResult> ReadHistoricalGroupsAsync(HistoricalSalesGroupedQuery request, CancellationToken ct = default)
+    {
+        if (request.Scope.InsertedFrom.HasValue && request.Scope.InsertedTo.HasValue && request.Scope.InsertedTo < request.Scope.InsertedFrom)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة."] });
+        if (request.Dimension == HistoricalSalesGroupDimension.Actor && request.ActorRole is not ("Cashier" or "InsertedBy"))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["actorRole"] = ["حدد الكاشير أو مدخل المستند للتجميع. "] });
+        var scope = request.Scope with { GroupDimension = null, GroupKey = null, ActorRole = null };
+        var headers = BuildHistoricalQuery(scope);
+        var fullCount = await headers.CountAsync(ct);
+        var lineTotals = await db.LegacySalesLineEvidence.AsNoTracking().Where(line => headers.Any(header => header.Id == line.DocumentId))
+            .GroupBy(_ => 1).Select(g => new { Lines = g.Count(), Mapped = g.Count(line => line.CatalogProductId.HasValue) }).SingleOrDefaultAsync(ct);
+        var page = new PageRequest(request.Page, request.PageSize);
+        var groups = new List<HistoricalSalesGroupedRow>();
+        var totalGroups = 0;
+        switch (request.Dimension)
+        {
+            case HistoricalSalesGroupDimension.SourceChronology:
+            {
+                var grouped = headers.GroupBy(x => x.SourceInsertedAt.HasValue ? x.SourceInsertedAt.Value.Date : (DateTime?)null)
+                    .Select(g => new { Day = g.Key, Headers = g.Count(), Lines = g.Sum(x => x.Lines.Count()), Mapped = g.Sum(x => x.Lines.Count(line => line.CatalogProductId.HasValue)) });
+                totalGroups = await grouped.CountAsync(ct);
+                var rows = await grouped.OrderBy(x => x.Day).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+                groups.AddRange(rows.Select(x => new HistoricalSalesGroupedRow(x.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "unknown", x.Day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "تاريخ الإدخال غير متوفر", x.Headers, x.Lines, x.Mapped)));
+                break;
+            }
+            case HistoricalSalesGroupDimension.Customer:
+            {
+                var grouped = headers.GroupBy(x => x.CustomerId).Select(g => new { Id = g.Key, Headers = g.Count(), Lines = g.Sum(x => x.Lines.Count()), Mapped = g.Sum(x => x.Lines.Count(line => line.CatalogProductId.HasValue)) });
+                totalGroups = await grouped.CountAsync(ct);
+                var rows = await grouped.OrderByDescending(x => x.Headers).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+                var ids = rows.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToArray();
+                var names = await db.Customers.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.NameAr }).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
+                groups.AddRange(rows.Select(x => new HistoricalSalesGroupedRow(x.Id?.ToString("D") ?? "anonymous", x.Id is null ? "بيع نقدي/بدون عميل مسجل" : names.GetValueOrDefault(x.Id.Value, "عميل غير مرتبط"), x.Headers, x.Lines, x.Mapped)));
+                break;
+            }
+            case HistoricalSalesGroupDimension.Store:
+            {
+                var grouped = headers.GroupBy(x => x.StoreLocationId).Select(g => new { Id = g.Key, Headers = g.Count(), Lines = g.Sum(x => x.Lines.Count()), Mapped = g.Sum(x => x.Lines.Count(line => line.CatalogProductId.HasValue)) });
+                totalGroups = await grouped.CountAsync(ct);
+                var rows = await grouped.OrderByDescending(x => x.Headers).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+                var ids = rows.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToArray();
+                var names = await db.StoreLocations.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.NameAr }).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
+                groups.AddRange(rows.Select(x => new HistoricalSalesGroupedRow(x.Id?.ToString("D") ?? "unresolved", x.Id is null ? "مخزن غير مرتبط" : names.GetValueOrDefault(x.Id.Value, "مخزن غير مرتبط"), x.Headers, x.Lines, x.Mapped)));
+                break;
+            }
+            case HistoricalSalesGroupDimension.Actor:
+            {
+                var actorQuery = request.ActorRole == "Cashier" ? headers.Select(x => new { ActorId = x.CashierEmployeeId, x.Id, x.Lines }) : headers.Select(x => new { ActorId = x.InsertActorEmployeeId, x.Id, x.Lines });
+                var grouped = actorQuery.GroupBy(x => x.ActorId).Select(g => new { Id = g.Key, Headers = g.Count(), Lines = g.Sum(x => x.Lines.Count()), Mapped = g.Sum(x => x.Lines.Count(line => line.CatalogProductId.HasValue)) });
+                totalGroups = await grouped.CountAsync(ct);
+                var rows = await grouped.OrderByDescending(x => x.Headers).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+                var ids = rows.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToArray();
+                var names = await db.Employees.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.NameAr }).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
+                groups.AddRange(rows.Select(x => new HistoricalSalesGroupedRow(x.Id?.ToString("D") ?? "unlinked", x.Id is null ? "موظف غير مرتبط" : names.GetValueOrDefault(x.Id.Value, "موظف غير مرتبط"), x.Headers, x.Lines, x.Mapped)));
+                break;
+            }
+            case HistoricalSalesGroupDimension.Product:
+            {
+                var lineQuery = from line in db.LegacySalesLineEvidence.AsNoTracking()
+                                join header in headers on line.DocumentId equals header.Id
+                                select new { line.CatalogProductId, HeaderId = header.Id };
+                var grouped = lineQuery.GroupBy(x => x.CatalogProductId).Select(g => new { Id = g.Key, Headers = g.Select(x => x.HeaderId).Distinct().Count(), Lines = g.Count(), Mapped = g.Count(x => x.CatalogProductId.HasValue) });
+                totalGroups = await grouped.CountAsync(ct);
+                var rows = await grouped.OrderByDescending(x => x.Lines).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+                var ids = rows.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToArray();
+                var names = await db.CatalogProducts.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.NameAr }).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
+                groups.AddRange(rows.Select(x => new HistoricalSalesGroupedRow(x.Id?.ToString("D") ?? "unmapped", x.Id is null ? "أصناف غير مربوطة" : names.GetValueOrDefault(x.Id.Value, "صنف غير مرتبط"), x.Headers, x.Lines, x.Mapped)));
+                break;
+            }
+        }
+        var lineCount = lineTotals?.Lines ?? 0;
+        var mappedCount = lineTotals?.Mapped ?? 0;
+        return new(request.Dimension, groups, page.Page, page.PageSize, totalGroups, fullCount, lineCount, mappedCount, lineCount - mappedCount);
+    }
+
+    public async Task<SalesGroupedReadResult> ReadGroupsAsync(SalesGroupedReadQuery request, CancellationToken cancellationToken = default)
+    {
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
+        var scope = request.Scope;
+        var bounds = ResolveBounds(scope.From, scope.To);
+        var invoices = BuildInvoiceQuery(scope, bounds.StartUtc, bounds.EndUtc);
+        var all = await ReadFullTotalsAsync(invoices, cancellationToken);
+        var groupPage = new PageRequest(request.Page, request.PageSize);
+        var groups = request.Dimension switch
+        {
+            SalesReportGroupDimension.BusinessDate => await ReadDateGroupsAsync(scope, bounds.StartUtc, bounds.EndUtc, groupPage, cancellationToken),
+            SalesReportGroupDimension.Customer => await ReadCustomerGroupsAsync(invoices, groupPage, cancellationToken),
+            SalesReportGroupDimension.Store => await ReadStoreGroupsAsync(invoices, groupPage, cancellationToken),
+            SalesReportGroupDimension.Employee => await ReadEmployeeGroupsAsync(invoices, request.IncludeEmployeeIdentity, groupPage, cancellationToken),
+            SalesReportGroupDimension.Product => await ReadProductGroupsAsync(invoices, groupPage, cancellationToken),
+            SalesReportGroupDimension.PaymentMethod => await ReadPaymentGroupsAsync(invoices, groupPage, cancellationToken),
+            _ => throw InvalidGrouping()
+        };
+        var periodLength = scope.To.DayNumber - scope.From.DayNumber + 1;
+        var priorFrom = scope.From.AddDays(-periodLength);
+        var priorTo = scope.From.AddDays(-1);
+        var priorBounds = ResolveBounds(priorFrom, priorTo);
+        var prior = await ReadFullTotalsAsync(BuildInvoiceQuery(scope with { From = priorFrom, To = priorTo }, priorBounds.StartUtc, priorBounds.EndUtc), cancellationToken);
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
+        return new(request.Dimension, groups.Items, groupPage.Page, groupPage.PageSize, groups.TotalGroups,
+            all.InvoiceCount, all.LineCount, all.PaymentCount, Format(all.InvoiceValue), Format(all.LineValue),
+            Format(all.PaymentValue), prior.InvoiceCount, Format(prior.InvoiceValue), prior.LineCount, Format(prior.LineValue),
+            prior.PaymentCount, Format(prior.PaymentValue), Percent(all.InvoiceCount, prior.InvoiceCount),
+            Percent(all.InvoiceValue, prior.InvoiceValue), Percent(all.LineCount, prior.LineCount),
+            Percent(all.LineValue, prior.LineValue), Percent(all.PaymentCount, prior.PaymentCount),
+            Percent(all.PaymentValue, prior.PaymentValue));
+    }
+
+    public async Task<SalesGroupDetailReadResult> ReadGroupDetailsAsync(SalesGroupDetailReadQuery request, CancellationToken cancellationToken = default)
+    {
+        var scope = request.GroupQuery.Scope;
+        var bounds = ResolveBounds(scope.From, scope.To);
+        var page = new PageRequest(request.Page, request.PageSize);
+        var invoices = BuildInvoiceQuery(scope, bounds.StartUtc, bounds.EndUtc);
+        if (request.GroupQuery.Dimension is SalesReportGroupDimension.Product or SalesReportGroupDimension.PaymentMethod)
+            return await ReadLineOrPaymentDetailsAsync(request, invoices, page, cancellationToken);
+
+        var grouped = ApplyInvoiceGroupKey(request.GroupQuery.Dimension, request.GroupKey, invoices);
+        var count = await grouped.CountAsync(cancellationToken);
+        var value = await grouped.SumAsync(item => (decimal?)item.Total, cancellationToken) ?? 0m;
+        var rows = await grouped.OrderBy(item => item.PostedAtUtc).ThenBy(item => item.DocumentNumber).ThenBy(item => item.Id)
+            .Skip(page.Skip).Take(page.PageSize)
+            .Select(sale => new SalesGroupDetailReadRow(SalesReportDetailGrain.Invoice, sale.Id, sale.DocumentNumber,
+                sale.PostedAtUtc, request.GroupQuery.Scope.IncludeCustomerIdentity ? sale.CustomerId : null,
+                request.GroupQuery.Scope.IncludeCustomerIdentity ? (sale.CustomerId == null ? "بيع نقدي" : db.Customers.Where(customer => customer.Id == sale.CustomerId).Select(customer => customer.NameAr).FirstOrDefault()) : null,
+                sale.StoreLocationId, db.StoreLocations.Where(store => store.Id == sale.StoreLocationId).Select(store => store.NameAr).FirstOrDefault(),
+                request.GroupQuery.IncludeEmployeeIdentity ? sale.ActorUserId : null,
+                request.GroupQuery.IncludeEmployeeIdentity ? db.Employees.Where(employee => employee.UserAccountId == sale.ActorUserId).Select(employee => employee.NameAr).FirstOrDefault() : null,
+                null, null, null, null, null, null, null, null)).ToListAsync(cancellationToken);
+        return new(SalesReportDetailGrain.Invoice, rows, page.Page, page.PageSize, count, Format(value));
+    }
+
+    private async Task<SalesGroupDetailReadResult> ReadLineOrPaymentDetailsAsync(SalesGroupDetailReadQuery request, IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
+    {
+        if (request.GroupQuery.Dimension == SalesReportGroupDimension.Product)
+        {
+            if (!Guid.TryParse(request.GroupKey, out var productId)) throw InvalidGroupKey();
+            var lines = db.SaleLines.AsNoTracking().Where(line => line.CatalogProductId == productId && invoices.Any(sale => sale.Id == line.SaleDocumentId));
+            var count = await lines.CountAsync(ct);
+            var value = await lines.SumAsync(line => (decimal?)line.LineTotal, ct) ?? 0m;
+            var rows = await (from line in lines
+                              join sale in invoices on line.SaleDocumentId equals sale.Id
+                              orderby sale.PostedAtUtc, sale.DocumentNumber, line.LineNumber, line.Id
+                              select new SalesGroupDetailReadRow(SalesReportDetailGrain.SaleLine, sale.Id, sale.DocumentNumber, sale.PostedAtUtc,
+                                  request.GroupQuery.Scope.IncludeCustomerIdentity ? sale.CustomerId : null,
+                                  request.GroupQuery.Scope.IncludeCustomerIdentity ? (sale.CustomerId == null ? "بيع نقدي" : db.Customers.Where(customer => customer.Id == sale.CustomerId).Select(customer => customer.NameAr).FirstOrDefault()) : null,
+                                  sale.StoreLocationId, db.StoreLocations.Where(store => store.Id == sale.StoreLocationId).Select(store => store.NameAr).FirstOrDefault(),
+                                  null, null, line.CatalogProductId, line.ProductNameArSnapshot, line.UnitDefinitionId, line.UnitNameArSnapshot,
+                                  line.QuantityText, line.LineTotalText, null, null)).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+            return new(SalesReportDetailGrain.SaleLine, rows, page.Page, page.PageSize, count, Format(value));
+        }
+
+        var method = NormalizePaymentMethodKey(request.GroupKey);
+        var payments = from allocation in db.SalePaymentAllocations.AsNoTracking()
+                       join sale in invoices on allocation.SaleDocumentId equals sale.Id
+                       where allocation.Method == method
+                       select new { Allocation = allocation, Sale = sale };
+        var paymentCount = await payments.CountAsync(ct);
+        var paymentValue = await payments.SumAsync(item => (decimal?)item.Allocation.Amount, ct) ?? 0m;
+        var paymentRows = await payments.OrderBy(item => item.Sale.PostedAtUtc).ThenBy(item => item.Sale.DocumentNumber).ThenBy(item => item.Allocation.Id)
+            .Skip(page.Skip).Take(page.PageSize)
+            .Select(item => new SalesGroupDetailReadRow(SalesReportDetailGrain.PaymentAllocation, item.Sale.Id,
+                item.Sale.DocumentNumber, item.Sale.PostedAtUtc, null, null, item.Sale.StoreLocationId, null, null, null,
+                null, null, null, null, null, null, item.Allocation.Method, item.Allocation.AmountText)).ToListAsync(ct);
+        return new(SalesReportDetailGrain.PaymentAllocation, paymentRows, page.Page, page.PageSize, paymentCount, Format(paymentValue));
+    }
+
+    private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadCustomerGroupsAsync(IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
+    {
+        var invoiceGroups = invoices.GroupBy(sale => sale.CustomerId).Select(g => new { CustomerId = g.Key, InvoiceCount = g.Count(), InvoiceValue = g.Sum(sale => sale.Total) });
+        var lineGroups = from line in db.SaleLines.AsNoTracking()
+                         join sale in invoices on line.SaleDocumentId equals sale.Id
+                         group line by sale.CustomerId into g
+                         select new { CustomerId = g.Key, LineCount = g.Count(), LineValue = g.Sum(line => line.LineTotal) };
+        var groups = from invoice in invoiceGroups
+                     join line in lineGroups on invoice.CustomerId equals line.CustomerId into lineRows
+                     from lines in lineRows.DefaultIfEmpty()
+                     select new { invoice.CustomerId, invoice.InvoiceCount, invoice.InvoiceValue, LineCount = lines == null ? 0 : lines.LineCount, LineValue = lines == null ? 0m : lines.LineValue };
+        var count = await groups.CountAsync(ct);
+        var rows = await groups.OrderByDescending(item => item.InvoiceValue).ThenBy(item => item.CustomerId).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        var customerIds = rows.Where(item => item.CustomerId.HasValue).Select(item => item.CustomerId!.Value).ToArray();
+        var names = await db.Customers.AsNoTracking().Where(customer => customerIds.Contains(customer.Id)).Select(customer => new { customer.Id, customer.NameAr }).ToDictionaryAsync(customer => customer.Id, customer => customer.NameAr, ct);
+        return (rows.Select(item => new SalesGroupedReadRow(item.CustomerId?.ToString("D") ?? "anonymous", item.CustomerId is null ? "بيع نقدي" : names.GetValueOrDefault(item.CustomerId.Value, "عميل غير مرتبط"), item.InvoiceCount, item.LineCount, 0, Format(item.InvoiceValue), Format(item.LineValue), null)).ToArray(), count);
+    }
+
+    private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadStoreGroupsAsync(IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
+    {
+        var invoiceGroups = invoices.GroupBy(sale => sale.StoreLocationId).Select(g => new { StoreId = g.Key, InvoiceCount = g.Count(), InvoiceValue = g.Sum(sale => sale.Total) });
+        var lineGroups = from line in db.SaleLines.AsNoTracking() join sale in invoices on line.SaleDocumentId equals sale.Id
+                         group line by sale.StoreLocationId into g select new { StoreId = g.Key, LineCount = g.Count(), LineValue = g.Sum(line => line.LineTotal) };
+        var groups = from invoice in invoiceGroups join line in lineGroups on invoice.StoreId equals line.StoreId into lineRows
+                     from lines in lineRows.DefaultIfEmpty() select new { invoice.StoreId, invoice.InvoiceCount, invoice.InvoiceValue, LineCount = lines == null ? 0 : lines.LineCount, LineValue = lines == null ? 0m : lines.LineValue };
+        var count = await groups.CountAsync(ct);
+        var rows = await groups.OrderByDescending(item => item.InvoiceValue).ThenBy(item => item.StoreId).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        var storeIds = rows.Select(item => item.StoreId).ToArray();
+        var names = await db.StoreLocations.AsNoTracking().Where(store => storeIds.Contains(store.Id)).Select(store => new { store.Id, store.NameAr }).ToDictionaryAsync(store => store.Id, store => store.NameAr, ct);
+        return (rows.Select(item => new SalesGroupedReadRow(item.StoreId.ToString("D"), names.GetValueOrDefault(item.StoreId, "مخزن غير مرتبط"), item.InvoiceCount, item.LineCount, 0, Format(item.InvoiceValue), Format(item.LineValue), null)).ToArray(), count);
+    }
+
+    private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadEmployeeGroupsAsync(IQueryable<SaleDocument> invoices, bool includeIdentity, PageRequest page, CancellationToken ct)
+    {
+        var invoiceGroups = invoices.GroupBy(sale => sale.ActorUserId).Select(g => new { ActorId = g.Key, InvoiceCount = g.Count(), InvoiceValue = g.Sum(sale => sale.Total) });
+        var lineGroups = from line in db.SaleLines.AsNoTracking() join sale in invoices on line.SaleDocumentId equals sale.Id
+                         group line by sale.ActorUserId into g select new { ActorId = g.Key, LineCount = g.Count(), LineValue = g.Sum(line => line.LineTotal) };
+        var groups = from invoice in invoiceGroups join line in lineGroups on invoice.ActorId equals line.ActorId into lineRows
+                     from lines in lineRows.DefaultIfEmpty() select new { invoice.ActorId, invoice.InvoiceCount, invoice.InvoiceValue, LineCount = lines == null ? 0 : lines.LineCount, LineValue = lines == null ? 0m : lines.LineValue };
+        var count = await groups.CountAsync(ct);
+        var rows = await groups.OrderByDescending(item => item.InvoiceValue).ThenBy(item => item.ActorId).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        var actorIds = rows.Where(item => item.ActorId.HasValue).Select(item => item.ActorId!.Value).ToArray();
+        var employeeNames = await db.Employees.AsNoTracking().Where(employee => employee.UserAccountId.HasValue && actorIds.Contains(employee.UserAccountId.Value)).Select(employee => new { Id = employee.UserAccountId!.Value, employee.NameAr }).ToDictionaryAsync(employee => employee.Id, employee => employee.NameAr, ct);
+        var userNames = includeIdentity ? await db.UserAccounts.AsNoTracking().Where(user => actorIds.Contains(user.Id)).Select(user => new { user.Id, user.DisplayName }).ToDictionaryAsync(user => user.Id, user => user.DisplayName, ct) : new Dictionary<Guid, string>();
+        return (rows.Select(item => new SalesGroupedReadRow(item.ActorId?.ToString("D") ?? "unassigned", item.ActorId is null ? "غير محدد" : !includeIdentity ? "موظف مسجل" : employeeNames.GetValueOrDefault(item.ActorId.Value, userNames.GetValueOrDefault(item.ActorId.Value, "موظف غير مرتبط")), item.InvoiceCount, item.LineCount, 0, Format(item.InvoiceValue), Format(item.LineValue), null)).ToArray(), count);
+    }
+
+    private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadProductGroupsAsync(IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
+    {
+        var groups = from line in db.SaleLines.AsNoTracking()
+                     join sale in invoices on line.SaleDocumentId equals sale.Id
+                     group new { line, sale } by line.CatalogProductId into productGroup
+                     select new { ProductId = productGroup.Key, InvoiceCount = productGroup.Select(item => item.sale.Id).Distinct().Count(), LineCount = productGroup.Count(), Value = productGroup.Sum(item => item.line.LineTotal) };
+        var count = await groups.CountAsync(ct);
+        var rows = await groups.OrderByDescending(item => item.Value).ThenBy(item => item.ProductId)
+            .Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        var ids = rows.Select(item => item.ProductId).ToArray();
+        var names = await db.CatalogProducts.AsNoTracking().Where(product => ids.Contains(product.Id)).Select(product => new { product.Id, product.NameAr }).ToDictionaryAsync(product => product.Id, product => product.NameAr, ct);
+        return (rows.Select(item => new SalesGroupedReadRow(item.ProductId.ToString("D"), names.GetValueOrDefault(item.ProductId, "صنف غير مرتبط"), item.InvoiceCount, item.LineCount, 0, null, Format(item.Value), null)).ToArray(), count);
+    }
+
+    private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadPaymentGroupsAsync(IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
+    {
+        var groups = from allocation in db.SalePaymentAllocations.AsNoTracking()
+                     join sale in invoices on allocation.SaleDocumentId equals sale.Id
+                     group new { allocation, sale } by allocation.Method into paymentGroup
+                     select new { Method = paymentGroup.Key, InvoiceCount = paymentGroup.Select(item => item.sale.Id).Distinct().Count(), PaymentCount = paymentGroup.Count(), Value = paymentGroup.Sum(item => item.allocation.Amount) };
+        var count = await groups.CountAsync(ct);
+        var rows = await groups.OrderByDescending(item => item.Value).ThenBy(item => item.Method)
+            .Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        return (rows.Select(item => new SalesGroupedReadRow(item.Method, item.Method, item.InvoiceCount, 0, item.PaymentCount, null, null, Format(item.Value))).ToArray(), count);
+    }
+
+    private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadDateGroupsAsync(SalesReportReadQuery scope, DateTimeOffset fromUtc, DateTimeOffset toUtc, PageRequest page, CancellationToken ct)
+    {
+        var dayExpression = $"(s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}')::date";
+        var storeText = scope.StoreId?.ToString("D") ?? string.Empty;
+        var customerText = scope.CustomerId?.ToString("D") ?? string.Empty;
+        var search = NormalizeSearch(scope.Search) ?? string.Empty;
+        var rows = await db.Database.SqlQuery<DailyAggregate>($"""
+            WITH filtered AS (
+              SELECT s.id, s.posted_at_utc, s.total
+              FROM sale_documents s
+            WHERE s.status = 'Posted' AND s.posted_at_utc >= {fromUtc} AND s.posted_at_utc < {toUtc}
+              AND (NULLIF({storeText}, '') IS NULL OR s.store_location_id = CAST(NULLIF({storeText}, '') AS uuid))
+              AND (NULLIF({customerText}, '') IS NULL OR s.customer_id = CAST(NULLIF({customerText}, '') AS uuid))
+              AND (NULLIF({search}, '') IS NULL OR strpos(lower(s.document_number::text), lower({search})) > 0
+                OR ({scope.IncludeCustomerIdentity} AND EXISTS (SELECT 1 FROM customers c WHERE c.id = s.customer_id AND strpos(lower(c.name_ar), lower({search})) > 0))
+                OR EXISTS (SELECT 1 FROM sale_lines l WHERE l.sale_document_id = s.id AND strpos(lower(l.product_name_ar_snapshot), lower({search})) > 0))
+            ), days AS (
+              SELECT {dayExpression.Replace("s.", "f.")} AS "Day", count(*)::int AS "InvoiceCount", coalesce(sum(f.total),0)::numeric AS "InvoiceValue"
+              FROM filtered f GROUP BY 1
+            ), line_days AS (
+              SELECT {dayExpression.Replace("s.", "f.")} AS "Day", count(*)::int AS "LineCount", coalesce(sum(l.line_total),0)::numeric AS "LineValue"
+              FROM filtered f JOIN sale_lines l ON l.sale_document_id = f.id GROUP BY 1
+            )
+            SELECT d."Day", d."InvoiceCount", d."InvoiceValue", coalesce(l."LineValue",0)::numeric AS "LineValue", coalesce(l."LineCount",0)::int AS "LineCount",
+                   count(*) OVER()::int AS "TotalGroups"
+            FROM days d LEFT JOIN line_days l ON l."Day" = d."Day"
+            ORDER BY d."Day" LIMIT {page.PageSize} OFFSET {page.Skip}
+            """).ToListAsync(ct);
+        var totalGroups = rows.FirstOrDefault()?.TotalGroups;
+        if (!totalGroups.HasValue)
+        {
+            totalGroups = await db.Database.SqlQuery<int>($"""
+                SELECT count(DISTINCT (s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}')::date)::int AS "Value"
+                FROM sale_documents s
+                WHERE s.status = 'Posted' AND s.posted_at_utc >= {fromUtc} AND s.posted_at_utc < {toUtc}
+                  AND (NULLIF({storeText}, '') IS NULL OR s.store_location_id = CAST(NULLIF({storeText}, '') AS uuid))
+                  AND (NULLIF({customerText}, '') IS NULL OR s.customer_id = CAST(NULLIF({customerText}, '') AS uuid))
+                  AND (NULLIF({search}, '') IS NULL OR strpos(lower(s.document_number::text), lower({search})) > 0
+                    OR ({scope.IncludeCustomerIdentity} AND EXISTS (SELECT 1 FROM customers c WHERE c.id = s.customer_id AND strpos(lower(c.name_ar), lower({search})) > 0))
+                    OR EXISTS (SELECT 1 FROM sale_lines l WHERE l.sale_document_id = s.id AND strpos(lower(l.product_name_ar_snapshot), lower({search})) > 0))
+                """).SingleAsync(ct);
+        }
+        var result = rows.Select(item => new SalesGroupedReadRow(item.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            item.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), item.InvoiceCount, item.LineCount, 0,
+            Format(item.InvoiceValue), Format(item.LineValue), null)).ToArray();
+        return (result, totalGroups.Value);
+    }
+
+    private IQueryable<SaleDocument> ApplyInvoiceGroupKey(SalesReportGroupDimension dimension, string key, IQueryable<SaleDocument> query)
+    {
+        return dimension switch
+        {
+            SalesReportGroupDimension.BusinessDate when DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                => query.Where(sale => sale.PostedAtUtc >= calendar.GetStartOfBusinessDateUtc(day) && sale.PostedAtUtc < calendar.GetStartOfBusinessDateUtc(day.AddDays(1))),
+            SalesReportGroupDimension.Customer when key == "anonymous" => query.Where(sale => sale.CustomerId == null),
+            SalesReportGroupDimension.Customer when Guid.TryParse(key, out var customerId) => query.Where(sale => sale.CustomerId == customerId),
+            SalesReportGroupDimension.Store when Guid.TryParse(key, out var storeId) => query.Where(sale => sale.StoreLocationId == storeId),
+            SalesReportGroupDimension.Employee when key == "unassigned" => query.Where(sale => sale.ActorUserId == null),
+            SalesReportGroupDimension.Employee when Guid.TryParse(key, out var employeeId) => query.Where(sale => sale.ActorUserId == employeeId),
+            _ => throw InvalidGroupKey()
+        };
+    }
+
+    private IQueryable<SaleDocument> BuildInvoiceQuery(SalesReportReadQuery request, DateTimeOffset fromUtc, DateTimeOffset toUtc)
+    {
+        var query = db.SaleDocuments.AsNoTracking().Where(sale => sale.Status == SaleDocumentStatus.Posted && sale.PostedAtUtc >= fromUtc && sale.PostedAtUtc < toUtc);
+        if (request.StoreId.HasValue) query = query.Where(sale => sale.StoreLocationId == request.StoreId.Value);
+        if (request.CustomerId.HasValue) query = query.Where(sale => sale.CustomerId == request.CustomerId.Value);
+        var search = NormalizeSearch(request.Search);
+        if (search is not null)
+        {
+            var pattern = $"%{EscapeLike(search)}%";
+            query = query.Where(sale => EF.Functions.ILike(sale.DocumentNumber.ToString(), pattern, "\\")
+                || (request.IncludeCustomerIdentity && sale.CustomerId.HasValue && db.Customers.Any(customer => customer.Id == sale.CustomerId && EF.Functions.ILike(customer.NameAr, pattern, "\\")))
+                || db.SaleLines.Any(line => line.SaleDocumentId == sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\")));
+        }
+        return query;
+    }
+
+    private IQueryable<LegacySalesEvidence> BuildHistoricalQuery(HistoricalSalesReadQuery request)
+    {
+        var query = db.LegacySalesEvidence.AsNoTracking().Where(x => x.SourceTable == "Sales_header" || x.SourceTable == "Back_sales_header");
+        if (request.SourceTable is not null) query = query.Where(x => x.SourceTable == request.SourceTable);
+        if (request.InsertedFrom is { } from) query = query.Where(x => x.SourceInsertedAt >= calendar.GetStartOfBusinessDateUtc(from));
+        if (request.InsertedTo is { } to) query = query.Where(x => x.SourceInsertedAt < calendar.GetStartOfBusinessDateUtc(to.AddDays(1)));
+        if (request.CustomerId.HasValue) query = query.Where(x => x.CustomerId == request.CustomerId);
+        if (request.StoreId.HasValue) query = query.Where(x => x.StoreLocationId == request.StoreId);
+        if (request.ProductId.HasValue) query = query.Where(x => x.Lines.Any(line => line.CatalogProductId == request.ProductId));
+        var search = NormalizeSearch(request.Search);
+        if (search is not null) query = query.Where(x => x.SourceRecordId.Contains(search)
+            || (x.SourceDocumentNumber != null && x.SourceDocumentNumber.Contains(search))
+            || (x.CashierSourceId != null && x.CashierSourceId.Contains(search))
+            || (x.InsertActorSourceId != null && x.InsertActorSourceId.Contains(search))
+            || x.Lines.Any(line => line.CatalogProductId.HasValue && db.CatalogProducts.Any(product => product.Id == line.CatalogProductId && product.NameAr.Contains(search))));
+        return ApplyHistoricalGroupFilter(query, request.GroupDimension, request.GroupKey, request.ActorRole);
+    }
+
+    private IQueryable<LegacySalesEvidence> ApplyHistoricalGroupFilter(IQueryable<LegacySalesEvidence> query,
+        HistoricalSalesGroupDimension? dimension, string? key, string? actorRole)
+    {
+        if (dimension is null || key is null) return query;
+        return dimension.Value switch
+        {
+            HistoricalSalesGroupDimension.SourceChronology when key == "unknown" => query.Where(x => x.SourceInsertedAt == null),
+            HistoricalSalesGroupDimension.SourceChronology when DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                => query.Where(x => x.SourceInsertedAt.HasValue && x.SourceInsertedAt.Value.Date == day.ToDateTime(TimeOnly.MinValue)),
+            HistoricalSalesGroupDimension.Product when key == "unmapped" => query.Where(x => x.Lines.Any(line => line.CatalogProductId == null)),
+            HistoricalSalesGroupDimension.Product when Guid.TryParse(key, out var productId) => query.Where(x => x.Lines.Any(line => line.CatalogProductId == productId)),
+            HistoricalSalesGroupDimension.Customer when key == "anonymous" => query.Where(x => x.CustomerId == null),
+            HistoricalSalesGroupDimension.Customer when Guid.TryParse(key, out var customerId) => query.Where(x => x.CustomerId == customerId),
+            HistoricalSalesGroupDimension.Store when key == "unresolved" => query.Where(x => x.StoreLocationId == null),
+            HistoricalSalesGroupDimension.Store when Guid.TryParse(key, out var storeId) => query.Where(x => x.StoreLocationId == storeId),
+            HistoricalSalesGroupDimension.Actor when actorRole == "Cashier" && key == "unlinked" => query.Where(x => x.CashierEmployeeId == null),
+            HistoricalSalesGroupDimension.Actor when actorRole == "Cashier" && Guid.TryParse(key, out var cashierId) => query.Where(x => x.CashierEmployeeId == cashierId),
+            HistoricalSalesGroupDimension.Actor when actorRole == "InsertedBy" && key == "unlinked" => query.Where(x => x.InsertActorEmployeeId == null),
+            HistoricalSalesGroupDimension.Actor when actorRole == "InsertedBy" && Guid.TryParse(key, out var insertActorId) => query.Where(x => x.InsertActorEmployeeId == insertActorId),
+            _ => throw InvalidGroupKey()
+        };
+    }
+
+    private IQueryable<SaleLine> FilteredLines(IQueryable<SaleDocument> invoices)
+        => db.SaleLines.AsNoTracking().Where(line => invoices.Any(sale => sale.Id == line.SaleDocumentId));
+
+    private async Task<(int InvoiceCount, int LineCount, int PaymentCount, decimal InvoiceValue, decimal LineValue, decimal PaymentValue)> ReadFullTotalsAsync(IQueryable<SaleDocument> invoices, CancellationToken ct)
+    {
+        var invoiceCount = await invoices.CountAsync(ct);
+        var invoiceValue = await invoices.SumAsync(sale => (decimal?)sale.Total, ct) ?? 0m;
+        var lineSummary = await FilteredLines(invoices).GroupBy(_ => 1).Select(group => new { Count = group.Count(), Value = group.Sum(line => line.LineTotal) }).SingleOrDefaultAsync(ct);
+        var paymentQuery = from payment in db.SalePaymentAllocations.AsNoTracking()
+                           where invoices.Any(sale => sale.Id == payment.SaleDocumentId)
+                           select payment;
+        var paymentSummary = await paymentQuery.GroupBy(_ => 1).Select(group => new { Count = group.Count(), Value = group.Sum(item => item.Amount) }).SingleOrDefaultAsync(ct);
+        return (invoiceCount, lineSummary?.Count ?? 0, paymentSummary?.Count ?? 0, invoiceValue, lineSummary?.Value ?? 0m, paymentSummary?.Value ?? 0m);
+    }
+
+    private (DateTimeOffset StartUtc, DateTimeOffset EndUtc) ResolveBounds(DateOnly from, DateOnly to)
+    {
+        if (to < from || to.DayNumber - from.DayNumber > 366) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
+        return (calendar.GetStartOfBusinessDateUtc(from), calendar.GetStartOfBusinessDateUtc(to.AddDays(1)));
+    }
+
+    private static string NormalizeTimeGroup(string? groupBy)
+    {
+        var value = (groupBy ?? "day").Trim().ToLowerInvariant();
+        if (value is not ("day" or "week" or "month")) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["groupBy"] = ["التجميع الزمني غير مدعوم."] });
+        return value;
+    }
+
+    private static string NormalizePaymentMethodKey(string key)
+    {
+        var value = key.Trim();
+        if (value.Length is < 1 or > 20) throw InvalidGroupKey();
+        return value;
+    }
+
+    private static string? NormalizeSearch(string? search) => string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+    private static string EscapeLike(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+    private static string Format(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+    private static string? Percent(int current, int previous) => previous == 0 ? (current == 0 ? "0" : null) : Math.Round((current - previous) * 100m / previous, 2, MidpointRounding.AwayFromZero).ToString("0.##", CultureInfo.InvariantCulture);
+    private static string? Percent(decimal current, decimal previous) => previous == 0 ? (current == 0 ? "0" : null) : Math.Round((current - previous) * 100m / previous, 2, MidpointRounding.AwayFromZero).ToString("0.##", CultureInfo.InvariantCulture);
+    private static ApplicationValidationException InvalidGrouping() => new(new Dictionary<string, string[]> { ["groupBy"] = ["نوع التجميع غير معروف."] });
+    private static ApplicationValidationException InvalidGroupKey() => new(new Dictionary<string, string[]> { ["groupKey"] = ["مفتاح المجموعة غير صالح."] });
+}

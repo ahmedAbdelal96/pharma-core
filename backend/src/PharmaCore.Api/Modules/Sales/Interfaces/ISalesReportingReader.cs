@@ -1,0 +1,173 @@
+namespace PharmaCore.Api.Modules.Sales.Interfaces;
+
+public enum SalesReportGroupDimension
+{
+    BusinessDate,
+    Customer,
+    Store,
+    Product,
+    Employee,
+    PaymentMethod
+}
+
+public enum SalesReportDetailGrain
+{
+    Invoice,
+    SaleLine,
+    PaymentAllocation
+}
+
+/// <summary>Authorized, bounded facts for posted operational sales reports.</summary>
+public sealed record SalesReportReadQuery(
+    DateOnly From,
+    DateOnly To,
+    Guid? StoreId,
+    Guid? CustomerId,
+    string? Search,
+    string? SortBy,
+    string? SortDirection,
+    int Page,
+    int PageSize,
+    string GroupBy,
+    bool IncludeCustomerIdentity);
+
+public sealed record SalesReportReadRow(
+    Guid Id,
+    long DocumentNumber,
+    DateTimeOffset? PostedAtUtc,
+    Guid StoreId,
+    string StoreNameAr,
+    Guid? CustomerId,
+    string CustomerNameAr,
+    int LineCount,
+    string TotalText,
+    string Currency);
+
+public sealed record SalesReportTrendPoint(DateOnly Day, int InvoiceCount, string ValueText, int HeightPercent);
+
+public sealed record SalesReportReadResult(
+    DateOnly From,
+    DateOnly To,
+    IReadOnlyList<SalesReportReadRow> Items,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    string TotalValueText,
+    int PreviousTotalCount,
+    string PreviousTotalValueText,
+    string? CountChangePercentText,
+    string? ValueChangePercentText,
+    string GroupBy,
+    IReadOnlyList<SalesReportTrendPoint> DailyTotals,
+    string PeakValueText);
+
+public sealed record SalesGroupedReadQuery(
+    SalesReportReadQuery Scope,
+    SalesReportGroupDimension Dimension,
+    int Page,
+    int PageSize,
+    bool IncludeEmployeeIdentity);
+
+/// <summary>
+/// Measures are nullable when that grain cannot attribute them without allocation.
+/// Invoice value is absent for product and tender groups; line value is absent for tender groups;
+/// payment value is independently summed from payment allocations.
+/// </summary>
+public sealed record SalesGroupedReadRow(
+    string Key,
+    string Label,
+    int InvoiceCount,
+    int SaleLineCount,
+    int PaymentAllocationCount,
+    string? InvoiceValueText,
+    string? LineValueText,
+    string? PaymentValueText);
+
+public sealed record SalesGroupedReadResult(
+    SalesReportGroupDimension Dimension,
+    IReadOnlyList<SalesGroupedReadRow> Items,
+    int Page,
+    int PageSize,
+    int TotalGroupCount,
+    int FilteredInvoiceCount,
+    int FilteredLineCount,
+    int FilteredPaymentAllocationCount,
+    string FilteredInvoiceValueText,
+    string FilteredLineValueText,
+    string FilteredPaymentValueText,
+    int PreviousInvoiceCount,
+    string PreviousInvoiceValueText,
+    int PreviousLineCount,
+    string PreviousLineValueText,
+    int PreviousPaymentAllocationCount,
+    string PreviousPaymentValueText,
+    string? InvoiceCountChangePercentText,
+    string? InvoiceValueChangePercentText,
+    string? LineCountChangePercentText,
+    string? LineValueChangePercentText,
+    string? PaymentCountChangePercentText,
+    string? PaymentValueChangePercentText);
+
+public sealed record SalesGroupDetailReadQuery(
+    SalesGroupedReadQuery GroupQuery,
+    string GroupKey,
+    int Page,
+    int PageSize);
+
+public sealed record SalesGroupDetailReadRow(
+    SalesReportDetailGrain Grain,
+    Guid? SaleId,
+    long? InvoiceNumber,
+    DateTimeOffset? PostedAtUtc,
+    Guid? CustomerId,
+    string? CustomerNameAr,
+    Guid? StoreId,
+    string? StoreNameAr,
+    Guid? EmployeeUserId,
+    string? EmployeeName,
+    Guid? ProductId,
+    string? ProductNameAr,
+    Guid? UnitId,
+    string? UnitNameArSnapshot,
+    string? QuantityText,
+    string? LineValueText,
+    string? PaymentMethod,
+    string? PaymentValueText);
+
+public sealed record SalesGroupDetailReadResult(
+    SalesReportDetailGrain Grain,
+    IReadOnlyList<SalesGroupDetailReadRow> Items,
+    int Page,
+    int PageSize,
+    int TotalCount,
+    string? GrainValueText);
+
+public sealed record HistoricalSalesReadQuery(string? SourceTable, DateOnly? InsertedFrom, DateOnly? InsertedTo,
+    Guid? CustomerId, Guid? StoreId, Guid? ProductId, string? Search, string? SortBy, string? SortDirection,
+    int Page, int PageSize, bool IncludeCustomerIdentity, bool IncludeStoreIdentity, bool IncludeActorIdentity,
+    HistoricalSalesGroupDimension? GroupDimension = null, string? GroupKey = null, string? ActorRole = null);
+
+public enum HistoricalSalesGroupDimension { SourceChronology, Product, Customer, Store, Actor }
+public sealed record HistoricalSalesGroupedQuery(HistoricalSalesReadQuery Scope, HistoricalSalesGroupDimension Dimension, string? ActorRole, int Page, int PageSize);
+public sealed record HistoricalSalesGroupedRow(string Key, string Label, int HeaderCount, int LineCount, int MappedLineCount);
+public sealed record HistoricalSalesGroupedResult(HistoricalSalesGroupDimension Dimension, IReadOnlyList<HistoricalSalesGroupedRow> Items,
+    int Page, int PageSize, int TotalGroupCount, int FilteredHeaderCount, int FilteredLineCount, int MappedLineCount, int UnmappedLineCount);
+
+public sealed record HistoricalSalesReadRow(Guid Id, string SourceTable, string SourceRecordId, string? SourceDocumentNumber,
+    DateTimeOffset? SourceDocumentDate, DateTimeOffset? SourceInsertedAt, string CustomerAttribution, Guid? CustomerId,
+    string? CustomerNameAr, Guid? StoreId, string? StoreNameAr, int LineCount, int MappedProductLineCount,
+    string? CashierSourceId, bool CashierEmployeeLinked, string? InsertActorSourceId, bool InsertActorEmployeeLinked);
+
+public sealed record HistoricalSalesReadResult(IReadOnlyList<HistoricalSalesReadRow> Items, int Page, int PageSize,
+    int TotalCount, int TotalLineCount, int MappedProductLineCount, int UnmappedProductLineCount);
+public sealed record HistoricalSalesCoverage(DateTimeOffset? FirstInsertionUtc, DateTimeOffset? LastInsertionUtc, int HeaderCount);
+
+public interface ISalesReportingReader
+{
+    Task<SalesReportReadResult> ReadAnalysisAsync(SalesReportReadQuery query, CancellationToken cancellationToken = default);
+    Task<SalesGroupedReadResult> ReadGroupsAsync(SalesGroupedReadQuery query, CancellationToken cancellationToken = default);
+    Task<SalesGroupDetailReadResult> ReadGroupDetailsAsync(SalesGroupDetailReadQuery query, CancellationToken cancellationToken = default);
+    Task<HistoricalSalesReadResult> ReadHistoricalAsync(HistoricalSalesReadQuery query, CancellationToken cancellationToken = default);
+    Task<HistoricalSalesCoverage> ReadHistoricalCoverageAsync(CancellationToken cancellationToken = default);
+    Task<HistoricalSalesGroupedResult> ReadHistoricalGroupsAsync(HistoricalSalesGroupedQuery query, CancellationToken cancellationToken = default);
+}

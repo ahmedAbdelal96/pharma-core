@@ -2,8 +2,8 @@
 
 **Updated:** 2026-12-17  
 **Workspace branch:** `dev`  
-**Baseline:** `cd1fcebe58083803d3c270fa6c71051c75343df0`
-**Status:** Implemented reference slice; R1 acceptance remains open for the gaps listed below.
+**Baseline for R1-A:** `3a05f193198210451fa57c3ae1d3e5a6316495d6`
+**Status:** R1-A query and aggregation engine is implemented and verified. Overall R1 acceptance remains open for the separate items listed below.
 
 ## Implemented
 
@@ -14,6 +14,12 @@
 - CSV with UTF-8 BOM and spreadsheet-formula protection. XLSX via ClosedXML with RTL sheet, Arabic headings, filter/source metadata, typed integer/date fields, and money/rational quantity preserved as text to avoid Excel precision loss. Export uses the full filtered result with a 10,000-row explicit rejection limit.
 - Branded A4 landscape browser print style, repeated table headers and non-splitting rows. The print page explicitly identifies the displayed page; CSV/XLSX provide the complete filtered result.
 - Isolated PostgreSQL browser fixture with 70 posted sales, a return, 8 stock positions across two stores, and 3 historical documents/lines. It includes anonymous/registered customers, fractional quantities, dates, and long Arabic names.
+- Domain-owned read contracts for operational Sales and archived Sales in Sales, grouped stock availability in Inventory, and legacy financial-evidence/refresh coverage in LegacyImport. Reports maps them to stable API DTOs.
+- PostgreSQL grouped result pages, deterministic ordering, group details, full-scope totals, prior-period comparisons, metric availability and historical coverage for the operational Sales, stock availability and historical Sales reports.
+- Grain-safe Sales group measures: invoice totals only at invoice/date/customer/store/employee grain, line totals at product and compatible header dimensions, and payment-allocation totals only at payment-method grain. No invoice/payment or header/line join fanout.
+- Stock groups split by product/store/unit/expiry status; they report stock-position, available-position and sellable-position counts separately. Physical and sellable quantities are returned only where the group stays within a unit and its numeric quantity is known; mixed-unit totals are null and explicitly marked.
+- Historical sales grouping uses source insertion chronology and verified customer/store/employee links, counts only, and never promotes raw amounts or dates to operational measures. Unmapped product lines remain a separate evidence group.
+- Typed grouped endpoints and detail routes are available for the three reports. Sensitive customer, employee and payment-method dimensions are permission checked before group labels or totals are returned.
 
 ## Development database verification
 
@@ -27,16 +33,19 @@ The actual `pharmacore_dev` verification ran in one PostgreSQL `READ ONLY` trans
 | Historical lines / product-mapped lines | 41,135 / 41,135 |
 | Historical financial evidence / needs review | 26,904 / 26,904 |
 | Historical purchase source rows | 814 |
+| Opening stock positions (all statuses) | 9,691 |
 
 Application-service timings over 30 sequential samples against the actual imported data (warm measurements after the first sample):
 
 | Report | p50 | p95 | Max |
 |---|---:|---:|---:|
-| Sales analysis (no modern invoices) | 4.3 ms | 6.2 ms | 7.8 ms |
-| Stock availability (9,691 positions) | 57.1 ms | 66.1 ms | 66.6 ms |
-| Historical activity (25,839 headers / 41,135 lines) | 107.6 ms | 132.5 ms | 134.1 ms |
+| Sales analysis (no modern invoices) | 4.5 ms | 7.0 ms | 7.9 ms |
+| Stock availability (9,691 positions) | 112.0 ms | 147.4 ms | 150.8 ms |
+| Historical activity (25,839 headers / 41,135 lines) | 145.6 ms | 175.3 ms | 177.2 ms |
 
-The historical query uses the current EF migration index state; the previously captured proxy plan on `pharmacore_dev` used a sequential scan/top-N sort at 64.2 ms cold/13,344 shared buffer reads. No new index was justified from that single modest-volume observation. These are local measurements, not production guarantees.
+The new grouped service queries were measured in 30 sequential samples against `pharmacore_dev`, separating the first cold call from 29 warm calls: Sales business-date groups cold 11.9 ms, warm p50 9.5 ms / p95 11.4 ms / max 11.4 ms; Inventory unit groups cold 179.9 ms, warm p50 151.5 ms / p95 170.5 ms / max 171.0 ms. The inventory query returns grouped counts for all 9,691 positions and 3,778 `(product, store, unit)` groups. Historical grouped reconciliation covers 25,839 headers and 41,135 lines.
+
+The historical query uses the current EF migration index state; the current representative plan on `pharmacore_dev` uses a sequential scan/top-N sort for a 25,839-header one-day customer slice at 22.0 ms, with 11,168 shared-buffer hits and 3,891 reads, plus the indexed line-document lookup. No new index was justified from this modest-volume observation. These are local measurements, not production guarantees.
 
 ## Authenticated browser and HTTP evidence
 
@@ -48,7 +57,9 @@ A real Chromium run used the actual API and PostgreSQL on isolated `pharmacore_t
 | Stock availability | 8 fixture positions | 116.7 ms | 23.1 ms | 25.7 ms | 26.5 ms |
 | Historical activity | 3 fixture documents | 92.5 ms | 18.3 ms | 33.3 ms | 52.0 ms |
 
-Each endpoint has 30 warm HTTP samples at concurrency 1. Eight concurrent sales-report readers completed in 217.5 ms total (27.2 ms average). Full-filter XLSX export for the 30 matching sales invoices took 1,066.3 ms and was 9,199 bytes. The fixture is intentionally small; these results do not establish performance at growth-scale volumes. No simultaneous POS or inventory write workload was run.
+R1-A authenticated HTTP samples used a test-only permission principal and a connection forced read-only by PostgreSQL session configuration; the app host ran the real authorization/controller/service pipeline against `pharmacore_dev`. At 30 sequential requests per endpoint, separating first-call cold latency from 29 warm requests: Sales grouped cold 2,279.2 ms / warm p50 14.9 ms / p95 53.0 ms / max 105.0 ms; Inventory grouped cold 428.0 ms / warm p50 140.3 ms / p95 161.5 ms / max 190.0 ms; Historical grouped cold 222.3 ms / warm p50 80.0 ms / p95 111.8 ms / max 116.6 ms. Eight concurrent stock-group HTTP requests completed in 466.1 ms total (per-request p50 446.1 ms / p95 460.6 ms).
+
+Each grouped endpoint has 30 HTTP samples at concurrency 1 (first sample reported separately above). `pharmacore_dev` has no operational sales in the tested 30-day window, so the first Sales HTTP sample includes runtime/JIT startup and is not representative of steady-state. These results do not establish performance at growth-scale volumes. No simultaneous POS or inventory write workload was run.
 
 ### Populated browser screenshots
 
@@ -70,12 +81,13 @@ All screenshots contain synthetic data from the disposable report fixture, not p
 
 - `dotnet build backend/src/PharmaCore.Api/PharmaCore.Api.csproj -c Release --no-restore -p:UseAppHost=false` — passed, 0 warnings/errors before final frontend-only refinement.
 - `dotnet test ... --filter ReportRegistryTests|ReportWorkbookBuilderTests|ReportsBrowserFixtureSeedTests|ReportsCustomerRedactionTests` — passed, 5 tests; PostgreSQL fixture tests used the named isolated database.
-- `ReportsReadOnlyDatabaseVerificationTests` — passed against verified local `pharmacore_dev`; read-only transaction, no fixture writes.
+- `ReportsReadOnlyDatabaseVerificationTests` — passed against verified local `pharmacore_dev`; read-only transaction, no fixture writes. Includes six Sales and four Stock dimensions, historical groups, expandable details, full-result/page reconciliation, and EXPLAIN plans.
+- `ReportsGroupedHttpPerformanceTests` — passed against `pharmacore_dev` through the HTTP, controller, authorization and PostgreSQL query pipeline. Uses a test-only permission principal and PostgreSQL-enforced read-only connections; a restricted principal received 403 for customer grouping.
 - `npm run typecheck`, `npm run lint`, `npm run test -- --run` — passed (99 frontend tests before the last column/print UI refinement; typecheck/lint rerun after it).
 - Authenticated Playwright real-browser populated workflow — passed; PDF print and XLSX ZIP output were checked.
 - Authenticated HTTP performance workflow — passed with the measurements above.
 
-## Remaining acceptance gaps
+## Earlier R1 follow-up record
 
 ### Verified follow-up changes (2026-12-17)
 
@@ -90,16 +102,23 @@ Follow-up verification:
 - API Release build — passed, zero warnings/errors.
 - Focused report registry and workbook integration tests — passed, 3 tests.
 - Frontend typecheck, lint, and tests — passed, 101 tests.
-- The read-only `pharmacore_dev` verification test was skipped because its explicit connection is not configured in this session. No development database writes were made.
+- The prior R1 verification entry noted a missing explicit connection in that session. This is superseded by the R1-A read-only database test below, which passed without printing credentials or writing to the database.
 
-R1 is not complete until these are closed:
+## R1-A delivery (2026-12-17)
 
-1. Expandable grouped result tables, group subtotals, and full filtered-result table totals.
-2. Full-result print pagination; current printed page is labeled and browser exports provide all filtered rows.
-3. Direct authenticated forbidden-response coverage for every sensitive report/filter/export endpoint and restricted employee browser scenarios.
-4. Report queries running under concurrent POS/inventory write workload and a larger representative growth dataset with actual query plans.
-5. Typed read contracts owned by Sales, Inventory and LegacyImport rather than Reports querying their entity sets directly.
-6. Cost foundation required by R0: purchase unit cost and packaging are retained on draft/operational purchase lines, but immutable receipt-layer cost capture, deterministic cost release, residual allocation under concurrency, and original-cost return restoration do not yet exist. Therefore COGS, valuation, turnover and profitability remain unavailable; legacy opening-stock costs remain unknown.
+- Added operational Sales, Inventory and historical Sales grouped read APIs with server-side filtering, aggregation, group pagination and expansion. LegacyImport exposes its own migration evidence summary contract; Reports only maps the owned facts into presentation DTOs.
+- Customer/store/employee group headers and details reconcile to invoice/line populations; payment allocations remain their own grain. Previous-period comparison reports count and amount changes independently for invoices, lines and payment allocations.
+- Stock grouping preserves unit boundaries. Mixed-unit groups have no aggregate quantity and set `hasMixedUnits`; separate physical and sellable counts/quantities prevent expiry/store/status from being conflated.
+- `pharmacore_dev` remained query-only: the integration test verified `transaction_read_only=on`, executed report/group/detail queries and rolled back. Source counts and operational counts above were read from the actual database.
+- Read-only PostgreSQL plans used `EXPLAIN (ANALYZE, BUFFERS)`. The stock grouping over 9,691 positions / 3,778 groups took 14.8 ms with 1,435 shared buffer hits. The historical one-day customer grouping scanned 25,839 headers in 22.0 ms (15,059 shared buffer hits/reads) and used the existing indexed line-document lookup. Operational sales for the measured 30-day window are zero, so their plan is intentionally reported as a no-row baseline.
+- R1-B frontend handoff: [R1-A grouped reporting API handoff](R1A_FRONTEND_HANDOFF.md).
+
+R1 overall is not complete until these separate requirements are closed:
+
+1. R1-B presentation: interactive grouped tables/expand controls, in-page group subtotal presentation and full filtered-result print pagination. APIs are ready; no UI redesign was included in R1-A.
+2. Direct authenticated forbidden-response coverage for every sensitive report/filter/export endpoint and restricted employee browser scenarios. R1-A tests cover owner and restricted Sales customer grouping; full endpoint/browser matrix remains open.
+3. Report queries under concurrent POS/inventory writes and a larger representative growth dataset with actual query plans.
+4. Cost foundation required by R0: purchase unit cost and packaging are retained on draft/operational purchase lines, but immutable receipt-layer cost capture, deterministic cost release, residual allocation under concurrency, and original-cost return restoration do not yet exist. Therefore COGS, valuation, turnover and profitability remain unavailable; legacy opening-stock costs remain unknown.
 
 Do not claim R1 complete or production-scale performance until the above work and reconciliation is verified.
 

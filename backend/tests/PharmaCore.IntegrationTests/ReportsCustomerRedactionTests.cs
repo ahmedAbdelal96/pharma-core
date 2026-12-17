@@ -23,7 +23,7 @@ public sealed class ReportsCustomerRedactionTests
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY;");
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
-        var service = new ReportsService(db, new SystemClock(), calendar);
+        var service = new ReportsService(db, new SystemClock(), calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, new SystemClock()), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db));
         var today = calendar.GetBusinessDate(DateTimeOffset.UtcNow);
         var request = new SalesAnalysisRequest(today.AddDays(-90), today, null, null, null, "postedAtUtc", "desc", 1, 100);
 

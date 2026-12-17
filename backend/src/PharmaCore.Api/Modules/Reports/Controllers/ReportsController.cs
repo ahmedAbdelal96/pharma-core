@@ -53,11 +53,47 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
         return Ok(result);
     }
 
+    [HttpGet("sales-analysis/groups"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view")]
+    public async Task<IActionResult> SalesGroups([FromQuery] DTOs.SalesGroupedRequest request, CancellationToken ct)
+    {
+        var permissions = CurrentPermissions();
+        if (request.CustomerId.HasValue && !permissions.Contains("customers.view")) return Forbid();
+        if (string.Equals(request.Dimension, "Customer", StringComparison.OrdinalIgnoreCase) && !permissions.Contains("customers.view")) return Forbid();
+        if (string.Equals(request.Dimension, "Employee", StringComparison.OrdinalIgnoreCase) && !permissions.Contains("employees.list.view")) return Forbid();
+        if (string.Equals(request.Dimension, "PaymentMethod", StringComparison.OrdinalIgnoreCase)
+            && (!await HasPermission("reports.financial.view", ct) || !await HasPermission("cash.summary.view", ct))) return Forbid();
+        return Ok(await reports.SalesGroupsAsync(request, ct, permissions.Contains("customers.view"), permissions.Contains("employees.list.view")));
+    }
+
+    [HttpGet("sales-analysis/groups/details"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view")]
+    public async Task<IActionResult> SalesGroupDetails([FromQuery] DTOs.SalesGroupDetailsRequest request, CancellationToken ct)
+    {
+        var permissions = CurrentPermissions();
+        if (request.CustomerId.HasValue && !permissions.Contains("customers.view")) return Forbid();
+        if (string.Equals(request.Dimension, "Customer", StringComparison.OrdinalIgnoreCase) && !permissions.Contains("customers.view")) return Forbid();
+        if (string.Equals(request.Dimension, "Employee", StringComparison.OrdinalIgnoreCase) && !permissions.Contains("employees.list.view")) return Forbid();
+        if (string.Equals(request.Dimension, "PaymentMethod", StringComparison.OrdinalIgnoreCase)
+            && (!await HasPermission("reports.financial.view", ct) || !await HasPermission("cash.summary.view", ct))) return Forbid();
+        return Ok(await reports.SalesGroupDetailsAsync(request, ct, permissions.Contains("customers.view"), permissions.Contains("employees.list.view")));
+    }
+
     [HttpGet("stock-availability"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.StockAvailabilityResponse> StockAvailability([FromQuery] DTOs.StockAvailabilityRequest request, CancellationToken ct) => reports.StockAvailabilityAsync(request, ct);
 
+    [HttpGet("stock-availability/groups"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.InventoryGroupedResponse> InventoryGroups([FromQuery] DTOs.InventoryGroupedRequest request, CancellationToken ct) => reports.InventoryGroupsAsync(request, ct);
+
+    [HttpGet("stock-availability/groups/details"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.StockAvailabilityResponse> InventoryGroupDetails([FromQuery] DTOs.InventoryGroupDetailsRequest request, CancellationToken ct) => reports.InventoryGroupDetailsAsync(request, ct);
+
     [HttpGet("historical-sales"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.HistoricalSalesResponse> HistoricalSales([FromQuery] DTOs.HistoricalSalesRequest request, CancellationToken ct) => reports.HistoricalSalesAsync(request, ct);
+
+    [HttpGet("historical-sales/groups"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.HistoricalSalesGroupedResponse> HistoricalSalesGroups([FromQuery] DTOs.HistoricalSalesGroupedRequest request, CancellationToken ct) => reports.HistoricalSalesGroupsAsync(request, ct);
+
+    [HttpGet("historical-sales/groups/details"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.HistoricalSalesResponse> HistoricalSalesGroupDetails([FromQuery] DTOs.HistoricalSalesGroupDetailsRequest request, CancellationToken ct) => reports.HistoricalSalesGroupDetailsAsync(request, ct);
 
     [HttpGet("historical-sales/coverage"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.HistoricalSalesCoverageResponse> HistoricalSalesCoverage(CancellationToken ct) => reports.HistoricalSalesCoverageAsync(ct);

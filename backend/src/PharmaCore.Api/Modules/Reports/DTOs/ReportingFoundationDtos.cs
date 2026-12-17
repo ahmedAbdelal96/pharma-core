@@ -27,6 +27,26 @@ public sealed record SalesAnalysisResponse(
     string GroupBy, IReadOnlyList<ReportDailySalesPoint> DailyTotals, string PeakValueText, string Population,
     DateTimeOffset GeneratedAtUtc);
 
+public sealed record SalesGroupedRequest(DateOnly From, DateOnly To, Guid? StoreId, Guid? CustomerId, string? Search,
+    string Dimension, int Page = 1, int PageSize = 25);
+public sealed record SalesGroupedItem(string Key, string Label, int InvoiceCount, int SaleLineCount, int PaymentAllocationCount,
+    string? InvoiceValueText, string? LineValueText, string? PaymentValueText);
+public sealed record SalesGroupedResponse(string Dimension, IReadOnlyList<SalesGroupedItem> Items, int Page, int PageSize,
+    int TotalGroupCount, int FilteredInvoiceCount, int FilteredLineCount, int FilteredPaymentAllocationCount,
+    string FilteredInvoiceValueText, string FilteredLineValueText, string FilteredPaymentValueText,
+    int PreviousInvoiceCount, string PreviousInvoiceValueText, int PreviousLineCount, string PreviousLineValueText,
+    int PreviousPaymentAllocationCount, string PreviousPaymentValueText, string? InvoiceCountChangePercentText,
+    string? InvoiceValueChangePercentText, string? LineCountChangePercentText, string? LineValueChangePercentText,
+    string? PaymentCountChangePercentText, string? PaymentValueChangePercentText);
+public sealed record SalesGroupDetailsRequest(DateOnly From, DateOnly To, Guid? StoreId, Guid? CustomerId, string? Search,
+    string Dimension, string GroupKey, int Page = 1, int PageSize = 25);
+public sealed record SalesGroupDetailItem(string Grain, Guid? SaleId, long? InvoiceNumber, DateTimeOffset? PostedAtUtc,
+    Guid? CustomerId, string? CustomerNameAr, Guid? StoreId, string? StoreNameAr, Guid? EmployeeUserId,
+    string? EmployeeName, Guid? ProductId, string? ProductNameAr, Guid? UnitId, string? UnitNameArSnapshot,
+    string? QuantityText, string? LineValueText, string? PaymentMethod, string? PaymentValueText);
+public sealed record SalesGroupDetailsResponse(string Grain, IReadOnlyList<SalesGroupDetailItem> Items, int Page,
+    int PageSize, int TotalCount, string? GrainValueText);
+
 public sealed record StockAvailabilityRequest(
     string? Search, Guid? StoreId, string? Status, DateOnly? ExpiringBefore,
     string? SortBy, string? SortDirection, int Page = 1, int PageSize = 25,
@@ -42,6 +62,17 @@ public sealed record StockAvailabilityResponse(
     IReadOnlyList<StockAvailabilityRow> Items, int Page, int PageSize, int TotalCount,
     int AvailableCount, int EstablishedZeroCount, int NotEstablishedCount,
     DateTimeOffset GeneratedAtUtc);
+
+public sealed record InventoryGroupedRequest(string? Search, Guid? StoreId, string? Status, DateOnly? ExpiringBefore,
+    DateOnly? ExpiringAfter, string? Dimension, int Page = 1, int PageSize = 25);
+public sealed record InventoryGroupedItem(string Key, string Label, int PositionCount, int AvailablePositionCount,
+    int SellablePositionCount, int EstablishedZeroCount, int UnestablishedCount, string? PhysicalQuantityText,
+    string? SellableQuantityText, bool QuantityIsExact, bool SellableQuantityIsExact, bool HasMixedUnits);
+public sealed record InventoryGroupedResponse(string Dimension, IReadOnlyList<InventoryGroupedItem> Items, int Page,
+    int PageSize, int TotalGroupCount, int FilteredPositionCount, int AvailablePositionCount, int SellablePositionCount,
+    int EstablishedZeroCount, int UnestablishedCount);
+public sealed record InventoryGroupDetailsRequest(string? Search, Guid? StoreId, string? Status, DateOnly? ExpiringBefore,
+    DateOnly? ExpiringAfter, string? Dimension, string GroupKey, int Page = 1, int PageSize = 25);
 
 public sealed record HistoricalSalesRequest(
     string? SourceTable, DateOnly? InsertedFrom, DateOnly? InsertedTo,
@@ -60,6 +91,17 @@ public sealed record HistoricalSalesResponse(
     IReadOnlyList<HistoricalSalesRow> Items, int Page, int PageSize, int TotalCount,
     int TotalLineCount, int MappedProductLineCount, int UnmappedProductLineCount,
     DateTimeOffset GeneratedAtUtc);
+
+public sealed record HistoricalSalesGroupedRequest(string? SourceTable, DateOnly? InsertedFrom, DateOnly? InsertedTo,
+    Guid? CustomerId, Guid? StoreId, Guid? ProductId, string? Search, string Dimension, string? ActorRole,
+    int Page = 1, int PageSize = 25);
+public sealed record HistoricalSalesGroupedItem(string Key, string Label, int HeaderCount, int LineCount, int MappedLineCount);
+public sealed record HistoricalSalesGroupedResponse(string Dimension, IReadOnlyList<HistoricalSalesGroupedItem> Items,
+    int Page, int PageSize, int TotalGroupCount, int FilteredHeaderCount, int FilteredLineCount,
+    int MappedLineCount, int UnmappedLineCount);
+public sealed record HistoricalSalesGroupDetailsRequest(string? SourceTable, DateOnly? InsertedFrom, DateOnly? InsertedTo,
+    Guid? CustomerId, Guid? StoreId, Guid? ProductId, string? Search, string Dimension, string? ActorRole,
+    string GroupKey, int Page = 1, int PageSize = 25);
 
 public sealed record ReportCsvExportResponse(string Csv, int ExportedRows, string ReportId);
 

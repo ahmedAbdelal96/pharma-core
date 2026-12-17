@@ -10,6 +10,7 @@ public static class DependencyInjection
     {
         services.AddScoped<ISalesService, SalesService>();
         services.AddScoped<ILegacySalesArchive, LegacySalesArchive>();
+        services.AddScoped<ISalesReportingReader, SalesReportingReader>();
         return services;
     }
 }

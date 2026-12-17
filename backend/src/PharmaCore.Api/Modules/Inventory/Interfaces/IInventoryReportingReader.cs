@@ -1,0 +1,23 @@
+using PharmaCore.Api.Modules.Inventory.Entities;
+
+namespace PharmaCore.Api.Modules.Inventory.Interfaces;
+
+public sealed record InventoryReportingQuery(string? Search, Guid? StoreId, string? Status, DateOnly? ExpiringBefore, DateOnly? ExpiringAfter, string? SortBy, string? SortDirection, int Page, int PageSize);
+public sealed record InventoryReportingPosition(Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr, Guid UnitId, string UnitNameAr, string? QuantityText, string? ExactNumerator, string? ExactDenominator, DateOnly? ExpiryDate, string BatchStatus, string StockStatus, string EvidenceSource);
+public sealed record InventoryReportingPage(IReadOnlyList<InventoryReportingPosition> Items, int Page, int PageSize, int TotalCount, int AvailableCount, int EstablishedZeroCount, int NotEstablishedCount);
+public enum InventoryReportGroupDimension { Product, Store, Unit, ExpiryStatus }
+public sealed record InventoryGroupedQuery(InventoryReportingQuery Scope, InventoryReportGroupDimension Dimension, int Page, int PageSize);
+public sealed record InventoryGroupedRow(string Key, string Label, int PositionCount, int AvailablePositionCount, int SellablePositionCount,
+    int EstablishedZeroCount, int UnestablishedCount, string? PhysicalQuantityText, string? SellableQuantityText,
+    bool QuantityIsExact, bool SellableQuantityIsExact, bool HasMixedUnits);
+public sealed record InventoryGroupedResult(InventoryReportGroupDimension Dimension, IReadOnlyList<InventoryGroupedRow> Items, int Page,
+    int PageSize, int TotalGroupCount, int FilteredPositionCount, int AvailablePositionCount, int SellablePositionCount,
+    int EstablishedZeroCount, int UnestablishedCount);
+public sealed record InventoryGroupDetailsQuery(InventoryGroupedQuery GroupQuery, string GroupKey, int Page, int PageSize);
+
+public interface IInventoryReportingReader
+{
+    Task<InventoryReportingPage> ReadAvailabilityAsync(InventoryReportingQuery query, CancellationToken cancellationToken = default);
+    Task<InventoryGroupedResult> ReadGroupsAsync(InventoryGroupedQuery query, CancellationToken cancellationToken = default);
+    Task<InventoryReportingPage> ReadGroupDetailsAsync(InventoryGroupDetailsQuery query, CancellationToken cancellationToken = default);
+}
