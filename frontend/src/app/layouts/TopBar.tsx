@@ -30,7 +30,7 @@ export function TopBar({
     (userName ? ['inventory.stock.view', 'suppliers.view', 'purchases.view'] : [])
 
   return (
-    <header className="sticky top-0 z-40 flex w-full flex-wrap items-center justify-between border-b border-border bg-white px-4 shadow-xs dark:border-slate-800 dark:bg-slate-900 xl:h-14 xl:flex-nowrap sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 flex w-full flex-wrap items-center justify-between border-b border-border bg-white px-4 shadow-xs print:hidden dark:border-slate-800 dark:bg-slate-900 xl:h-14 xl:flex-nowrap sm:px-6 lg:px-8">
       {/* Right side (in RTL): Brand Logo + Top Navigation */}
       <div className="flex h-14 min-w-0 flex-1 items-center gap-4 sm:gap-6">
         <Link to="/" className="flex items-center gap-2 group shrink-0">

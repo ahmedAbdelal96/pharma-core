@@ -6,6 +6,7 @@ using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Customers.Entities;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Inventory.Entities;
+using PharmaCore.Api.Modules.Inventory.Services;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
 using PharmaCore.Api.Modules.Sales.Interfaces;
@@ -48,12 +49,15 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
         await db.Database.MigrateAsync();
         if (await db.SaleDocuments.AnyAsync(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:")))
         {
+            await db.StockIdentities.Where(item => item.StockIdentityKey.StartsWith("reports-browser-fixture:"))
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.BatchIdentityStatus, BatchIdentityStatus.ExpiryOnly));
             var saleCount = await db.SaleDocuments.CountAsync(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:"));
             var historicalCount = await db.LegacySalesEvidence.CountAsync(item => item.SourceLineageId == "reports-browser-fixture-v1");
             var historicalLineCount = await db.LegacySalesLineEvidence.CountAsync(item => item.Document.SourceLineageId == "reports-browser-fixture-v1");
             Assert.Equal(70, saleCount);
             Assert.Equal(3, historicalCount);
             Assert.Equal(3, historicalLineCount);
+            await AssertInventorySellabilityAsync(db);
             output.WriteLine($"Browser report fixture already exists; no rows changed. sales={saleCount}, history={historicalCount}, historyLines={historicalLineCount}.");
             return;
         }
@@ -87,7 +91,7 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
         {
             var store = index < products.Length ? primaryStore : secondStore;
             var productIndex = index % products.Length;
-            var identity = new StockIdentity { Id = Guid.NewGuid(), CatalogProductId = products[productIndex].Id, StoreLocationId = store.Id, UnitDefinitionId = unit.Id, ExpiryDate = (index % 5) switch { 0 => DateOnly.FromDateTime(now.UtcDateTime).AddDays(-4), 1 => DateOnly.FromDateTime(now.UtcDateTime).AddDays(18), 2 => DateOnly.FromDateTime(now.UtcDateTime).AddDays(74), _ => DateOnly.FromDateTime(now.UtcDateTime).AddDays(240) }, BatchIdentityStatus = BatchIdentityStatus.Absent, StockIdentityKey = $"reports-browser-fixture:{index:D2}", Provenance = "MODERN", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+            var identity = new StockIdentity { Id = Guid.NewGuid(), CatalogProductId = products[productIndex].Id, StoreLocationId = store.Id, UnitDefinitionId = unit.Id, ExpiryDate = (index % 5) switch { 0 => DateOnly.FromDateTime(now.UtcDateTime).AddDays(-4), 1 => DateOnly.FromDateTime(now.UtcDateTime).AddDays(18), 2 => DateOnly.FromDateTime(now.UtcDateTime).AddDays(74), _ => DateOnly.FromDateTime(now.UtcDateTime).AddDays(240) }, BatchIdentityStatus = BatchIdentityStatus.ExpiryOnly, StockIdentityKey = $"reports-browser-fixture:{index:D2}", Provenance = "MODERN", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
             stockIdentities.Add(identity);
             var isZero = index == 7;
             stockBalances.Add(new StockBalance { Id = Guid.NewGuid(), StockIdentityId = identity.Id, Quantity = isZero ? 0m : (99m + index) / 8m, ExactQuantityNumerator = isZero ? "0" : (99 + index).ToString(), ExactQuantityDenominator = isZero ? "1" : "8", Status = isZero ? InventoryStockStatus.EstablishedZero : InventoryStockStatus.Available, EvidenceSource = "REPORT_BROWSER_TEST_FIXTURE", AsOfUtc = now.AddDays(-1), UpdatedAtUtc = now });
@@ -136,7 +140,19 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
         db.SaleReturns.Add(returnDoc);
         db.LegacySalesEvidence.AddRange(historical);
         await db.SaveChangesAsync();
+        await AssertInventorySellabilityAsync(db);
         output.WriteLine($"Seeded isolated browser fixture database={connection.Database}: products={products.Length}, stores=2, stockPositions={stockIdentities.Count}, sales={sales.Count}, returns=1, historicalDocuments={historical.Count}.");
+    }
+
+    private static async Task AssertInventorySellabilityAsync(PharmaCoreDbContext db)
+    {
+        var clock = new PharmaCore.Api.Common.Time.SystemClock();
+        var calendar = new PharmaCore.Api.Common.Time.PharmacyCalendar(Options.Create(new PharmaCore.Api.Common.Time.PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
+        var page = await new InventoryReportingReader(db, calendar, clock).ReadAvailabilityAsync(
+            new(null, null, null, null, null, "product", "asc", 1, 25));
+        Assert.Contains(page.Items, item => item.StockStatus == "Available" && item.NonSellableReason == "Expired" && !item.Sellable);
+        Assert.True(page.SellableCount < page.AvailableCount);
+        Assert.All(page.Items.Where(item => item.NonSellableReason == "Expired"), item => Assert.False(item.Sellable));
     }
 }
 

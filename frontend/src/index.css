@@ -133,6 +133,11 @@ textarea {
 }
 
 @media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+
   html,
   body,
   #root {
@@ -143,18 +148,22 @@ textarea {
     color: #111827 !important;
   }
 
+  #root > div > main {
+    overflow: visible !important;
+    max-width: none !important;
+  }
+
   body * {
     visibility: hidden !important;
   }
 
-  main[data-report-workspace],
-  main[data-report-workspace] * {
+  .report-print-document,
+  .report-print-document * {
     visibility: visible !important;
   }
 
   main[data-report-workspace] {
-    position: absolute !important;
-    inset: 0 auto auto 0 !important;
+    position: static !important;
     width: 100% !important;
     max-width: none !important;
     margin: 0 !important;
@@ -171,6 +180,15 @@ textarea {
   main[data-report-workspace] .report-print-document {
     display: block !important;
     visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    background: #fff !important;
+    direction: rtl !important;
+  }
+
+  main[data-report-workspace] .report-print-document div {
+    overflow: visible !important;
   }
 
   main[data-report-workspace] a {
@@ -181,7 +199,7 @@ textarea {
   main[data-report-workspace] table {
     width: 100% !important;
     border-collapse: collapse !important;
-    font-size: 9pt !important;
+    font-size: 8.25pt !important;
   }
 
   main[data-report-workspace] thead {
@@ -189,14 +207,20 @@ textarea {
   }
 
   main[data-report-workspace] tr {
+    height: auto !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  main[data-report-workspace] th {
+    height: auto !important;
   }
 
   main[data-report-workspace] th,
   main[data-report-workspace] td {
     border-bottom: 1px solid #cbd5e1 !important;
-    padding: 5px 7px !important;
+    padding: 2px 5px !important;
+    line-height: 1.15 !important;
     color: #111827 !important;
   }
 
@@ -217,7 +241,8 @@ textarea {
 
   main[data-report-workspace] .report-print-document > header,
   main[data-report-workspace] .report-print-document > div:first-of-type {
-    break-inside: avoid;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   main[data-report-workspace] > :first-child {

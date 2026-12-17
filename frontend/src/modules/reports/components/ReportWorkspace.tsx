@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Download, RotateCcw, Save, Trash2 } from 'lucide-react'
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FilterBar, Input, PageHeader, SearchField } from '@/common/components'
+import { Download, RotateCcw, Save, Trash2, SlidersHorizontal } from 'lucide-react'
+import { Button, Combobox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FilterBar, Input, PageHeader, SearchField } from '@/common/components'
 import type { ReportFilters } from '../services/reports.api'
 import { usePharmacyTime } from '@/modules/platform'
 import { useReportPreferences, useUpdateReportPreferences } from '../hooks/use-reports'
@@ -63,14 +63,9 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
     if (!preferences.data) return
     update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: preferences.data.savedViews.filter(item => item.id !== view.id), defaultColumnsByReport: preferences.data.defaultColumnsByReport })
   }
-  return <div className="flex flex-wrap items-center gap-2 print:hidden">
-    <span className="text-xs font-medium text-muted-foreground">عروض محفوظة</span>
-    <select aria-label="اختيار عرض محفوظ" className="h-9 max-w-56 rounded-md border border-input bg-background px-2 text-sm" value={selectedId} onChange={event => setSelectedId(event.target.value)}>
-      <option value="">اختار عرض</option>{views.map(view => <option key={view.id} value={view.id}>{view.name}</option>)}
-    </select>
-    <Button type="button" variant="outline" size="sm" disabled={!selectedId || update.isPending} onClick={apply}>عرض</Button>
-    {selectedId && <Button type="button" variant="ghost" size="sm" aria-label="حذف العرض المحفوظ" disabled={update.isPending} onClick={() => { const view = views.find(item => item.id === selectedId); if (view) remove(view); setSelectedId('') }}><Trash2 className="size-4"/></Button>}
-    <Button type="button" variant="outline" size="sm" disabled={!preferences.data || update.isPending} onClick={() => setOpen(true)}><Save className="me-1 size-4"/>حفظ الفلاتر</Button>
+  return <div className="flex min-w-0 flex-wrap items-center gap-1 print:hidden">
+    {views.length > 0 && <><Combobox id={`saved-view-${reportId}`} label="اختيار عرض محفوظ" className="w-36" value={selectedId || null} onChange={value => setSelectedId(value ?? '')} options={views.map(view => ({ value: view.id, label: view.name }))} placeholder="عروض محفوظة" searchPlaceholder="ابحث عن عرض"/><Button type="button" variant="outline" size="sm" className="h-9" disabled={!selectedId || update.isPending} onClick={apply}>تطبيق</Button>{selectedId && <Button type="button" variant="ghost" size="icon" className="size-9" aria-label="حذف العرض المحفوظ" disabled={update.isPending} onClick={() => { const view = views.find(item => item.id === selectedId); if (view) remove(view); setSelectedId('') }}><Trash2 className="size-4"/></Button>}</>}
+    <Button type="button" variant="outline" size="sm" className="h-9" disabled={!preferences.data || update.isPending} onClick={() => setOpen(true)}><Save className="me-1 size-4"/>حفظ العرض</Button>
     <Dialog open={open} onOpenChange={setOpen} size="sm" titleId="save-report-view-title" descriptionId="save-report-view-description">
       <DialogHeader><DialogTitle id="save-report-view-title">حفظ عرض التقرير</DialogTitle><DialogDescription id="save-report-view-description">هنحفظ الفلاتر الحالية لحسابك عشان ترجع لها بسرعة.</DialogDescription></DialogHeader>
       <DialogContent><label className="grid gap-1.5 text-sm font-medium">اسم العرض<Input autoFocus maxLength={60} value={name} onChange={event => setName(event.target.value)} placeholder="مثال: مخزون قربت صلاحيته"/></label></DialogContent>
@@ -79,39 +74,39 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
   </div>
 }
 
-export function ReportWorkspace({ title, purpose, actions, filters, onFiltersChange, search, onSearchChange, reportId, showPeriod = true, children, printDocument, columnOptions = [], visibleColumns, onVisibleColumnsChange }: {
-  title: string; purpose: string; actions?: ReactNode; filters?: ReportFilters; onFiltersChange?: (filters: ReportFilters) => void; search?: string; onSearchChange?: (value: string) => void; reportId?: string; showPeriod?: boolean; children: ReactNode; printDocument?: ReactNode; columnOptions?: ReportColumnOption[]; visibleColumns?: string[]; onVisibleColumnsChange?: (columns: string[]) => void
+export function ReportWorkspace({ title, purpose, actions, filters, onFiltersChange, search, onSearchChange, reportId, showPeriod = true, children, printDocument, columnOptions = [], visibleColumns, onVisibleColumnsChange, toolbarFilters }: {
+  title: string; purpose: string; actions?: ReactNode; filters?: ReportFilters; onFiltersChange?: (filters: ReportFilters) => void; search?: string; onSearchChange?: (value: string) => void; reportId?: string; showPeriod?: boolean; children: ReactNode; printDocument?: ReactNode; columnOptions?: ReportColumnOption[]; visibleColumns?: string[]; onVisibleColumnsChange?: (columns: string[]) => void; toolbarFilters?: ReactNode
 }) {
   const businessTime = usePharmacyTime()
+  const viewOptionsRef = useRef<HTMLDetailsElement>(null)
   const today = businessTime.data?.businessDate ?? ''
   const selectedFrom = filters?.from ?? (today ? shift(today, -29) : '')
   const selectedTo = filters?.to ?? today
   const setPeriod = (from: string, to: string) => onFiltersChange?.({ ...filters, from, to, page: 1 })
-  const applied = [filters?.from && filters.from !== selectedFrom ? 'الفترة' : null, filters?.search ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null].filter(Boolean).length
-  return <main data-report-workspace data-print-title={title} className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6 print:p-0">
+  const defaultFrom = today ? shift(today, -29) : ''
+  const applied = [showPeriod && filters?.from && (filters.from !== defaultFrom || filters.to !== today) ? 'الفترة' : null, search?.trim() ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null, filters?.status ? 'حالة' : null, filters?.expiringAfter || filters?.expiringBefore ? 'صلاحية' : null].filter(Boolean).length
+  return <main data-report-workspace data-print-title={title} className="mx-auto w-full max-w-[1600px] space-y-3 p-3 md:p-5 print:p-0">
     <PageHeader title={title} subtitle={<span>{purpose}<span className="ms-2 text-muted-foreground">• بتوقيت الصيدلية</span></span>} breadcrumbs={[{ label: 'التقارير', href: '/reports' }, { label: title }]} secondaryActions={<div className="flex w-full max-w-full flex-wrap justify-end gap-2 print:hidden sm:w-auto">{actions}</div>} />
-    <div className="report-screen-content space-y-4">
-    {filters && onFiltersChange && <FilterBar activeFilterCount={applied} onResetFilters={() => { onFiltersChange({ page: 1, pageSize: filters.pageSize }); onSearchChange?.('') }} searchInput={search !== undefined && onSearchChange ? <SearchField value={search} onChange={onSearchChange} placeholder="ابحث في نتائج التقرير" shortcut="F2"/> : undefined} className="items-end print:hidden">
-      <div className="flex flex-wrap items-end gap-2">
-        {showPeriod && <>
-        <label className="grid gap-1 text-xs font-medium text-muted-foreground">من تاريخ<input type="date" className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={selectedFrom} max={selectedTo || undefined} onChange={event => setPeriod(event.target.value, selectedTo)} /></label>
-        <label className="grid gap-1 text-xs font-medium text-muted-foreground">إلى تاريخ<input type="date" className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={selectedTo} min={selectedFrom || undefined} max={today || undefined} onChange={event => setPeriod(selectedFrom, event.target.value)} /></label>
-        <div className="flex flex-wrap gap-1" role="group" aria-label="فترات سريعة">
-          {[['today','النهارده',today,today],['yesterday','امبارح',shift(today,-1),shift(today,-1)],['7','آخر 7 أيام',shift(today,-6),today],['30','آخر 30 يوم',shift(today,-29),today],['month','الشهر الحالي',monthStart(today,0),today],['previous','الشهر اللي فات',monthStart(today,-1),shift(monthStart(today,0),-1)],['year','السنة الحالية',today ? `${today.slice(0,4)}-01-01` : '',today]].map(([key,label,from,to]) => <Button key={key} type="button" size="sm" disabled={!today} variant={selectedFrom===from&&selectedTo===to?'secondary':'ghost'} className="h-8 px-2 text-xs" onClick={() => setPeriod(from,to)}>{label}</Button>)}
+    <div className="report-screen-content space-y-3">
+    {filters && onFiltersChange && <FilterBar activeFilterCount={applied} onResetFilters={() => { onFiltersChange({ page: 1, pageSize: filters.pageSize }); onSearchChange?.('') }} searchInput={search !== undefined && onSearchChange ? <SearchField className="min-w-full sm:min-w-0" value={search} onChange={onSearchChange} placeholder="ابحث في نتائج التقرير" shortcut="F2"/> : undefined} className="flex-col items-stretch gap-2 rounded-lg border border-border bg-card p-2.5 shadow-sm print:hidden sm:flex-row sm:items-center">
+      {showPeriod && <div className="flex flex-wrap items-center gap-1.5">
+        <label className="grid gap-0.5 text-[11px] font-medium text-muted-foreground">من<input aria-label="من تاريخ" type="date" className="h-8 w-[calc(50vw-2rem)] max-w-32 rounded-md border border-input bg-background px-1.5 text-xs text-foreground" value={selectedFrom} max={selectedTo || undefined} onChange={event => setPeriod(event.target.value, selectedTo)} /></label>
+        <label className="grid gap-0.5 text-[11px] font-medium text-muted-foreground">إلى<input aria-label="إلى تاريخ" type="date" className="h-8 w-[calc(50vw-2rem)] max-w-32 rounded-md border border-input bg-background px-1.5 text-xs text-foreground" value={selectedTo} min={selectedFrom || undefined} max={today || undefined} onChange={event => setPeriod(selectedFrom, event.target.value)} /></label>
+        <div className="flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto" role="group" aria-label="فترات سريعة">{[['today','النهارده',today,today],['7','7 أيام',shift(today,-6),today],['30','30 يوم',shift(today,-29),today],['month','الشهر',monthStart(today,0),today]].map(([key,label,from,to]) => <Button key={key} type="button" size="sm" disabled={!today} variant={selectedFrom===from&&selectedTo===to?'secondary':'ghost'} className="h-8 px-2 text-xs" onClick={() => setPeriod(from,to)}>{label}</Button>)}
+          <details className="relative"><summary className="flex h-8 cursor-pointer list-none items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">المزيد</summary><div className="absolute end-0 top-9 z-30 grid min-w-36 rounded-md border border-border bg-popover p-1 shadow-lg">{[['yesterday','امبارح',shift(today,-1),shift(today,-1)],['previous','الشهر اللي فات',monthStart(today,-1),shift(monthStart(today,0),-1)],['year','السنة الحالية',today ? `${today.slice(0,4)}-01-01` : '',today]].map(([key,label,from,to]) => <Button key={key} type="button" size="sm" variant="ghost" disabled={!today} className="justify-start text-xs" onClick={() => setPeriod(from,to)}>{label}</Button>)}</div></details>
         </div>
-        </>}
-        <span className="flex h-8 items-center gap-1 text-xs text-muted-foreground"><RotateCcw className="size-3.5"/>الفلاتر المطبقة: {applied}</span>
-      </div>
+      </div>}
+      {toolbarFilters && <><div className="hidden sm:block">{toolbarFilters}</div><details className="relative sm:hidden"><summary className="flex h-9 cursor-pointer list-none items-center rounded-md border border-input bg-background px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">فلاتر إضافية</summary><div className="absolute end-0 top-10 z-30 w-[min(92vw,34rem)] rounded-md border border-border bg-popover p-3 shadow-lg">{toolbarFilters}</div></details></>}
+      <span className="flex h-8 items-center gap-1 text-[11px] text-muted-foreground"><RotateCcw className="size-3"/>فلاتر {applied}</span>
+      <details ref={viewOptionsRef} data-report-view-options className="relative ms-auto print:hidden"><summary className="flex h-9 cursor-pointer list-none items-center rounded-md border border-input bg-background px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">خيارات العرض</summary><div className="absolute end-0 top-10 z-30 flex w-max max-w-[92vw] flex-wrap items-center gap-1.5 rounded-md border border-border bg-popover p-2 shadow-lg">{reportId && filters && onFiltersChange && columnOptions.length > 0 && <ReportColumnsButton reportId={reportId} options={columnOptions} visible={visibleColumns ?? columnOptions.map(item => item.id)} onChange={onVisibleColumnsChange ?? (() => {})} onDone={() => { if (viewOptionsRef.current) viewOptionsRef.current.open = false }}/>}{reportId && filters && onFiltersChange && <SavedViewsToolbar reportId={reportId} filters={filters} search={search} visibleColumns={visibleColumns ?? columnOptions.map(item => item.id)} onApply={(value, savedSearch, columns) => { onFiltersChange(value); onSearchChange?.(savedSearch); onVisibleColumnsChange?.(columns); if (viewOptionsRef.current) viewOptionsRef.current.open = false }}/>}</div></details>
     </FilterBar>}
-    {reportId && filters && onFiltersChange && columnOptions.length > 0 && <div className="print:hidden"><ReportColumnsButton reportId={reportId} options={columnOptions} visible={visibleColumns ?? columnOptions.map(item => item.id)} onChange={onVisibleColumnsChange ?? (() => {})}/></div>}
-    {reportId && filters && onFiltersChange && <SavedViewsToolbar reportId={reportId} filters={filters} search={search} visibleColumns={visibleColumns ?? columnOptions.map(item => item.id)} onApply={(value, savedSearch, columns) => { onFiltersChange(value); onSearchChange?.(savedSearch); onVisibleColumnsChange?.(columns) }}/>}
     {children}
     </div>
     {printDocument}
   </main>
 }
 
-function ReportColumnsButton({ reportId, options, visible, onChange }: { reportId: string; options: ReportColumnOption[]; visible: string[]; onChange: (value: string[]) => void }) {
+function ReportColumnsButton({ reportId, options, visible, onChange, onDone }: { reportId: string; options: ReportColumnOption[]; visible: string[]; onChange: (value: string[]) => void; onDone: () => void }) {
   const preferences = useReportPreferences()
   const update = useUpdateReportPreferences()
   const [open, setOpen] = useState(false)
@@ -131,9 +126,9 @@ function ReportColumnsButton({ reportId, options, visible, onChange }: { reportI
   const saveDefaults = () => {
     if (!preferences.data || update.isPending || visible.length === 0) return
     const defaultColumnsByReport = { ...preferences.data.defaultColumnsByReport, [reportId]: visible }
-    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: preferences.data.savedViews, defaultColumnsByReport }, { onSuccess: () => setOpen(false) })
+    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: preferences.data.savedViews, defaultColumnsByReport }, { onSuccess: () => { setOpen(false); onDone() } })
   }
-  return <><Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} aria-label={`اختيار أعمدة ${reportId}`}>الأعمدة الظاهرة ({visible.length})</Button><Dialog open={open} onOpenChange={setOpen} size="sm" titleId={`columns-${reportId}-title`} descriptionId={`columns-${reportId}-description`}><DialogHeader><DialogTitle id={`columns-${reportId}-title`}>أعمدة التقرير</DialogTitle><DialogDescription id={`columns-${reportId}-description`}>اختار الأعمدة اللي تظهر في جدول التقرير، واحفظها كاختيار افتراضي لحسابك.</DialogDescription></DialogHeader><DialogContent><div className="grid gap-1 sm:grid-cols-2">{options.map(column => <Button key={column.id} type="button" variant={visible.includes(column.id) ? 'secondary' : 'outline'} aria-pressed={visible.includes(column.id)} className="justify-start" onClick={() => onChange(visible.includes(column.id) ? visible.filter(item => item !== column.id) : [...visible, column.id])}>{visible.includes(column.id) ? '✓ ' : ''}{column.label}</Button>)}</div></DialogContent><DialogFooter showCancel onCancel={() => setOpen(false)}><Button type="button" variant="outline" disabled={!preferences.data || update.isPending || visible.length === 0} onClick={saveDefaults}>حفظ كاختيار افتراضي</Button><Button type="button" onClick={() => setOpen(false)}>تم</Button></DialogFooter></Dialog></>
+  return <><Button type="button" variant="outline" size="sm" className="h-9" onClick={() => setOpen(true)} aria-label={`اختيار أعمدة ${reportId}`}><SlidersHorizontal className="me-1 size-3.5"/>الأعمدة</Button><Dialog open={open} onOpenChange={setOpen} size="sm" titleId={`columns-${reportId}-title`} descriptionId={`columns-${reportId}-description`}><DialogHeader><DialogTitle id={`columns-${reportId}-title`}>أعمدة التقرير</DialogTitle><DialogDescription id={`columns-${reportId}-description`}>اختار الأعمدة اللي تظهر في جدول التقرير، واحفظها كاختيار افتراضي لحسابك.</DialogDescription></DialogHeader><DialogContent><div className="grid gap-1 sm:grid-cols-2">{options.map(column => <Button key={column.id} type="button" variant={visible.includes(column.id) ? 'secondary' : 'outline'} aria-pressed={visible.includes(column.id)} className="justify-start" onClick={() => onChange(visible.includes(column.id) ? visible.filter(item => item !== column.id) : [...visible, column.id])}>{visible.includes(column.id) ? '✓ ' : ''}{column.label}</Button>)}</div></DialogContent><DialogFooter showCancel onCancel={() => setOpen(false)}><Button type="button" variant="outline" disabled={!preferences.data || update.isPending || visible.length === 0} onClick={saveDefaults}>حفظ كاختيار افتراضي</Button><Button type="button" onClick={() => { setOpen(false); onDone() }}>تم</Button></DialogFooter></Dialog></>
 }
 
 export function ExportButton({ onClick, label = 'تصدير CSV' }: { onClick: () => void; label?: string }) {

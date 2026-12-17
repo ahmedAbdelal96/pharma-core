@@ -28,7 +28,7 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
     const favoriteResponse = await favoriteSaved
     expect(favoriteResponse.ok(), await favoriteResponse.text()).toBeTruthy()
   }
-  await expect(page.getByRole('heading', { name: 'تقاريرك المفضلة' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'المفضلة' })).toBeVisible()
   await page.screenshot({ path: evidencePath('reports-center-1440.png'), fullPage: true })
   for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `reports center overflow at ${width}px`).toBeTruthy() }
   await page.setViewportSize({ width: 1440, height: 960 })
@@ -75,31 +75,35 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   await page.emulateMedia({ media: 'print' })
   await expect(page.getByText('تحليل المبيعات حسب المجموعة')).toBeVisible()
   await page.screenshot({ path: evidencePath('sales-analysis-grouped-print-preview.png'), fullPage: true })
+  await page.pdf({ path: evidencePath('sales-analysis-grouped.pdf'), format: 'A4', landscape: true, printBackground: true })
   await page.emulateMedia({ media: 'screen' })
   await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
   await page.getByRole('option', { name: 'الفواتير بالتفصيل' }).click()
+  await page.getByText('خيارات العرض', { exact: true }).click()
   await page.getByRole('button', { name: 'اختيار أعمدة sales.analysis' }).click()
   const columnsDialog = page.getByRole('dialog', { name: 'أعمدة التقرير' })
   await columnsDialog.getByRole('button', { name: 'رقم الفاتورة' }).click()
   await columnsDialog.getByRole('button', { name: 'تم' }).click()
   await expect(page.getByRole('columnheader', { name: 'رقم الفاتورة' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'حفظ الفلاتر' }).click()
+  await page.getByText('خيارات العرض', { exact: true }).click()
+  await page.getByRole('button', { name: 'حفظ العرض' }).click()
   const savedViewName = `اختبار العرض ${Date.now()}`
   await page.getByLabel('اسم العرض').fill(savedViewName)
   const viewSaved = page.waitForResponse(response => response.url().includes('/api/reports/preferences') && response.request().method() === 'PUT')
-  await page.getByRole('button', { name: 'حفظ العرض' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'حفظ العرض' }).click()
   const viewResponse = await viewSaved
   expect(viewResponse.ok(), await viewResponse.text()).toBeTruthy()
-  await expect(page.getByLabel('اختيار عرض محفوظ')).toContainText(savedViewName)
+  await expect(page.getByRole('combobox', { name: 'اختيار عرض محفوظ' })).toContainText(savedViewName)
   const savedPreferences = await viewResponse.json() as { savedViews: { visibleColumns: string[] }[] }
   expect(savedPreferences.savedViews[0]?.visibleColumns).not.toContain('number')
   const dailyResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('groupBy=day'))
   await page.getByRole('button', { name: 'يومي' }).click()
   expect((await dailyResponse).ok()).toBeTruthy()
-  await page.getByRole('button', { name: 'عرض', exact: true }).click()
+  await page.getByRole('button', { name: 'تطبيق', exact: true }).click()
+  await expect(page.locator('[data-report-view-options]')).not.toHaveAttribute('open', '')
   await expect(page.getByRole('button', { name: 'أسبوعي' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('columnheader', { name: 'رقم الفاتورة' })).toHaveCount(0)
-  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 390) await page.screenshot({ path: evidencePath('sales-analysis-390.png'), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sales analysis overflow at ${width}px`).toBeTruthy() }
+  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 390) { await page.screenshot({ path: evidencePath('sales-analysis-390.png'), fullPage: true }); await expect(page.locator('[aria-label="فواتير البيع"] article').first()).toBeVisible(); await expect(page.getByRole('link', { name: /فتح الفاتورة/ }).first()).toBeVisible() } expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sales analysis overflow at ${width}px`).toBeTruthy() }
   await page.setViewportSize({ width: 1440, height: 960 })
   const salesCsvResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis/export.csv?'))
   const salesDownload = page.waitForEvent('download')
@@ -130,7 +134,7 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   await page.emulateMedia({ media: 'print' })
   await expect(page.getByText('PharmaCore · إدارة الصيدلية')).toBeVisible()
   await page.screenshot({ path: evidencePath('sales-analysis-print-preview.png'), fullPage: true })
-  const printPdf = await page.pdf({ format: 'A4', landscape: true, printBackground: true })
+  const printPdf = await page.pdf({ path: evidencePath('sales-analysis.pdf'), format: 'A4', landscape: true, printBackground: true })
   expect(printPdf.subarray(0, 5).toString()).toBe('%PDF-')
   expect(printPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length ?? 0).toBeGreaterThan(1)
   await page.emulateMedia({ media: 'screen' })
@@ -139,9 +143,14 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   await page.goto('/reports/stock')
   const stockResult = await stockResponse
   expect(stockResult.ok()).toBeTruthy()
-  const stockData = await stockResult.json() as { totalCount: number; items: { productNameAr: string }[] }
+  const stockData = await stockResult.json() as { totalCount: number; sellableCount: number; items: { productNameAr: string; stockStatus: string; sellable: boolean; nonSellableReason: string | null; expiryDate: string | null }[] }
   expect(stockData.totalCount).toBeGreaterThan(5)
   expect(stockData.items.some(item => item.productNameAr.includes('باراسيتامول'))).toBeTruthy()
+  const expiredPosition = stockData.items.find(item => item.nonSellableReason === 'Expired')
+  expect(expiredPosition, 'fixture includes an expired physical stock position').toBeTruthy()
+  expect(expiredPosition?.stockStatus).toBe('Available')
+  expect(expiredPosition?.sellable).toBe(false)
+  expect(stockData.sellableCount).toBeLessThan(stockData.totalCount)
   await expect(page.getByRole('heading', { name: 'الأرصدة والصلاحية' })).toBeVisible()
   await expect(page.getByRole('table')).toBeVisible()
   await page.screenshot({ path: evidencePath('stock-availability-1440.png'), fullPage: true })
@@ -169,6 +178,7 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   await page.emulateMedia({ media: 'print' })
   await expect(page.getByText('الأرصدة حسب المجموعة')).toBeVisible()
   await page.screenshot({ path: evidencePath('stock-availability-grouped-print-preview.png'), fullPage: true })
+  await page.pdf({ path: evidencePath('stock-availability-grouped.pdf'), format: 'A4', landscape: true, printBackground: true })
   await page.emulateMedia({ media: 'screen' })
   await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
   await page.getByRole('option', { name: 'الأرصدة بالتفصيل' }).click()
@@ -179,6 +189,7 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   await page.emulateMedia({ media: 'print' })
   await expect(page.getByText('PharmaCore · إدارة الصيدلية')).toBeVisible()
   await page.screenshot({ path: evidencePath('stock-availability-print-preview.png'), fullPage: true })
+  await page.pdf({ path: evidencePath('stock-availability.pdf'), format: 'A4', landscape: true, printBackground: true })
   await page.emulateMedia({ media: 'screen' })
   for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 390) await page.screenshot({ path: evidencePath('stock-availability-390.png'), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `stock report overflow at ${width}px`).toBeTruthy() }
   await page.setViewportSize({ width: 1440, height: 960 })
@@ -231,6 +242,7 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   await page.emulateMedia({ media: 'print' })
   await expect(page.getByText('نشاط المبيعات القديمة حسب المجموعة')).toBeVisible()
   await page.screenshot({ path: evidencePath('historical-sales-grouped-print-preview.png'), fullPage: true })
+  await page.pdf({ path: evidencePath('historical-sales-grouped.pdf'), format: 'A4', landscape: true, printBackground: true })
   await page.emulateMedia({ media: 'screen' })
   await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
   await page.getByRole('option', { name: 'المستندات بالتفصيل' }).click()
@@ -241,6 +253,7 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   await page.emulateMedia({ media: 'print' })
   await expect(page.getByText('PharmaCore · إدارة الصيدلية')).toBeVisible()
   await page.screenshot({ path: evidencePath('historical-sales-print-preview.png'), fullPage: true })
+  await page.pdf({ path: evidencePath('historical-sales.pdf'), format: 'A4', landscape: true, printBackground: true })
   await page.emulateMedia({ media: 'screen' })
   const historyWorkbookDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
@@ -259,5 +272,5 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   expect((await customerSalesResult.json() as { totalCount: number }).totalCount).toBe(10)
   await page.goto('/reports/history')
   await expect(page.getByRole('heading', { name: 'نشاط المبيعات القديمة' })).toBeVisible()
-  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 1440 || width === 390) await page.screenshot({ path: evidencePath(`historical-sales-${width}.png`), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `historical report overflow at ${width}px`).toBeTruthy() }
+  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 1440 || width === 390) await page.screenshot({ path: evidencePath(`historical-sales-${width}.png`), fullPage: true }); if (width === 390) { await expect(page.getByText('فلاتر إضافية')).toBeVisible(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).not.toBeVisible(); await page.getByText('فلاتر إضافية').click(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).toBeVisible(); await page.getByText('فلاتر إضافية').click() } expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `historical report overflow at ${width}px`).toBeTruthy() }
 })

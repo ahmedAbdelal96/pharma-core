@@ -200,8 +200,8 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             request.ExpiringBefore, request.ExpiringAfter, request.SortBy, request.SortDirection, request.Page, request.PageSize), ct);
         return new(result.Items.Select(item => new StockAvailabilityRow(item.ProductId, item.ProductNameAr, item.StoreId, item.StoreNameAr,
                 item.UnitId, item.UnitNameAr, item.QuantityText, item.ExactNumerator, item.ExactDenominator, item.ExpiryDate,
-                item.BatchStatus, item.StockStatus, item.EvidenceSource)).ToArray(), result.Page, result.PageSize,
-            result.TotalCount, result.AvailableCount, result.EstablishedZeroCount, result.NotEstablishedCount, clock.UtcNow);
+                item.BatchStatus, item.StockStatus, item.EvidenceSource, item.Sellable, item.NonSellableReason)).ToArray(), result.Page, result.PageSize,
+            result.TotalCount, result.AvailableCount, result.SellableCount, result.EstablishedZeroCount, result.NotEstablishedCount, clock.UtcNow);
     }
 
     public async Task<InventoryGroupedResponse> InventoryGroupsAsync(InventoryGroupedRequest request, CancellationToken ct)
@@ -228,8 +228,8 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var result = await inventoryReportingReader.ReadGroupDetailsAsync(new(group, request.GroupKey, request.Page, request.PageSize), ct);
         return new(result.Items.Select(item => new StockAvailabilityRow(item.ProductId, item.ProductNameAr, item.StoreId,
             item.StoreNameAr, item.UnitId, item.UnitNameAr, item.QuantityText, item.ExactNumerator, item.ExactDenominator,
-            item.ExpiryDate, item.BatchStatus, item.StockStatus, item.EvidenceSource)).ToArray(), result.Page, result.PageSize,
-            result.TotalCount, result.AvailableCount, result.EstablishedZeroCount, result.NotEstablishedCount, clock.UtcNow);
+            item.ExpiryDate, item.BatchStatus, item.StockStatus, item.EvidenceSource, item.Sellable, item.NonSellableReason)).ToArray(), result.Page, result.PageSize,
+            result.TotalCount, result.AvailableCount, result.SellableCount, result.EstablishedZeroCount, result.NotEstablishedCount, clock.UtcNow);
     }
     public async Task<HistoricalSalesResponse> HistoricalSalesAsync(HistoricalSalesRequest request, CancellationToken ct)
     {

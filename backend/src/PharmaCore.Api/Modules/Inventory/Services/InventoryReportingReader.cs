@@ -28,7 +28,7 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
     }
 
     public Task<InventoryReportingPage> ReadAvailabilityAsync(InventoryReportingQuery request, CancellationToken ct = default)
-        => ReadPageAsync(BuildQuery(request), request.Page, request.PageSize, request.SortBy, request.SortDirection, ct);
+        => ReadPageAsync(BuildQuery(request), request.Page, request.PageSize, request.SortBy, request.SortDirection, calendar.GetBusinessDate(clock.UtcNow), ct);
 
     public async Task<InventoryReportingPage> ReadGroupDetailsAsync(InventoryGroupDetailsQuery request, CancellationToken ct = default)
     {
@@ -51,14 +51,19 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
                 break;
             default: throw new ApplicationValidationException(new Dictionary<string, string[]> { ["groupKey"] = ["مفتاح المجموعة غير صالح."] });
         }
-        return await ReadPageAsync(query, request.Page, request.PageSize, null, null, ct);
+        return await ReadPageAsync(query, request.Page, request.PageSize, null, null, calendar.GetBusinessDate(clock.UtcNow), ct);
     }
 
-    private static async Task<InventoryReportingPage> ReadPageAsync(IQueryable<InventoryRow> query, int pageNumber, int pageSize, string? sortBy, string? sortDirection, CancellationToken ct)
+    private static async Task<InventoryReportingPage> ReadPageAsync(IQueryable<InventoryRow> query, int pageNumber, int pageSize, string? sortBy, string? sortDirection, DateOnly businessDate, CancellationToken ct)
     {
         var page = new PageRequest(pageNumber, pageSize);
         var count = await query.CountAsync(ct);
         var available = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.Available, ct);
+        var sellable = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.Available
+            && x.Store.Lifecycle == StoreLocationLifecycle.Active
+            && x.Identity.Provenance == "MODERN"
+            && (x.Identity.ExpiryDate == null || x.Identity.ExpiryDate >= businessDate)
+            && (x.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent || x.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly), ct);
         var zero = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.EstablishedZero, ct);
         var missing = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.NotEstablished, ct);
         var descending = string.Equals(sortDirection, "desc", StringComparison.OrdinalIgnoreCase);
@@ -68,12 +73,35 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
             "expiry" => descending ? query.OrderByDescending(x => x.Identity.ExpiryDate).ThenBy(x => x.Identity.Id) : query.OrderBy(x => x.Identity.ExpiryDate).ThenBy(x => x.Identity.Id),
             _ => descending ? query.OrderByDescending(x => x.Product.NameAr).ThenBy(x => x.Identity.Id) : query.OrderBy(x => x.Product.NameAr).ThenBy(x => x.Identity.Id)
         };
-        var rows = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new InventoryReportingPosition(
+        var sourceRows = await ordered.Skip(page.Skip).Take(page.PageSize).Select(x => new
+        {
+            Position = new InventoryReportingPosition(
             x.Product.Id, x.Product.NameAr, x.Store.Id, x.Store.NameAr, x.Unit.Id, x.Unit.NameAr,
             x.Balance.Quantity == null ? null : x.Balance.Quantity.Value.ToString(),
             x.Balance.ExactQuantityNumerator, x.Balance.ExactQuantityDenominator, x.Identity.ExpiryDate,
-            x.Identity.BatchIdentityStatus.ToString(), x.Balance.Status.ToString(), x.Balance.EvidenceSource)).ToListAsync(ct);
-        return new(rows, page.Page, page.PageSize, count, available, zero, missing);
+            x.Identity.BatchIdentityStatus.ToString(), x.Balance.Status.ToString(), x.Balance.EvidenceSource, false, null),
+            x.Balance.Status, x.Store.Lifecycle, x.Identity.ExpiryDate, x.Identity.BatchIdentityStatus, x.Identity.Provenance
+        }).ToListAsync(ct);
+        var rows = sourceRows.Select(row =>
+        {
+            var eligibility = GetSellability(row.Status, row.Lifecycle,
+                row.ExpiryDate, row.BatchIdentityStatus, row.Provenance, businessDate);
+            return row.Position with { Sellable = eligibility.Sellable, NonSellableReason = eligibility.Reason };
+        }).ToArray();
+        return new(rows, page.Page, page.PageSize, count, available, sellable, zero, missing);
+    }
+
+    private static (bool Sellable, string? Reason) GetSellability(InventoryStockStatus status, StoreLocationLifecycle store,
+        DateOnly? expiry, BatchIdentityStatus batch, string provenance, DateOnly businessDate)
+    {
+        if (status != InventoryStockStatus.Available) return (false, status.ToString());
+        if (store != StoreLocationLifecycle.Active) return (false, "InactiveStore");
+        if (!string.Equals(provenance, "MODERN", StringComparison.Ordinal)) return (false, "LegacyEvidenceOnly");
+        if (batch is not (BatchIdentityStatus.Verified or BatchIdentityStatus.Absent or BatchIdentityStatus.ExpiryOnly)) return (false, "BatchIdentityUnverified");
+        if (batch is BatchIdentityStatus.Verified or BatchIdentityStatus.ExpiryOnly && !expiry.HasValue) return (false, "ExpiryMissing");
+        if (batch == BatchIdentityStatus.Absent && expiry.HasValue) return (false, "BatchExpiryConflict");
+        if (expiry.HasValue && expiry.Value < businessDate) return (false, "Expired");
+        return (true, null);
     }
     public async Task<InventoryGroupedResult> ReadGroupsAsync(InventoryGroupedQuery request, CancellationToken ct = default)
     {
@@ -94,14 +122,14 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
             Key = g.Key.Key,
             PositionCount = g.Count(),
             AvailableCount = g.Count(x => x.Row.Balance.Status == InventoryStockStatus.Available),
-            SellableCount = g.Count(x => x.Row.Balance.Status == InventoryStockStatus.Available && x.Row.Store.Lifecycle == StoreLocationLifecycle.Active && (x.Row.Identity.ExpiryDate == null || x.Row.Identity.ExpiryDate >= statusDate) && (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly)),
+            SellableCount = g.Count(x => x.Row.Balance.Status == InventoryStockStatus.Available && x.Row.Store.Lifecycle == StoreLocationLifecycle.Active && x.Row.Identity.Provenance == "MODERN" && (x.Row.Identity.ExpiryDate == null || x.Row.Identity.ExpiryDate >= statusDate) && (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent && x.Row.Identity.ExpiryDate == null || (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly) && x.Row.Identity.ExpiryDate != null)),
             ZeroCount = g.Count(x => x.Row.Balance.Status == InventoryStockStatus.EstablishedZero),
             NotEstablishedCount = g.Count(x => x.Row.Balance.Status != InventoryStockStatus.Available && x.Row.Balance.Status != InventoryStockStatus.EstablishedZero),
             UnitCount = g.Select(x => x.Row.Unit.Id).Distinct().Count(),
             AvailableQuantity = g.Where(x => x.Row.Balance.Status == InventoryStockStatus.Available).Sum(x => (decimal?)x.Row.Balance.Quantity),
             AllAvailableQuantitiesKnown = g.All(x => x.Row.Balance.Status != InventoryStockStatus.Available || x.Row.Balance.Quantity != null),
-            SellableQuantity = g.Where(x => x.Row.Balance.Status == InventoryStockStatus.Available && x.Row.Store.Lifecycle == StoreLocationLifecycle.Active && (x.Row.Identity.ExpiryDate == null || x.Row.Identity.ExpiryDate >= statusDate) && (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly)).Sum(x => (decimal?)x.Row.Balance.Quantity),
-            AllSellableQuantitiesKnown = g.All(x => x.Row.Balance.Status != InventoryStockStatus.Available || x.Row.Store.Lifecycle != StoreLocationLifecycle.Active || (x.Row.Identity.ExpiryDate != null && x.Row.Identity.ExpiryDate < statusDate) || (x.Row.Identity.BatchIdentityStatus != BatchIdentityStatus.Verified && x.Row.Identity.BatchIdentityStatus != BatchIdentityStatus.Absent && x.Row.Identity.BatchIdentityStatus != BatchIdentityStatus.ExpiryOnly) || x.Row.Balance.Quantity != null)
+            SellableQuantity = g.Where(x => x.Row.Balance.Status == InventoryStockStatus.Available && x.Row.Store.Lifecycle == StoreLocationLifecycle.Active && x.Row.Identity.Provenance == "MODERN" && (x.Row.Identity.ExpiryDate == null || x.Row.Identity.ExpiryDate >= statusDate) && (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent && x.Row.Identity.ExpiryDate == null || (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly) && x.Row.Identity.ExpiryDate != null)).Sum(x => (decimal?)x.Row.Balance.Quantity),
+            AllSellableQuantitiesKnown = g.All(x => x.Row.Balance.Status != InventoryStockStatus.Available || x.Row.Store.Lifecycle != StoreLocationLifecycle.Active || x.Row.Identity.Provenance != "MODERN" || (x.Row.Identity.ExpiryDate != null && x.Row.Identity.ExpiryDate < statusDate) || (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent && x.Row.Identity.ExpiryDate != null) || ((x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly) && x.Row.Identity.ExpiryDate == null) || (x.Row.Identity.BatchIdentityStatus != BatchIdentityStatus.Verified && x.Row.Identity.BatchIdentityStatus != BatchIdentityStatus.Absent && x.Row.Identity.BatchIdentityStatus != BatchIdentityStatus.ExpiryOnly) || x.Row.Balance.Quantity != null)
         });
         var totalGroups = await grouped.CountAsync(ct);
         var page = new PageRequest(request.Page, request.PageSize);
@@ -118,7 +146,7 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
             return new InventoryGroupedRow(row.Key, label, row.PositionCount, row.AvailableCount, row.SellableCount,
                 row.ZeroCount, row.NotEstablishedCount, safeQuantity, safeSellable, safeQuantity is not null, safeSellable is not null, mixedUnits);
         }).ToArray();
-        var positionTotals = await scope.GroupBy(_ => 1).Select(g => new { Positions = g.Count(), Available = g.Count(x => x.Balance.Status == InventoryStockStatus.Available), Sellable = g.Count(x => x.Balance.Status == InventoryStockStatus.Available && x.Store.Lifecycle == StoreLocationLifecycle.Active && (x.Identity.ExpiryDate == null || x.Identity.ExpiryDate >= statusDate) && (x.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent || x.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly)), Zero = g.Count(x => x.Balance.Status == InventoryStockStatus.EstablishedZero), Missing = g.Count(x => x.Balance.Status != InventoryStockStatus.Available && x.Balance.Status != InventoryStockStatus.EstablishedZero) }).SingleOrDefaultAsync(ct);
+        var positionTotals = await scope.GroupBy(_ => 1).Select(g => new { Positions = g.Count(), Available = g.Count(x => x.Balance.Status == InventoryStockStatus.Available), Sellable = g.Count(x => x.Balance.Status == InventoryStockStatus.Available && x.Store.Lifecycle == StoreLocationLifecycle.Active && x.Identity.Provenance == "MODERN" && (x.Identity.ExpiryDate == null || x.Identity.ExpiryDate >= statusDate) && (x.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent && x.Identity.ExpiryDate == null || (x.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly) && x.Identity.ExpiryDate != null)), Zero = g.Count(x => x.Balance.Status == InventoryStockStatus.EstablishedZero), Missing = g.Count(x => x.Balance.Status != InventoryStockStatus.Available && x.Balance.Status != InventoryStockStatus.EstablishedZero) }).SingleOrDefaultAsync(ct);
         return new(request.Dimension, result, page.Page, page.PageSize, totalGroups, positionTotals?.Positions ?? 0,
             positionTotals?.Available ?? 0, positionTotals?.Sellable ?? 0, positionTotals?.Zero ?? 0, positionTotals?.Missing ?? 0);
     }

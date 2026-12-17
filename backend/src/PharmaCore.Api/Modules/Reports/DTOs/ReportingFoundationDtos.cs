@@ -57,11 +57,11 @@ public sealed record StockAvailabilityRow(
     Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr,
     Guid UnitId, string UnitNameAr, string? QuantityText, string? ExactNumerator,
     string? ExactDenominator, DateOnly? ExpiryDate, string BatchStatus,
-    string StockStatus, string EvidenceSource);
+    string StockStatus, string EvidenceSource, bool Sellable, string? NonSellableReason);
 
 public sealed record StockAvailabilityResponse(
     IReadOnlyList<StockAvailabilityRow> Items, int Page, int PageSize, int TotalCount,
-    int AvailableCount, int EstablishedZeroCount, int NotEstablishedCount,
+    int AvailableCount, int SellableCount, int EstablishedZeroCount, int NotEstablishedCount,
     DateTimeOffset GeneratedAtUtc);
 
 public sealed record InventoryGroupedRequest(string? Search, Guid? StoreId, string? Status, DateOnly? ExpiringBefore,

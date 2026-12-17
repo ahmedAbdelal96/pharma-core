@@ -150,6 +150,27 @@ R1 overall is not complete until these separate requirements are closed:
 
 Do not claim R1 complete or production-scale performance until the above work and reconciliation is verified.
 
+## R1-B final UX and output correction (2026-12-17)
+
+- Consolidated all three report filters into the shared toolbar. Search has a full-width phone row, date presets remain compact, secondary filters collapse on phones, and column/saved-view actions live in a compact menu that closes after applying changes. Historical source, store, customer, actor and grouping filters now use the same shared toolbar instead of a separate page row.
+- Sales Analysis always renders accessible invoice cards on phones, independent of saved desktop columns; invoice number, commercial total, date, store, permitted customer, line count and invoice navigation remain visible. The populated 30-of-70 fixture case was verified at 390px, including pagination and the records on the current page.
+- Stock availability now returns Inventory-owned `sellable` and `nonSellableReason` values per row plus a filtered sellable-position count. The report applies the POS identity rules, including active store, modern provenance, valid expiry and supported batch evidence; physical and sellable balances remain separately labeled and exact rational quantities remain text. The fixture verifies expired physical stock is not sellable. This corrected a confirmed grouped-report discrepancy: legacy opening evidence had been counted as sellable even though POS excludes non-modern inventory. No R1-C costing work was added.
+- Print output isolates the report document from the application shell, removes sorting controls, uses Arabic labels and report-specific print widths, and uses compact A4 landscape rows. Actual Chromium PDFs were rendered and each page visually inspected; Sales Analysis has 2 pages with a repeated table heading, Stock Availability 1 page, and Historical Sales 1 page. Grouped PDFs for all three reports are also included.
+- Reports Center favorites and recent history are compact rather than oversized single-item panels. Regression coverage checks responsive overflow at 1920, 1440, 1366, 1280, 1024, 768 and 390px, visibility of sales cards, saved-column/view behavior, collapsible history filters, expired-stock sellability, grouped results, and generated multi-page PDF output.
+
+Final evidence artifacts in `evidence/2026-12-17/` include refreshed desktop/mobile/grouped screenshots and six actual PDFs: `sales-analysis.pdf` (2 pages), `sales-analysis-grouped.pdf`, `stock-availability.pdf`, `stock-availability-grouped.pdf`, `historical-sales.pdf`, and `historical-sales-grouped.pdf`. The authenticated run used synthetic fixtures only on `pharmacore_test_reports_20261216`; no operational development or pharmacy data was used or modified.
+
+Final correction verification:
+
+- `dotnet build backend/src/PharmaCore.Api/PharmaCore.Api.csproj -c Release --no-restore -p:UseAppHost=false` — passed with 0 warnings and 0 errors.
+- `dotnet test backend/tests/PharmaCore.IntegrationTests/PharmaCore.IntegrationTests.csproj -c Release --no-restore --filter FullyQualifiedName~ReportsBrowserFixtureSeedTests` — passed, 2 PostgreSQL tests on `pharmacore_test_reports_20261216`.
+- `npm run typecheck`, `npm run lint`, `npm run test -- --run` — passed; 105 frontend tests.
+- `npm run build` — passed; Vite transformed 1,945 modules and emitted route-level report chunks (Sales Analysis 21.03 kB, Stock Availability 18.56 kB, Historical Sales 19.36 kB); no oversized-chunk warning.
+- `npm run test:e2e:real -- reports-real.spec.ts` — passed in authenticated Chromium against the isolated PostgreSQL fixture. It verified saved-view/column behavior, expandable groups, all three reports, mobile navigation/results, seven viewport widths, and actual PDF generation. `pdfinfo` confirmed the page counts above; every generated page was inspected.
+- `git diff --check` — passed.
+
+The remaining R1-C cost layer, concurrent write verification and growth-scale load campaign remain outside this R1-B correction and are still open as listed above.
+
 
 
 
