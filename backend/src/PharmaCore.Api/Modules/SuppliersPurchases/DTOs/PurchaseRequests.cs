@@ -64,6 +64,7 @@ public sealed class CreateReceiptLineRequest
     [Required] public Guid StockIdentityId { get; set; }
     [Required] public Guid UnitDefinitionId { get; set; }
     [Required, StringLength(120)] public string QuantityText { get; set; } = string.Empty;
+    [Required, StringLength(120)] public string? BonusQuantityText { get; set; }
 }
 
 public sealed class CreateReturnRequest

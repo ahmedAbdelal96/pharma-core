@@ -209,6 +209,9 @@ export interface ReceiptLine {
   readonly stockIdentityId: string
   readonly unitDefinitionId: string
   readonly quantityText: string
+  readonly bonusQuantityText?: string | null
+  readonly costStatus?: string
+  readonly costAmountText?: string | null
   readonly inventoryMovementId?: string | null
   readonly postingError?: string | null
   readonly returnableQuantityText?: string | null
@@ -237,6 +240,7 @@ export interface CreateReceiptLineRequest {
   stockIdentityId: string
   unitDefinitionId: string
   quantityText: string
+  bonusQuantityText: string
 }
 
 export interface CreateReceiptRequest {

@@ -13,3 +13,5 @@ When inventory is approved, confirm:
 
 The UI should show batch and expiry context returned by the backend and never calculate authoritative stock or silently infer a threshold.
 
+Show physical and sellable quantities separately using Inventory's returned eligibility and reason. Never recreate POS expiry, batch, store, or provenance rules in React. For valuation, display only backend-authorized exact cost snapshots and preserve Unknown, VerifiedZero, Partial, and Unavailable as distinct states. Do not aggregate quantity across incompatible packaging units or turn missing cost into zero.
+

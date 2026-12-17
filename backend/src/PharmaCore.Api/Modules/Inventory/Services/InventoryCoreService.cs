@@ -395,6 +395,13 @@ public sealed class InventoryCoreService(
         var now = clock.UtcNow;
         var balance = new StockBalance { Id = Guid.NewGuid(), StockIdentityId = identity.Id, Quantity = ToOperationalDecimal(exact), ExactQuantityNumerator = exact.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = exact.Denominator.ToString(CultureInfo.InvariantCulture), Status = exact.IsZero ? InventoryStockStatus.EstablishedZero : InventoryStockStatus.Available, EvidenceSource = "APPROVED_OPENING_BASELINE", AsOfUtc = now, UpdatedAtUtc = now };
         dbContext.StockBalances.Add(balance);
+        var openingMovement = new StockMovement { Id = Guid.NewGuid(), StockIdentityId = identity.Id, CatalogProductId = identity.CatalogProductId, StoreLocationId = identity.StoreLocationId, UnitDefinitionId = identity.UnitDefinitionId, Quantity = ToOperationalDecimal(exact), ExactQuantityNumerator = exact.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = exact.Denominator.ToString(CultureInfo.InvariantCulture), RequestedQuantityText = baseline.RawQuantityText, MovementType = StockMovementType.Opening, State = StockMovementState.Posted, SourceModule = "Inventory", SourceDocumentId = baseline.Id.ToString(), PostingVersion = 1, IdempotencyKey = $"opening:{baseline.Id:N}", Reason = reason.Trim(), ActorUserId = currentUser.UserId, EffectiveAtUtc = now, CreatedAtUtc = now, PostedAtUtc = now, CostStatus = InventoryCostStatus.Unknown };
+        var openingLayerId = Guid.NewGuid();
+        var openingQuantityNumerator = exact.Numerator.ToString(CultureInfo.InvariantCulture);
+        var openingQuantityDenominator = exact.Denominator.ToString(CultureInfo.InvariantCulture);
+        dbContext.StockMovements.Add(openingMovement);
+        dbContext.InventoryCostLayers.Add(new InventoryCostLayer { Id = openingLayerId, StockIdentityId = identity.Id, SourceStockMovementId = openingMovement.Id, SourceDocumentId = baseline.Id.ToString(), Status = InventoryCostStatus.Unknown, Currency = "EGP", OriginalQuantityNumerator = openingQuantityNumerator, OriginalQuantityDenominator = openingQuantityDenominator, RemainingQuantityNumerator = openingQuantityNumerator, RemainingQuantityDenominator = openingQuantityDenominator, EffectiveAtUtc = now, CreatedAtUtc = now });
+        dbContext.InventoryCostMovements.Add(new InventoryCostMovement { Id = Guid.NewGuid(), StockMovementId = openingMovement.Id, StockIdentityId = identity.Id, CostLayerId = openingLayerId, Kind = InventoryCostMovementKind.Opening, Status = InventoryCostStatus.Unknown, QuantityNumerator = openingQuantityNumerator, QuantityDenominator = openingQuantityDenominator, IdempotencyKey = $"cost:opening:{baseline.Id:N}", EffectiveAtUtc = now, CreatedAtUtc = now });
         baseline.Status = OpeningBaselineStatus.Activated;
         baseline.UpdatedAtUtc = now;
         baseline.ReconciliationReference = $"opening:{baseline.Id:N}";
@@ -428,22 +435,29 @@ public sealed class InventoryCoreService(
         return PostMovementCoreAsync(request, allowFirstPurchaseReceipt: false, cancellationToken);
     }
 
-    public Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default)
+    public async Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default)
     {
         Require("inventory.purchase.receive");
-        return PostMovementCoreAsync(new PostStockMovementRequest
+        if (!ExactRational.TryParseDecimal(request.QuantityText, out var paid) || paid.IsZero || paid.IsNegative)
+            throw Validation("quantityText", "الكمية المدفوعة المستلمة يجب أن تكون موجبة.");
+        var bonus = request.BonusQuantityText is null ? ExactRational.Zero : ExactRational.TryParseDecimal(request.BonusQuantityText, out var parsedBonus) && !parsedBonus.IsNegative
+            ? parsedBonus : throw Validation("bonusQuantityText", "كمية البونص المستلمة غير صالحة.");
+        var total = paid.Add(bonus);
+        if (!total.TryToPostgresDecimal(out var totalDecimal)) throw new ApplicationBlockedException("كمية الاستلام بعد إضافة البونص لا يمكن تمثيلها بدقة تشغيلية.", ["INV-D04"]);
+        var costInput = new ReceiptCostInput(paid, bonus, request.BonusQuantityText is not null, request.PurchaseUnitCost);
+        return await PostMovementCoreAsync(new PostStockMovementRequest
         {
             StockIdentityId = request.StockIdentityId,
             UnitDefinitionId = request.UnitDefinitionId,
             MovementType = StockMovementType.Receipt,
-            QuantityText = request.QuantityText,
+            QuantityText = ExactRational.FormatDecimal(totalDecimal),
             SourceModule = "Purchases",
             SourceDocumentId = request.PurchaseDocumentId.ToString(),
             SourceLineId = request.ReceiptLineId.ToString(),
             PostingVersion = request.PostingVersion,
             IdempotencyKey = request.IdempotencyKey,
             Reason = request.Reason
-        }, allowFirstPurchaseReceipt: true, cancellationToken);
+        }, allowFirstPurchaseReceipt: true, cancellationToken, receiptCost: costInput);
     }
 
     public Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default)
@@ -548,7 +562,7 @@ public sealed class InventoryCoreService(
             Reason = request.Reason
         }, allowFirstPurchaseReceipt: false, cancellationToken, useExistingTransaction: true);
 
-    private async Task<StockMovementResponse> PostMovementCoreAsync(PostStockMovementRequest request, bool allowFirstPurchaseReceipt, CancellationToken cancellationToken, bool useExistingTransaction = false, bool deferSave = false, IReadOnlyDictionary<Guid, ProductPackagingSnapshotResponse?>? packagingSnapshots = null, IReadOnlyDictionary<Guid, StockIdentity>? lockedIdentities = null, IReadOnlyDictionary<Guid, StockBalance>? lockedBalances = null, IReadOnlyDictionary<string, StockMovement>? existingMovements = null)
+    private async Task<StockMovementResponse> PostMovementCoreAsync(PostStockMovementRequest request, bool allowFirstPurchaseReceipt, CancellationToken cancellationToken, bool useExistingTransaction = false, bool deferSave = false, IReadOnlyDictionary<Guid, ProductPackagingSnapshotResponse?>? packagingSnapshots = null, IReadOnlyDictionary<Guid, StockIdentity>? lockedIdentities = null, IReadOnlyDictionary<Guid, StockBalance>? lockedBalances = null, IReadOnlyDictionary<string, StockMovement>? existingMovements = null, ReceiptCostInput? receiptCost = null)
     {
         if (!ExactRational.TryParseDecimal(request.QuantityText, out var quantity) || quantity.IsZero) throw Validation("quantityText", "كمية الحركة يجب أن تكون رقمًا عشريًا نصيًا غير صفري.");
         if (string.IsNullOrWhiteSpace(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceDocumentId) || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw Validation("source", "مصدر الحركة ومفتاح إعادة المحاولة مطلوبان.");
@@ -644,6 +658,19 @@ public sealed class InventoryCoreService(
         if (next.IsNegative) throw new ApplicationConflictException("الرصيد غير كافٍ؛ لا يسمح المخزون السالب.");
         var now = clock.UtcNow;
         var movement = new StockMovement { Id = Guid.NewGuid(), StockIdentityId = identity.Id, CatalogProductId = identity.CatalogProductId, StoreLocationId = identity.StoreLocationId, UnitDefinitionId = request.UnitDefinitionId, PackagingDefinitionId = converted.DefinitionId, PackagingVersionNumber = converted.VersionNumber, ConversionOutcome = converted.Outcome, Quantity = ToOperationalDecimal(effect), ExactQuantityNumerator = effect.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = effect.Denominator.ToString(CultureInfo.InvariantCulture), RequestedQuantityText = request.QuantityText.Trim(), ReturnDisposition = request.MovementType is StockMovementType.SalesReturn or StockMovementType.PurchaseReturn ? request.ReturnDisposition : null, ReturnOfMovementId = originalReturn?.Id, MovementType = request.MovementType, State = StockMovementState.Posted, SourceModule = request.SourceModule.Trim(), SourceDocumentId = request.SourceDocumentId.Trim(), SourceLineId = Clean(request.SourceLineId), PostingVersion = request.PostingVersion, IdempotencyKey = request.IdempotencyKey.Trim(), Reason = Clean(request.Reason), CorrelationId = Guid.NewGuid().ToString("N"), ActorUserId = currentUser.UserId, EffectiveAtUtc = now, CreatedAtUtc = now, PostedAtUtc = now };
+        if (request.MovementType == StockMovementType.Receipt && receiptCost is not null)
+            await RecordReceiptCostAsync(movement, identity, request.UnitDefinitionId, converted, receiptCost, now, cancellationToken);
+        if (request.MovementType == StockMovementType.Sale)
+            await RecordCostReleaseAsync(movement, identity.Id, converted.Value, InventoryCostMovementKind.SaleIssue, now, cancellationToken);
+        if (request.MovementType == StockMovementType.Adjustment)
+        {
+            if (effect.IsNegative) await RecordCostReleaseAsync(movement, identity.Id, effect.Multiply(ExactRational.FromDecimal(-1m)), InventoryCostMovementKind.Adjustment, now, cancellationToken);
+            else if (!effect.IsZero) RecordUnknownAdjustmentCost(movement, identity.Id, effect, now);
+        }
+        if (request.MovementType == StockMovementType.PurchaseReturn && originalReturn is not null)
+            await RecordPurchaseReturnCostAsync(movement, identity.Id, originalReturn.Id, converted.Value, now, cancellationToken);
+        if (request.MovementType == StockMovementType.SalesReturn && originalReturn is not null)
+            await RecordSalesReturnCostAsync(movement, identity.Id, originalReturn.Id, converted.Value, request.ReturnDisposition, now, cancellationToken);
         dbContext.StockMovements.Add(movement);
         if (affectsAvailable)
         {
@@ -726,6 +753,7 @@ public sealed class InventoryCoreService(
             IdempotencyKey = request.IdempotencyKey.Trim(), Reason = request.Reason.Trim(), CorrelationId = Guid.NewGuid().ToString("N"), ActorUserId = currentUser.UserId,
             ReversalOfMovementId = original.Id, EffectiveAtUtc = now, CreatedAtUtc = now, PostedAtUtc = now
         };
+        await RecordReversalCostAsync(reversal, original, now, cancellationToken);
         dbContext.StockMovements.Add(reversal);
         ApplyBalance(balance, next, now);
         auditService.Record(new AuditEventData("INVENTORY_MOVEMENT_REVERSED", "inventory", "movement_reverse", "SUCCESS", ResourceType: "stock_movement", ResourceId: reversal.Id.ToString(), Reason: request.Reason.Trim(), SourceReference: $"{original.SourceModule}:{original.SourceDocumentId}", Before: Evidence(("exactNumerator", current.Numerator.ToString()), ("exactDenominator", current.Denominator.ToString())), After: Evidence(("exactNumerator", next.Numerator.ToString()), ("exactDenominator", next.Denominator.ToString()), ("reversalOfMovementId", original.Id))));
@@ -889,6 +917,7 @@ public sealed class InventoryCoreService(
                 var transferId = Guid.NewGuid();
                 var outbound = NewMovement(source, request.UnitDefinitionId, converted, StockMovementType.TransferOut, converted.Value.Multiply(ExactRational.FromDecimal(-1m)), $"{transferKey}:out", request, currentUser.UserId, now, transferId);
                 var inbound = NewMovement(destination, request.UnitDefinitionId, converted, StockMovementType.TransferIn, converted.Value, $"{transferKey}:in", request, currentUser.UserId, now, transferId);
+                await RecordTransferCostAsync(outbound, inbound, source.Id, destination.Id, converted.Value, now, cancellationToken);
                 outbound.PairedMovementId = inbound.Id;
                 inbound.PairedMovementId = outbound.Id;
                 dbContext.StockMovements.AddRange(outbound, inbound);
@@ -949,6 +978,7 @@ public sealed class InventoryCoreService(
         var reverseTransferId = transferId;
         var reverseOut = CreateTransferReversalMovement(inbound, StockMovementType.TransferOut, inboundEffect.Multiply(ExactRational.FromDecimal(-1m)), $"{key}:out", request, reverseTransferId, outbound.Id, now);
         var reverseIn = CreateTransferReversalMovement(outbound, StockMovementType.TransferIn, outboundEffect.Multiply(ExactRational.FromDecimal(-1m)), $"{key}:in", request, reverseTransferId, inbound.Id, now);
+        await RecordTransferCostAsync(reverseOut, reverseIn, inbound.StockIdentityId, outbound.StockIdentityId, inboundEffect, now, cancellationToken);
         reverseOut.ActorUserId = currentUser.UserId;
         reverseIn.ActorUserId = currentUser.UserId;
         reverseOut.PairedMovementId = reverseIn.Id;
@@ -1077,6 +1107,8 @@ public sealed class InventoryCoreService(
             if (!await dbContext.StockMovements.AnyAsync(item => item.IdempotencyKey == key, cancellationToken))
             {
                 var movement = new StockMovement { Id = Guid.NewGuid(), StockIdentityId = identity.Id, CatalogProductId = identity.CatalogProductId, StoreLocationId = identity.StoreLocationId, UnitDefinitionId = identity.UnitDefinitionId, PackagingDefinitionId = converted.DefinitionId, PackagingVersionNumber = converted.VersionNumber, ConversionOutcome = converted.Outcome, Quantity = ToOperationalDecimal(delta), ExactQuantityNumerator = delta.Numerator.ToString(CultureInfo.InvariantCulture), ExactQuantityDenominator = delta.Denominator.ToString(CultureInfo.InvariantCulture), MovementType = StockMovementType.Adjustment, State = StockMovementState.Posted, SourceModule = "inventory", SourceDocumentId = $"COUNT:{sessionId:N}", SourceLineId = line.Id.ToString("N"), PostingVersion = 1, IdempotencyKey = key, Reason = reason.Trim(), CorrelationId = Guid.NewGuid().ToString("N"), ActorUserId = currentUser.UserId, EffectiveAtUtc = now, CreatedAtUtc = now, PostedAtUtc = now };
+                if (delta.IsNegative) await RecordCostReleaseAsync(movement, identity.Id, delta.Multiply(ExactRational.FromDecimal(-1m)), InventoryCostMovementKind.Adjustment, now, cancellationToken);
+                else RecordUnknownAdjustmentCost(movement, identity.Id, delta, now);
                 dbContext.StockMovements.Add(movement);
             }
             ApplyBalance(balance, next, now);
@@ -1129,11 +1161,374 @@ public sealed class InventoryCoreService(
 
     private static OpeningBaselineResponse MapBaselineResponse(OpeningStockBaseline item, uint concurrencyToken) => new(item.Id, item.StockIdentityId, item.UnitDefinitionId, item.SourceType, item.Status, item.ReconciliationStatus, item.RawQuantityText, FormatOperational(item.NormalizedQuantity), item.SourceSystem, item.SourceTable, item.SourceRecordId, item.SourceSnapshotReference, item.SourceSnapshotAtUtc, item.MappingVersion, item.IdempotencyKey, SplitCodes(item.DecisionCodes), item.Reason, item.CreatedAtUtc, item.UpdatedAtUtc, item.ApprovedAtUtc, concurrencyToken, item.ExactQuantityNumerator, item.ExactQuantityDenominator, FormatOperational(item.NormalizedQuantity));
 
-    private static StockMovementResponse MapMovement(StockMovement item)
+    private StockMovementResponse MapMovement(StockMovement item)
     {
         var quantity = FormatQuantity(item.ExactQuantityNumerator, item.ExactQuantityDenominator, item.Quantity);
-        return new StockMovementResponse(item.Id, item.StockIdentityId, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, quantity, item.MovementType, item.State, item.SourceModule, item.SourceDocumentId, item.SourceLineId, item.PostingVersion, item.IdempotencyKey, item.Reason, item.CorrelationId, item.EffectiveAtUtc, item.CreatedAtUtc, item.PostedAtUtc, item.ExactQuantityNumerator, item.ExactQuantityDenominator, item.PackagingDefinitionId, item.PackagingVersionNumber, item.ConversionOutcome, item.ReversalOfMovementId, FormatOperational(item.Quantity), quantity, item.RequestedQuantityText, item.ReturnOfMovementId, item.TransferId, item.PairedMovementId, item.ReversalOfTransferId);
+        return new StockMovementResponse(item.Id, item.StockIdentityId, item.CatalogProductId, item.StoreLocationId, item.UnitDefinitionId, quantity, item.MovementType, item.State, item.SourceModule, item.SourceDocumentId, item.SourceLineId, item.PostingVersion, item.IdempotencyKey, item.Reason, item.CorrelationId, item.EffectiveAtUtc, item.CreatedAtUtc, item.PostedAtUtc, item.ExactQuantityNumerator, item.ExactQuantityDenominator, item.PackagingDefinitionId, item.PackagingVersionNumber, item.ConversionOutcome, item.ReversalOfMovementId, FormatOperational(item.Quantity), quantity, item.RequestedQuantityText, item.ReturnOfMovementId, item.TransferId, item.PairedMovementId, item.ReversalOfTransferId, item.CostStatus, item.CostAmount?.ToString("0.0000", CultureInfo.InvariantCulture));
     }
+
+    private async Task RecordReceiptCostAsync(StockMovement movement, StockIdentity identity, Guid sourceUnitId, ConvertedQuantity total, ReceiptCostInput input, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var paid = await ConvertToIdentityUnitAsync(identity.CatalogProductId, sourceUnitId, identity.UnitDefinitionId, input.PaidQuantity, cancellationToken);
+        var bonus = await ConvertToIdentityUnitAsync(identity.CatalogProductId, sourceUnitId, identity.UnitDefinitionId, input.BonusQuantity, cancellationToken);
+        if (!paid.Value.Add(bonus.Value).Equals(total.Value)) throw new ApplicationDataIntegrityException("Receipt paid and bonus quantities do not reconcile to the stock movement.");
+
+        var status = InventoryCostStatus.Unknown;
+        decimal? amount = null;
+        decimal? unitCostScale12 = null;
+        if (input.BonusQuantityKnown && input.PurchaseUnitCost.HasValue && input.PaidQuantity.TryToPostgresDecimal(out _) && total.Value.TryToPostgresDecimal(out var totalDecimal))
+        {
+            // PurchaseUnitCost is quoted in the purchase line's unit. The stock
+            // identity may use a different packaging level, so value the paid
+            // source quantity first, then distribute that amount over paid+bonus
+            // inventory quantity in the identity unit.
+            amount = InventoryCostMath.RoundCostProduct(input.PurchaseUnitCost.Value, input.PaidQuantity);
+            status = amount == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified;
+            if (totalDecimal > 0m) unitCostScale12 = InventoryCostMath.DivideToUnitCostScale12(amount.Value, total.Value);
+        }
+
+        var layerId = Guid.NewGuid();
+        var quantityNumerator = total.Value.Numerator.ToString(CultureInfo.InvariantCulture);
+        var quantityDenominator = total.Value.Denominator.ToString(CultureInfo.InvariantCulture);
+        var layer = new InventoryCostLayer
+        {
+            Id = layerId,
+            StockIdentityId = identity.Id,
+            SourceStockMovementId = movement.Id,
+            SourceDocumentId = movement.SourceDocumentId,
+            SourceLineId = movement.SourceLineId,
+            Status = status,
+            Currency = "EGP",
+            SourceAmount = amount,
+            OriginalValue = amount,
+            RemainingValue = amount,
+            UnitCostScale12 = unitCostScale12,
+            OriginalQuantityNumerator = quantityNumerator,
+            OriginalQuantityDenominator = quantityDenominator,
+            RemainingQuantityNumerator = quantityNumerator,
+            RemainingQuantityDenominator = quantityDenominator,
+            EffectiveAtUtc = movement.EffectiveAtUtc,
+            CreatedAtUtc = now
+        };
+        var valuationMovement = new InventoryCostMovement
+        {
+            Id = Guid.NewGuid(), StockMovementId = movement.Id, StockIdentityId = identity.Id, CostLayerId = layerId,
+            Kind = InventoryCostMovementKind.Receipt, Status = status, QuantityNumerator = quantityNumerator,
+            QuantityDenominator = quantityDenominator, Amount = amount, IdempotencyKey = $"cost:receipt:{movement.Id:N}",
+            EffectiveAtUtc = movement.EffectiveAtUtc, CreatedAtUtc = now
+        };
+        movement.CostStatus = status;
+        movement.CostAmount = amount;
+        dbContext.InventoryCostLayers.Add(layer);
+        dbContext.InventoryCostMovements.Add(valuationMovement);
+    }
+
+    private async Task RecordCostReleaseAsync(StockMovement movement, Guid stockIdentityId, ExactRational saleQuantity, InventoryCostMovementKind kind, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var layers = await dbContext.InventoryCostLayers
+            .Where(layer => layer.StockIdentityId == stockIdentityId && !layer.RemainingQuantityNumerator.StartsWith("-"))
+            .OrderBy(layer => layer.EffectiveAtUtc).ThenBy(layer => layer.SourceStockMovementId).ThenBy(layer => layer.Id)
+            .ToListAsync(cancellationToken);
+        var remainingSale = saleQuantity;
+        var coveredCost = 0m;
+        var hasUnknown = false;
+        var allocationOrder = 0;
+        foreach (var layer in layers)
+        {
+            var layerRemaining = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null);
+            if (layerRemaining.IsZero) continue;
+            var take = CompareExact(layerRemaining, remainingSale) <= 0 ? layerRemaining : remainingSale;
+            if (take.IsZero) break;
+            var amount = layer.RemainingValue;
+            if (layer.Status is InventoryCostStatus.Verified or InventoryCostStatus.VerifiedZero && amount.HasValue)
+            {
+                var value = InventoryCostMath.AllocateLayerValue(amount.Value, layer.UnitCostScale12, take, layerRemaining);
+                layer.RemainingValue = amount.Value - value;
+                coveredCost += value;
+            }
+            else
+            {
+                amount = null;
+                hasUnknown = true;
+            }
+            var nextLayerQuantity = layerRemaining.Subtract(take);
+            layer.RemainingQuantityNumerator = nextLayerQuantity.Numerator.ToString(CultureInfo.InvariantCulture);
+            layer.RemainingQuantityDenominator = nextLayerQuantity.Denominator.ToString(CultureInfo.InvariantCulture);
+            var negativeQuantity = take.Multiply(ExactRational.FromDecimal(-1m));
+            dbContext.InventoryCostMovements.Add(new InventoryCostMovement
+            {
+                Id = Guid.NewGuid(), StockMovementId = movement.Id, StockIdentityId = stockIdentityId, CostLayerId = layer.Id,
+                AllocationOrder = allocationOrder++,
+                Kind = kind, Status = layer.Status,
+                QuantityNumerator = negativeQuantity.Numerator.ToString(CultureInfo.InvariantCulture),
+                QuantityDenominator = negativeQuantity.Denominator.ToString(CultureInfo.InvariantCulture),
+                Amount = amount.HasValue ? -Math.Abs(amount.Value - layer.RemainingValue!.Value) : null,
+                IdempotencyKey = $"cost:{kind.ToString().ToLowerInvariant()}:{movement.Id:N}:{layer.Id:N}", EffectiveAtUtc = movement.EffectiveAtUtc, CreatedAtUtc = now
+            });
+            remainingSale = remainingSale.Subtract(take);
+            if (remainingSale.IsZero) break;
+        }
+
+        var fullCoverage = remainingSale.IsZero && !hasUnknown;
+        movement.CostAmount = coveredCost > 0m || fullCoverage ? coveredCost : null;
+        movement.CostStatus = fullCoverage
+            ? coveredCost == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified
+            : coveredCost > 0m ? InventoryCostStatus.Partial : InventoryCostStatus.Unknown;
+    }
+
+    private void RecordUnknownAdjustmentCost(StockMovement movement, Guid stockIdentityId, ExactRational quantity, DateTimeOffset now)
+    {
+        var layerId = Guid.NewGuid();
+        var numerator = quantity.Numerator.ToString(CultureInfo.InvariantCulture);
+        var denominator = quantity.Denominator.ToString(CultureInfo.InvariantCulture);
+        dbContext.InventoryCostLayers.Add(new InventoryCostLayer { Id = layerId, StockIdentityId = stockIdentityId, SourceStockMovementId = movement.Id, SourceDocumentId = movement.SourceDocumentId, SourceLineId = movement.SourceLineId, Status = InventoryCostStatus.Unknown, Currency = "EGP", OriginalQuantityNumerator = numerator, OriginalQuantityDenominator = denominator, RemainingQuantityNumerator = numerator, RemainingQuantityDenominator = denominator, EffectiveAtUtc = movement.EffectiveAtUtc, CreatedAtUtc = now });
+        dbContext.InventoryCostMovements.Add(new InventoryCostMovement { Id = Guid.NewGuid(), StockMovementId = movement.Id, StockIdentityId = stockIdentityId, CostLayerId = layerId, Kind = InventoryCostMovementKind.Adjustment, Status = InventoryCostStatus.Unknown, QuantityNumerator = numerator, QuantityDenominator = denominator, IdempotencyKey = $"cost:adjustment:{movement.Id:N}:{layerId:N}", EffectiveAtUtc = movement.EffectiveAtUtc, CreatedAtUtc = now });
+        movement.CostStatus = InventoryCostStatus.Unknown;
+    }
+
+    private async Task RecordPurchaseReturnCostAsync(StockMovement movement, Guid stockIdentityId, Guid originalReceiptMovementId, ExactRational returnQuantity, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var layer = await dbContext.InventoryCostLayers.SingleOrDefaultAsync(item => item.SourceStockMovementId == originalReceiptMovementId && item.StockIdentityId == stockIdentityId, cancellationToken);
+        if (layer is null) { movement.CostStatus = InventoryCostStatus.Unavailable; return; }
+        var remaining = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null);
+        if (CompareExact(returnQuantity, remaining) > 0) throw new ApplicationConflictException("كمية المرتجع أكبر من الكمية المتبقية في طبقة استلام الفاتورة الأصلية.");
+        var next = remaining.Subtract(returnQuantity);
+        var amount = layer.RemainingValue;
+        if (amount.HasValue)
+        {
+            var relieved = InventoryCostMath.AllocateLayerValue(amount.Value, layer.UnitCostScale12, returnQuantity, remaining);
+            layer.RemainingValue = amount.Value - relieved;
+            amount = relieved;
+        }
+        layer.RemainingQuantityNumerator = next.Numerator.ToString(CultureInfo.InvariantCulture);
+        layer.RemainingQuantityDenominator = next.Denominator.ToString(CultureInfo.InvariantCulture);
+        var negative = returnQuantity.Multiply(ExactRational.FromDecimal(-1m));
+        movement.CostStatus = layer.Status;
+        movement.CostAmount = amount;
+        dbContext.InventoryCostMovements.Add(new InventoryCostMovement
+        {
+            Id = Guid.NewGuid(), StockMovementId = movement.Id, StockIdentityId = stockIdentityId, CostLayerId = layer.Id,
+            Kind = InventoryCostMovementKind.PurchaseReturnRelief, Status = layer.Status,
+            QuantityNumerator = negative.Numerator.ToString(CultureInfo.InvariantCulture), QuantityDenominator = negative.Denominator.ToString(CultureInfo.InvariantCulture),
+            Amount = amount.HasValue ? -amount.Value : null, IdempotencyKey = $"cost:purchasereturn:{movement.Id:N}:{layer.Id:N}", EffectiveAtUtc = movement.EffectiveAtUtc, CreatedAtUtc = now
+        });
+    }
+
+    private async Task RecordSalesReturnCostAsync(StockMovement movement, Guid stockIdentityId, Guid originalSaleMovementId, ExactRational returnQuantity, ReturnStockDisposition disposition, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (disposition == ReturnStockDisposition.Rejected) { movement.CostStatus = InventoryCostStatus.Unavailable; return; }
+        var sourceIssues = await dbContext.InventoryCostMovements
+            .Where(item => item.StockMovementId == originalSaleMovementId && item.Kind == InventoryCostMovementKind.SaleIssue)
+            .OrderBy(item => item.AllocationOrder).ThenBy(item => item.Id).ToListAsync(cancellationToken);
+        var remainingReturn = returnQuantity;
+        var restoredValue = 0m;
+        var hasUnknown = false;
+        var restoredAny = false;
+        foreach (var source in sourceIssues)
+        {
+            var sourceQuantity = ReadExact(source.QuantityNumerator, source.QuantityDenominator, null);
+            if (sourceQuantity.IsNegative) sourceQuantity = sourceQuantity.Multiply(ExactRational.FromDecimal(-1m));
+            var alreadyReturned = await dbContext.InventoryCostMovements
+                .Where(item => item.OriginalCostMovementId == source.Id && item.Kind == InventoryCostMovementKind.SaleReturnRestore)
+                .ToListAsync(cancellationToken);
+            var returnedQuantity = alreadyReturned.Aggregate(ExactRational.Zero, (sum, item) => sum.Add(ReadExact(item.QuantityNumerator, item.QuantityDenominator, null)));
+            var availableQuantity = sourceQuantity.Subtract(returnedQuantity);
+            if (availableQuantity.IsZero) continue;
+            var take = CompareExact(availableQuantity, remainingReturn) <= 0 ? availableQuantity : remainingReturn;
+            var availableValue = source.Amount.HasValue
+                ? Math.Max(0m, Math.Abs(source.Amount.Value) - alreadyReturned.Where(item => item.Amount.HasValue).Sum(item => item.Amount!.Value))
+                : (decimal?)null;
+            var layer = await dbContext.InventoryCostLayers.SingleAsync(item => item.Id == source.CostLayerId, cancellationToken);
+            decimal? value = null;
+            if (availableValue.HasValue)
+            {
+                value = InventoryCostMath.AllocateLayerValue(availableValue.Value, layer.UnitCostScale12, take, availableQuantity);
+                layer.RemainingValue = (layer.RemainingValue ?? 0m) + value.Value;
+                restoredValue += value.Value;
+            }
+            else hasUnknown = true;
+            var positiveQuantity = take;
+            var nextLayerQuantity = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null).Add(positiveQuantity);
+            layer.RemainingQuantityNumerator = nextLayerQuantity.Numerator.ToString(CultureInfo.InvariantCulture);
+            layer.RemainingQuantityDenominator = nextLayerQuantity.Denominator.ToString(CultureInfo.InvariantCulture);
+            dbContext.InventoryCostMovements.Add(new InventoryCostMovement
+            {
+                Id = Guid.NewGuid(), StockMovementId = movement.Id, StockIdentityId = stockIdentityId, CostLayerId = source.CostLayerId,
+                OriginalCostMovementId = source.Id, Kind = InventoryCostMovementKind.SaleReturnRestore, Status = source.Status,
+                QuantityNumerator = positiveQuantity.Numerator.ToString(CultureInfo.InvariantCulture), QuantityDenominator = positiveQuantity.Denominator.ToString(CultureInfo.InvariantCulture),
+                Amount = value, IdempotencyKey = $"cost:salesreturn:{movement.Id:N}:{source.Id:N}", EffectiveAtUtc = movement.EffectiveAtUtc, CreatedAtUtc = now
+            });
+            remainingReturn = remainingReturn.Subtract(take);
+            restoredAny = true;
+            if (remainingReturn.IsZero) break;
+        }
+        movement.CostAmount = restoredValue;
+        movement.CostStatus = !remainingReturn.IsZero ? restoredAny ? InventoryCostStatus.Partial : InventoryCostStatus.Unknown
+            : hasUnknown ? restoredValue > 0m ? InventoryCostStatus.Partial : InventoryCostStatus.Unknown
+            : restoredValue == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified;
+    }
+
+    private async Task RecordTransferCostAsync(StockMovement outbound, StockMovement inbound, Guid sourceIdentityId, Guid destinationIdentityId, ExactRational transferQuantity, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var layers = await dbContext.InventoryCostLayers.Where(item => item.StockIdentityId == sourceIdentityId)
+            .OrderBy(item => item.EffectiveAtUtc).ThenBy(item => item.SourceStockMovementId).ThenBy(item => item.Id).ToListAsync(cancellationToken);
+        var remaining = transferQuantity;
+        var hasUnknown = false;
+        var movedValue = 0m;
+        foreach (var sourceLayer in layers)
+        {
+            var available = ReadExact(sourceLayer.RemainingQuantityNumerator, sourceLayer.RemainingQuantityDenominator, null);
+            if (available.IsZero) continue;
+            var take = CompareExact(available, remaining) <= 0 ? available : remaining;
+            var value = sourceLayer.RemainingValue;
+            if (value.HasValue)
+            {
+                var transferredValue = InventoryCostMath.AllocateLayerValue(value.Value, sourceLayer.UnitCostScale12, take, available);
+                sourceLayer.RemainingValue = value.Value - transferredValue;
+                value = transferredValue;
+                movedValue += transferredValue;
+            }
+            else hasUnknown = true;
+            var nextSource = available.Subtract(take);
+            sourceLayer.RemainingQuantityNumerator = nextSource.Numerator.ToString(CultureInfo.InvariantCulture);
+            sourceLayer.RemainingQuantityDenominator = nextSource.Denominator.ToString(CultureInfo.InvariantCulture);
+            var negative = take.Multiply(ExactRational.FromDecimal(-1m));
+            var outCostMovement = new InventoryCostMovement
+            {
+                Id = Guid.NewGuid(), StockMovementId = outbound.Id, StockIdentityId = sourceIdentityId, CostLayerId = sourceLayer.Id,
+                Kind = InventoryCostMovementKind.TransferOut, Status = sourceLayer.Status, QuantityNumerator = negative.Numerator.ToString(CultureInfo.InvariantCulture),
+                QuantityDenominator = negative.Denominator.ToString(CultureInfo.InvariantCulture), Amount = value.HasValue ? -value.Value : null,
+                IdempotencyKey = $"cost:transferout:{outbound.Id:N}:{sourceLayer.Id:N}", EffectiveAtUtc = outbound.EffectiveAtUtc, CreatedAtUtc = now
+            };
+            var destinationLayerId = Guid.NewGuid();
+            var positive = take;
+            var destinationLayer = new InventoryCostLayer
+            {
+                Id = destinationLayerId, StockIdentityId = destinationIdentityId, SourceStockMovementId = inbound.Id, ParentCostLayerId = sourceLayer.Id,
+                SourceDocumentId = inbound.SourceDocumentId, SourceLineId = inbound.SourceLineId, Status = sourceLayer.Status, Currency = sourceLayer.Currency,
+                SourceAmount = value, OriginalValue = value, RemainingValue = value, UnitCostScale12 = sourceLayer.UnitCostScale12,
+                OriginalQuantityNumerator = positive.Numerator.ToString(CultureInfo.InvariantCulture), OriginalQuantityDenominator = positive.Denominator.ToString(CultureInfo.InvariantCulture),
+                RemainingQuantityNumerator = positive.Numerator.ToString(CultureInfo.InvariantCulture), RemainingQuantityDenominator = positive.Denominator.ToString(CultureInfo.InvariantCulture),
+                EffectiveAtUtc = inbound.EffectiveAtUtc, CreatedAtUtc = now
+            };
+            dbContext.InventoryCostMovements.Add(outCostMovement);
+            dbContext.InventoryCostMovements.Add(new InventoryCostMovement
+            {
+                Id = Guid.NewGuid(), StockMovementId = inbound.Id, StockIdentityId = destinationIdentityId, CostLayerId = destinationLayerId,
+                OriginalCostMovementId = outCostMovement.Id, Kind = InventoryCostMovementKind.TransferIn, Status = sourceLayer.Status,
+                QuantityNumerator = positive.Numerator.ToString(CultureInfo.InvariantCulture), QuantityDenominator = positive.Denominator.ToString(CultureInfo.InvariantCulture),
+                Amount = value, IdempotencyKey = $"cost:transferin:{inbound.Id:N}:{sourceLayer.Id:N}", EffectiveAtUtc = inbound.EffectiveAtUtc, CreatedAtUtc = now
+            });
+            dbContext.InventoryCostLayers.Add(destinationLayer);
+            remaining = remaining.Subtract(take);
+            if (remaining.IsZero) break;
+        }
+        var complete = remaining.IsZero && !hasUnknown;
+        var status = complete ? movedValue == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified : movedValue > 0m ? InventoryCostStatus.Partial : InventoryCostStatus.Unknown;
+        outbound.CostStatus = status; inbound.CostStatus = status;
+        outbound.CostAmount = movedValue; inbound.CostAmount = movedValue;
+    }
+
+    private async Task RecordReversalCostAsync(StockMovement reversal, StockMovement original, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (original.MovementType == StockMovementType.Sale)
+        {
+            var quantity = ReadExact(original.ExactQuantityNumerator, original.ExactQuantityDenominator, original.Quantity);
+            if (quantity.IsNegative) quantity = quantity.Multiply(ExactRational.FromDecimal(-1m));
+            await RecordSalesReturnCostAsync(reversal, original.StockIdentityId, original.Id, quantity, ReturnStockDisposition.Available, now, cancellationToken);
+            return;
+        }
+
+        if (original.MovementType == StockMovementType.Receipt)
+        {
+            var layer = await dbContext.InventoryCostLayers.SingleOrDefaultAsync(item => item.SourceStockMovementId == original.Id, cancellationToken);
+            if (layer is null) { reversal.CostStatus = InventoryCostStatus.Unavailable; return; }
+            var originalQuantity = ReadExact(original.ExactQuantityNumerator, original.ExactQuantityDenominator, original.Quantity);
+            if (originalQuantity.IsNegative) originalQuantity = originalQuantity.Multiply(ExactRational.FromDecimal(-1m));
+            var remaining = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null);
+            if (CompareExact(originalQuantity, remaining) > 0) throw new ApplicationConflictException("لا يمكن عكس الاستلام بعد استهلاك جزء من طبقة تكلفته؛ استخدم مرتجع المورد أو التسوية المعتمدة.");
+            var value = layer.RemainingValue;
+            if (value.HasValue) layer.RemainingValue = value.Value - original.CostAmount.GetValueOrDefault();
+            var next = remaining.Subtract(originalQuantity);
+            layer.RemainingQuantityNumerator = next.Numerator.ToString(CultureInfo.InvariantCulture);
+            layer.RemainingQuantityDenominator = next.Denominator.ToString(CultureInfo.InvariantCulture);
+            var negative = originalQuantity.Multiply(ExactRational.FromDecimal(-1m));
+            reversal.CostStatus = layer.Status;
+            reversal.CostAmount = original.CostAmount;
+            dbContext.InventoryCostMovements.Add(new InventoryCostMovement { Id = Guid.NewGuid(), StockMovementId = reversal.Id, StockIdentityId = original.StockIdentityId, CostLayerId = layer.Id, Kind = InventoryCostMovementKind.Reversal, Status = layer.Status, QuantityNumerator = negative.Numerator.ToString(CultureInfo.InvariantCulture), QuantityDenominator = negative.Denominator.ToString(CultureInfo.InvariantCulture), Amount = original.CostAmount.HasValue ? -original.CostAmount.Value : null, IdempotencyKey = $"cost:reversal:{reversal.Id:N}:{layer.Id:N}", EffectiveAtUtc = now, CreatedAtUtc = now });
+            return;
+        }
+
+        if (original.MovementType == StockMovementType.PurchaseReturn)
+        {
+            var originalReceiptId = original.ReturnOfMovementId;
+            if (!originalReceiptId.HasValue) { reversal.CostStatus = InventoryCostStatus.Unavailable; return; }
+            var layer = await dbContext.InventoryCostLayers.SingleOrDefaultAsync(item => item.SourceStockMovementId == originalReceiptId.Value, cancellationToken);
+            if (layer is null) { reversal.CostStatus = InventoryCostStatus.Unavailable; return; }
+            var events = await dbContext.InventoryCostMovements.Where(item => item.StockMovementId == original.Id && item.Kind == InventoryCostMovementKind.PurchaseReturnRelief).ToListAsync(cancellationToken);
+            var totalQty = ExactRational.Zero;
+            var totalValue = 0m;
+            foreach (var item in events)
+            {
+                var qty = ReadExact(item.QuantityNumerator, item.QuantityDenominator, null).Multiply(ExactRational.FromDecimal(-1m));
+                totalQty = totalQty.Add(qty);
+                if (item.Amount.HasValue) totalValue += -item.Amount.Value;
+                dbContext.InventoryCostMovements.Add(new InventoryCostMovement { Id = Guid.NewGuid(), StockMovementId = reversal.Id, StockIdentityId = original.StockIdentityId, CostLayerId = item.CostLayerId, OriginalCostMovementId = item.Id, Kind = InventoryCostMovementKind.Reversal, Status = item.Status, QuantityNumerator = qty.Numerator.ToString(CultureInfo.InvariantCulture), QuantityDenominator = qty.Denominator.ToString(CultureInfo.InvariantCulture), Amount = item.Amount.HasValue ? -item.Amount.Value : null, IdempotencyKey = $"cost:reversal:{reversal.Id:N}:{item.Id:N}", EffectiveAtUtc = now, CreatedAtUtc = now });
+            }
+            var restored = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null).Add(totalQty);
+            layer.RemainingQuantityNumerator = restored.Numerator.ToString(CultureInfo.InvariantCulture);
+            layer.RemainingQuantityDenominator = restored.Denominator.ToString(CultureInfo.InvariantCulture);
+            if (layer.RemainingValue.HasValue) layer.RemainingValue += totalValue;
+            reversal.CostStatus = events.Any(item => item.Status is InventoryCostStatus.Unknown or InventoryCostStatus.Unavailable) ? InventoryCostStatus.Partial : totalValue == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified;
+            reversal.CostAmount = totalValue;
+            return;
+        }
+
+        if (original.MovementType == StockMovementType.SalesReturn)
+        {
+            var events = await dbContext.InventoryCostMovements.Where(item => item.StockMovementId == original.Id && item.Kind == InventoryCostMovementKind.SaleReturnRestore).ToListAsync(cancellationToken);
+            var totalQty = ExactRational.Zero;
+            var totalValue = 0m;
+            foreach (var item in events)
+            {
+                var layer = await dbContext.InventoryCostLayers.SingleAsync(layer => layer.Id == item.CostLayerId, cancellationToken);
+                var qty = ReadExact(item.QuantityNumerator, item.QuantityDenominator, null);
+                var current = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null).Subtract(qty);
+                if (current.IsNegative) throw new ApplicationConflictException("لا يمكن عكس تكلفة المرتجع بعد استهلاك وحداته؛ يلزم تسوية تكلفة مراجعة.");
+                layer.RemainingQuantityNumerator = current.Numerator.ToString(CultureInfo.InvariantCulture);
+                layer.RemainingQuantityDenominator = current.Denominator.ToString(CultureInfo.InvariantCulture);
+                if (item.Amount.HasValue && layer.RemainingValue.HasValue) { layer.RemainingValue -= item.Amount.Value; totalValue += item.Amount.Value; }
+                totalQty = totalQty.Add(qty);
+                var negative = qty.Multiply(ExactRational.FromDecimal(-1m));
+                dbContext.InventoryCostMovements.Add(new InventoryCostMovement { Id = Guid.NewGuid(), StockMovementId = reversal.Id, StockIdentityId = original.StockIdentityId, CostLayerId = layer.Id, OriginalCostMovementId = item.Id, Kind = InventoryCostMovementKind.Reversal, Status = item.Status, QuantityNumerator = negative.Numerator.ToString(CultureInfo.InvariantCulture), QuantityDenominator = negative.Denominator.ToString(CultureInfo.InvariantCulture), Amount = item.Amount.HasValue ? -item.Amount.Value : null, IdempotencyKey = $"cost:reversal:{reversal.Id:N}:{item.Id:N}", EffectiveAtUtc = now, CreatedAtUtc = now });
+            }
+            reversal.CostAmount = totalValue;
+            reversal.CostStatus = events.Any(item => item.Status is InventoryCostStatus.Unknown or InventoryCostStatus.Unavailable) ? InventoryCostStatus.Partial : totalValue == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified;
+            return;
+        }
+
+        if (original.MovementType == StockMovementType.Adjustment)
+        {
+            var effect = ReadExact(original.ExactQuantityNumerator, original.ExactQuantityDenominator, original.Quantity);
+            if (effect.IsNegative)
+                await RecordCostReleaseAsync(reversal, original.StockIdentityId, effect.Multiply(ExactRational.FromDecimal(-1m)), InventoryCostMovementKind.Reversal, now, cancellationToken);
+            else
+            {
+                var layer = await dbContext.InventoryCostLayers.SingleOrDefaultAsync(item => item.SourceStockMovementId == original.Id, cancellationToken);
+                if (layer is null) { reversal.CostStatus = InventoryCostStatus.Unavailable; return; }
+                var current = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null).Subtract(effect);
+                if (current.IsNegative) throw new ApplicationConflictException("لا يمكن عكس التسوية بعد استهلاك الكمية المضافة.");
+                layer.RemainingQuantityNumerator = current.Numerator.ToString(CultureInfo.InvariantCulture);
+                layer.RemainingQuantityDenominator = current.Denominator.ToString(CultureInfo.InvariantCulture);
+                reversal.CostStatus = InventoryCostStatus.Unknown;
+                var negative = effect.Multiply(ExactRational.FromDecimal(-1m));
+                dbContext.InventoryCostMovements.Add(new InventoryCostMovement { Id = Guid.NewGuid(), StockMovementId = reversal.Id, StockIdentityId = original.StockIdentityId, CostLayerId = layer.Id, Kind = InventoryCostMovementKind.Reversal, Status = InventoryCostStatus.Unknown, QuantityNumerator = negative.Numerator.ToString(CultureInfo.InvariantCulture), QuantityDenominator = negative.Denominator.ToString(CultureInfo.InvariantCulture), IdempotencyKey = $"cost:reversal:{reversal.Id:N}:{layer.Id:N}", EffectiveAtUtc = now, CreatedAtUtc = now });
+            }
+        }
+    }
+
+    private static int CompareExact(ExactRational left, ExactRational right)
+        => (left.Numerator * right.Denominator).CompareTo(right.Numerator * left.Denominator);
 
     private static StockCountSessionResponse MapCount(StockCountSession item, IReadOnlyList<StockCountLine> lines, int lineCount, int linePage, int linePageSize, uint concurrencyToken)
         => new(item.Id, item.StoreLocationId, item.Status, item.ScopeReference, item.ExpectedAsOfUtc, item.Reason, lines.OrderBy(line => line.Id).Select(line => new StockCountLineResponse(line.Id, line.StockIdentityId, line.CountedQuantityText, FormatQuantity(line.ExactCountedQuantityNumerator, line.ExactCountedQuantityDenominator, line.CountedQuantity), FormatQuantity(line.ExactExpectedQuantityNumerator, line.ExactExpectedQuantityDenominator, line.ExpectedQuantity), FormatQuantity(line.ExactVarianceQuantityNumerator, line.ExactVarianceQuantityDenominator, line.VarianceQuantity), line.ReviewState, line.ExactCountedQuantityNumerator, line.ExactCountedQuantityDenominator, line.ExactExpectedQuantityNumerator, line.ExactExpectedQuantityDenominator, line.ExactVarianceQuantityNumerator, line.ExactVarianceQuantityDenominator, FormatOperational(line.CountedQuantity), FormatOperational(line.ExpectedQuantity), FormatOperational(line.VarianceQuantity))).ToList(), item.CreatedAtUtc, item.UpdatedAtUtc, concurrencyToken, lineCount, linePage, linePageSize, linePageSize == 0 ? 0 : (int)Math.Ceiling(lineCount / (double)linePageSize));
@@ -1142,6 +1537,8 @@ public sealed class InventoryCoreService(
     {
         if (!currentUser.HasPermission(permission)) throw new ApplicationForbiddenException("لا تملك الصلاحية المطلوبة لإدارة مخزون الصيدلية.");
     }
+
+    private sealed record ReceiptCostInput(ExactRational PaidQuantity, ExactRational BonusQuantity, bool BonusQuantityKnown, decimal? PurchaseUnitCost);
 
     private async Task SaveAsync(CancellationToken cancellationToken)
     {

@@ -1,5 +1,5 @@
 import { apiClient } from '@/common/api/api-client'
-import type { HistoricalGrouped, HistoricalSales, HistoricalSalesCoverage, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, SalesGroupDetails, SalesGrouped, StockAvailability, StockGrouped } from '../types/reports.types'
+import type { CostingSummary, HistoricalGrouped, HistoricalSales, HistoricalSalesCoverage, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, SalesGroupDetails, SalesGrouped, StockAvailability, StockGrouped } from '../types/reports.types'
 export interface ReportFilters { from?: string; to?: string; search?: string; storeId?: string; customerId?: string; productId?: string; sourceTable?: string; insertedFrom?: string; insertedTo?: string; status?: string; expiringAfter?: string; expiringBefore?: string; sortBy?: string; sortDirection?: 'asc' | 'desc'; groupBy?: 'day' | 'week' | 'month'; page?: number; pageSize?: number }
 const query = (input: object) => new URLSearchParams(Object.entries(input).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString()
 export const reportsApi = {
@@ -9,6 +9,7 @@ export const reportsApi = {
   dashboard: (from?: string, to?: string, bucket?: string) => apiClient.get<ReportDashboard>(`/reports/dashboard?${query({ from, to, bucket })}`),
   employees: (from?: string, to?: string) => apiClient.get<ReportEmployeePerformance[]>(`/reports/employees?${query({ from, to })}`),
   finance: () => apiClient.get<ReportFinancialSummary>('/reports/financial-summary'),
+  costingSummary: (from?: string, to?: string, storeId?: string) => apiClient.get<CostingSummary>(`/reports/costing-summary?${query({ from, to, storeId })}`),
   migration: () => apiClient.get<ReportMigrationSummary>('/reports/migration-summary'),
   inventory: (search?: string) => apiClient.get<ReportStockRow[]>(`/reports/inventory?${query({ search, limit: 50 })}`),
   exportSales: (from: string, to: string) => apiClient.download(`/reports/sales/export.csv?${query({ from, to })}`, { activity: 'user' }),

@@ -19,6 +19,10 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     [HttpGet("financial-summary"), RequirePermission("reports.financial.view"), RequirePermission("cash.balances.view"), RequirePermission("customers.financial.view"), RequirePermission("purchases.financial.view")]
     public Task<DTOs.ReportFinancialSummary> FinancialSummary(CancellationToken ct) => reports.FinancialSummaryAsync(ct);
 
+    [HttpGet("costing-summary"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.CostingSummaryResponse> CostingSummary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? storeId, CancellationToken ct)
+        => reports.CostingSummaryAsync(from, to, storeId, ct);
+
     [HttpGet("migration-summary"), RequirePermission("reports.migration.view"), RequirePermission("legacy.staging.view")]
     public Task<DTOs.ReportMigrationSummary> MigrationSummary(CancellationToken ct) => reports.MigrationSummaryAsync(ct);
 

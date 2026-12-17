@@ -8,7 +8,8 @@ public sealed record ReportDashboardResponse(
     int AvailableStockPositions, int ZeroStockPositions, int ExpiredPositions, int NearExpiryPositions,
     IReadOnlyList<ReportDailySalesPoint> DailySales,
     IReadOnlyList<ReportTopProduct> TopProducts,
-    IReadOnlyList<string> UnavailableMetrics);
+    IReadOnlyList<string> UnavailableMetrics,
+    string PeakSalesValueText = "0");
 
 public sealed record ReportDailySalesPoint(DateOnly Day, int InvoiceCount, string ValueText, int HeightPercent);
 public sealed record ReportDailyAggregateProjection(DateOnly Day, int Count, decimal Value);

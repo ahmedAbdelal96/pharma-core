@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Modules.Inventory.DTOs;
+using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.Inventory.Interfaces;
+using PharmaCore.Api.Modules.Identity.Interfaces;
 
 namespace PharmaCore.Api.Modules.Inventory.Controllers;
 
@@ -23,7 +25,7 @@ public sealed class InventoryController(IInventoryReadService service) : Control
 
 [ApiController]
 [Route("api/inventory")]
-public sealed class InventoryCoreController(IInventoryCoreService service) : ControllerBase
+public sealed class InventoryCoreController(IInventoryCoreService service, ICurrentUserContext currentUser) : ControllerBase
 {
     [HttpGet("stores")]
     [RequirePermission("inventory.stores.view")]
@@ -78,22 +80,25 @@ public sealed class InventoryCoreController(IInventoryCoreService service) : Con
     [HttpGet("movements")]
     [RequirePermission("inventory.history.view")]
     public async Task<ActionResult<PagedResult<StockMovementResponse>>> QueryMovements([FromQuery] QueryStockMovementsRequest request, CancellationToken cancellationToken)
-        => Ok(await service.QueryMovementsAsync(request, cancellationToken));
+    {
+        var result = await service.QueryMovementsAsync(request, cancellationToken);
+        return Ok(CanViewCost() ? result : result with { Items = result.Items.Select(RedactCost).ToArray() });
+    }
 
     [HttpPost("movements")]
     [RequirePermission("inventory.stock.adjust")]
     public async Task<ActionResult<StockMovementResponse>> PostMovement(PostStockMovementRequest request, CancellationToken cancellationToken)
-        => Ok(await service.PostMovementAsync(request, cancellationToken));
+        => Ok(RedactIfNeeded(await service.PostMovementAsync(request, cancellationToken)));
 
     [HttpPost("movements/{movementId:guid}/reverse")]
     [RequirePermission("inventory.stock.adjust")]
     public async Task<ActionResult<StockMovementResponse>> ReverseMovement(Guid movementId, ReverseStockMovementRequest request, CancellationToken cancellationToken)
-        => Ok(await service.ReverseMovementAsync(movementId, request, cancellationToken));
+        => Ok(RedactIfNeeded(await service.ReverseMovementAsync(movementId, request, cancellationToken)));
 
     [HttpPost("transfers")]
     [RequirePermission("inventory.transfer.create")]
     public async Task<ActionResult<StockMovementResponse>> PostTransfer(PostInventoryTransferRequest request, CancellationToken cancellationToken)
-        => Ok(await service.PostTransferAsync(request, cancellationToken));
+        => Ok(RedactIfNeeded(await service.PostTransferAsync(request, cancellationToken)));
 
     [HttpGet("count-sessions")]
     [RequirePermission("inventory.count.view")]
@@ -124,4 +129,8 @@ public sealed class InventoryCoreController(IInventoryCoreService service) : Con
     [RequirePermission("inventory.reconcile")]
     public async Task<ActionResult<InventoryReconciliationResponse>> GetReconciliation(CancellationToken cancellationToken)
         => Ok(await service.GetReconciliationAsync(cancellationToken));
+
+    private bool CanViewCost() => currentUser.HasPermission("reports.cost.view");
+    private StockMovementResponse RedactIfNeeded(StockMovementResponse movement) => CanViewCost() ? movement : RedactCost(movement);
+    private static StockMovementResponse RedactCost(StockMovementResponse movement) => movement with { CostStatus = InventoryCostStatus.Unknown, CostAmountText = null };
 }

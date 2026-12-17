@@ -163,6 +163,7 @@ public sealed record HistoricalSalesReadRow(Guid Id, string SourceTable, string 
 public sealed record HistoricalSalesReadResult(IReadOnlyList<HistoricalSalesReadRow> Items, int Page, int PageSize,
     int TotalCount, int TotalLineCount, int MappedProductLineCount, int UnmappedProductLineCount);
 public sealed record HistoricalSalesCoverage(DateTimeOffset? FirstInsertionUtc, DateTimeOffset? LastInsertionUtc, int HeaderCount);
+public sealed record SalesCostCoverage(int SaleLineCount, int VerifiedCostLineCount, int VerifiedZeroCostLineCount, int PartialCostLineCount, int UnknownCostLineCount, decimal CommercialLineValue, decimal KnownCostSnapshotAmount);
 
 public interface ISalesReportingReader
 {
@@ -172,4 +173,5 @@ public interface ISalesReportingReader
     Task<HistoricalSalesReadResult> ReadHistoricalAsync(HistoricalSalesReadQuery query, CancellationToken cancellationToken = default);
     Task<HistoricalSalesCoverage> ReadHistoricalCoverageAsync(CancellationToken cancellationToken = default);
     Task<HistoricalSalesGroupedResult> ReadHistoricalGroupsAsync(HistoricalSalesGroupedQuery query, CancellationToken cancellationToken = default);
+    Task<SalesCostCoverage> ReadCostCoverageAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
 }

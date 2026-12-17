@@ -148,6 +148,13 @@ public sealed class InventoryAcceptanceTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         Assert.True(await db.StockMovements.CountAsync() >= 1);
+        var openingMovement = await db.StockMovements.SingleAsync(item => item.StockIdentityId == identityId && item.MovementType == StockMovementType.Opening);
+        Assert.Equal(InventoryCostStatus.Unknown, openingMovement.CostStatus);
+        Assert.Null(openingMovement.CostAmount);
+        var openingCostEvent = await db.InventoryCostMovements.SingleAsync(item => item.StockMovementId == openingMovement.Id);
+        Assert.Equal(InventoryCostStatus.Unknown, openingCostEvent.Status);
+        Assert.Null(openingCostEvent.Amount);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlRawAsync("UPDATE inventory_cost_movements SET amount = 1 WHERE id = {0}", openingCostEvent.Id));
         Assert.Equal(1, await db.StockBalances.CountAsync());
         Assert.Equal(1, await db.OpeningStockBaselines.CountAsync(item => item.Status == PharmaCore.Api.Modules.Inventory.Entities.OpeningBaselineStatus.Activated));
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name IN ('store_locations', 'stock_identities', 'stock_balances', 'stock_movements', 'opening_stock_baselines', 'stock_count_sessions') AND column_name = 'xmin'").SingleAsync());
@@ -246,7 +253,7 @@ public sealed class InventoryAcceptanceTests
         await using (var verifyScope = factory.Services.CreateAsyncScope())
         {
             var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
-            Assert.Equal(5, await verifyDb.StockMovements.CountAsync());
+            Assert.Equal(6, await verifyDb.StockMovements.CountAsync()); // Includes the immutable opening-balance provenance movement.
         }
 
         var read = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&page=1&pageSize=25");
@@ -456,7 +463,7 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal("4", Assert.Single(stock.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
-        Assert.Equal(3, await db.StockMovements.CountAsync(item => item.StockIdentityId == identity.IdentityId));
+        Assert.Equal(4, await db.StockMovements.CountAsync(item => item.StockIdentityId == identity.IdentityId)); // Opening baseline + sale + two posted returns.
     }
 
     [Fact]
@@ -546,7 +553,7 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal("0", stockItem.GetProperty("quantity").GetString());
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
-        Assert.Equal(1, await db.StockMovements.CountAsync(item => item.StockIdentityId == identity.IdentityId));
+        Assert.Equal(2, await db.StockMovements.CountAsync(item => item.StockIdentityId == identity.IdentityId)); // Opening baseline + the one winning sale.
     }
 
     [Fact]
@@ -928,8 +935,8 @@ public sealed class InventoryAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
 
         var movements = await db.StockMovements.Where(item => item.CatalogProductId == productId).ToListAsync();
-        // 1 transfer out + 1 transfer in = 2 movements total (opening balance creates StockBalance record directly without movement)
-        Assert.Equal(2, movements.Count);
+        // Opening movement provenance + 1 transfer out + 1 transfer in.
+        Assert.Equal(3, movements.Count);
 
         var destIdentity = await db.StockIdentities.SingleAsync(item => item.CatalogProductId == productId && item.StoreLocationId == destStore);
         var destBalance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == destIdentity.Id);

@@ -62,6 +62,13 @@ public sealed class ReportsGroupedHttpPerformanceTests
             double Percentile(double p) => ordered[(int)Math.Ceiling(p * ordered.Length) - 1];
             Console.WriteLine($"HTTP_TIMING endpoint={endpoint.Split('?')[0]} samples={samples.Length} coldFirstMs={samples[0]:F1} warmSamples={ordered.Length} warmP50Ms={Percentile(.50):F1} warmP95Ms={Percentile(.95):F1} warmMaxMs={ordered[^1]:F1} environment=read-only-pharmacore_dev-http-testserver");
         }
+        using (var costingResponse = await client.GetAsync("/api/reports/costing-summary?from=2026-11-18&to=2026-12-17"))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, costingResponse.StatusCode);
+            using var costingDocument = System.Text.Json.JsonDocument.Parse(await costingResponse.Content.ReadAsStringAsync());
+            Assert.True(costingDocument.RootElement.TryGetProperty("knownPhysicalInventoryValueText", out _));
+            Assert.True(costingDocument.RootElement.TryGetProperty("unknownCostPositionCount", out _));
+        }
         var concurrentTimer = System.Diagnostics.Stopwatch.StartNew();
         var concurrent = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
         {
@@ -92,6 +99,8 @@ public sealed class ReportsGroupedHttpPerformanceTests
         client.DefaultRequestHeaders.Add("X-Reporting-Test-Role", "restricted");
         var hiddenCustomerGroups = await client.GetAsync("/api/reports/sales-analysis/groups?from=2026-11-18&to=2026-12-17&dimension=Customer&page=1&pageSize=25");
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, hiddenCustomerGroups.StatusCode);
+        var hiddenCostingSummary = await client.GetAsync("/api/reports/costing-summary?from=2026-11-18&to=2026-12-17");
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, hiddenCostingSummary.StatusCode);
     }
 }
 
@@ -133,7 +142,7 @@ internal sealed class ReportsReadOnlyTestAuthenticationHandler(
         {
             "reports.operational.view", "sales.receipt.reprint", "inventory.stores.view", "inventory.stock.view"
         };
-        if (role == "owner") permissionCodes = [.. permissionCodes, "reports.migration.view", "customers.view", "employees.list.view", "reports.financial.view", "cash.summary.view"];
+        if (role == "owner") permissionCodes = [.. permissionCodes, "reports.migration.view", "customers.view", "employees.list.view", "reports.financial.view", "reports.cost.view", "cash.summary.view"];
         var claims = permissionCodes.Select(code => new Claim("permission", code)).Append(new Claim(ClaimTypes.NameIdentifier, Guid.Empty.ToString("D")));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));

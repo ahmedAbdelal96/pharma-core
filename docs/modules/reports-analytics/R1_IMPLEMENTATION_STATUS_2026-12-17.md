@@ -171,6 +171,10 @@ Final correction verification:
 
 The remaining R1-C cost layer, concurrent write verification and growth-scale load campaign remain outside this R1-B correction and are still open as listed above.
 
+## R1-C costing foundation follow-up (2026-12-18)
+
+See [R1-C costing implementation status](R1C_COSTING_IMPLEMENTATION_STATUS.md) for the selected receipt-layer policy, changes, migrations, verification, and remaining acceptance gates. The Inventory cost-layer foundation, posting hooks, limited permissioned cost summary, and authenticated dashboard browser check are implemented. R1-C remains open: unknown opening-cost review, complete valuation/COGS/profit/loss reporting, and multi-layer PostgreSQL reconciliation/concurrency coverage are not complete. R1-D load/concurrency and overall R1 acceptance remain separate.
+
 
 
 

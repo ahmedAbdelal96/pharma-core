@@ -213,7 +213,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var result = await inventoryReportingReader.ReadGroupsAsync(new(scope, dimension, request.Page, request.PageSize), ct);
         return new(result.Dimension.ToString(), result.Items.Select(item => new InventoryGroupedItem(item.Key, item.Label,
             item.PositionCount, item.AvailablePositionCount, item.SellablePositionCount, item.EstablishedZeroCount, item.UnestablishedCount,
-            item.PhysicalQuantityText, item.SellableQuantityText, item.QuantityIsExact, item.SellableQuantityIsExact, item.HasMixedUnits)).ToArray(), result.Page, result.PageSize,
+            item.PhysicalQuantityText, item.SellableQuantityText, item.QuantityIsExact, item.SellableQuantityIsExact, item.HasMixedUnits, item.UnitNameAr)).ToArray(), result.Page, result.PageSize,
             result.TotalGroupCount, result.FilteredPositionCount, result.AvailablePositionCount, result.SellablePositionCount,
             result.EstablishedZeroCount, result.UnestablishedCount);
     }
@@ -458,7 +458,27 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var receipts = await db.GoodsReceipts.AsNoTracking().CountAsync(x => x.Status == GoodsReceiptStatus.Posted && x.PostedAtUtc >= fromUtc && x.PostedAtUtc < untilUtc, ct);
         return new(start, end, grouping, clock.UtcNow, salesSummary?.Count ?? 0, Fmt(salesSummary?.Value ?? 0), lines, previous?.Count ?? 0, Fmt(previous?.Value ?? 0), returns, receipts,
             inventoryCounts?.Available ?? 0, zeroCount, inventoryCounts?.Expired ?? 0, inventoryCounts?.Near ?? 0,
-            daily, top, ["صافي الربح وهامش الربح وتكلفة البضاعة: غير متاحة لعدم وجود قاعدة تقييم معتمدة.", "حد النواقص: غير متاح لعدم وجود حد إعادة طلب معتمد.", "تاريخ المبيعات التاريخية: وقت إدخال المصدر فقط ولا يمثل تاريخ البيع."]);
+            daily, top, ["صافي الربح وهامش الربح وتكلفة البضاعة: غير متاحة لعدم وجود قاعدة تقييم معتمدة.", "حد النواقص: غير متاح لعدم وجود حد إعادة طلب معتمد.", "تاريخ المبيعات التاريخية: وقت إدخال المصدر فقط ولا يمثل تاريخ البيع."], Fmt(peak));
+    }
+
+    public async Task<CostingSummaryResponse> CostingSummaryAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct)
+    {
+        var end = to ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var start = from ?? end.AddDays(-29);
+        if (end < start || end.DayNumber - start.DayNumber > 366)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
+        var startUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(start);
+        var untilUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(end.AddDays(1));
+        var coverage = await salesReportingReader.ReadCostCoverageAsync(startUtc, untilUtc, storeId, ct);
+        var activity = await inventoryReportingReader.ReadCostPeriodActivityAsync(startUtc, untilUtc, storeId, ct);
+        var valuation = await inventoryReportingReader.ReadCostValuationAsync(storeId, ct);
+        var complete = coverage.SaleLineCount > 0 && coverage.PartialCostLineCount == 0 && coverage.UnknownCostLineCount == 0 && activity.UnresolvedCostMovements == 0;
+        return new CostingSummaryResponse(start, end, storeId, coverage.SaleLineCount, coverage.VerifiedCostLineCount,
+            coverage.VerifiedZeroCostLineCount, coverage.PartialCostLineCount, coverage.UnknownCostLineCount,
+            Fmt(coverage.CommercialLineValue), Fmt(coverage.KnownCostSnapshotAmount), Fmt(activity.ReleasedCost),
+            Fmt(activity.SalesReturnReversal), activity.UnresolvedCostMovements, Fmt(valuation.KnownPhysicalValue),
+            Fmt(valuation.KnownSellableValue), valuation.PositionCount, valuation.FullyKnownCostPositions,
+            valuation.PartialCostPositions, valuation.UnknownCostPositions, complete);
     }
 
     public async Task<IReadOnlyList<ReportEmployeePerformance>> EmployeePerformanceAsync(DateOnly? from, DateOnly? to, CancellationToken ct)

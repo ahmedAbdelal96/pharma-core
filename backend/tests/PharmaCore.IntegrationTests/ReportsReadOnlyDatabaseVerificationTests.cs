@@ -33,6 +33,8 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var appliedMigrations = (await db.Database.GetAppliedMigrationsAsync()).ToHashSet(StringComparer.Ordinal);
         Assert.Contains("20261216115639_CatalogSearchIndexes", appliedMigrations);
         Assert.Contains("20261216215914_ReportsUserPreferences", appliedMigrations);
+        Assert.Contains("20261217220150_InventoryCostLayerFoundation", appliedMigrations);
+        Assert.Contains("20261217221637_InventoryCostAllocationOrder", appliedMigrations);
         await using (var command = db.Database.GetDbConnection().CreateCommand())
         {
             command.CommandText = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(@names)";
@@ -51,6 +53,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var inventory = await service.StockAsync(null, null, 250, CancellationToken.None);
         var catalog = await service.CatalogAsync(new HashSet<string>(["reports.operational.view", "reports.migration.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stock.view", "inventory.stores.view"]), CancellationToken.None);
         var salesAnalysis = await service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
+        var costing = await service.CostingSummaryAsync(start, end, null, CancellationToken.None);
         var stockReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
         var stockExpiryReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, end.AddDays(30), "expiry", "asc", 1, 25, end), CancellationToken.None);
         var salesReader = new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar);
@@ -129,6 +132,9 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.Equal(historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer].TotalGroupCount, historicalGroupPage.TotalGroupCount);
         Assert.Equal(historicalGroups[PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension.Customer].FilteredHeaderCount, historicalGroupPage.FilteredHeaderCount);
         Assert.StartsWith("\uFEFF", salesCsv);
+        Assert.True(costing.InventoryPositionCount >= 0);
+        Assert.True(costing.UnknownCostPositionCount >= 0);
+        Assert.False(costing.SaleCostCoverageComplete);
         Assert.StartsWith("\uFEFF", stockCsv);
         Assert.StartsWith("\uFEFF", historyCsv);
         Assert.Contains("معرف الكاشير بالمصدر", historyCsv);

@@ -35,4 +35,5 @@ public interface IReportsService
     Task<ReportPreferencesResponse> GetUserPreferencesAsync(Guid userId, ISet<string> permissions, CancellationToken ct);
     Task<ReportPreferencesResponse> UpdateUserPreferencesAsync(Guid userId, ISet<string> permissions, ReportPreferencesRequest request, CancellationToken ct);
     Task<HistoricalSalesCoverageResponse> HistoricalSalesCoverageAsync(CancellationToken ct);
+    Task<CostingSummaryResponse> CostingSummaryAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct);
 }

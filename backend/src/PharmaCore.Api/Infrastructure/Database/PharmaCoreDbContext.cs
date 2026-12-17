@@ -68,6 +68,10 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
 
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
 
+    public DbSet<InventoryCostLayer> InventoryCostLayers => Set<InventoryCostLayer>();
+
+    public DbSet<InventoryCostMovement> InventoryCostMovements => Set<InventoryCostMovement>();
+
     public DbSet<OpeningStockBaseline> OpeningStockBaselines => Set<OpeningStockBaseline>();
 
     public DbSet<StockCountSession> StockCountSessions => Set<StockCountSession>();

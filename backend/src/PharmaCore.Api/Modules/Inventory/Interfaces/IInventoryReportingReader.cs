@@ -9,15 +9,19 @@ public enum InventoryReportGroupDimension { Product, Store, Unit, ExpiryStatus }
 public sealed record InventoryGroupedQuery(InventoryReportingQuery Scope, InventoryReportGroupDimension Dimension, int Page, int PageSize);
 public sealed record InventoryGroupedRow(string Key, string Label, int PositionCount, int AvailablePositionCount, int SellablePositionCount,
     int EstablishedZeroCount, int UnestablishedCount, string? PhysicalQuantityText, string? SellableQuantityText,
-    bool QuantityIsExact, bool SellableQuantityIsExact, bool HasMixedUnits);
+    bool QuantityIsExact, bool SellableQuantityIsExact, bool HasMixedUnits, string? UnitNameAr = null);
 public sealed record InventoryGroupedResult(InventoryReportGroupDimension Dimension, IReadOnlyList<InventoryGroupedRow> Items, int Page,
     int PageSize, int TotalGroupCount, int FilteredPositionCount, int AvailablePositionCount, int SellablePositionCount,
     int EstablishedZeroCount, int UnestablishedCount);
 public sealed record InventoryGroupDetailsQuery(InventoryGroupedQuery GroupQuery, string GroupKey, int Page, int PageSize);
+public sealed record InventoryCostValuation(decimal KnownPhysicalValue, decimal KnownSellableValue, int PositionCount, int FullyKnownCostPositions, int PartialCostPositions, int UnknownCostPositions);
+public sealed record InventoryCostPeriodActivity(decimal ReleasedCost, decimal SalesReturnReversal, int UnresolvedCostMovements);
 
 public interface IInventoryReportingReader
 {
     Task<InventoryReportingPage> ReadAvailabilityAsync(InventoryReportingQuery query, CancellationToken cancellationToken = default);
     Task<InventoryGroupedResult> ReadGroupsAsync(InventoryGroupedQuery query, CancellationToken cancellationToken = default);
     Task<InventoryReportingPage> ReadGroupDetailsAsync(InventoryGroupDetailsQuery query, CancellationToken cancellationToken = default);
+    Task<InventoryCostValuation> ReadCostValuationAsync(Guid? storeId, CancellationToken cancellationToken = default);
+    Task<InventoryCostPeriodActivity> ReadCostPeriodActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
 }

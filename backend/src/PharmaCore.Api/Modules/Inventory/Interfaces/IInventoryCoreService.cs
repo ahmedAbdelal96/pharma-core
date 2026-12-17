@@ -45,7 +45,9 @@ public sealed record InventoryPurchaseReceiptPostingRequest(
     Guid ReceiptLineId,
     int PostingVersion,
     string IdempotencyKey,
-    string Reason);
+    string Reason,
+    string? BonusQuantityText = null,
+    decimal? PurchaseUnitCost = null);
 
 public sealed record InventoryPurchaseReturnPostingRequest(
     Guid StockIdentityId,

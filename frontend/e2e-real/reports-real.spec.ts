@@ -268,8 +268,20 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   const customerSalesResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('customerId='))
   await customerSalesLink.click()
   const customerSalesResult = await customerSalesResponse
-  expect(customerSalesResult.ok(), await customerSalesResult.text()).toBeTruthy()
+  expect(customerSalesResult.ok()).toBeTruthy()
   expect((await customerSalesResult.json() as { totalCount: number }).totalCount).toBe(10)
+  const costingResponse = page.waitForResponse(response => response.url().includes('/api/reports/costing-summary?'))
+  await page.goto('/reports/dashboard')
+  const costingResult = await costingResponse
+  expect(costingResult.ok(), await costingResult.text()).toBeTruthy()
+  const costingData = await costingResult.json() as { saleLineCount: number; unknownCostLineCount: number; knownPhysicalInventoryValueText: string; saleCostCoverageComplete: boolean }
+  expect(costingData.saleLineCount).toBeGreaterThan(0)
+  expect(costingData.unknownCostLineCount).toBeGreaterThanOrEqual(0)
+  expect(costingData.knownPhysicalInventoryValueText).toMatch(/^\d+(?:\.\d{1,4})?$/)
+  await expect(page.getByRole('heading', { name: 'التكلفة وتغطية المخزون' })).toBeVisible()
+  await expect(page.getByText(/الربح والهامش غير معروضين/)).toBeVisible()
+  expect(costingData.saleCostCoverageComplete).toBe(false)
+  await page.screenshot({ path: evidencePath('costing-summary-dashboard-1440.png'), fullPage: true })
   await page.goto('/reports/history')
   await expect(page.getByRole('heading', { name: 'نشاط المبيعات القديمة' })).toBeVisible()
   for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 1440 || width === 390) await page.screenshot({ path: evidencePath(`historical-sales-${width}.png`), fullPage: true }); if (width === 390) { await expect(page.getByText('فلاتر إضافية')).toBeVisible(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).not.toBeVisible(); await page.getByText('فلاتر إضافية').click(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).toBeVisible(); await page.getByText('فلاتر إضافية').click() } expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `historical report overflow at ${width}px`).toBeTruthy() }

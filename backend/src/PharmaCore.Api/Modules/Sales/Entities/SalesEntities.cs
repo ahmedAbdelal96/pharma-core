@@ -44,6 +44,8 @@ public sealed class SaleLine
     public Guid PackagingDefinitionId { get; set; }
     public int PackagingVersionNumber { get; set; }
     public Guid? InventoryMovementId { get; set; }
+    public PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus CostStatus { get; set; } = PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Unknown;
+    public decimal? CostAmount { get; set; }
     public SaleDocument SaleDocument { get; set; } = null!;
 }
 

@@ -130,6 +130,10 @@ public sealed class GoodsReceiptLineConfiguration : IEntityTypeConfiguration<Goo
         b.ToTable("goods_receipt_lines", t => t.HasCheckConstraint("ck_goods_receipt_lines_quantity_non_empty", "btrim(\"QuantityText\") <> ''"));
         b.HasKey(x => x.Id);
         b.Property(x => x.QuantityText).HasMaxLength(120).IsRequired();
+        b.Property(x => x.BonusQuantityText).HasMaxLength(120);
+        b.Property(x => x.CostSourceAmount).HasPrecision(20, 4);
+        b.Property(x => x.CostStatus).HasMaxLength(20).HasDefaultValue("Unknown").IsRequired();
+        b.Property(x => x.CostAmount).HasPrecision(20, 4);
         b.Property(x => x.PostingError).HasMaxLength(2000);
         b.HasOne(x => x.GoodsReceipt).WithMany(x => x.Lines).HasForeignKey(x => x.GoodsReceiptId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne(x => x.PurchaseLine).WithMany(x => x.ReceiptLines).HasForeignKey(x => x.PurchaseLineId).OnDelete(DeleteBehavior.Restrict);

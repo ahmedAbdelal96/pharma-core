@@ -131,7 +131,7 @@ public sealed class SuppliersPurchasesAcceptanceTests
         var identityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "Absent" });
         var identity = await identityResponse.Content.ReadFromJsonAsync<JsonElement>();
         var identityId = identity.GetProperty("id").GetGuid();
-        var receiptResponse = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-001", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "2" } } });
+        var receiptResponse = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-001", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "2", bonusQuantityText = "0" } } });
         Assert.Equal(HttpStatusCode.OK, receiptResponse.StatusCode);
         var receipt = await receiptResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(receipt.GetProperty("status").GetString() == "Posted", receipt.ToString());
@@ -139,10 +139,11 @@ public sealed class SuppliersPurchasesAcceptanceTests
         var receiptLineId = receipt.GetProperty("lines")[0].GetProperty("id").GetGuid();
         Assert.NotEqual(Guid.Empty, receipt.GetProperty("lines")[0].GetProperty("inventoryMovementId").GetGuid());
         Assert.Equal("2", receipt.GetProperty("lines")[0].GetProperty("returnableQuantityText").GetString());
-        var repeatedReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-001", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "2" } } });
+        Assert.Equal("25.0000", receipt.GetProperty("lines")[0].GetProperty("costAmountText").GetString());
+        var repeatedReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-001", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "2", bonusQuantityText = "0" } } });
         Assert.Equal(HttpStatusCode.OK, repeatedReceipt.StatusCode);
         Assert.Equal(receiptId, (await repeatedReceipt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
-        var changedReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-001", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });
+        var changedReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-001", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1", bonusQuantityText = "0" } } });
         Assert.Equal(HttpStatusCode.Conflict, changedReceipt.StatusCode);
         var partialPurchase = await client.GetFromJsonAsync<JsonElement>($"/api/purchases/{purchaseId}");
         Assert.Equal("Receiving", partialPurchase.GetProperty("status").GetString());
@@ -154,7 +155,7 @@ public sealed class SuppliersPurchasesAcceptanceTests
             permissionDb.UserPermissionOverrides.Add(new UserPermissionOverride { Id = Guid.NewGuid(), UserAccountId = ownerId, PermissionId = permissionId, IsGranted = false, Reason = "اختبار منع ترحيل استلام المشتريات", GrantedAtUtc = DateTimeOffset.UtcNow, GrantedByUserId = ownerId });
             await permissionDb.SaveChangesAsync();
         }
-        var deniedCompletion = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-002", cashDrawerAccountId = drawerId, paymentAmountText = "12.5", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });
+        var deniedCompletion = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "receipt-002", cashDrawerAccountId = drawerId, paymentAmountText = "12.5", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1", bonusQuantityText = "0" } } });
         Assert.Equal(HttpStatusCode.Forbidden, deniedCompletion.StatusCode);
         await using (var permissionScope = factory.Services.CreateAsyncScope())
         {
@@ -165,7 +166,7 @@ public sealed class SuppliersPurchasesAcceptanceTests
             permissionDb.UserPermissionOverrides.Remove(deny);
             await permissionDb.SaveChangesAsync();
         }
-        var completionRequest = new { idempotencyKey = "receipt-002", cashDrawerAccountId = drawerId, paymentAmountText = "12.5", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } };
+        var completionRequest = new { idempotencyKey = "receipt-002", cashDrawerAccountId = drawerId, paymentAmountText = "12.5", lines = new[] { new { purchaseLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1", bonusQuantityText = "0" } } };
         var completionReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", completionRequest);
         Assert.True(completionReceipt.StatusCode == HttpStatusCode.OK, await completionReceipt.Content.ReadAsStringAsync());
         var repeatedCompletion = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", completionRequest);
@@ -206,6 +207,12 @@ public sealed class SuppliersPurchasesAcceptanceTests
         Assert.Equal(1, concurrentResults.Count(response => response.StatusCode == HttpStatusCode.OK));
         Assert.Equal(1, concurrentResults.Count(response => response.StatusCode == HttpStatusCode.Conflict));
 
+        var costedSaleResponse = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = unitId, movementType = "Sale", quantityText = "1", sourceModule = "Sales", sourceDocumentId = "COST-RELEASE-SALE-001", sourceLineId = "COST-RELEASE-LINE-001", postingVersion = 1, idempotencyKey = "cost-release-sale-001", reason = "بيع اختبار تكلفة طبقة الاستلام" });
+        Assert.Equal(HttpStatusCode.OK, costedSaleResponse.StatusCode);
+        var costedSale = await costedSaleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Verified", costedSale.GetProperty("costStatus").GetString());
+        Assert.Equal("12.5000", costedSale.GetProperty("costAmountText").GetString());
+
         var spoofedMovement = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = unitId, movementType = "Receipt", quantityText = "1", sourceModule = "Purchases", sourceDocumentId = purchaseId.ToString(), sourceLineId = "spoofed", idempotencyKey = "spoofed-purchase-movement" });
         Assert.Equal(HttpStatusCode.Forbidden, spoofedMovement.StatusCode);
 
@@ -214,10 +221,13 @@ public sealed class SuppliersPurchasesAcceptanceTests
             var db = dbScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
             Assert.Equal(2, await db.StockMovements.CountAsync(item => item.CatalogProductId == productId && item.MovementType == StockMovementType.Receipt));
             Assert.Equal(2, await db.StockMovements.CountAsync(item => item.CatalogProductId == productId && item.MovementType == StockMovementType.PurchaseReturn));
+            var costSaleMovementId = costedSale.GetProperty("id").GetGuid();
+            var release = await db.InventoryCostMovements.SingleAsync(item => item.StockMovementId == costSaleMovementId && item.Kind == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostMovementKind.SaleIssue);
+            Assert.Equal(-12.5m, release.Amount);
             var balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == identityId);
-            Assert.Equal("1", balance.ExactQuantityNumerator);
+            Assert.Equal("0", balance.ExactQuantityNumerator);
             Assert.Equal("1", balance.ExactQuantityDenominator);
-            Assert.Equal(1m, balance.Quantity);
+            Assert.Equal(0m, balance.Quantity);
         }
     }
 

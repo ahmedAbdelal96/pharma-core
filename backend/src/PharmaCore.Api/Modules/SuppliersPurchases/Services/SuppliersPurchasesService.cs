@@ -329,6 +329,7 @@ public sealed class SuppliersPurchasesService(
             }
         }
         if (request.Lines.Count == 0) throw Validation("lines", "محضر الاستلام يحتاج سطرًا واحدًا على الأقل.");
+        if (existing is null && request.Lines.Any(item => string.IsNullOrWhiteSpace(item.BonusQuantityText))) throw Validation("bonusQuantityText", "سجل كمية البونص المستلمة فعليًا، واكتب صفر لو مفيش بونص.");
         var receipt = existing ?? new GoodsReceipt { Id = Guid.NewGuid(), PurchaseDocumentId = purchase.Id, IdempotencyKey = key, Status = GoodsReceiptStatus.Posting, CashDrawerAccountId = request.CashDrawerAccountId, PaymentAmountText = Clean(request.PaymentAmountText), CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow };
         if (existing is null)
         {
@@ -337,11 +338,18 @@ public sealed class SuppliersPurchasesService(
                 var line = purchase.Lines.SingleOrDefault(x => x.Id == input.PurchaseLineId) ?? throw new ApplicationNotFoundException("سطر الشراء غير موجود.");
                 if (line.UnitDefinitionId != input.UnitDefinitionId) throw new ApplicationBlockedException("لا يمكن تغيير وحدة الشراء أثناء الاستلام بدون تحويل عبوة معتمد.", ["PUR-D04"]);
                 var quantity = ParsePositive(input.QuantityText, "quantityText");
+                if (!ExactRational.TryParseDecimal(input.BonusQuantityText, out var bonusQuantity) || bonusQuantity.IsNegative)
+                    throw Validation("bonusQuantityText", "كمية البونص المستلمة لازم تكون صفر أو رقم موجب واضح.");
                 var alreadyReceived = await SumReceiptQuantityAsync(line.Id, null, cancellationToken);
                 var requestedTotal = alreadyReceived.Add(quantity);
                 var ordered = ParsePositive(line.QuantityText, "quantityText");
                 if (requestedTotal.Subtract(ordered).IsNegative is false && !requestedTotal.Subtract(ordered).IsZero) throw new ApplicationConflictException("كمية الاستلام تتجاوز كمية الشراء.");
-                receipt.Lines.Add(new GoodsReceiptLine { Id = Guid.NewGuid(), PurchaseLineId = line.Id, StockIdentityId = input.StockIdentityId, UnitDefinitionId = input.UnitDefinitionId, QuantityText = input.QuantityText.Trim() });
+                var alreadyReceivedBonus = await SumReceiptBonusQuantityAsync(line.Id, null, cancellationToken);
+                if (input.BonusQuantityText is null) throw Validation("bonusQuantityText", "سجل كمية البونص المستلمة فعليًا، واكتب صفر لو مفيش بونص.");
+                var orderedBonus = string.IsNullOrWhiteSpace(line.BonusQuantityText) ? ExactRational.Zero : ParseNonNegative(line.BonusQuantityText, "bonusQuantityText");
+                if (alreadyReceivedBonus.Add(bonusQuantity).Subtract(orderedBonus).IsNegative is false && !alreadyReceivedBonus.Add(bonusQuantity).Subtract(orderedBonus).IsZero)
+                    throw new ApplicationConflictException("كمية البونص المستلمة تتجاوز البونص المسجل على الفاتورة.");
+                receipt.Lines.Add(new GoodsReceiptLine { Id = Guid.NewGuid(), PurchaseLineId = line.Id, StockIdentityId = input.StockIdentityId, UnitDefinitionId = input.UnitDefinitionId, QuantityText = input.QuantityText.Trim(), BonusQuantityText = input.BonusQuantityText.Trim(), CostStatus = "Unknown" });
             }
             dbContext.GoodsReceipts.Add(receipt);
         }
@@ -353,8 +361,12 @@ public sealed class SuppliersPurchasesService(
             if (line.InventoryMovementId.HasValue) continue;
             try
             {
-                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, purchase.Id, line.PurchaseLineId, receipt.Id, line.Id, 1, $"purchase-receipt:{receipt.Id}:{line.Id}", $"استلام فاتورة {purchase.InvoiceNumber}"), cancellationToken);
+                var purchaseLine = purchase.Lines.Single(x => x.Id == line.PurchaseLineId);
+                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, purchase.Id, line.PurchaseLineId, receipt.Id, line.Id, 1, $"purchase-receipt:{receipt.Id}:{line.Id}", $"استلام فاتورة {purchase.InvoiceNumber}", line.BonusQuantityText, purchaseLine.UnitCost), cancellationToken);
                 line.InventoryMovementId = movement.Id;
+                line.CostStatus = movement.CostStatus.ToString();
+                line.CostAmount = movement.CostAmountText is null ? null : decimal.Parse(movement.CostAmountText, CultureInfo.InvariantCulture);
+                line.CostSourceAmount = line.CostAmount;
             }
             catch (ApplicationForbiddenException)
             {
@@ -443,13 +455,14 @@ public sealed class SuppliersPurchasesService(
         {
             var lines = x.Lines.Select(l =>
             {
-                var received = ParsePositive(l.QuantityText, "quantityText");
+                var received = ParsePositive(l.QuantityText, "quantityText").Add(ParseNonNegative(l.BonusQuantityText, "bonusQuantityText"));
                 var returned = returnedRows
                     .Where(r => r.OriginalReceiptLineId == l.Id)
                     .Select(r => ParsePositive(r.QuantityText, "quantityText"))
                     .Aggregate(ExactRational.Zero, (sum, val) => sum.Add(val));
                 var returnable = x.Status == GoodsReceiptStatus.Posted ? received.Subtract(returned) : ExactRational.Zero;
-                return new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, FormatExact(returnable));
+                var canViewCost = currentUser.HasPermission("reports.cost.view") || currentUser.HasPermission("purchases.financial.view");
+                return new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, FormatExact(returnable), l.BonusQuantityText, canViewCost ? l.CostStatus : "Unknown", canViewCost ? l.CostAmount?.ToString("0.0000", CultureInfo.InvariantCulture) : null);
             }).ToList();
             return new ReceiptResponse(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, lines, x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
         }).ToList();
@@ -462,7 +475,7 @@ public sealed class SuppliersPurchasesService(
         Require("purchases.recovery");
         var receipt = await dbContext.GoodsReceipts.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == receiptId && x.PurchaseDocumentId == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("محضر الاستلام غير موجود.");
         if (receipt.Status != GoodsReceiptStatus.PostingFailed) throw new ApplicationConflictException("محضر الاستلام ليس في حالة فشل قابلة لإعادة المحاولة.");
-        return await ReceiveAsync(purchaseId, new CreateReceiptRequest { IdempotencyKey = receipt.IdempotencyKey, CashDrawerAccountId = receipt.CashDrawerAccountId, PaymentAmountText = receipt.PaymentAmountText, Lines = receipt.Lines.Select(x => new CreateReceiptLineRequest { PurchaseLineId = x.PurchaseLineId, StockIdentityId = x.StockIdentityId, UnitDefinitionId = x.UnitDefinitionId, QuantityText = x.QuantityText }).ToList() }, cancellationToken);
+        return await ReceiveAsync(purchaseId, new CreateReceiptRequest { IdempotencyKey = receipt.IdempotencyKey, CashDrawerAccountId = receipt.CashDrawerAccountId, PaymentAmountText = receipt.PaymentAmountText, Lines = receipt.Lines.Select(x => new CreateReceiptLineRequest { PurchaseLineId = x.PurchaseLineId, StockIdentityId = x.StockIdentityId, UnitDefinitionId = x.UnitDefinitionId, QuantityText = x.QuantityText, BonusQuantityText = x.BonusQuantityText }).ToList() }, cancellationToken);
     }
 
     public async Task<StockIdentityResponse> CreatePurchaseStockIdentityAsync(Guid purchaseId, CreatePurchaseStockIdentityRequest request, CancellationToken cancellationToken = default)
@@ -504,7 +517,7 @@ public sealed class SuppliersPurchasesService(
                 if (receiptLine.StockIdentityId != input.StockIdentityId || receiptLine.UnitDefinitionId != input.UnitDefinitionId) throw new ApplicationBlockedException("المرتجع لا يطابق هوية ووحدة الاستلام الأصلية.", ["PUR-D05"]);
                 var quantity = ParsePositive(input.QuantityText, "quantityText");
                 var alreadyReturned = await SumReturnQuantityAsync(receiptLine.Id, cancellationToken);
-                var received = ParsePositive(receiptLine.QuantityText, "quantityText");
+                var received = ParsePositive(receiptLine.QuantityText, "quantityText").Add(ParseNonNegative(receiptLine.BonusQuantityText, "bonusQuantityText"));
                 var next = alreadyReturned.Add(quantity);
                 if (next.Subtract(received).IsNegative is false && !next.Subtract(received).IsZero) throw new ApplicationConflictException("كمية المرتجع تتجاوز كمية الاستلام الأصلي.");
                 document.Lines.Add(new PurchaseReturnLine { Id = Guid.NewGuid(), OriginalPurchaseLineId = line.Id, OriginalReceiptLineId = receiptLine.Id, StockIdentityId = input.StockIdentityId, UnitDefinitionId = input.UnitDefinitionId, QuantityText = input.QuantityText.Trim(), OriginalInventoryMovementId = receiptLine.InventoryMovementId });
@@ -588,6 +601,12 @@ public sealed class SuppliersPurchasesService(
         return values.Aggregate(ExactRational.Zero, (sum, text) => sum.Add(ParsePositive(text, "quantityText")));
     }
 
+    private async Task<ExactRational> SumReceiptBonusQuantityAsync(Guid purchaseLineId, Guid? currentReceiptId, CancellationToken cancellationToken)
+    {
+        var values = await dbContext.GoodsReceiptLines.AsNoTracking().Where(x => x.PurchaseLineId == purchaseLineId && (x.GoodsReceipt.Status == GoodsReceiptStatus.Posted || (currentReceiptId.HasValue && x.GoodsReceiptId == currentReceiptId.Value))).Select(x => x.BonusQuantityText).ToListAsync(cancellationToken);
+        return values.Where(text => !string.IsNullOrWhiteSpace(text)).Aggregate(ExactRational.Zero, (sum, text) => sum.Add(ParseNonNegative(text, "bonusQuantityText")));
+    }
+
     private async Task<ExactRational> SumReturnQuantityAsync(Guid receiptLineId, CancellationToken cancellationToken)
     {
         var values = await dbContext.PurchaseReturnLines.AsNoTracking().Where(x => x.OriginalReceiptLineId == receiptLineId && x.PurchaseReturnDocument.Status == PurchaseReturnStatus.Posted).Select(x => x.QuantityText).ToListAsync(cancellationToken);
@@ -664,11 +683,16 @@ public sealed class SuppliersPurchasesService(
         if (!ExactRational.TryParseDecimal(text, out var value) || value.IsZero || value.IsNegative) throw Validation(field, "الكمية يجب أن تكون موجبة وبصيغة عشرية دقيقة بدون تقريب.");
         return value;
     }
+    private static ExactRational ParseNonNegative(string? text, string field)
+    {
+        if (!ExactRational.TryParseDecimal(text, out var value) || value.IsNegative) throw Validation(field, "الكمية لازم تكون صفر أو رقم موجب بصيغة عشرية دقيقة.");
+        return value;
+    }
     private static ApplicationValidationException Validation(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
     private static bool MatchesPurchase(PurchaseDocument existing, CreatePurchaseRequest request)
         => existing.SupplierId == request.SupplierId && existing.StoreLocationId == request.StoreLocationId && existing.InvoiceNumber == request.InvoiceNumber.Trim() && existing.InvoiceDate == request.InvoiceDate && existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.LineNumber).Zip(request.Lines, (stored, incoming) => stored.CatalogProductId == incoming.CatalogProductId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim() && stored.BonusQuantityText == Clean(incoming.BonusQuantityText) && stored.UnitCost == incoming.UnitCost && stored.ExpiryDate == incoming.ExpiryDate && stored.BatchReference == Clean(incoming.BatchReference)).All(x => x);
     private static bool MatchesReceipt(GoodsReceipt existing, CreateReceiptRequest request)
-        => existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.PurchaseLineId).Zip(request.Lines.OrderBy(x => x.PurchaseLineId), (stored, incoming) => stored.PurchaseLineId == incoming.PurchaseLineId && stored.StockIdentityId == incoming.StockIdentityId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim()).All(x => x) && existing.CashDrawerAccountId == request.CashDrawerAccountId && existing.PaymentAmountText == Clean(request.PaymentAmountText);
+        => existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.PurchaseLineId).Zip(request.Lines.OrderBy(x => x.PurchaseLineId), (stored, incoming) => stored.PurchaseLineId == incoming.PurchaseLineId && stored.StockIdentityId == incoming.StockIdentityId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim() && stored.BonusQuantityText == incoming.BonusQuantityText?.Trim()).All(x => x) && existing.CashDrawerAccountId == request.CashDrawerAccountId && existing.PaymentAmountText == Clean(request.PaymentAmountText);
     private static bool MatchesReturn(PurchaseReturnDocument existing, CreateReturnRequest request, string reason)
         => string.Equals(existing.Reason, reason, StringComparison.Ordinal) && existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.OriginalPurchaseLineId).Zip(request.Lines.OrderBy(x => x.OriginalPurchaseLineId), (stored, incoming) => stored.OriginalPurchaseLineId == incoming.OriginalPurchaseLineId && stored.OriginalReceiptLineId == incoming.OriginalReceiptLineId && stored.StockIdentityId == incoming.StockIdentityId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim()).All(x => x);
     private async Task<PurchaseResponse> MapPurchaseDetailAsync(PurchaseDocument item, uint token, CancellationToken cancellationToken)
@@ -697,13 +721,14 @@ public sealed class SuppliersPurchasesService(
 
         var lines = x.Lines.Select(l =>
         {
-            var received = ParsePositive(l.QuantityText, "quantityText");
+            var received = ParsePositive(l.QuantityText, "quantityText").Add(ParseNonNegative(l.BonusQuantityText, "bonusQuantityText"));
             var returned = returnedRows
                 .Where(r => r.OriginalReceiptLineId == l.Id)
                 .Select(r => ParsePositive(r.QuantityText, "quantityText"))
                 .Aggregate(ExactRational.Zero, (sum, val) => sum.Add(val));
             var returnable = x.Status == GoodsReceiptStatus.Posted ? received.Subtract(returned) : ExactRational.Zero;
-            return new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, FormatExact(returnable));
+            var canViewCost = currentUser.HasPermission("reports.cost.view") || currentUser.HasPermission("purchases.financial.view");
+            return new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, FormatExact(returnable), l.BonusQuantityText, canViewCost ? l.CostStatus : "Unknown", canViewCost ? l.CostAmount?.ToString("0.0000", CultureInfo.InvariantCulture) : null);
         }).ToList();
 
         return new ReceiptResponse(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, lines, x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
@@ -713,7 +738,11 @@ public sealed class SuppliersPurchasesService(
     private static SupplierAssociationResponse MapAssociation(SupplierProductAssociation x, uint token = 0) => new(x.Id, x.SupplierId, x.CatalogProductId, x.SupplierProductCode, x.LastBuyPrice, x.Notes, x.IsActive, x.UpdatedAtUtc, token, x.LegacySourceId, x.LegacyBuyPriceRaw, x.LegacyTaxPriceRaw, x.LegacySellPriceRaw, x.LegacyDiscount1Raw, x.LegacyDiscount2Raw, x.LegacyDiscount3Raw, x.LegacyReviewReason);
     private static PurchaseResponse MapPurchase(PurchaseDocument x) => MapPurchase(x, x.Lines.OrderBy(l => l.LineNumber).Select(l => new PurchaseLineResponse(l.Id, l.LineNumber, l.CatalogProductId, l.UnitDefinitionId, l.QuantityText, l.BonusQuantityText, l.UnitCost, l.LineTotal, l.ExpiryDate, l.BatchReference, l.PackagingDefinitionId, l.PackagingVersionNumber, PackagingSnapshotJson: l.PackagingSnapshotJson)).ToList(), 0, x.Lines.Count);
     private static PurchaseResponse MapPurchase(PurchaseDocument x, IReadOnlyList<PurchaseLineResponse> lines, uint token, int lineCount, int receiptCount = 0, int returnCount = 0) => new(x.Id, x.SupplierId, x.StoreLocationId, x.InvoiceNumber, x.InvoiceDate, x.Status, x.Subtotal, x.DiscountTotal, x.ChargesTotal, x.GrandTotal, x.Notes, lines, x.CreatedAtUtc, x.UpdatedAtUtc, token, receiptCount, returnCount, x.LastPostingError);
-    private static ReceiptResponse MapReceipt(GoodsReceipt x) => new(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, x.Status == GoodsReceiptStatus.Posted ? l.QuantityText : "0")).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
+    private ReceiptResponse MapReceipt(GoodsReceipt x)
+    {
+        var canViewCost = currentUser.HasPermission("reports.cost.view") || currentUser.HasPermission("purchases.financial.view");
+        return new ReceiptResponse(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReceiptLineResponse(l.Id, l.PurchaseLineId, l.StockIdentityId, l.UnitDefinitionId, l.QuantityText, l.InventoryMovementId, l.PostingError, x.Status == GoodsReceiptStatus.Posted ? l.QuantityText : "0", l.BonusQuantityText, canViewCost ? l.CostStatus : "Unknown", canViewCost ? l.CostAmount?.ToString("0.0000", CultureInfo.InvariantCulture) : null)).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
+    }
     private static PurchaseReturnResponse MapReturn(PurchaseReturnDocument x) => new(x.Id, x.PurchaseDocumentId, x.IdempotencyKey, x.Status, x.FinancialStatus, x.Lines.Select(l => new ReturnLineResponse(l.Id, l.OriginalPurchaseLineId, l.OriginalReceiptLineId, l.QuantityText, l.InventoryMovementId, l.PostingError)).ToList(), x.LastPostingError, x.CreatedAtUtc, x.PostedAtUtc);
     private static string FormatExact(ExactRational value) => value.Denominator == System.Numerics.BigInteger.One ? value.Numerator.ToString(CultureInfo.InvariantCulture) : value.ToString();
     private uint GetConcurrencyToken<TEntity>(TEntity entity) where TEntity : class => dbContext.Entry(entity).Property<uint>("xmin").CurrentValue;

@@ -3,10 +3,12 @@ export interface ReportDashboard {
   previousSalesCount: number; previousSalesValueText: string;
   postedReturnsCount: number; postedPurchaseReceiptsCount: number; availableStockPositions: number; zeroStockPositions: number;
   expiredPositions: number; nearExpiryPositions: number; dailySales: { day: string; invoiceCount: number; valueText: string; heightPercent: number }[];
+  peakSalesValueText?: string;
   topProducts: { productId: string; nameAr: string; lineCount: number; valueText: string }[]; unavailableMetrics: string[];
 }
 export interface ReportFinancialSummary { activeCashAccounts: number; confirmedCashBalanceText: string; customerReceivableText: string; supplierPayableText: string; pendingOpeningBalances: number; reconciliationExceptions: number }
 export interface ReportMigrationSummary { legacyFinancialEvidenceRows: number; legacyFinancialReviewRows: number; sourceSalesRows: number; sourcePurchaseRows: number; lastSuccessfulLegacyRefreshUtc?: string | null }
+export interface CostingSummary { from: string; to: string; storeId?: string | null; saleLineCount: number; verifiedCostLineCount: number; verifiedZeroCostLineCount: number; partialCostLineCount: number; unknownCostLineCount: number; commercialLineValueText: string; knownCostSnapshotAmountText: string; releasedCostText: string; salesReturnCostReversalText: string; unresolvedCostMovementCount: number; knownPhysicalInventoryValueText: string; knownSellableInventoryValueText: string; inventoryPositionCount: number; fullyKnownCostPositionCount: number; partialCostPositionCount: number; unknownCostPositionCount: number; saleCostCoverageComplete: boolean }
 export interface ReportStockRow { productId: string; productNameAr: string; storeId: string; storeNameAr: string; unitId: string; unitNameAr: string; quantityText: string; expiryDate?: string | null; status: string; sourceKind?: string | null }
 export interface ReportEmployeePerformance { userId?: string | null; name: string; salesCount: number; salesValueText: string; returnsCount: number }
 
@@ -29,7 +31,7 @@ export interface SalesGrouped { dimension: SalesGroupDimension; items: SalesGrou
 export interface SalesGroupDetail { grain: 'Invoice' | 'SaleLine' | 'PaymentAllocation'; saleId?: string | null; invoiceNumber?: number | null; postedAtUtc?: string | null; customerId?: string | null; customerNameAr?: string | null; storeId?: string | null; storeNameAr?: string | null; employeeUserId?: string | null; employeeName?: string | null; productId?: string | null; productNameAr?: string | null; unitId?: string | null; unitNameArSnapshot?: string | null; quantityText?: string | null; lineValueText?: string | null; paymentMethod?: string | null; paymentValueText?: string | null; invoiceValueText?: string | null; currency?: string | null }
 export interface SalesGroupDetails { grain: SalesGroupDetail['grain']; items: SalesGroupDetail[]; page: number; pageSize: number; totalCount: number; grainValueText?: string | null }
 export type StockGroupDimension = 'Product' | 'Store' | 'Unit' | 'ExpiryStatus'
-export interface StockGroupedItem { key: string; label: string; positionCount: number; availablePositionCount: number; sellablePositionCount: number; establishedZeroCount: number; unestablishedCount: number; physicalQuantityText?: string | null; sellableQuantityText?: string | null; quantityIsExact: boolean; sellableQuantityIsExact: boolean; hasMixedUnits: boolean }
+export interface StockGroupedItem { key: string; label: string; positionCount: number; availablePositionCount: number; sellablePositionCount: number; establishedZeroCount: number; unestablishedCount: number; physicalQuantityText?: string | null; sellableQuantityText?: string | null; quantityIsExact: boolean; sellableQuantityIsExact: boolean; hasMixedUnits: boolean; unitNameAr?: string | null }
 export interface StockGrouped { dimension: StockGroupDimension; items: StockGroupedItem[]; page: number; pageSize: number; totalGroupCount: number; filteredPositionCount: number; availablePositionCount: number; sellablePositionCount: number; establishedZeroCount: number; unestablishedCount: number }
 export type HistoricalGroupDimension = 'SourceChronology' | 'Product' | 'Customer' | 'Store' | 'Actor'
 export interface HistoricalGroupedItem { key: string; label: string; headerCount: number; lineCount: number; mappedLineCount: number }

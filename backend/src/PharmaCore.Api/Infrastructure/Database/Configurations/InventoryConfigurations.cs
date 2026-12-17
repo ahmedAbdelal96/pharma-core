@@ -121,6 +121,8 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
         builder.Property(item => item.ExactQuantityNumerator).HasColumnName("exact_quantity_numerator").HasMaxLength(200);
         builder.Property(item => item.ExactQuantityDenominator).HasColumnName("exact_quantity_denominator").HasMaxLength(200);
         builder.Property(item => item.RequestedQuantityText).HasColumnName("requested_quantity_text").HasMaxLength(120);
+        builder.Property(item => item.CostStatus).HasColumnName("cost_status").HasConversion<string>().HasMaxLength(20).HasDefaultValue(InventoryCostStatus.Unknown).IsRequired();
+        builder.Property(item => item.CostAmount).HasColumnName("cost_amount").HasPrecision(20, 4);
         builder.Property(item => item.ReturnDisposition).HasColumnName("return_disposition").HasConversion<string>().HasMaxLength(20);
         builder.Property(item => item.ReturnOfMovementId).HasColumnName("return_of_movement_id");
         builder.Property(item => item.TransferId).HasColumnName("transfer_id");

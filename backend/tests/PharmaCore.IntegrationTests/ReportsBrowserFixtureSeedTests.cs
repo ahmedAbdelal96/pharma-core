@@ -5,6 +5,7 @@ using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Customers.Entities;
 using PharmaCore.Api.Modules.Identity.Entities;
+using PharmaCore.Api.Modules.Identity.Services;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.Inventory.Services;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
@@ -47,8 +48,20 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
 
         await using var db = new PharmaCoreDbContext(new DbContextOptionsBuilder<PharmaCoreDbContext>().UseNpgsql(connectionString).Options);
         await db.Database.MigrateAsync();
+        await new IdentityCatalogSeeder(db).SeedAsync();
+        var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
         if (await db.SaleDocuments.AnyAsync(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:")))
         {
+            var existingFixtureBusinessDate = calendar.GetBusinessDate(DateTimeOffset.UtcNow);
+            var firstFixtureInstant = calendar.GetStartOfBusinessDateUtc(existingFixtureBusinessDate.AddDays(-69)).AddHours(12);
+            var existingSales = await db.SaleDocuments.Where(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:"))
+                .OrderBy(item => item.DocumentNumber).ToListAsync();
+            Assert.Equal(70, existingSales.Count);
+            for (var index = 0; index < existingSales.Count; index++)
+            {
+                existingSales[index].CreatedAtUtc = firstFixtureInstant.AddDays(index);
+                existingSales[index].PostedAtUtc = firstFixtureInstant.AddDays(index);
+            }
             await db.StockIdentities.Where(item => item.StockIdentityKey.StartsWith("reports-browser-fixture:"))
                 .ExecuteUpdateAsync(update => update.SetProperty(item => item.BatchIdentityStatus, BatchIdentityStatus.ExpiryOnly));
             var saleCount = await db.SaleDocuments.CountAsync(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:"));
@@ -57,8 +70,9 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
             Assert.Equal(70, saleCount);
             Assert.Equal(3, historicalCount);
             Assert.Equal(3, historicalLineCount);
+            await db.SaveChangesAsync();
             await AssertInventorySellabilityAsync(db);
-            output.WriteLine($"Browser report fixture already exists; no rows changed. sales={saleCount}, history={historicalCount}, historyLines={historicalLineCount}.");
+            output.WriteLine($"Validated and aligned disposable browser report fixture dates to the configured pharmacy calendar. sales={saleCount}, history={historicalCount}, historyLines={historicalLineCount}.");
             return;
         }
 
@@ -100,7 +114,8 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
         var sales = new List<SaleDocument>();
         var saleLines = new List<SaleLine>();
         var payments = new List<SalePaymentAllocation>();
-        var firstOperationalDate = now.AddDays(-69);
+        var fixtureBusinessDate = calendar.GetBusinessDate(now);
+        var firstOperationalDate = calendar.GetStartOfBusinessDateUtc(fixtureBusinessDate.AddDays(-69)).AddHours(12);
         for (var index = 0; index < 70; index++)
         {
             var productIndex = index % products.Length;

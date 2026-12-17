@@ -11,6 +11,7 @@ import { ApiError } from '@/common/api/api-error'
 import { Package, Plus, AlertTriangle } from 'lucide-react'
 import {
   isValidPositiveQuantity,
+  isValidNonNegativeQuantity,
   compareExactQuantities,
 } from '../utils/purchases-arithmetic'
 
@@ -33,6 +34,7 @@ export function GoodsReceiptDialog({
   // Line receiving inputs: map of purchaseLineId -> { stockIdentityId, quantityText }
   const [selectedStockIdentities, setSelectedStockIdentities] = useState<Record<string, string>>({})
   const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({})
+  const [receiveBonusQuantities, setReceiveBonusQuantities] = useState<Record<string, string>>({})
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   // Creation of missing stock identity state
@@ -59,11 +61,13 @@ export function GoodsReceiptDialog({
       setSessionKey(`rcpt-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
 
       const initialQty: Record<string, string> = {}
+      const initialBonusQty: Record<string, string> = {}
       const initialIdentity: Record<string, string> = {}
 
       linesToReceive.forEach((line) => {
         const outstanding = line.outstandingQuantityText ?? line.quantityText
         initialQty[line.id] = outstanding
+        initialBonusQty[line.id] = '0'
 
         const rawList = Array.isArray(eligibleIdentitiesData)
           ? eligibleIdentitiesData
@@ -92,6 +96,7 @@ export function GoodsReceiptDialog({
       })
 
       setReceiveQuantities(initialQty)
+      setReceiveBonusQuantities(initialBonusQty)
       setSelectedStockIdentities(initialIdentity)
     }
   }, [open, purchase, targetLine, eligibleIdentitiesData])
@@ -130,6 +135,7 @@ export function GoodsReceiptDialog({
       stockIdentityId: string
       unitDefinitionId: string
       quantityText: string
+      bonusQuantityText: string
     }> = []
 
     for (const line of linesToReceive) {
@@ -156,11 +162,18 @@ export function GoodsReceiptDialog({
         return
       }
 
+      const bonusQty = receiveBonusQuantities[line.id]?.trim() ?? ''
+      if (!isValidNonNegativeQuantity(bonusQty)) {
+        setErrorMessage(`كمية البونص بالسطر ${line.lineNumber} لازم تكون صفر أو رقم موجب.`)
+        return
+      }
+
       payloadLines.push({
         purchaseLineId: line.id,
         stockIdentityId: identityId,
         unitDefinitionId: line.unitDefinitionId,
         quantityText: rawQty,
+        bonusQuantityText: bonusQty,
       })
     }
 
@@ -267,7 +280,7 @@ export function GoodsReceiptDialog({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
                     <FormField label="موضع المخزون (التشغيلة والصلاحية في المخزن)" required>
                       <div className="flex gap-2">
                         <select
@@ -318,6 +331,17 @@ export function GoodsReceiptDialog({
                         className="h-9 font-bold font-mono text-center"
                         dir="ltr"
                         required
+                      />
+                    </FormField>
+
+                    <FormField label="البونص المستلم فعليًا">
+                      <Input
+                        type="text"
+                        inputMode="decimal"
+                        value={receiveBonusQuantities[line.id] ?? '0'}
+                        onChange={(e) => setReceiveBonusQuantities({ ...receiveBonusQuantities, [line.id]: e.target.value })}
+                        className="h-9 font-bold font-mono text-center"
+                        dir="ltr"
                       />
                     </FormField>
                   </div>

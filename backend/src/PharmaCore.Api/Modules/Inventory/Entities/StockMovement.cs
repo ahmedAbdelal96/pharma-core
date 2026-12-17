@@ -14,6 +14,8 @@ public sealed class StockMovement
     public string? ExactQuantityNumerator { get; set; }
     public string? ExactQuantityDenominator { get; set; }
     public string? RequestedQuantityText { get; set; }
+    public InventoryCostStatus CostStatus { get; set; } = InventoryCostStatus.Unknown;
+    public decimal? CostAmount { get; set; }
     public ReturnStockDisposition? ReturnDisposition { get; set; }
     public Guid? ReturnOfMovementId { get; set; }
     public Guid? TransferId { get; set; }

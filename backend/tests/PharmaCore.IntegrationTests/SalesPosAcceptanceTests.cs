@@ -277,6 +277,9 @@ public sealed class SalesPosAcceptanceTests
         var sale = await db.SaleDocuments.SingleAsync(x => x.IdempotencyKey == "cash-change");
         Assert.Equal("12", sale.CashReceivedText);
         Assert.Equal("2", sale.CashChangeText);
+        var costSnapshot = await db.SaleLines.SingleAsync(item => item.SaleDocumentId == sale.Id);
+        Assert.Equal(PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Unknown, costSnapshot.CostStatus);
+        Assert.Null(costSnapshot.CostAmount);
         Assert.Equal(1, await db.SaleDocuments.CountAsync());
     }
 

@@ -555,6 +555,25 @@ public sealed class SalesReportingReader(
         };
     }
 
+    public async Task<SalesCostCoverage> ReadCostCoverageAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default)
+    {
+        var lines = db.SaleLines.AsNoTracking().Where(line => line.SaleDocument.Status == SaleDocumentStatus.Posted
+            && line.SaleDocument.PostedAtUtc >= fromUtc && line.SaleDocument.PostedAtUtc < untilUtc
+            && (!storeId.HasValue || line.SaleDocument.StoreLocationId == storeId.Value));
+        var result = await lines.GroupBy(_ => 1).Select(group => new
+        {
+            Count = group.Count(),
+            Verified = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Verified),
+            VerifiedZero = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.VerifiedZero),
+            Partial = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Partial),
+            Unknown = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Unknown || line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Unavailable),
+            CommercialValue = group.Sum(line => line.LineTotal),
+            KnownCost = group.Sum(line => (decimal?)line.CostAmount) ?? 0m
+        }).SingleOrDefaultAsync(cancellationToken);
+        return new SalesCostCoverage(result?.Count ?? 0, result?.Verified ?? 0, result?.VerifiedZero ?? 0,
+            result?.Partial ?? 0, result?.Unknown ?? 0, result?.CommercialValue ?? 0m, result?.KnownCost ?? 0m);
+    }
+
     private IQueryable<SaleLine> FilteredLines(IQueryable<SaleDocument> invoices)
         => db.SaleLines.AsNoTracking().Where(line => invoices.Any(sale => sale.Id == line.SaleDocumentId));
 

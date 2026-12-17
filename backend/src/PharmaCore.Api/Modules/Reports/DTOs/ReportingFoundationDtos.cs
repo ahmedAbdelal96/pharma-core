@@ -68,7 +68,7 @@ public sealed record InventoryGroupedRequest(string? Search, Guid? StoreId, stri
     DateOnly? ExpiringAfter, string? Dimension, int Page = 1, int PageSize = 25);
 public sealed record InventoryGroupedItem(string Key, string Label, int PositionCount, int AvailablePositionCount,
     int SellablePositionCount, int EstablishedZeroCount, int UnestablishedCount, string? PhysicalQuantityText,
-    string? SellableQuantityText, bool QuantityIsExact, bool SellableQuantityIsExact, bool HasMixedUnits);
+    string? SellableQuantityText, bool QuantityIsExact, bool SellableQuantityIsExact, bool HasMixedUnits, string? UnitNameAr = null);
 public sealed record InventoryGroupedResponse(string Dimension, IReadOnlyList<InventoryGroupedItem> Items, int Page,
     int PageSize, int TotalGroupCount, int FilteredPositionCount, int AvailablePositionCount, int SellablePositionCount,
     int EstablishedZeroCount, int UnestablishedCount);
@@ -122,3 +122,11 @@ public sealed record ReportPreferencesResponse(
     IReadOnlyDictionary<string, IReadOnlyList<string>> DefaultColumnsByReport);
 
 public sealed record HistoricalSalesCoverageResponse(DateOnly? FirstInsertedDate, DateOnly? LastInsertedDate, int DocumentsWithSourceDate);
+
+public sealed record CostingSummaryResponse(DateOnly From, DateOnly To, Guid? StoreId,
+    int SaleLineCount, int VerifiedCostLineCount, int VerifiedZeroCostLineCount, int PartialCostLineCount,
+    int UnknownCostLineCount, string CommercialLineValueText, string KnownCostSnapshotAmountText,
+    string ReleasedCostText, string SalesReturnCostReversalText, int UnresolvedCostMovementCount,
+    string KnownPhysicalInventoryValueText, string KnownSellableInventoryValueText,
+    int InventoryPositionCount, int FullyKnownCostPositionCount, int PartialCostPositionCount, int UnknownCostPositionCount,
+    bool SaleCostCoverageComplete);

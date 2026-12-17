@@ -27,8 +27,77 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         public bool AllSellableQuantitiesKnown { get; set; }
     }
 
+    private sealed class CostValuationAggregate
+    {
+        public decimal KnownPhysicalValue { get; set; }
+        public decimal KnownSellableValue { get; set; }
+        public int PositionCount { get; set; }
+        public int FullyKnownCostPositions { get; set; }
+        public int PartialCostPositions { get; set; }
+        public int UnknownCostPositions { get; set; }
+    }
+
+    private sealed class CostPeriodAggregate
+    {
+        public decimal ReleasedCost { get; set; }
+        public decimal SalesReturnReversal { get; set; }
+        public int UnresolvedCostMovements { get; set; }
+    }
+
     public Task<InventoryReportingPage> ReadAvailabilityAsync(InventoryReportingQuery request, CancellationToken ct = default)
         => ReadPageAsync(BuildQuery(request), request.Page, request.PageSize, request.SortBy, request.SortDirection, calendar.GetBusinessDate(clock.UtcNow), ct);
+
+    public async Task<InventoryCostValuation> ReadCostValuationAsync(Guid? storeId, CancellationToken ct = default)
+    {
+        var businessDate = calendar.GetBusinessDate(clock.UtcNow);
+        var result = await db.Database.SqlQuery<CostValuationAggregate>($"""
+            WITH layer_value AS (
+                SELECT stock_identity_id,
+                       count(*)::int AS layer_count,
+                       count(*) FILTER (WHERE status IN ('Verified', 'VerifiedZero'))::int AS known_layer_count,
+                       count(*) FILTER (WHERE status NOT IN ('Verified', 'VerifiedZero'))::int AS unknown_layer_count,
+                       coalesce(sum(remaining_value) FILTER (WHERE status IN ('Verified', 'VerifiedZero')), 0)::numeric AS known_value
+                FROM inventory_cost_layers
+                GROUP BY stock_identity_id
+            ), positions AS (
+                SELECT i.id AS identity_id, coalesce(l.layer_count, 0) AS layer_count,
+                       coalesce(l.known_layer_count, 0) AS known_layer_count,
+                       coalesce(l.unknown_layer_count, 0) AS unknown_layer_count,
+                       coalesce(l.known_value, 0)::numeric AS known_value,
+                       (b.status = 'Available' AND st.lifecycle = 'Active' AND i.provenance = 'MODERN'
+                         AND ((i.batch_identity_status = 'Absent' AND i.expiry_date IS NULL)
+                           OR (i.batch_identity_status IN ('Verified', 'ExpiryOnly') AND i.expiry_date IS NOT NULL AND i.expiry_date >= {businessDate}))) AS sellable
+                FROM stock_balances b
+                JOIN stock_identities i ON i.id = b.stock_identity_id
+                JOIN store_locations st ON st.id = i.store_location_id
+                LEFT JOIN layer_value l ON l.stock_identity_id = i.id
+                WHERE ({storeId}::uuid IS NULL OR i.store_location_id = {storeId})
+            )
+            SELECT count(*)::int AS "PositionCount",
+                   coalesce(sum(known_value), 0)::numeric AS "KnownPhysicalValue",
+                   coalesce(sum(known_value) FILTER (WHERE sellable), 0)::numeric AS "KnownSellableValue",
+                   count(*) FILTER (WHERE layer_count > 0 AND known_layer_count = layer_count)::int AS "FullyKnownCostPositions",
+                   count(*) FILTER (WHERE known_layer_count > 0 AND unknown_layer_count > 0)::int AS "PartialCostPositions",
+                   count(*) FILTER (WHERE layer_count = 0 OR (unknown_layer_count > 0 AND known_layer_count = 0))::int AS "UnknownCostPositions"
+            FROM positions
+            """).SingleAsync(ct);
+        return new InventoryCostValuation(result.KnownPhysicalValue, result.KnownSellableValue, result.PositionCount,
+            result.FullyKnownCostPositions, result.PartialCostPositions, result.UnknownCostPositions);
+    }
+
+    public async Task<InventoryCostPeriodActivity> ReadCostPeriodActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken ct = default)
+    {
+        var result = await db.Database.SqlQuery<CostPeriodAggregate>($"""
+            SELECT coalesce(sum(-cm.amount) FILTER (WHERE cm.kind = 'SaleIssue' AND cm.amount IS NOT NULL), 0)::numeric AS "ReleasedCost",
+                   coalesce(sum(cm.amount) FILTER (WHERE cm.kind = 'SaleReturnRestore' AND cm.amount IS NOT NULL), 0)::numeric AS "SalesReturnReversal",
+                   count(*) FILTER (WHERE cm.kind IN ('SaleIssue', 'SaleReturnRestore') AND cm.amount IS NULL)::int AS "UnresolvedCostMovements"
+            FROM inventory_cost_movements cm
+            JOIN stock_movements sm ON sm.id = cm.stock_movement_id
+            WHERE cm.effective_at_utc >= {fromUtc} AND cm.effective_at_utc < {untilUtc}
+              AND ({storeId}::uuid IS NULL OR sm.store_location_id = {storeId})
+            """).SingleAsync(ct);
+        return new InventoryCostPeriodActivity(result.ReleasedCost, result.SalesReturnReversal, result.UnresolvedCostMovements);
+    }
 
     public async Task<InventoryReportingPage> ReadGroupDetailsAsync(InventoryGroupDetailsQuery request, CancellationToken ct = default)
     {
@@ -62,8 +131,9 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         var sellable = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.Available
             && x.Store.Lifecycle == StoreLocationLifecycle.Active
             && x.Identity.Provenance == "MODERN"
-            && (x.Identity.ExpiryDate == null || x.Identity.ExpiryDate >= businessDate)
-            && (x.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent || x.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly), ct);
+            && ((x.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent && x.Identity.ExpiryDate == null)
+                || ((x.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly)
+                    && x.Identity.ExpiryDate != null && x.Identity.ExpiryDate >= businessDate)), ct);
         var zero = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.EstablishedZero, ct);
         var missing = await query.CountAsync(x => x.Balance.Status == InventoryStockStatus.NotEstablished, ct);
         var descending = string.Equals(sortDirection, "desc", StringComparison.OrdinalIgnoreCase);
@@ -136,15 +206,17 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         var rows = await grouped.OrderByDescending(x => x.PositionCount).ThenBy(x => x.Key).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
         var pageKeys = rows.Select(row => row.Key).ToArray();
         var labels = await keyed.Where(x => pageKeys.Contains(x.Key)).Select(x => new { x.Key, x.Label }).Distinct().ToListAsync(ct);
+        var unitLabels = await keyed.Where(x => pageKeys.Contains(x.Key)).Select(x => new { x.Key, x.Row.Unit.Id, x.Row.Unit.NameAr }).Distinct().ToListAsync(ct);
         var result = rows.Select(row =>
         {
             var mixedUnits = row.UnitCount > 1;
             var label = labels.FirstOrDefault(x => x.Key == row.Key)?.Label ?? row.Key;
+            var unitName = mixedUnits ? null : unitLabels.FirstOrDefault(x => x.Key == row.Key)?.NameAr;
             var compatible = !mixedUnits && row.UnitCount == 1;
             var safeQuantity = compatible && row.AllAvailableQuantitiesKnown ? row.AvailableQuantity?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0" : null;
             var safeSellable = compatible && row.AllSellableQuantitiesKnown ? row.SellableQuantity?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0" : null;
             return new InventoryGroupedRow(row.Key, label, row.PositionCount, row.AvailableCount, row.SellableCount,
-                row.ZeroCount, row.NotEstablishedCount, safeQuantity, safeSellable, safeQuantity is not null, safeSellable is not null, mixedUnits);
+                row.ZeroCount, row.NotEstablishedCount, safeQuantity, safeSellable, safeQuantity is not null, safeSellable is not null, mixedUnits, unitName);
         }).ToArray();
         var positionTotals = await scope.GroupBy(_ => 1).Select(g => new { Positions = g.Count(), Available = g.Count(x => x.Balance.Status == InventoryStockStatus.Available), Sellable = g.Count(x => x.Balance.Status == InventoryStockStatus.Available && x.Store.Lifecycle == StoreLocationLifecycle.Active && x.Identity.Provenance == "MODERN" && (x.Identity.ExpiryDate == null || x.Identity.ExpiryDate >= statusDate) && (x.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent && x.Identity.ExpiryDate == null || (x.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly) && x.Identity.ExpiryDate != null)), Zero = g.Count(x => x.Balance.Status == InventoryStockStatus.EstablishedZero), Missing = g.Count(x => x.Balance.Status != InventoryStockStatus.Available && x.Balance.Status != InventoryStockStatus.EstablishedZero) }).SingleOrDefaultAsync(ct);
         return new(request.Dimension, result, page.Page, page.PageSize, totalGroups, positionTotals?.Positions ?? 0,
