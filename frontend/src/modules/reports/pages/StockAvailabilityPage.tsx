@@ -7,11 +7,16 @@ import { reportsApi, type ReportFilters } from '../services/reports.api'
 import { useReportStores, useStockAvailability } from '../hooks/use-reports'
 import type { StockAvailabilityRow } from '../types/reports.types'
 import { ExportButton, ReportWorkspace, saveDownload, useReportSearch } from '../components/ReportWorkspace'
+import { formatExactQuantity } from '../utils/exact-quantity-display'
 
 const number = (value: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(value)
 function ExactQuantity({ row }: { row: StockAvailabilityRow }) {
   if (row.quantityText == null) return <span className="text-muted-foreground">الرصيد غير معتمد</span>
-  if (row.exactNumerator && row.exactDenominator) return <span className="font-mono text-xs tabular-nums" dir="ltr"><BidiText>{row.exactNumerator}/{row.exactDenominator}</BidiText> <span dir="rtl" className="font-sans">{row.unitNameAr}</span></span>
+  if (row.exactNumerator && row.exactDenominator) {
+    const exact = `${row.exactNumerator}/${row.exactDenominator}`
+    const readable = formatExactQuantity(row.exactNumerator, row.exactDenominator)
+    return <span title={`الكمية الدقيقة: ${exact}`} className="font-mono text-xs tabular-nums" dir="ltr"><BidiText>{readable ?? exact}</BidiText> <span dir="rtl" className="font-sans">{row.unitNameAr}</span></span>
+  }
   return <PackQuantityDisplay quantity={row.quantityText} unitLabel={row.unitNameAr}/>
 }
 

@@ -24,7 +24,7 @@ public sealed record SalesAnalysisResponse(
     DateOnly From, DateOnly To, IReadOnlyList<SalesAnalysisRow> Items,
     int Page, int PageSize, int TotalCount, string TotalValueText,
     int PreviousTotalCount, string PreviousTotalValueText, string? CountChangePercentText, string? ValueChangePercentText,
-    string GroupBy, IReadOnlyList<ReportDailySalesPoint> DailyTotals, string Population,
+    string GroupBy, IReadOnlyList<ReportDailySalesPoint> DailyTotals, string PeakValueText, string Population,
     DateTimeOffset GeneratedAtUtc);
 
 public sealed record StockAvailabilityRequest(
@@ -69,11 +69,13 @@ public sealed record SavedReportViewRequest(
 
 public sealed record ReportPreferencesRequest(
     uint ConcurrencyToken, IReadOnlyList<string> FavoriteReportIds,
-    IReadOnlyList<string> RecentReportIds, IReadOnlyList<SavedReportViewRequest> SavedViews);
+    IReadOnlyList<string> RecentReportIds, IReadOnlyList<SavedReportViewRequest> SavedViews,
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? DefaultColumnsByReport = null);
 
 public sealed record ReportPreferencesResponse(
     IReadOnlyList<string> FavoriteReportIds, IReadOnlyList<string> RecentReportIds,
     IReadOnlyList<SavedReportViewRequest> SavedViews, uint ConcurrencyToken,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> DefaultColumnsByReport);
 
 public sealed record HistoricalSalesCoverageResponse(DateOnly? FirstInsertedDate, DateOnly? LastInsertedDate, int DocumentsWithSourceDate);

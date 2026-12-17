@@ -25,12 +25,12 @@ export function ReportsCenterPage() {
     for (const report of filtered) grouped.set(report.category, [...(grouped.get(report.category) ?? []), report])
     return [...grouped.entries()]
   }, [filtered])
-  const update = (next: Pick<ReportPreferences, 'favoriteReportIds' | 'recentReportIds' | 'savedViews'>) => {
+  const update = (next: Pick<ReportPreferences, 'favoriteReportIds' | 'recentReportIds' | 'savedViews' | 'defaultColumnsByReport'>) => {
     if (!preferences.data || savePreferences.isPending) return
     savePreferences.mutate({ ...next, concurrencyToken: preferences.data.concurrencyToken })
   }
-  const toggleFavorite = (id: string) => update({ favoriteReportIds: favoriteIds.includes(id) ? favoriteIds.filter(value => value !== id) : [...favoriteIds, id], recentReportIds: recentIds, savedViews: preferences.data?.savedViews ?? [] })
-  const visit = (id: string) => update({ favoriteReportIds: favoriteIds, recentReportIds: [id, ...recentIds.filter(value => value !== id)].slice(0, 8), savedViews: preferences.data?.savedViews ?? [] })
+  const toggleFavorite = (id: string) => update({ favoriteReportIds: favoriteIds.includes(id) ? favoriteIds.filter(value => value !== id) : [...favoriteIds, id], recentReportIds: recentIds, savedViews: preferences.data?.savedViews ?? [], defaultColumnsByReport: preferences.data?.defaultColumnsByReport ?? {} })
+  const visit = (id: string) => update({ favoriteReportIds: favoriteIds, recentReportIds: [id, ...recentIds.filter(value => value !== id)].slice(0, 8), savedViews: preferences.data?.savedViews ?? [], defaultColumnsByReport: preferences.data?.defaultColumnsByReport ?? {} })
   const reportLink = (report: ReportDefinition, compact = false) => {
     const Icon = iconFor(report.icon)
     return <div key={report.id} className="group flex items-start gap-3 border-b border-border/70 py-3 last:border-0">

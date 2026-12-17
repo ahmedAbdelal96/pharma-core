@@ -21,13 +21,13 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
 {
     private static readonly JsonSerializerOptions PreferenceJsonOptions = new(JsonSerializerDefaults.Web);
 
-    private sealed record PersistedPreferences(string[] FavoriteReportIds, string[] RecentReportIds, SavedReportViewRequest[] SavedViews);
+    private sealed record PersistedPreferences(string[] FavoriteReportIds, string[] RecentReportIds, SavedReportViewRequest[] SavedViews, Dictionary<string, string[]>? DefaultColumnsByReport = null);
 
     public async Task<ReportPreferencesResponse> GetUserPreferencesAsync(Guid userId, ISet<string> permissions, CancellationToken ct)
     {
         var entity = await db.UserReportPreferences.AsNoTracking().Where(item => item.UserId == userId)
             .Select(item => new { item.PreferencesJson, item.UpdatedAtUtc, Token = EF.Property<uint>(item, "xmin") }).SingleOrDefaultAsync(ct);
-        if (entity is null) return new([], [], [], 0, clock.UtcNow);
+        if (entity is null) return new([], [], [], 0, clock.UtcNow, new Dictionary<string, IReadOnlyList<string>>());
         var saved = JsonSerializer.Deserialize<PersistedPreferences>(entity.PreferencesJson, PreferenceJsonOptions) ?? new([], [], []);
         bool Allowed(string id) => ReportRegistry.CanAccess(id, permissions);
         var favorites = saved.FavoriteReportIds.Where(Allowed).Distinct(StringComparer.Ordinal).Take(20).ToArray();
@@ -35,7 +35,10 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var views = saved.SavedViews.Where(view => Allowed(view.ReportId) && ReportRegistry.CanAccess(view.ReportId, view.DefinitionVersion, permissions))
             .Where(view => view.Filters.Keys.All(key => ReportRegistry.CanUseFilter(view.ReportId, key, permissions)) && view.VisibleColumns.All(column => ReportRegistry.CanUseColumn(view.ReportId, column, permissions)))
             .Take(20).ToArray();
-        return new(favorites, recent, views, entity.Token, entity.UpdatedAtUtc);
+        var defaults = (saved.DefaultColumnsByReport ?? []).Where(pair => Allowed(pair.Key))
+            .Select(pair => new KeyValuePair<string, IReadOnlyList<string>>(pair.Key, pair.Value.Where(column => ReportRegistry.CanUseColumn(pair.Key, column, permissions)).Distinct(StringComparer.Ordinal).ToArray()))
+            .Where(pair => pair.Value.Count > 0).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        return new(favorites, recent, views, entity.Token, entity.UpdatedAtUtc, defaults);
     }
 
     public async Task<ReportPreferencesResponse> UpdateUserPreferencesAsync(Guid userId, ISet<string> permissions, ReportPreferencesRequest request, CancellationToken ct)
@@ -48,7 +51,8 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var recent = NormalizeReportIds(request.RecentReportIds, permissions, "recentReportIds");
         var views = request.SavedViews.Select(view => NormalizeView(view, permissions)).ToArray();
         if (views.Select(view => view.Id).Distinct().Count() != views.Length) throw InvalidField("savedViews", "معرفات العروض المحفوظة لازم تكون مختلفة.");
-        var json = JsonSerializer.Serialize(new PersistedPreferences(favorites, recent, views), PreferenceJsonOptions);
+        var defaults = NormalizeDefaultColumns(request.DefaultColumnsByReport, permissions);
+        var json = JsonSerializer.Serialize(new PersistedPreferences(favorites, recent, views, defaults), PreferenceJsonOptions);
         if (json.Length > 24_000) throw InvalidField("preferences", "حجم إعدادات التقارير أكبر من الحد المسموح.");
 
         var entity = await db.UserReportPreferences.SingleOrDefaultAsync(item => item.UserId == userId, ct);
@@ -69,7 +73,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("تم تعديل إعدادات التقارير من جهاز آخر. حدّثها ثم حاول مرة أخرى."); }
         var token = db.Entry(entity).Property<uint>("xmin").CurrentValue;
-        return new(favorites, recent, views, token, entity.UpdatedAtUtc);
+        return new(favorites, recent, views, token, entity.UpdatedAtUtc, defaults.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal));
     }
 
     public async Task<HistoricalSalesCoverageResponse> HistoricalSalesCoverageAsync(CancellationToken ct)
@@ -90,6 +94,23 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var ids = values.Select(value => value?.Trim() ?? "").Distinct(StringComparer.Ordinal).ToArray();
         if (ids.Any(id => !ReportRegistry.CanAccess(id, permissions))) throw InvalidField(field, "في تقارير غير متاحة للصلاحيات الحالية.");
         return ids;
+    }
+
+    private static Dictionary<string, string[]> NormalizeDefaultColumns(IReadOnlyDictionary<string, IReadOnlyList<string>>? values, ISet<string> permissions)
+    {
+        if (values is null) return new(StringComparer.Ordinal);
+        if (values.Count > 10) throw InvalidField("defaultColumnsByReport", "عدد تقارير إعدادات الأعمدة أكبر من الحد المسموح.");
+        var result = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var (reportId, columns) in values)
+        {
+            if (!ReportRegistry.CanAccess(reportId, permissions) || columns is null || columns.Count is < 1 or > 20)
+                throw InvalidField("defaultColumnsByReport", "إعداد الأعمدة يحتوي على تقرير غير متاح أو قائمة غير صالحة.");
+            var normalized = columns.Distinct(StringComparer.Ordinal).ToArray();
+            if (normalized.Length != columns.Count || normalized.Any(column => !ReportRegistry.CanUseColumn(reportId, column, permissions)))
+                throw InvalidField("defaultColumnsByReport", "إعداد الأعمدة يحتوي على أعمدة غير متاحة.");
+            result.Add(reportId, normalized);
+        }
+        return result;
     }
 
     private static SavedReportViewRequest NormalizeView(SavedReportViewRequest view, ISet<string> permissions)
@@ -212,7 +233,8 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var items = rows.Select(x => new SalesAnalysisRow(x.Id, x.DocumentNumber, x.PostedAtUtc, x.StoreLocationId, x.StoreName, x.CustomerId, x.CustomerName, x.LineCount, x.TotalText, x.Currency)).ToArray();
         await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
         return new(fromDate, toDate, items, page.Page, page.PageSize, totalCount, Fmt(total), previousCount, Fmt(previousValue),
-            PercentChange(totalCount, previousCount), PercentChange(total, previousValue), grouping, dailyTotals, "OPERATIONAL_POSTED", clock.UtcNow);
+            PercentChange(totalCount, previousCount), PercentChange(total, previousValue), grouping, dailyTotals,
+            Fmt(dailyTotals.Select(point => decimal.TryParse(point.ValueText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ? amount : 0m).DefaultIfEmpty(0m).Max()), "OPERATIONAL_POSTED", clock.UtcNow);
     }
 
     public async Task<StockAvailabilityResponse> StockAvailabilityAsync(StockAvailabilityRequest request, CancellationToken ct)

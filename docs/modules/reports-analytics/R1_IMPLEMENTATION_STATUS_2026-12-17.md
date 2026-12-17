@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-17  
 **Workspace branch:** `dev`  
-**Baseline:** `9436ce218b2ef9d4710f10ccf1d7cb06a6a51776`  
+**Baseline:** `cd1fcebe58083803d3c270fa6c71051c75343df0`
 **Status:** Implemented reference slice; R1 acceptance remains open for the gaps listed below.
 
 ## Implemented
@@ -77,15 +77,29 @@ All screenshots contain synthetic data from the disposable report fixture, not p
 
 ## Remaining acceptance gaps
 
+### Verified follow-up changes (2026-12-17)
+
+- Sales comparison now labels invoice-count and invoice-value changes separately and uses the corresponding API percentages. The trend chart now has a definite plot height and a server-provided peak value axis; the existing populated screenshot showed the prior percentage-height defect.
+- Inventory exact rational quantities display as exact mixed quantities when applicable (for example, `103/8` as `12 7/8`) while retaining numerator and denominator in the detail title.
+- Per-user default column selections are persisted separately from named saved views. The API validates report and column permissions on write and filters unavailable columns on read.
+- Report headers no longer show the raw configured timezone identifier.
+- The committed screenshots still show the preceding UI version; updated screenshots have not yet been captured.
+
+Follow-up verification:
+
+- API Release build — passed, zero warnings/errors.
+- Focused report registry and workbook integration tests — passed, 3 tests.
+- Frontend typecheck, lint, and tests — passed, 101 tests.
+- The read-only `pharmacore_dev` verification test was skipped because its explicit connection is not configured in this session. No development database writes were made.
+
 R1 is not complete until these are closed:
 
 1. Expandable grouped result tables, group subtotals, and full filtered-result table totals.
-2. Default column preferences outside a named saved view.
-3. Full-result print pagination; current printed page is labeled and browser exports provide all filtered rows.
-4. Direct authenticated forbidden-response coverage for every sensitive report/filter/export endpoint and restricted employee browser scenarios.
-5. Report queries running under concurrent POS/inventory write workload and a larger representative growth dataset with actual query plans.
-6. Typed read contracts owned by Sales, Inventory and LegacyImport rather than Reports querying their entity sets directly.
-7. Cost foundation required by R0: purchase unit cost and packaging are retained on draft/operational purchase lines, but immutable receipt-layer cost capture, deterministic cost release, residual allocation under concurrency, and original-cost return restoration do not yet exist. Therefore COGS, valuation, turnover and profitability remain unavailable; legacy opening-stock costs remain unknown.
+2. Full-result print pagination; current printed page is labeled and browser exports provide all filtered rows.
+3. Direct authenticated forbidden-response coverage for every sensitive report/filter/export endpoint and restricted employee browser scenarios.
+4. Report queries running under concurrent POS/inventory write workload and a larger representative growth dataset with actual query plans.
+5. Typed read contracts owned by Sales, Inventory and LegacyImport rather than Reports querying their entity sets directly.
+6. Cost foundation required by R0: purchase unit cost and packaging are retained on draft/operational purchase lines, but immutable receipt-layer cost capture, deterministic cost release, residual allocation under concurrency, and original-cost return restoration do not yet exist. Therefore COGS, valuation, turnover and profitability remain unavailable; legacy opening-stock costs remain unknown.
 
 Do not claim R1 complete or production-scale performance until the above work and reconciliation is verified.
 

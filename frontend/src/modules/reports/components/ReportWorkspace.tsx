@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Download, Printer, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FilterBar, Input, PageHeader, SearchField } from '@/common/components'
 import type { ReportFilters } from '../services/reports.api'
@@ -48,7 +48,7 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
     }
     if (search?.trim()) normalizedFilters.search = search.trim()
     const view: SavedReportView = { id: crypto.randomUUID(), reportId, definitionVersion: 1, name: name.trim(), filters: normalizedFilters, visibleColumns }
-    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: [view, ...preferences.data.savedViews].slice(0, 20) }, { onSuccess: () => { setName(''); setOpen(false); setSelectedId(view.id) } })
+    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: [view, ...preferences.data.savedViews].slice(0, 20), defaultColumnsByReport: preferences.data.defaultColumnsByReport }, { onSuccess: () => { setName(''); setOpen(false); setSelectedId(view.id) } })
   }
   const apply = () => {
     const view = views.find(item => item.id === selectedId)
@@ -61,7 +61,7 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
   }
   const remove = (view: SavedReportView) => {
     if (!preferences.data) return
-    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: preferences.data.savedViews.filter(item => item.id !== view.id) })
+    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: preferences.data.savedViews.filter(item => item.id !== view.id), defaultColumnsByReport: preferences.data.defaultColumnsByReport })
   }
   return <div className="flex flex-wrap items-center gap-2 print:hidden">
     <span className="text-xs font-medium text-muted-foreground">عروض محفوظة</span>
@@ -90,7 +90,7 @@ export function ReportWorkspace({ title, purpose, actions, filters, onFiltersCha
   const applied = [filters?.from && filters.from !== selectedFrom ? 'الفترة' : null, filters?.search ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null].filter(Boolean).length
   const printFilters = [filters?.from && `من ${filters.from}`, filters?.to && `إلى ${filters.to}`, filters?.storeId && `معرف المخزن: ${filters.storeId}`, filters?.customerId && `معرف العميل: ${filters.customerId}`, search?.trim() && `بحث: ${search.trim()}`].filter(Boolean).join(' · ')
   return <main data-report-workspace data-print-title={title} className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6 print:p-0">
-    <PageHeader title={title} subtitle={<span>{purpose}<span className="ms-2 text-muted-foreground">• توقيت الصيدلية: {businessTime.data?.timeZoneId ?? 'جارٍ التحديد'}</span></span>} breadcrumbs={[{ label: 'التقارير', href: '/reports' }, { label: title }]} secondaryActions={<div className="flex w-full max-w-full flex-wrap justify-end gap-2 print:hidden sm:w-auto">{actions}<Button variant="outline" onClick={() => window.print()}><Printer className="me-2 size-4"/>طباعة</Button></div>} />
+    <PageHeader title={title} subtitle={<span>{purpose}<span className="ms-2 text-muted-foreground">• بتوقيت الصيدلية</span></span>} breadcrumbs={[{ label: 'التقارير', href: '/reports' }, { label: title }]} secondaryActions={<div className="flex w-full max-w-full flex-wrap justify-end gap-2 print:hidden sm:w-auto">{actions}<Button variant="outline" onClick={() => window.print()}><Printer className="me-2 size-4"/>طباعة</Button></div>} />
     <div className="hidden border-b-2 border-primary pb-3 print:block">
       <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-wide text-primary">PharmaCore · إدارة الصيدلية</p><h1 className="mt-1 text-xl font-bold">{title}</h1></div><p className="text-xs text-muted-foreground">تاريخ الطباعة: {new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: businessTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date())}</p></div>
       <p className="mt-2 text-xs">الفلاتر: {printFilters || 'بدون فلاتر إضافية'}{filters?.page ? ` · صفحة ${filters.page}` : ''}</p>
@@ -115,8 +115,28 @@ export function ReportWorkspace({ title, purpose, actions, filters, onFiltersCha
 }
 
 function ReportColumnsButton({ reportId, options, visible, onChange }: { reportId: string; options: ReportColumnOption[]; visible: string[]; onChange: (value: string[]) => void }) {
+  const preferences = useReportPreferences()
+  const update = useUpdateReportPreferences()
   const [open, setOpen] = useState(false)
-  return <><Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} aria-label={`اختيار أعمدة ${reportId}`}>الأعمدة الظاهرة ({visible.length})</Button><Dialog open={open} onOpenChange={setOpen} size="sm" titleId={`columns-${reportId}-title`} descriptionId={`columns-${reportId}-description`}><DialogHeader><DialogTitle id={`columns-${reportId}-title`}>أعمدة التقرير</DialogTitle><DialogDescription id={`columns-${reportId}-description`}>اختار الأعمدة اللي تظهر في جدول التقرير. تقدر تحفظ الاختيار داخل عرض محفوظ.</DialogDescription></DialogHeader><DialogContent><div className="grid gap-1 sm:grid-cols-2">{options.map(column => <Button key={column.id} type="button" variant={visible.includes(column.id) ? 'secondary' : 'outline'} aria-pressed={visible.includes(column.id)} className="justify-start" onClick={() => onChange(visible.includes(column.id) ? visible.filter(item => item !== column.id) : [...visible, column.id])}>{visible.includes(column.id) ? '✓ ' : ''}{column.label}</Button>)}</div></DialogContent><DialogFooter showCancel onCancel={() => setOpen(false)}><Button type="button" onClick={() => setOpen(false)}>تم</Button></DialogFooter></Dialog></>
+  const initialized = useRef(false)
+  const optionIds = options.map(option => option.id)
+  const optionKey = optionIds.join('|')
+  useEffect(() => {
+    if (!preferences.data || initialized.current) return
+    initialized.current = true
+    const saved = preferences.data.defaultColumnsByReport[reportId]
+    if (saved?.length) {
+      const available = new Set(optionKey.split('|'))
+      const allowed = saved.filter(id => available.has(id))
+      if (allowed.length) onChange(allowed)
+    }
+  }, [onChange, optionKey, preferences.data, reportId])
+  const saveDefaults = () => {
+    if (!preferences.data || update.isPending || visible.length === 0) return
+    const defaultColumnsByReport = { ...preferences.data.defaultColumnsByReport, [reportId]: visible }
+    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: preferences.data.savedViews, defaultColumnsByReport }, { onSuccess: () => setOpen(false) })
+  }
+  return <><Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} aria-label={`اختيار أعمدة ${reportId}`}>الأعمدة الظاهرة ({visible.length})</Button><Dialog open={open} onOpenChange={setOpen} size="sm" titleId={`columns-${reportId}-title`} descriptionId={`columns-${reportId}-description`}><DialogHeader><DialogTitle id={`columns-${reportId}-title`}>أعمدة التقرير</DialogTitle><DialogDescription id={`columns-${reportId}-description`}>اختار الأعمدة اللي تظهر في جدول التقرير، واحفظها كاختيار افتراضي لحسابك.</DialogDescription></DialogHeader><DialogContent><div className="grid gap-1 sm:grid-cols-2">{options.map(column => <Button key={column.id} type="button" variant={visible.includes(column.id) ? 'secondary' : 'outline'} aria-pressed={visible.includes(column.id)} className="justify-start" onClick={() => onChange(visible.includes(column.id) ? visible.filter(item => item !== column.id) : [...visible, column.id])}>{visible.includes(column.id) ? '✓ ' : ''}{column.label}</Button>)}</div></DialogContent><DialogFooter showCancel onCancel={() => setOpen(false)}><Button type="button" variant="outline" disabled={!preferences.data || update.isPending || visible.length === 0} onClick={saveDefaults}>حفظ كاختيار افتراضي</Button><Button type="button" onClick={() => setOpen(false)}>تم</Button></DialogFooter></Dialog></>
 }
 
 export function ExportButton({ onClick, label = 'تصدير CSV' }: { onClick: () => void; label?: string }) {
