@@ -1,17 +1,41 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Customers.Entities;
 using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
+using PharmaCore.Api.Modules.Sales.Interfaces;
+using PharmaCore.Api.Modules.Sales.Services;
 using Xunit.Abstractions;
 
 namespace PharmaCore.IntegrationTests;
 
 public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
 {
+    [ReportsBrowserFixtureFact]
+    public async Task Customer_grouping_reconciles_for_populated_operational_sales()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("PHARMACORE_REPORTS_FIXTURE_CONNECTION_STRING");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString));
+        var options = new DbContextOptionsBuilder<PharmaCoreDbContext>().UseNpgsql(connectionString).Options;
+        await using var db = new PharmaCoreDbContext(options);
+        var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
+        var to = calendar.GetBusinessDate(DateTimeOffset.UtcNow);
+        var from = to.AddDays(-69);
+        var scope = new SalesReportReadQuery(from, to, null, null, null, null, null, 1, 25, "day", true);
+
+        var result = await new SalesReportingReader(db, calendar).ReadGroupsAsync(
+            new SalesGroupedReadQuery(scope, SalesReportGroupDimension.Customer, 1, 25, true));
+
+        Assert.True(result.TotalGroupCount > 1);
+        Assert.Equal(70, result.FilteredInvoiceCount);
+        Assert.Equal(70, result.Items.Sum(item => item.InvoiceCount));
+    }
+
     [ReportsBrowserFixtureFact]
     public async Task Seed_representative_report_rows_only_in_a_named_disposable_database()
     {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Download, Printer, RotateCcw, Save, Trash2 } from 'lucide-react'
+import { Download, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FilterBar, Input, PageHeader, SearchField } from '@/common/components'
 import type { ReportFilters } from '../services/reports.api'
 import { usePharmacyTime } from '@/modules/platform'
@@ -79,8 +79,8 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
   </div>
 }
 
-export function ReportWorkspace({ title, purpose, actions, filters, onFiltersChange, search, onSearchChange, reportId, showPeriod = true, children, columnOptions = [], visibleColumns, onVisibleColumnsChange }: {
-  title: string; purpose: string; actions?: ReactNode; filters?: ReportFilters; onFiltersChange?: (filters: ReportFilters) => void; search?: string; onSearchChange?: (value: string) => void; reportId?: string; showPeriod?: boolean; children: ReactNode; columnOptions?: ReportColumnOption[]; visibleColumns?: string[]; onVisibleColumnsChange?: (columns: string[]) => void
+export function ReportWorkspace({ title, purpose, actions, filters, onFiltersChange, search, onSearchChange, reportId, showPeriod = true, children, printDocument, columnOptions = [], visibleColumns, onVisibleColumnsChange }: {
+  title: string; purpose: string; actions?: ReactNode; filters?: ReportFilters; onFiltersChange?: (filters: ReportFilters) => void; search?: string; onSearchChange?: (value: string) => void; reportId?: string; showPeriod?: boolean; children: ReactNode; printDocument?: ReactNode; columnOptions?: ReportColumnOption[]; visibleColumns?: string[]; onVisibleColumnsChange?: (columns: string[]) => void
 }) {
   const businessTime = usePharmacyTime()
   const today = businessTime.data?.businessDate ?? ''
@@ -88,14 +88,9 @@ export function ReportWorkspace({ title, purpose, actions, filters, onFiltersCha
   const selectedTo = filters?.to ?? today
   const setPeriod = (from: string, to: string) => onFiltersChange?.({ ...filters, from, to, page: 1 })
   const applied = [filters?.from && filters.from !== selectedFrom ? 'الفترة' : null, filters?.search ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null].filter(Boolean).length
-  const printFilters = [filters?.from && `من ${filters.from}`, filters?.to && `إلى ${filters.to}`, filters?.storeId && `معرف المخزن: ${filters.storeId}`, filters?.customerId && `معرف العميل: ${filters.customerId}`, search?.trim() && `بحث: ${search.trim()}`].filter(Boolean).join(' · ')
   return <main data-report-workspace data-print-title={title} className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6 print:p-0">
-    <PageHeader title={title} subtitle={<span>{purpose}<span className="ms-2 text-muted-foreground">• بتوقيت الصيدلية</span></span>} breadcrumbs={[{ label: 'التقارير', href: '/reports' }, { label: title }]} secondaryActions={<div className="flex w-full max-w-full flex-wrap justify-end gap-2 print:hidden sm:w-auto">{actions}<Button variant="outline" onClick={() => window.print()}><Printer className="me-2 size-4"/>طباعة</Button></div>} />
-    <div className="hidden border-b-2 border-primary pb-3 print:block">
-      <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-wide text-primary">PharmaCore · إدارة الصيدلية</p><h1 className="mt-1 text-xl font-bold">{title}</h1></div><p className="text-xs text-muted-foreground">تاريخ الطباعة: {new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: businessTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date())}</p></div>
-      <p className="mt-2 text-xs">الفلاتر: {printFilters || 'بدون فلاتر إضافية'}{filters?.page ? ` · صفحة ${filters.page}` : ''}</p>
-      <p className="mt-1 text-xs text-muted-foreground">تظهر في الطباعة النتائج المعروضة حاليًا على الشاشة. استخدم تصدير Excel أو CSV للحصول على كامل النتائج المطابقة.</p>
-    </div>
+    <PageHeader title={title} subtitle={<span>{purpose}<span className="ms-2 text-muted-foreground">• بتوقيت الصيدلية</span></span>} breadcrumbs={[{ label: 'التقارير', href: '/reports' }, { label: title }]} secondaryActions={<div className="flex w-full max-w-full flex-wrap justify-end gap-2 print:hidden sm:w-auto">{actions}</div>} />
+    <div className="report-screen-content space-y-4">
     {filters && onFiltersChange && <FilterBar activeFilterCount={applied} onResetFilters={() => { onFiltersChange({ page: 1, pageSize: filters.pageSize }); onSearchChange?.('') }} searchInput={search !== undefined && onSearchChange ? <SearchField value={search} onChange={onSearchChange} placeholder="ابحث في نتائج التقرير" shortcut="F2"/> : undefined} className="items-end print:hidden">
       <div className="flex flex-wrap items-end gap-2">
         {showPeriod && <>
@@ -111,6 +106,8 @@ export function ReportWorkspace({ title, purpose, actions, filters, onFiltersCha
     {reportId && filters && onFiltersChange && columnOptions.length > 0 && <div className="print:hidden"><ReportColumnsButton reportId={reportId} options={columnOptions} visible={visibleColumns ?? columnOptions.map(item => item.id)} onChange={onVisibleColumnsChange ?? (() => {})}/></div>}
     {reportId && filters && onFiltersChange && <SavedViewsToolbar reportId={reportId} filters={filters} search={search} visibleColumns={visibleColumns ?? columnOptions.map(item => item.id)} onApply={(value, savedSearch, columns) => { onFiltersChange(value); onSearchChange?.(savedSearch); onVisibleColumnsChange?.(columns) }}/>}
     {children}
+    </div>
+    {printDocument}
   </main>
 }
 

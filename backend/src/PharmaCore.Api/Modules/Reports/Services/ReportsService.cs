@@ -191,7 +191,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return new(result.Grain.ToString(), result.Items.Select(item => new SalesGroupDetailItem(item.Grain.ToString(), item.SaleId,
             item.InvoiceNumber, item.PostedAtUtc, item.CustomerId, item.CustomerNameAr, item.StoreId, item.StoreNameAr,
             item.EmployeeUserId, item.EmployeeName, item.ProductId, item.ProductNameAr, item.UnitId, item.UnitNameArSnapshot,
-            item.QuantityText, item.LineValueText, item.PaymentMethod, item.PaymentValueText)).ToArray(), result.Page, result.PageSize,
+            item.QuantityText, item.LineValueText, item.PaymentMethod, item.PaymentValueText, item.InvoiceValueText, item.Currency)).ToArray(), result.Page, result.PageSize,
             result.TotalCount, result.GrainValueText);
     }
     public async Task<StockAvailabilityResponse> StockAvailabilityAsync(StockAvailabilityRequest request, CancellationToken ct)
@@ -275,6 +275,76 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return new(rows, result.Page, result.PageSize, result.TotalCount, result.TotalLineCount,
             result.MappedProductLineCount, result.UnmappedProductLineCount, clock.UtcNow);
     }
+
+    public async Task<string> ExportSalesGroupsCsvAsync(SalesGroupedRequest request, CancellationToken ct, bool includeCustomerIdentity, bool includeEmployeeIdentity)
+    {
+        if (!Enum.TryParse<PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension>(request.Dimension, true, out var dimension)) throw InvalidField("dimension", "نوع التجميع غير مدعوم.");
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var scope = new PharmaCore.Api.Modules.Sales.Interfaces.SalesReportReadQuery(request.From, request.To, request.StoreId,
+            request.CustomerId, request.Search, null, null, 1, 1, "day", includeCustomerIdentity);
+        var all = new List<PharmaCore.Api.Modules.Sales.Interfaces.SalesGroupedReadRow>();
+        PharmaCore.Api.Modules.Sales.Interfaces.SalesGroupedReadResult? first = null;
+        for (var page = 1; ; page++)
+        {
+            var result = await salesReportingReader.ReadGroupsAsync(new(scope, dimension, page, 100, includeEmployeeIdentity), ct);
+            first ??= result;
+            if (result.TotalGroupCount > 10_000) throw ExportLimit("المجموعات أكبر من الحد الآمن للتصدير (10,000 مجموعة). ضيّق الفلاتر.");
+            all.AddRange(result.Items);
+            if (all.Count >= result.TotalGroupCount || result.Items.Count == 0) break;
+        }
+        if (first is null) throw ExportLimit("تعذر إنشاء التقرير.");
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        var rows = all.Select(item => string.Join(',', CsvText(item.Label), item.InvoiceCount.ToString(CultureInfo.InvariantCulture), item.SaleLineCount.ToString(CultureInfo.InvariantCulture), item.PaymentAllocationCount.ToString(CultureInfo.InvariantCulture), CsvText(item.InvoiceValueText ?? "غير متاح"), CsvText(item.LineValueText ?? "غير متاح"), CsvText(item.PaymentValueText ?? "غير متاح")));
+        var totals = string.Join(',', CsvText("إجمالي النتائج المطابقة"), first.FilteredInvoiceCount.ToString(CultureInfo.InvariantCulture), first.FilteredLineCount.ToString(CultureInfo.InvariantCulture), first.FilteredPaymentAllocationCount.ToString(CultureInfo.InvariantCulture), CsvText(first.FilteredInvoiceValueText), CsvText(first.FilteredLineValueText), CsvText(first.FilteredPaymentValueText));
+        return Csv("المجموعة,عدد الفواتير,سطور البيع,توزيعات الدفع,قيمة الفواتير,قيمة السطور,قيمة توزيعات الدفع", rows.Append(totals));
+    }
+
+    public async Task<string> ExportInventoryGroupsCsvAsync(InventoryGroupedRequest request, CancellationToken ct)
+    {
+        if (!Enum.TryParse<PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension>(request.Dimension, true, out var dimension)) throw InvalidField("dimension", "نوع تجميع المخزون غير مدعوم.");
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var scope = new PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportingQuery(request.Search, request.StoreId, request.Status,
+            request.ExpiringBefore, request.ExpiringAfter, null, null, 1, 1);
+        var all = new List<PharmaCore.Api.Modules.Inventory.Interfaces.InventoryGroupedRow>();
+        PharmaCore.Api.Modules.Inventory.Interfaces.InventoryGroupedResult? first = null;
+        for (var page = 1; ; page++)
+        {
+            var result = await inventoryReportingReader.ReadGroupsAsync(new(scope, dimension, page, 100), ct);
+            first ??= result;
+            if (result.TotalGroupCount > 10_000) throw ExportLimit("مجموعات المخزون أكبر من الحد الآمن للتصدير (10,000 مجموعة). ضيّق الفلاتر.");
+            all.AddRange(result.Items);
+            if (all.Count >= result.TotalGroupCount || result.Items.Count == 0) break;
+        }
+        if (first is null) throw ExportLimit("تعذر إنشاء التقرير.");
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        var rows = all.Select(item => string.Join(',', CsvText(item.Label), item.PositionCount.ToString(CultureInfo.InvariantCulture), item.AvailablePositionCount.ToString(CultureInfo.InvariantCulture), item.SellablePositionCount.ToString(CultureInfo.InvariantCulture), item.EstablishedZeroCount.ToString(CultureInfo.InvariantCulture), item.UnestablishedCount.ToString(CultureInfo.InvariantCulture), CsvText(item.PhysicalQuantityText ?? (item.HasMixedUnits ? "وحدات مختلفة" : "غير متاح")), CsvText(item.SellableQuantityText ?? "غير متاح")));
+        var totals = string.Join(',', CsvText("إجمالي النتائج المطابقة"), first.FilteredPositionCount.ToString(CultureInfo.InvariantCulture), first.AvailablePositionCount.ToString(CultureInfo.InvariantCulture), first.SellablePositionCount.ToString(CultureInfo.InvariantCulture), first.EstablishedZeroCount.ToString(CultureInfo.InvariantCulture), first.UnestablishedCount.ToString(CultureInfo.InvariantCulture), CsvText("لا يُجمع الرصيد بين الوحدات"), CsvText("لا يُجمع الرصيد بين الوحدات"));
+        return Csv("المجموعة,سجلات المخزون,متاح,قابل للبيع,مثبت بصفر,غير محسوم,الرصيد الفعلي,الرصيد القابل للبيع", rows.Append(totals));
+    }
+
+    public async Task<string> ExportHistoricalGroupsCsvAsync(HistoricalSalesGroupedRequest request, CancellationToken ct)
+    {
+        if (!Enum.TryParse<PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupDimension>(request.Dimension, true, out var dimension)) throw InvalidField("dimension", "نوع تجميع السجلات القديمة غير مدعوم.");
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var scope = new PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesReadQuery(request.SourceTable, request.InsertedFrom, request.InsertedTo,
+            request.CustomerId, request.StoreId, request.ProductId, request.Search, null, null, 1, 1, true, true, true);
+        var all = new List<PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupedRow>();
+        PharmaCore.Api.Modules.Sales.Interfaces.HistoricalSalesGroupedResult? first = null;
+        for (var page = 1; ; page++)
+        {
+            var result = await salesReportingReader.ReadHistoricalGroupsAsync(new(scope, dimension, request.ActorRole, page, 100), ct);
+            first ??= result;
+            if (result.TotalGroupCount > 10_000) throw ExportLimit("المجموعات أكبر من الحد الآمن للتصدير (10,000 مجموعة). ضيّق الفلاتر.");
+            all.AddRange(result.Items);
+            if (all.Count >= result.TotalGroupCount || result.Items.Count == 0) break;
+        }
+        if (first is null) throw ExportLimit("تعذر إنشاء التقرير.");
+        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
+        var rows = all.Select(item => string.Join(',', CsvText(item.Label), item.HeaderCount.ToString(CultureInfo.InvariantCulture), item.LineCount.ToString(CultureInfo.InvariantCulture), item.MappedLineCount.ToString(CultureInfo.InvariantCulture), (item.LineCount - item.MappedLineCount).ToString(CultureInfo.InvariantCulture)));
+        var totals = string.Join(',', CsvText("إجمالي الدليل المطابق"), first.FilteredHeaderCount.ToString(CultureInfo.InvariantCulture), first.FilteredLineCount.ToString(CultureInfo.InvariantCulture), first.MappedLineCount.ToString(CultureInfo.InvariantCulture), first.UnmappedLineCount.ToString(CultureInfo.InvariantCulture));
+        return Csv("المجموعة,مستندات المصدر,سطور المصدر,مرتبطة بصنف,غير مرتبطة بصنف", rows.Append(totals));
+    }
+
     public async Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false)
     {
         await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
@@ -489,6 +559,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
     }
     private static string Csv(string header, IEnumerable<string> rows) => "\uFEFF" + header + "\r\n" + string.Join("\r\n", rows);
     private static ApplicationValidationException InvalidField(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
+    private static ApplicationBlockedException ExportLimit(string message) => new(message, ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
     private static string Fmt(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
     private static string? PercentChange(decimal current, decimal previous) => previous == 0m ? null : Fmt((current - previous) * 100m / previous);
 }

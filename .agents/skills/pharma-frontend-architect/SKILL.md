@@ -268,6 +268,16 @@ Use `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRI
 - Provide keyboard-visible focus, accessible labels for filters and controls, mobile-safe tables, and print styles that remove interactive controls. CSV download helpers must use API-generated safe files and surface size/error limits. `window.print()` and CSV do not satisfy an XLSX or polished print-layout requirement by themselves.
 - Current R1 coverage and remaining gaps are recorded in R0 §2.1. In particular, browser-local favorites/recents are device-local convenience only, not user-owned saved views; do not repeat that pattern for cross-device preferences.
 
+### Grouped reporting, print, and export standards
+
+- Use `GroupedReportTable` for server-paged groups and lazy, independently paged detail rows. Keep the original report filter scope in the detail request, pass an `AbortSignal`, reset expanded groups when scope changes, and surface group-local retry states. Never preload details or derive authoritative totals from visible rows.
+- Label measures by their grain. Invoice dimensions show invoice counts/values, product dimensions show sale-line counts/values, payment dimensions show allocation counts/values, and historical reports show source evidence counts only. Keep group subtotals attached to each group and API full-filter totals visually separate from page totals.
+- For stock groups, show physical, available, sellable, established-zero, and unresolved position counts separately. Never add incompatible units. Display API decimal/rational text exactly; presentation may remove insignificant trailing decimal zeroes through string-only formatting, never JavaScript floating-point arithmetic.
+- Exports must use the selected detail/group mode and exact active filters. Keep CSV formula-safe and respect API size limits. Use XLSX numeric cells only where precision is preserved; retain exact identifiers, money, and rational quantities as text.
+- Full-result print must fetch all server pages using `fetchAllReportPages` (100 rows per request, hard 10,000-row cap), reject rather than truncate above the cap, preserve filters and group mode, and include API full-scope totals. Use `ReportPrintDocument` with repeated table headings, report/source notes, pharmacy identity, timestamp, and print-only styles. Clear print state after the browser `afterprint` event; do not unmount the document as soon as `window.print()` returns.
+- Verify populated desktop and mobile states, all group dimensions, expansion, exports, and multi-page print in real Chromium against a named disposable PostgreSQL database. Capture and inspect report and print screenshots; document fixture population and never seed `pharmacore_dev` for browser acceptance.
+- Contextual report links must preserve supported entity filters in route search parameters. Initialize the report filter from that route state and show the link only when the caller has both report permission and permission to view the entity identity.
+
 ## Relevant references
 
 - references/modern-design-system.md: authoritative high-contrast visual tokens, card styling, and the 5 mandatory screen archetypes.

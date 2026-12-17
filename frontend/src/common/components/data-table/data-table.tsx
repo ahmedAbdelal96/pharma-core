@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, FilterX } from 'lucide-react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/common/components/ui/table'
 import { Skeleton } from '@/common/components/ui/skeleton'
@@ -30,6 +30,8 @@ export interface DataTableProps<T> {
   readonly skeletonRowCount?: number
   readonly tableLayout?: 'auto' | 'fixed'
   readonly density?: 'compact' | 'normal'
+  readonly expandedRowIds?: ReadonlySet<string | number>
+  readonly renderExpandedRow?: (row: T) => ReactNode
 }
 
 /**
@@ -60,6 +62,8 @@ export function DataTable<T>({
   skeletonRowCount = 5,
   tableLayout = 'auto',
   density = 'compact',
+  expandedRowIds,
+  renderExpandedRow,
 }: DataTableProps<T>) {
   const getRowKey = getRowId ?? keyExtractor ?? ((row: T, idx: number) => {
     if (typeof row === 'object' && row !== null && 'id' in row) {
@@ -214,8 +218,8 @@ export function DataTable<T>({
               data.map((row, rIdx) => {
                 const key = getRowKey(row, rIdx)
                 return (
+                  <Fragment key={key}>
                   <TableRow
-                    key={key}
                     onClick={() => onRowClick?.(row)}
                     className={cn(
                       'transition-colors',
@@ -243,6 +247,8 @@ export function DataTable<T>({
                       )
                     })}
                   </TableRow>
+                  {expandedRowIds?.has(key) && renderExpandedRow && <TableRow className="bg-muted/20 hover:bg-muted/20"><TableCell colSpan={columns.length} className="p-2 sm:p-3">{renderExpandedRow(row)}</TableCell></TableRow>}
+                  </Fragment>
                 )
               })
             )}

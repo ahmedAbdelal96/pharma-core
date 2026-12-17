@@ -210,6 +210,12 @@ export function InventoryStockPage() {
               حركة المخزون
             </Button>
           )}
+          {permissions.has('reports.operational.view') && (
+            <Button variant="outline" size="sm" onClick={() => navigate('/reports/stock')}>
+              <SlidersHorizontal className="me-1.5 size-4" />
+              تقرير الأرصدة
+            </Button>
+          )}
           {permissions.has('inventory.count.view') && (
             <Button variant="outline" size="sm" onClick={() => navigate('/inventory/counts')}>
               <ClipboardCheck className="me-1.5 size-4" />

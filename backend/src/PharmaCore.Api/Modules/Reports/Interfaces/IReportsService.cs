@@ -26,6 +26,9 @@ public interface IReportsService
     Task<HistoricalSalesResponse> HistoricalSalesAsync(HistoricalSalesRequest request, CancellationToken ct);
     Task<HistoricalSalesGroupedResponse> HistoricalSalesGroupsAsync(HistoricalSalesGroupedRequest request, CancellationToken ct);
     Task<HistoricalSalesResponse> HistoricalSalesGroupDetailsAsync(HistoricalSalesGroupDetailsRequest request, CancellationToken ct);
+    Task<string> ExportSalesGroupsCsvAsync(SalesGroupedRequest request, CancellationToken ct, bool includeCustomerIdentity, bool includeEmployeeIdentity);
+    Task<string> ExportInventoryGroupsCsvAsync(InventoryGroupedRequest request, CancellationToken ct);
+    Task<string> ExportHistoricalGroupsCsvAsync(HistoricalSalesGroupedRequest request, CancellationToken ct);
     Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false);
     Task<string> ExportStockCsvAsync(StockAvailabilityRequest request, CancellationToken ct);
     Task<string> ExportHistoricalSalesCsvAsync(HistoricalSalesRequest request, CancellationToken ct);

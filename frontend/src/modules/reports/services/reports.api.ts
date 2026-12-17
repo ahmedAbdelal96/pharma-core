@@ -1,5 +1,5 @@
 import { apiClient } from '@/common/api/api-client'
-import type { HistoricalSales, HistoricalSalesCoverage, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, StockAvailability } from '../types/reports.types'
+import type { HistoricalGrouped, HistoricalSales, HistoricalSalesCoverage, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, SalesGroupDetails, SalesGrouped, StockAvailability, StockGrouped } from '../types/reports.types'
 export interface ReportFilters { from?: string; to?: string; search?: string; storeId?: string; customerId?: string; productId?: string; sourceTable?: string; insertedFrom?: string; insertedTo?: string; status?: string; expiringAfter?: string; expiringBefore?: string; sortBy?: string; sortDirection?: 'asc' | 'desc'; groupBy?: 'day' | 'week' | 'month'; page?: number; pageSize?: number }
 const query = (input: object) => new URLSearchParams(Object.entries(input).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString()
 export const reportsApi = {
@@ -15,6 +15,12 @@ export const reportsApi = {
   salesAnalysis: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<SalesAnalysis>(`/reports/sales-analysis?${query(filters)}`, { signal }),
   stockAvailability: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<StockAvailability>(`/reports/stock-availability?${query(filters)}`, { signal }),
   historicalSales: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<HistoricalSales>(`/reports/historical-sales?${query(filters)}`, { signal }),
+  salesGroups: (filters: ReportFilters, dimension: string, signal?: AbortSignal) => apiClient.get<SalesGrouped>(`/reports/sales-analysis/groups?${query({ ...filters, dimension, pageSize: filters.pageSize ?? 25 })}`, { signal }),
+  salesGroupDetails: (filters: ReportFilters, dimension: string, groupKey: string, signal?: AbortSignal) => apiClient.get<SalesGroupDetails>(`/reports/sales-analysis/groups/details?${query({ ...filters, dimension, groupKey, pageSize: filters.pageSize ?? 25 })}`, { signal }),
+  stockGroups: (filters: ReportFilters, dimension: string, signal?: AbortSignal) => apiClient.get<StockGrouped>(`/reports/stock-availability/groups?${query({ ...filters, dimension, pageSize: filters.pageSize ?? 25 })}`, { signal }),
+  stockGroupDetails: (filters: ReportFilters, dimension: string, groupKey: string, signal?: AbortSignal) => apiClient.get<StockAvailability>(`/reports/stock-availability/groups/details?${query({ ...filters, dimension, groupKey, pageSize: filters.pageSize ?? 25 })}`, { signal }),
+  historicalGroups: (filters: ReportFilters, dimension: string, actorRole?: string, signal?: AbortSignal) => apiClient.get<HistoricalGrouped>(`/reports/historical-sales/groups?${query({ ...filters, dimension, actorRole, pageSize: filters.pageSize ?? 25 })}`, { signal }),
+  historicalGroupDetails: (filters: ReportFilters, dimension: string, groupKey: string, actorRole?: string, signal?: AbortSignal) => apiClient.get<HistoricalSales>(`/reports/historical-sales/groups/details?${query({ ...filters, dimension, groupKey, actorRole, pageSize: filters.pageSize ?? 25 })}`, { signal }),
   historicalSalesCoverage: (signal?: AbortSignal) => apiClient.get<HistoricalSalesCoverage>('/reports/historical-sales/coverage', { signal }),
   preferences: (signal?: AbortSignal) => apiClient.get<ReportPreferences>('/reports/preferences', { signal }),
   updatePreferences: (preferences: Omit<ReportPreferences, 'updatedAtUtc'>) => apiClient.put<ReportPreferences>('/reports/preferences', preferences),
@@ -24,4 +30,10 @@ export const reportsApi = {
   exportSalesAnalysisExcel: (filters: ReportFilters) => apiClient.download(`/reports/sales-analysis/export.xlsx?${query({ ...filters, page: 1, pageSize: 100 })}`, { activity: 'user' }),
   exportStockExcel: (filters: ReportFilters) => apiClient.download(`/reports/stock-availability/export.xlsx?${query({ ...filters, page: 1, pageSize: 100 })}`, { activity: 'user' }),
   exportHistoricalSalesExcel: (filters: ReportFilters) => apiClient.download(`/reports/historical-sales/export.xlsx?${query({ ...filters, page: 1, pageSize: 100 })}`, { activity: 'user' }),
+  exportSalesGroups: (filters: ReportFilters, dimension: string) => apiClient.download(`/reports/sales-analysis/groups/export.csv?${query({ ...filters, dimension })}`, { activity: 'user' }),
+  exportSalesGroupsExcel: (filters: ReportFilters, dimension: string) => apiClient.download(`/reports/sales-analysis/groups/export.xlsx?${query({ ...filters, dimension })}`, { activity: 'user' }),
+  exportStockGroups: (filters: ReportFilters, dimension: string) => apiClient.download(`/reports/stock-availability/groups/export.csv?${query({ ...filters, dimension })}`, { activity: 'user' }),
+  exportStockGroupsExcel: (filters: ReportFilters, dimension: string) => apiClient.download(`/reports/stock-availability/groups/export.xlsx?${query({ ...filters, dimension })}`, { activity: 'user' }),
+  exportHistoricalGroups: (filters: ReportFilters, dimension: string, actorRole?: string) => apiClient.download(`/reports/historical-sales/groups/export.csv?${query({ ...filters, dimension, actorRole })}`, { activity: 'user' }),
+  exportHistoricalGroupsExcel: (filters: ReportFilters, dimension: string, actorRole?: string) => apiClient.download(`/reports/historical-sales/groups/export.xlsx?${query({ ...filters, dimension, actorRole })}`, { activity: 'user' }),
 }

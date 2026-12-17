@@ -1,0 +1,24 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, Download, FileSpreadsheet, Printer } from 'lucide-react'
+import { Button } from '@/common/components'
+
+export function ReportOutputMenu({ onCsv, onExcel, onPrint, disabled = false }: { onCsv?: () => void; onExcel?: () => void; onPrint?: () => void; disabled?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape) }
+  }, [open])
+  const action = (run?: () => void) => () => { setOpen(false); run?.() }
+  return <div ref={ref} className="relative print:hidden">
+    <Button type="button" variant="outline" size="sm" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(value => !value)} disabled={disabled}><Download className="me-2 size-4"/>طباعة وتصدير<ChevronDown className="ms-2 size-3.5"/></Button>
+    {open && <div role="menu" aria-label="مخرجات التقرير" className="absolute end-0 top-full z-40 mt-1 grid min-w-48 gap-1 rounded-md border border-border bg-card p-1.5 shadow-md">
+      {onCsv && <Button role="menuitem" type="button" variant="ghost" size="sm" className="justify-start" onClick={action(onCsv)}><Download className="me-2 size-4"/>تصدير CSV</Button>}
+      {onExcel && <Button role="menuitem" type="button" variant="ghost" size="sm" className="justify-start" onClick={action(onExcel)}><FileSpreadsheet className="me-2 size-4"/>تصدير Excel</Button>}
+      {onPrint && <Button role="menuitem" type="button" variant="ghost" size="sm" className="justify-start" onClick={action(onPrint)}><Printer className="me-2 size-4"/>طباعة التقرير كاملًا</Button>}
+    </div>}
+  </div>
+}

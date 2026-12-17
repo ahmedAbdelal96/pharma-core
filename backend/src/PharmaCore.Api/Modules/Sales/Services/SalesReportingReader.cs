@@ -44,18 +44,13 @@ public sealed class SalesReportingReader(
         var priorValue = await prior.SumAsync(item => (decimal?)item.Total, cancellationToken) ?? 0m;
 
         var groupBy = NormalizeTimeGroup(request.GroupBy);
-        var dayExpression = groupBy switch
-        {
-            "week" => $"date_trunc('week', (s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}'))::date",
-            "month" => $"date_trunc('month', (s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}'))::date",
-            _ => $"(s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}')::date"
-        };
-        // The only interpolated SQL fragment is selected from these fixed literals. All values remain parameters.
         var storeText = request.StoreId?.ToString("D") ?? string.Empty;
         var customerText = request.CustomerId?.ToString("D") ?? string.Empty;
         var search = NormalizeSearch(request.Search) ?? string.Empty;
         var days = await db.Database.SqlQuery<DailyAggregate>($"""
-            SELECT {dayExpression} AS "Day", count(*)::int AS "InvoiceCount", coalesce(sum(s.total), 0)::numeric AS "InvoiceValue",
+            SELECT date_trunc(CASE WHEN {groupBy} = 'week' THEN 'week' WHEN {groupBy} = 'month' THEN 'month' ELSE 'day' END,
+                             s.posted_at_utc AT TIME ZONE {calendar.PostgreSqlTimeZoneId})::date AS "Day",
+                   count(*)::int AS "InvoiceCount", coalesce(sum(s.total), 0)::numeric AS "InvoiceValue",
                    0::numeric AS "LineValue", 0::int AS "LineCount", 0::int AS "TotalGroups"
             FROM sale_documents s
             WHERE s.status = 'Posted' AND s.posted_at_utc >= {bounds.StartUtc} AND s.posted_at_utc < {bounds.EndUtc}
@@ -300,7 +295,7 @@ public sealed class SalesReportingReader(
                 sale.StoreLocationId, db.StoreLocations.Where(store => store.Id == sale.StoreLocationId).Select(store => store.NameAr).FirstOrDefault(),
                 request.GroupQuery.IncludeEmployeeIdentity ? sale.ActorUserId : null,
                 request.GroupQuery.IncludeEmployeeIdentity ? db.Employees.Where(employee => employee.UserAccountId == sale.ActorUserId).Select(employee => employee.NameAr).FirstOrDefault() : null,
-                null, null, null, null, null, null, null, null)).ToListAsync(cancellationToken);
+                null, null, null, null, null, null, null, null, sale.TotalText, sale.Currency)).ToListAsync(cancellationToken);
         return new(SalesReportDetailGrain.Invoice, rows, page.Page, page.PageSize, count, Format(value));
     }
 
@@ -320,7 +315,7 @@ public sealed class SalesReportingReader(
                                   request.GroupQuery.Scope.IncludeCustomerIdentity ? (sale.CustomerId == null ? "بيع نقدي" : db.Customers.Where(customer => customer.Id == sale.CustomerId).Select(customer => customer.NameAr).FirstOrDefault()) : null,
                                   sale.StoreLocationId, db.StoreLocations.Where(store => store.Id == sale.StoreLocationId).Select(store => store.NameAr).FirstOrDefault(),
                                   null, null, line.CatalogProductId, line.ProductNameArSnapshot, line.UnitDefinitionId, line.UnitNameArSnapshot,
-                                  line.QuantityText, line.LineTotalText, null, null)).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+                                  line.QuantityText, line.LineTotalText, null, null, null, sale.Currency)).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
             return new(SalesReportDetailGrain.SaleLine, rows, page.Page, page.PageSize, count, Format(value));
         }
 
@@ -335,55 +330,79 @@ public sealed class SalesReportingReader(
             .Skip(page.Skip).Take(page.PageSize)
             .Select(item => new SalesGroupDetailReadRow(SalesReportDetailGrain.PaymentAllocation, item.Sale.Id,
                 item.Sale.DocumentNumber, item.Sale.PostedAtUtc, null, null, item.Sale.StoreLocationId, null, null, null,
-                null, null, null, null, null, null, item.Allocation.Method, item.Allocation.AmountText)).ToListAsync(ct);
+                null, null, null, null, null, null, item.Allocation.Method, item.Allocation.AmountText, null, item.Sale.Currency)).ToListAsync(ct);
         return new(SalesReportDetailGrain.PaymentAllocation, paymentRows, page.Page, page.PageSize, paymentCount, Format(paymentValue));
     }
 
     private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadCustomerGroupsAsync(IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
     {
-        var invoiceGroups = invoices.GroupBy(sale => sale.CustomerId).Select(g => new { CustomerId = g.Key, InvoiceCount = g.Count(), InvoiceValue = g.Sum(sale => sale.Total) });
-        var lineGroups = from line in db.SaleLines.AsNoTracking()
-                         join sale in invoices on line.SaleDocumentId equals sale.Id
-                         group line by sale.CustomerId into g
-                         select new { CustomerId = g.Key, LineCount = g.Count(), LineValue = g.Sum(line => line.LineTotal) };
-        var groups = from invoice in invoiceGroups
-                     join line in lineGroups on invoice.CustomerId equals line.CustomerId into lineRows
-                     from lines in lineRows.DefaultIfEmpty()
-                     select new { invoice.CustomerId, invoice.InvoiceCount, invoice.InvoiceValue, LineCount = lines == null ? 0 : lines.LineCount, LineValue = lines == null ? 0m : lines.LineValue };
+        var groups = invoices.GroupBy(sale => sale.CustomerId)
+            .Select(group => new { CustomerId = group.Key, InvoiceCount = group.Count(), InvoiceValue = group.Sum(sale => sale.Total) });
         var count = await groups.CountAsync(ct);
         var rows = await groups.OrderByDescending(item => item.InvoiceValue).ThenBy(item => item.CustomerId).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        var selectedIds = rows.Where(item => item.CustomerId.HasValue).Select(item => item.CustomerId!.Value).ToArray();
+        var includeAnonymous = rows.Any(item => item.CustomerId is null);
+        var lineGroups = from line in db.SaleLines.AsNoTracking()
+                         join sale in invoices on line.SaleDocumentId equals sale.Id
+                         where (includeAnonymous && sale.CustomerId == null) || (sale.CustomerId.HasValue && selectedIds.Contains(sale.CustomerId.Value))
+                         group line by sale.CustomerId into customerLines
+                         select new { CustomerId = customerLines.Key, LineCount = customerLines.Count(), LineValue = customerLines.Sum(line => line.LineTotal) };
+        var lineTotals = await lineGroups.ToListAsync(ct);
+        var linesByCustomer = lineTotals.ToDictionary(item => item.CustomerId?.ToString("D") ?? "anonymous");
         var customerIds = rows.Where(item => item.CustomerId.HasValue).Select(item => item.CustomerId!.Value).ToArray();
         var names = await db.Customers.AsNoTracking().Where(customer => customerIds.Contains(customer.Id)).Select(customer => new { customer.Id, customer.NameAr }).ToDictionaryAsync(customer => customer.Id, customer => customer.NameAr, ct);
-        return (rows.Select(item => new SalesGroupedReadRow(item.CustomerId?.ToString("D") ?? "anonymous", item.CustomerId is null ? "بيع نقدي" : names.GetValueOrDefault(item.CustomerId.Value, "عميل غير مرتبط"), item.InvoiceCount, item.LineCount, 0, Format(item.InvoiceValue), Format(item.LineValue), null)).ToArray(), count);
+        return (rows.Select(item =>
+        {
+            var lineTotal = linesByCustomer.GetValueOrDefault(item.CustomerId?.ToString("D") ?? "anonymous");
+            return new SalesGroupedReadRow(item.CustomerId?.ToString("D") ?? "anonymous",
+                item.CustomerId is null ? "بيع نقدي" : names.GetValueOrDefault(item.CustomerId.Value, "عميل غير مرتبط"),
+                item.InvoiceCount, lineTotal?.LineCount ?? 0, 0, Format(item.InvoiceValue), Format(lineTotal?.LineValue ?? 0m), null);
+        }).ToArray(), count);
     }
 
     private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadStoreGroupsAsync(IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
     {
-        var invoiceGroups = invoices.GroupBy(sale => sale.StoreLocationId).Select(g => new { StoreId = g.Key, InvoiceCount = g.Count(), InvoiceValue = g.Sum(sale => sale.Total) });
-        var lineGroups = from line in db.SaleLines.AsNoTracking() join sale in invoices on line.SaleDocumentId equals sale.Id
-                         group line by sale.StoreLocationId into g select new { StoreId = g.Key, LineCount = g.Count(), LineValue = g.Sum(line => line.LineTotal) };
-        var groups = from invoice in invoiceGroups join line in lineGroups on invoice.StoreId equals line.StoreId into lineRows
-                     from lines in lineRows.DefaultIfEmpty() select new { invoice.StoreId, invoice.InvoiceCount, invoice.InvoiceValue, LineCount = lines == null ? 0 : lines.LineCount, LineValue = lines == null ? 0m : lines.LineValue };
+        var groups = invoices.GroupBy(sale => sale.StoreLocationId)
+            .Select(group => new { StoreId = group.Key, InvoiceCount = group.Count(), InvoiceValue = group.Sum(sale => sale.Total) });
         var count = await groups.CountAsync(ct);
         var rows = await groups.OrderByDescending(item => item.InvoiceValue).ThenBy(item => item.StoreId).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
         var storeIds = rows.Select(item => item.StoreId).ToArray();
+        var lineTotals = await (from line in db.SaleLines.AsNoTracking()
+                                join sale in invoices on line.SaleDocumentId equals sale.Id
+                                where storeIds.Contains(sale.StoreLocationId)
+                                group line by sale.StoreLocationId into storeLines
+                                select new { StoreId = storeLines.Key, LineCount = storeLines.Count(), LineValue = storeLines.Sum(line => line.LineTotal) })
+            .ToDictionaryAsync(item => item.StoreId, ct);
         var names = await db.StoreLocations.AsNoTracking().Where(store => storeIds.Contains(store.Id)).Select(store => new { store.Id, store.NameAr }).ToDictionaryAsync(store => store.Id, store => store.NameAr, ct);
-        return (rows.Select(item => new SalesGroupedReadRow(item.StoreId.ToString("D"), names.GetValueOrDefault(item.StoreId, "مخزن غير مرتبط"), item.InvoiceCount, item.LineCount, 0, Format(item.InvoiceValue), Format(item.LineValue), null)).ToArray(), count);
+        return (rows.Select(item =>
+        {
+            lineTotals.TryGetValue(item.StoreId, out var lines);
+            return new SalesGroupedReadRow(item.StoreId.ToString("D"), names.GetValueOrDefault(item.StoreId, "مخزن غير مرتبط"), item.InvoiceCount, lines?.LineCount ?? 0, 0, Format(item.InvoiceValue), Format(lines?.LineValue ?? 0m), null);
+        }).ToArray(), count);
     }
 
     private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadEmployeeGroupsAsync(IQueryable<SaleDocument> invoices, bool includeIdentity, PageRequest page, CancellationToken ct)
     {
-        var invoiceGroups = invoices.GroupBy(sale => sale.ActorUserId).Select(g => new { ActorId = g.Key, InvoiceCount = g.Count(), InvoiceValue = g.Sum(sale => sale.Total) });
-        var lineGroups = from line in db.SaleLines.AsNoTracking() join sale in invoices on line.SaleDocumentId equals sale.Id
-                         group line by sale.ActorUserId into g select new { ActorId = g.Key, LineCount = g.Count(), LineValue = g.Sum(line => line.LineTotal) };
-        var groups = from invoice in invoiceGroups join line in lineGroups on invoice.ActorId equals line.ActorId into lineRows
-                     from lines in lineRows.DefaultIfEmpty() select new { invoice.ActorId, invoice.InvoiceCount, invoice.InvoiceValue, LineCount = lines == null ? 0 : lines.LineCount, LineValue = lines == null ? 0m : lines.LineValue };
+        var groups = invoices.GroupBy(sale => sale.ActorUserId)
+            .Select(group => new { ActorId = group.Key, InvoiceCount = group.Count(), InvoiceValue = group.Sum(sale => sale.Total) });
         var count = await groups.CountAsync(ct);
         var rows = await groups.OrderByDescending(item => item.InvoiceValue).ThenBy(item => item.ActorId).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
         var actorIds = rows.Where(item => item.ActorId.HasValue).Select(item => item.ActorId!.Value).ToArray();
+        var includeUnassigned = rows.Any(item => item.ActorId is null);
+        var lineTotals = await (from line in db.SaleLines.AsNoTracking()
+                                join sale in invoices on line.SaleDocumentId equals sale.Id
+                                where (includeUnassigned && sale.ActorUserId == null) || (sale.ActorUserId.HasValue && actorIds.Contains(sale.ActorUserId.Value))
+                                group line by sale.ActorUserId into actorLines
+                                select new { ActorId = actorLines.Key, LineCount = actorLines.Count(), LineValue = actorLines.Sum(line => line.LineTotal) })
+            .ToListAsync(ct);
+        var linesByActor = lineTotals.ToDictionary(item => item.ActorId?.ToString("D") ?? "unassigned");
         var employeeNames = await db.Employees.AsNoTracking().Where(employee => employee.UserAccountId.HasValue && actorIds.Contains(employee.UserAccountId.Value)).Select(employee => new { Id = employee.UserAccountId!.Value, employee.NameAr }).ToDictionaryAsync(employee => employee.Id, employee => employee.NameAr, ct);
         var userNames = includeIdentity ? await db.UserAccounts.AsNoTracking().Where(user => actorIds.Contains(user.Id)).Select(user => new { user.Id, user.DisplayName }).ToDictionaryAsync(user => user.Id, user => user.DisplayName, ct) : new Dictionary<Guid, string>();
-        return (rows.Select(item => new SalesGroupedReadRow(item.ActorId?.ToString("D") ?? "unassigned", item.ActorId is null ? "غير محدد" : !includeIdentity ? "موظف مسجل" : employeeNames.GetValueOrDefault(item.ActorId.Value, userNames.GetValueOrDefault(item.ActorId.Value, "موظف غير مرتبط")), item.InvoiceCount, item.LineCount, 0, Format(item.InvoiceValue), Format(item.LineValue), null)).ToArray(), count);
+        return (rows.Select(item =>
+        {
+            var lines = linesByActor.GetValueOrDefault(item.ActorId?.ToString("D") ?? "unassigned");
+            return new SalesGroupedReadRow(item.ActorId?.ToString("D") ?? "unassigned", item.ActorId is null ? "غير محدد" : !includeIdentity ? "موظف مسجل" : employeeNames.GetValueOrDefault(item.ActorId.Value, userNames.GetValueOrDefault(item.ActorId.Value, "موظف غير مرتبط")), item.InvoiceCount, lines?.LineCount ?? 0, 0, Format(item.InvoiceValue), Format(lines?.LineValue ?? 0m), null);
+        }).ToArray(), count);
     }
 
     private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadProductGroupsAsync(IQueryable<SaleDocument> invoices, PageRequest page, CancellationToken ct)
@@ -414,7 +433,7 @@ public sealed class SalesReportingReader(
 
     private async Task<(IReadOnlyList<SalesGroupedReadRow> Items, int TotalGroups)> ReadDateGroupsAsync(SalesReportReadQuery scope, DateTimeOffset fromUtc, DateTimeOffset toUtc, PageRequest page, CancellationToken ct)
     {
-        var dayExpression = $"(s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}')::date";
+        var groupBy = NormalizeTimeGroup(scope.GroupBy);
         var storeText = scope.StoreId?.ToString("D") ?? string.Empty;
         var customerText = scope.CustomerId?.ToString("D") ?? string.Empty;
         var search = NormalizeSearch(scope.Search) ?? string.Empty;
@@ -429,10 +448,14 @@ public sealed class SalesReportingReader(
                 OR ({scope.IncludeCustomerIdentity} AND EXISTS (SELECT 1 FROM customers c WHERE c.id = s.customer_id AND strpos(lower(c.name_ar), lower({search})) > 0))
                 OR EXISTS (SELECT 1 FROM sale_lines l WHERE l.sale_document_id = s.id AND strpos(lower(l.product_name_ar_snapshot), lower({search})) > 0))
             ), days AS (
-              SELECT {dayExpression.Replace("s.", "f.")} AS "Day", count(*)::int AS "InvoiceCount", coalesce(sum(f.total),0)::numeric AS "InvoiceValue"
+              SELECT date_trunc(CASE WHEN {groupBy} = 'week' THEN 'week' WHEN {groupBy} = 'month' THEN 'month' ELSE 'day' END,
+                                f.posted_at_utc AT TIME ZONE {calendar.PostgreSqlTimeZoneId})::date AS "Day",
+                     count(*)::int AS "InvoiceCount", coalesce(sum(f.total),0)::numeric AS "InvoiceValue"
               FROM filtered f GROUP BY 1
             ), line_days AS (
-              SELECT {dayExpression.Replace("s.", "f.")} AS "Day", count(*)::int AS "LineCount", coalesce(sum(l.line_total),0)::numeric AS "LineValue"
+              SELECT date_trunc(CASE WHEN {groupBy} = 'week' THEN 'week' WHEN {groupBy} = 'month' THEN 'month' ELSE 'day' END,
+                                f.posted_at_utc AT TIME ZONE {calendar.PostgreSqlTimeZoneId})::date AS "Day",
+                     count(*)::int AS "LineCount", coalesce(sum(l.line_total),0)::numeric AS "LineValue"
               FROM filtered f JOIN sale_lines l ON l.sale_document_id = f.id GROUP BY 1
             )
             SELECT d."Day", d."InvoiceCount", d."InvoiceValue", coalesce(l."LineValue",0)::numeric AS "LineValue", coalesce(l."LineCount",0)::int AS "LineCount",
@@ -444,7 +467,7 @@ public sealed class SalesReportingReader(
         if (!totalGroups.HasValue)
         {
             totalGroups = await db.Database.SqlQuery<int>($"""
-                SELECT count(DISTINCT (s.posted_at_utc AT TIME ZONE '{calendar.PostgreSqlTimeZoneId}')::date)::int AS "Value"
+                SELECT count(DISTINCT (s.posted_at_utc AT TIME ZONE {calendar.PostgreSqlTimeZoneId})::date)::int AS "Value"
                 FROM sale_documents s
                 WHERE s.status = 'Posted' AND s.posted_at_utc >= {fromUtc} AND s.posted_at_utc < {toUtc}
                   AND (NULLIF({storeText}, '') IS NULL OR s.store_location_id = CAST(NULLIF({storeText}, '') AS uuid))

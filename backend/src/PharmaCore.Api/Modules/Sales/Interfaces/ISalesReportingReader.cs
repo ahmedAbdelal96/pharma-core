@@ -132,7 +132,9 @@ public sealed record SalesGroupDetailReadRow(
     string? QuantityText,
     string? LineValueText,
     string? PaymentMethod,
-    string? PaymentValueText);
+    string? PaymentValueText,
+    string? InvoiceValueText,
+    string? Currency);
 
 public sealed record SalesGroupDetailReadResult(
     SalesReportDetailGrain Grain,

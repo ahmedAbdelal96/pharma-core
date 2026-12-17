@@ -3,7 +3,7 @@
 **Updated:** 2026-12-17  
 **Workspace branch:** `dev`  
 **Baseline for R1-A:** `3a05f193198210451fa57c3ae1d3e5a6316495d6`
-**Status:** R1-A query and aggregation engine is implemented and verified. Overall R1 acceptance remains open for the separate items listed below.
+**Status:** R1-A query/aggregation and R1-B reporting workspace/output are implemented and verified. Overall R1 acceptance remains open for the separate follow-up work listed below.
 
 ## Implemented
 
@@ -12,7 +12,7 @@
 - Sales day/week/month trend aggregation and previous-period comparison. Historical insertion chronology remains explicitly separate from sale date and operating metrics.
 - User-owned PostgreSQL favorites, recent reports, named filters, grouping/sort and column selections. Saved views validate report ID/version, permissions, filters and columns on read/write. Customer rows are redacted unless the caller has `customers.view`; store-bearing routes require `inventory.stores.view`.
 - CSV with UTF-8 BOM and spreadsheet-formula protection. XLSX via ClosedXML with RTL sheet, Arabic headings, filter/source metadata, typed integer/date fields, and money/rational quantity preserved as text to avoid Excel precision loss. Export uses the full filtered result with a 10,000-row explicit rejection limit.
-- Branded A4 landscape browser print style, repeated table headers and non-splitting rows. The print page explicitly identifies the displayed page; CSV/XLSX provide the complete filtered result.
+- Branded A4 landscape browser print style, repeated table headers and non-splitting rows. Full filtered results print with a 10,000-row safety cap; oversized results are rejected rather than truncated. CSV/XLSX provide the complete filtered result.
 - Isolated PostgreSQL browser fixture with 70 posted sales, a return, 8 stock positions across two stores, and 3 historical documents/lines. It includes anonymous/registered customers, fractional quantities, dates, and long Arabic names.
 - Domain-owned read contracts for operational Sales and archived Sales in Sales, grouped stock availability in Inventory, and legacy financial-evidence/refresh coverage in LegacyImport. Reports maps them to stable API DTOs.
 - PostgreSQL grouped result pages, deterministic ordering, group details, full-scope totals, prior-period comparisons, metric availability and historical coverage for the operational Sales, stock availability and historical Sales reports.
@@ -20,6 +20,29 @@
 - Stock groups split by product/store/unit/expiry status; they report stock-position, available-position and sellable-position counts separately. Physical and sellable quantities are returned only where the group stays within a unit and its numeric quantity is known; mixed-unit totals are null and explicitly marked.
 - Historical sales grouping uses source insertion chronology and verified customer/store/employee links, counts only, and never promotes raw amounts or dates to operational measures. Unmapped product lines remain a separate evidence group.
 - Typed grouped endpoints and detail routes are available for the three reports. Sensitive customer, employee and payment-method dimensions are permission checked before group labels or totals are returned.
+
+## R1-B delivery (2026-12-17)
+
+- All three reference reports use grouped R1-A endpoints, with dimension-appropriate measures, visible group subtotals, separate full-filter totals, server pagination, and lazy group details that retain the original scope and cancel obsolete requests.
+- Sales supports business date, customer, store, product, employee and payment method grouping. Invoice, sale-line and payment-allocation measures remain at their own grains. A customer-list contextual link opens Sales Analysis with the authorized customer filter applied.
+- Stock supports product, store, unit and expiry grouping; physical, available, sellable, zero and unestablished positions are separate. Incompatible units never share a quantity total. Decimal display removes insignificant trailing zeroes as text without numeric conversion; rational detail quantities remain exact.
+- Historical sales supports chronology, product, customer, store and cashier/inserted-by actor grouping. It remains source evidence, not operational revenue or financial activity.
+- The shared output menu exports the current detail/group mode to CSV or XLSX. Full-result printing pages through the server at 100 rows per request, refuses more than 10,000 rows, includes pharmacy identity, period/filter metadata, generated time, full-scope totals and group rows, and keeps the document mounted through `afterprint`.
+- Reports Center, Sales invoices, Inventory stock and customer lists provide permission-aware report entry points. Sales Analysis reads `customerId` from route search parameters.
+- Added reusable `GroupedReportTable`, `ReportOutputMenu`, `ReportPrintDocument`, bounded `fetchAllReportPages`, and exact decimal-text formatting.
+
+### R1-B populated browser evidence
+
+Real Chromium ran against `pharmacore_test_reports_20261216`; no synthetic data was written to `pharmacore_dev`. The named disposable fixture contains 70 posted sales over 70 days, 8 stock positions in two stores, and 3 historical documents/lines. The authenticated workflow exercised all 6 Sales dimensions, all 4 Stock dimensions, all 5 Historical dimensions, lazy expansion, saved views and columns, CSV/XLSX outputs, detailed and grouped print, original-source navigation, and the customer contextual route (10 matching invoices within its selected 30-day range). Checks completed at 1920, 1440, 1366, 1280, 1024, 768 and 390 px with no horizontal document overflow.
+
+Populated desktop/mobile and print-preview captures are stored in `evidence/2026-12-17/`. Chromium generated an operational Sales PDF with more than one page and downloaded XLSX files with valid ZIP headers. Fixture data is synthetic and isolated.
+
+### R1-B verification
+
+- Backend Release build: passed with zero warnings/errors.
+- Focused backend report/workbook/redaction/populated-fixture tests: 6 passed, including PostgreSQL customer-group reconciliation for all 70 invoices.
+- `npm run typecheck` — passed; `npm run lint` — passed; `npm run test -- --run` — 18 files / 105 tests passed; `npm run build` — passed (Vite 7.3.8, 1,945 modules; largest initial chunk 461.05 kB / 144.16 kB gzip, no size warning).
+- Real Chromium populated reporting workflow: passed against the isolated PostgreSQL fixture database, including all group dimensions, context route, exports, full-result print and viewport checks.
 
 ## Development database verification
 
@@ -75,6 +98,12 @@ All screenshots contain synthetic data from the disposable report fixture, not p
 
 ![Sales Analysis print preview](evidence/2026-12-17/sales-analysis-print-preview.png)
 
+![Sales Analysis grouped print preview](evidence/2026-12-17/sales-analysis-grouped-print-preview.png)
+
+![Stock Availability grouped print preview](evidence/2026-12-17/stock-availability-grouped-print-preview.png)
+
+![Historical Sales grouped print preview](evidence/2026-12-17/historical-sales-grouped-print-preview.png)
+
 ![Stock Availability at mobile width](evidence/2026-12-17/stock-availability-390.png)
 
 ## Verification run
@@ -95,7 +124,7 @@ All screenshots contain synthetic data from the disposable report fixture, not p
 - Inventory exact rational quantities display as exact mixed quantities when applicable (for example, `103/8` as `12 7/8`) while retaining numerator and denominator in the detail title.
 - Per-user default column selections are persisted separately from named saved views. The API validates report and column permissions on write and filters unavailable columns on read.
 - Report headers no longer show the raw configured timezone identifier.
-- The committed screenshots still show the preceding UI version; updated screenshots have not yet been captured.
+- Populated screenshots below were refreshed during the R1-B browser run.
 
 Follow-up verification:
 
@@ -111,14 +140,13 @@ Follow-up verification:
 - Stock grouping preserves unit boundaries. Mixed-unit groups have no aggregate quantity and set `hasMixedUnits`; separate physical and sellable counts/quantities prevent expiry/store/status from being conflated.
 - `pharmacore_dev` remained query-only: the integration test verified `transaction_read_only=on`, executed report/group/detail queries and rolled back. Source counts and operational counts above were read from the actual database.
 - Read-only PostgreSQL plans used `EXPLAIN (ANALYZE, BUFFERS)`. The stock grouping over 9,691 positions / 3,778 groups took 14.8 ms with 1,435 shared buffer hits. The historical one-day customer grouping scanned 25,839 headers in 22.0 ms (15,059 shared buffer hits/reads) and used the existing indexed line-document lookup. Operational sales for the measured 30-day window are zero, so their plan is intentionally reported as a no-row baseline.
-- R1-B frontend handoff: [R1-A grouped reporting API handoff](R1A_FRONTEND_HANDOFF.md).
+- R1-A API contract reference: [grouped reporting API handoff](R1A_FRONTEND_HANDOFF.md); R1-B UI delivery is complete as recorded above.
 
 R1 overall is not complete until these separate requirements are closed:
 
-1. R1-B presentation: interactive grouped tables/expand controls, in-page group subtotal presentation and full filtered-result print pagination. APIs are ready; no UI redesign was included in R1-A.
-2. Direct authenticated forbidden-response coverage for every sensitive report/filter/export endpoint and restricted employee browser scenarios. R1-A tests cover owner and restricted Sales customer grouping; full endpoint/browser matrix remains open.
-3. Report queries under concurrent POS/inventory writes and a larger representative growth dataset with actual query plans.
-4. Cost foundation required by R0: purchase unit cost and packaging are retained on draft/operational purchase lines, but immutable receipt-layer cost capture, deterministic cost release, residual allocation under concurrency, and original-cost return restoration do not yet exist. Therefore COGS, valuation, turnover and profitability remain unavailable; legacy opening-stock costs remain unknown.
+1. Direct authenticated forbidden-response coverage for every sensitive report/filter/export endpoint and restricted employee browser scenarios. Current tests cover owner flows and restricted Sales customer grouping; the full endpoint/browser matrix remains open.
+2. Report queries under concurrent POS/inventory writes and a larger representative growth dataset with actual query plans.
+3. Cost foundation required by R0: purchase unit cost and packaging are retained on draft/operational purchase lines, but immutable receipt-layer cost capture, deterministic cost release, residual allocation under concurrency, and original-cost return restoration do not yet exist. Therefore COGS, valuation, turnover and profitability remain unavailable; legacy opening-stock costs remain unknown.
 
 Do not claim R1 complete or production-scale performance until the above work and reconciliation is verified.
 

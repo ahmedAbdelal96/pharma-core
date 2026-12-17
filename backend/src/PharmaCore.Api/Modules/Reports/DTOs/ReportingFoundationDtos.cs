@@ -43,7 +43,8 @@ public sealed record SalesGroupDetailsRequest(DateOnly From, DateOnly To, Guid? 
 public sealed record SalesGroupDetailItem(string Grain, Guid? SaleId, long? InvoiceNumber, DateTimeOffset? PostedAtUtc,
     Guid? CustomerId, string? CustomerNameAr, Guid? StoreId, string? StoreNameAr, Guid? EmployeeUserId,
     string? EmployeeName, Guid? ProductId, string? ProductNameAr, Guid? UnitId, string? UnitNameArSnapshot,
-    string? QuantityText, string? LineValueText, string? PaymentMethod, string? PaymentValueText);
+    string? QuantityText, string? LineValueText, string? PaymentMethod, string? PaymentValueText,
+    string? InvoiceValueText, string? Currency);
 public sealed record SalesGroupDetailsResponse(string Grain, IReadOnlyList<SalesGroupDetailItem> Items, int Page,
     int PageSize, int TotalCount, string? GrainValueText);
 

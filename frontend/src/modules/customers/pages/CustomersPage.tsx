@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckSquare, Plus, Settings, Users, Wallet } from 'lucide-react'
+import { CheckSquare, ChartNoAxesCombined, Plus, Settings, Users, Wallet } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Badge, Button, Card, DataTable, PageHeader, Pagination, SearchField } from '@/common/components'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/common/components/ui/dialog'
 import { Input } from '@/common/components/ui/input'
@@ -37,6 +38,7 @@ export function CustomersPage() {
   const canEdit = permissions.has('customers.edit')
   const canViewFinancial = permissions.has('customers.financial.view')
   const canCollect = permissions.has('cash.payment.record')
+  const canViewCustomerSales = permissions.has('reports.operational.view') && permissions.has('customers.view')
 
   const query = useCustomers({ page, pageSize: 25, search, includeInactive: true })
 
@@ -88,6 +90,14 @@ export function CustomersPage() {
       align: 'end',
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1.5">
+          {canViewCustomerSales && (
+            <Button asChild type="button" variant="outline" size="sm" className="gap-1.5 text-xs font-bold">
+              <Link to={{ pathname: '/reports/sales', search: new URLSearchParams({ customerId: row.id }).toString() }} aria-label={`تحليل مبيعات ${row.nameAr}`}>
+                <ChartNoAxesCombined className="size-3.5" />
+                <span>مبيعات العميل</span>
+              </Link>
+            </Button>
+          )}
           {canViewFinancial && (
             <Button
               type="button"

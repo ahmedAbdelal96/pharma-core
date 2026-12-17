@@ -1,5 +1,7 @@
 # R1-A grouped reporting API handoff
 
+**Delivery note:** R1-B consumed these contracts and is now implemented; see [R1 implementation status](R1_IMPLEMENTATION_STATUS_2026-12-17.md). This document remains the API contract reference, not a pending UI assignment.
+
 **Scope:** Backend contracts delivered for R1-A. R1-B owns the report UI wiring; these endpoints do not change existing report response shapes.
 
 ## Operational Sales Analysis

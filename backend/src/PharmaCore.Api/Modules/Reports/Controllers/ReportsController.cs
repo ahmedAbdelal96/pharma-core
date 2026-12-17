@@ -77,6 +77,12 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
         return Ok(await reports.SalesGroupDetailsAsync(request, ct, permissions.Contains("customers.view"), permissions.Contains("employees.list.view")));
     }
 
+    [HttpGet("sales-analysis/groups/export.csv"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportSalesGroups([FromQuery] DTOs.SalesGroupedRequest request, CancellationToken ct) => ExportSalesGroupsAsync(request, ct, false);
+
+    [HttpGet("sales-analysis/groups/export.xlsx"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportSalesGroupsXlsx([FromQuery] DTOs.SalesGroupedRequest request, CancellationToken ct) => ExportSalesGroupsAsync(request, ct, true);
+
     [HttpGet("stock-availability"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.StockAvailabilityResponse> StockAvailability([FromQuery] DTOs.StockAvailabilityRequest request, CancellationToken ct) => reports.StockAvailabilityAsync(request, ct);
 
@@ -86,6 +92,12 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     [HttpGet("stock-availability/groups/details"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.StockAvailabilityResponse> InventoryGroupDetails([FromQuery] DTOs.InventoryGroupDetailsRequest request, CancellationToken ct) => reports.InventoryGroupDetailsAsync(request, ct);
 
+    [HttpGet("stock-availability/groups/export.csv"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportInventoryGroups([FromQuery] DTOs.InventoryGroupedRequest request, CancellationToken ct) => ExportAsync("inventory.availability_grouped", reports.ExportInventoryGroupsCsvAsync(request, ct), ct);
+
+    [HttpGet("stock-availability/groups/export.xlsx"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportInventoryGroupsXlsx([FromQuery] DTOs.InventoryGroupedRequest request, CancellationToken ct) => ExportExcelAsync("inventory.availability_grouped", "الأرصدة المجمعة", reports.ExportInventoryGroupsCsvAsync(request, ct), ct);
+
     [HttpGet("historical-sales"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.HistoricalSalesResponse> HistoricalSales([FromQuery] DTOs.HistoricalSalesRequest request, CancellationToken ct) => reports.HistoricalSalesAsync(request, ct);
 
@@ -94,6 +106,12 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
 
     [HttpGet("historical-sales/groups/details"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.HistoricalSalesResponse> HistoricalSalesGroupDetails([FromQuery] DTOs.HistoricalSalesGroupDetailsRequest request, CancellationToken ct) => reports.HistoricalSalesGroupDetailsAsync(request, ct);
+
+    [HttpGet("historical-sales/groups/export.csv"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard"), RequirePermission("reports.export.sensitive")]
+    public Task<IActionResult> ExportHistoricalGroups([FromQuery] DTOs.HistoricalSalesGroupedRequest request, CancellationToken ct) => ExportAsync("sales.legacy-activity_grouped", reports.ExportHistoricalGroupsCsvAsync(request, ct), ct);
+
+    [HttpGet("historical-sales/groups/export.xlsx"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard"), RequirePermission("reports.export.sensitive")]
+    public Task<IActionResult> ExportHistoricalGroupsXlsx([FromQuery] DTOs.HistoricalSalesGroupedRequest request, CancellationToken ct) => ExportExcelAsync("sales.legacy-activity_grouped", "نشاط المصدر المجمع", reports.ExportHistoricalGroupsCsvAsync(request, ct), ct);
 
     [HttpGet("historical-sales/coverage"), RequirePermission("reports.migration.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("employees.list.view"), RequirePermission("customers.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.HistoricalSalesCoverageResponse> HistoricalSalesCoverage(CancellationToken ct) => reports.HistoricalSalesCoverageAsync(ct);
@@ -152,6 +170,18 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
         var includeCustomers = CurrentPermissions().Contains("customers.view");
         if (request.CustomerId.HasValue && !includeCustomers) return Forbid();
         return await ExportExcelAsync("sales.analysis", "تحليل المبيعات", reports.ExportSalesAnalysisCsvAsync(request, ct, includeCustomers), ct);
+    }
+
+    private async Task<IActionResult> ExportSalesGroupsAsync(DTOs.SalesGroupedRequest request, CancellationToken ct, bool excel)
+    {
+        var permissions = CurrentPermissions();
+        if (request.CustomerId.HasValue && !permissions.Contains("customers.view")) return Forbid();
+        if (string.Equals(request.Dimension, "Customer", StringComparison.OrdinalIgnoreCase) && !permissions.Contains("customers.view")) return Forbid();
+        if (string.Equals(request.Dimension, "Employee", StringComparison.OrdinalIgnoreCase) && !permissions.Contains("employees.list.view")) return Forbid();
+        if (string.Equals(request.Dimension, "PaymentMethod", StringComparison.OrdinalIgnoreCase)
+            && (!await HasPermission("reports.financial.view", ct) || !await HasPermission("cash.summary.view", ct))) return Forbid();
+        var csv = reports.ExportSalesGroupsCsvAsync(request, ct, permissions.Contains("customers.view"), permissions.Contains("employees.list.view"));
+        return excel ? await ExportExcelAsync("sales.analysis_grouped", "تحليل المبيعات المجمع", csv, ct) : await ExportAsync("sales.analysis_grouped", csv, ct);
     }
 
     private async Task<IActionResult> ExportExcelAsync(string reportId, string title, Task<string> csvTask, CancellationToken ct)

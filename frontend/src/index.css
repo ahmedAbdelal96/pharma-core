@@ -164,6 +164,15 @@ textarea {
     font-size: 10pt !important;
   }
 
+  main[data-report-workspace] .report-screen-content {
+    display: none !important;
+  }
+
+  main[data-report-workspace] .report-print-document {
+    display: block !important;
+    visibility: visible !important;
+  }
+
   main[data-report-workspace] a {
     color: inherit !important;
     text-decoration: none !important;
@@ -206,8 +215,9 @@ textarea {
     display: none !important;
   }
 
-  main[data-report-workspace] > * {
-    break-inside: avoid-page;
+  main[data-report-workspace] .report-print-document > header,
+  main[data-report-workspace] .report-print-document > div:first-of-type {
+    break-inside: avoid;
   }
 
   main[data-report-workspace] > :first-child {
