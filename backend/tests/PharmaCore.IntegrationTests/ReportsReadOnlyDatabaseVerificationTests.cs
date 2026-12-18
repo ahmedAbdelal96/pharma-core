@@ -54,7 +54,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var start = end.AddDays(-29);
         var dashboard = await service.DashboardAsync(start, end, "day", CancellationToken.None);
         var currentValuation = await service.InventoryValuationAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryValuationRequest(), CancellationToken.None);
-        var historicalValuation = await service.InventoryValuationAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryValuationRequest { AsOfBusinessDate = end }, CancellationToken.None);
+        var historicalValuation = await service.InventoryValuationAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryValuationRequest { AsOfBusinessDate = new DateOnly(2025, 1, 15) }, CancellationToken.None);
         var finance = await service.FinancialSummaryAsync(CancellationToken.None);
         var migration = await service.MigrationSummaryAsync(CancellationToken.None);
         var inventory = await service.StockAsync(null, null, 250, CancellationToken.None);
@@ -93,6 +93,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.Equal(3385, currentValuation.TotalCount);
         Assert.Equal(3385, currentValuation.UnknownLayerCount);
         Assert.True(historicalValuation.IsHistorical);
+        Assert.False(historicalValuation.HistoricalValuationAvailable);
         Assert.Equal(0, historicalValuation.TotalCount);
         Assert.Contains("غير متاح", historicalValuation.HistoricalValuationStatus);
         Assert.InRange(inventory.Count, 0, 250);

@@ -38,11 +38,14 @@ public sealed class SalesPosAcceptanceTests
     public async Task Reports_use_bounded_posted_facts_and_export_csv_through_the_authorized_endpoint()
     {
         await using var fixture = await CreateFixtureAsync();
-        var from = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
-        var to = DateOnly.FromDateTime(DateTime.UtcNow);
         using var saleResponse = await CheckoutAsync(fixture.Client, fixture, fixture.StockForReturn, "reports-real-sales");
         Assert.Equal(HttpStatusCode.OK, saleResponse.StatusCode);
         var sale = await saleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        using var businessTimeResponse = await fixture.Client.GetAsync("/api/platform/business-time");
+        Assert.Equal(HttpStatusCode.OK, businessTimeResponse.StatusCode);
+        var businessTime = await businessTimeResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var to = DateOnly.Parse(businessTime.GetProperty("businessDate").GetString()!);
+        var from = to.AddDays(-1);
         using var returnResponse = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
         {
             originalSaleId = sale.GetProperty("id").GetGuid(), reason = "בדיקת דוח במאגר בדיקה", idempotencyKey = "reports-real-return",
@@ -702,6 +705,49 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Warm_single_line_cash_checkout_latency_stays_within_local_target()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await using (var seedScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == fixture.StockForReturn);
+            balance.Quantity = 31m;
+            balance.ExactQuantityNumerator = "31";
+            balance.ExactQuantityDenominator = "1";
+            balance.Status = InventoryStockStatus.Available;
+            await db.SaveChangesAsync();
+        }
+
+        var coldTimer = Stopwatch.StartNew();
+        using (var coldResponse = await CheckoutAsync(fixture.Client, fixture, fixture.StockForReturn, "single-checkout-cold"))
+        {
+            coldTimer.Stop();
+            Assert.Equal(HttpStatusCode.OK, coldResponse.StatusCode);
+        }
+
+        var samples = new List<double>(30);
+        for (var index = 0; index < 30; index++)
+        {
+            var timer = Stopwatch.StartNew();
+            using var response = await CheckoutAsync(fixture.Client, fixture, fixture.StockForReturn, $"single-checkout-warm-{index}");
+            timer.Stop();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            samples.Add(timer.Elapsed.TotalMilliseconds);
+        }
+
+        var ordered = samples.Order().ToArray();
+        var p50 = ordered[(int)Math.Ceiling(.50 * ordered.Length) - 1];
+        var p95 = ordered[(int)Math.Ceiling(.95 * ordered.Length) - 1];
+        Console.WriteLine($"POS_SINGLE_CHECKOUT coldMs={coldTimer.Elapsed.TotalMilliseconds:F1} warmSamples={ordered.Length} p50Ms={p50:F1} p95Ms={p95:F1} p99Ms={ordered[^1]:F1} maxMs={ordered[^1]:F1} errors=0 dataset=isolated-pharmacore_test");
+        Assert.True(p95 <= 500, $"Warm single-line checkout p95 {p95:F1}ms exceeded the 500ms local target.");
+
+        var finalBalance = await ReadBalanceAsync(fixture, fixture.StockForReturn);
+        Assert.Equal("0", finalBalance.Numerator);
+        Assert.Equal("1", finalBalance.Denominator);
+    }
+
+    [Fact]
     public async Task Concurrent_100_line_checkouts_capture_lock_waits_and_preserve_transaction_invariants()
     {
         await using var fixture = await CreateFixtureAsync();
@@ -899,6 +945,48 @@ public sealed class SalesPosAcceptanceTests
         Assert.Equal("0", balance.ExactQuantityNumerator);
         Assert.Equal("1", balance.ExactQuantityDenominator);
         Assert.Equal(1, await db.StockMovements.CountAsync(item => item.StockIdentityId == fixture.StockForRace && item.MovementType == StockMovementType.Sale && item.State == StockMovementState.Posted));
+    }
+
+    [Fact]
+    public async Task Competing_cashiers_at_concurrency_levels_1_2_4_8_never_oversell_or_duplicate_postings()
+    {
+        foreach (var concurrency in new[] { 1, 2, 4, 8 })
+        {
+            await using var fixture = await CreateFixtureAsync();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var checkoutTask = Task.WhenAll(Enumerable.Range(0, concurrency)
+                .Select(index => CheckoutAsync(fixture.Client, fixture, fixture.StockForRace, $"r1d-concurrent-sale-{concurrency}-{index}")));
+            Task<HttpResponseMessage[]>? concurrentReadsTask = null;
+            if (concurrency == 8)
+            {
+                var readPaths = new[]
+                {
+                    "/api/reports/sales-analysis/groups?from=2026-11-18&to=2026-12-17&dimension=BusinessDate&page=1&pageSize=25",
+                    "/api/reports/stock-availability/groups?dimension=Unit&page=1&pageSize=25",
+                    "/api/reports/inventory-valuation",
+                    "/api/reports/cost-of-sales/groups?from=2026-11-18&to=2026-12-17&dimension=Product&page=1&pageSize=25"
+                };
+                concurrentReadsTask = Task.WhenAll(readPaths.Select(path => fixture.Client.GetAsync(path)));
+                await Task.WhenAll(checkoutTask, concurrentReadsTask);
+                var readResponses = await concurrentReadsTask;
+                Assert.All(readResponses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+                foreach (var response in readResponses) response.Dispose();
+            }
+            var responses = await checkoutTask;
+            timer.Stop();
+            Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Equal(concurrency - 1, responses.Count(response => response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest));
+            Assert.All(responses, response => Assert.Contains(response.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict, HttpStatusCode.BadRequest }));
+
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == fixture.StockForRace);
+            Assert.Equal("0", balance.ExactQuantityNumerator);
+            Assert.Equal("1", balance.ExactQuantityDenominator);
+            Assert.Equal(1, await db.StockMovements.CountAsync(item => item.StockIdentityId == fixture.StockForRace && item.MovementType == StockMovementType.Sale && item.State == StockMovementState.Posted));
+            Assert.Equal(1, await db.SaleDocuments.CountAsync(item => item.Status == SaleDocumentStatus.Posted && item.Lines.Any(line => line.StockIdentityId == fixture.StockForRace)));
+            Console.WriteLine($"POS_CONCURRENCY level={concurrency} elapsedMs={timer.Elapsed.TotalMilliseconds:F1} successes=1 rejected={concurrency - 1} duplicateMovements=0 oversold=false");
+        }
     }
 
     [Fact]

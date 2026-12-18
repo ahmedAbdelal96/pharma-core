@@ -842,6 +842,20 @@ public sealed class InventoryCoreService(
         return movements;
     }
 
+    public async Task LockSaleStockIdentitiesAsync(IReadOnlyCollection<Guid> stockIdentityIds, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Sale stock identities must be locked inside the owning sales transaction.");
+        var orderedIds = stockIdentityIds.Distinct().OrderBy(id => id).ToArray();
+        if (orderedIds.Length == 0) return;
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT id FROM stock_identities WHERE id = ANY({orderedIds}) ORDER BY id FOR UPDATE",
+            cancellationToken);
+        var lockedCount = await dbContext.StockIdentities.CountAsync(identity => orderedIds.Contains(identity.Id), cancellationToken);
+        if (lockedCount != orderedIds.Length)
+            throw new ApplicationNotFoundException("هوية المخزون غير موجودة.");
+    }
+
     public Task<StockMovementResponse> PostSalesReturnAsync(InventorySalesReturnPostingRequest request, CancellationToken cancellationToken = default)
         => PostMovementCoreAsync(new PostStockMovementRequest
         {

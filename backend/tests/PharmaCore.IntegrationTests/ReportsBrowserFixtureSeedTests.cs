@@ -28,14 +28,28 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
         var to = calendar.GetBusinessDate(DateTimeOffset.UtcNow);
         var from = to.AddDays(-69);
+        var fixtureSales = await db.SaleDocuments.Where(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:"))
+            .OrderBy(item => item.DocumentNumber).ToListAsync();
+        Assert.Equal(70, fixtureSales.Count);
+        var firstFixtureInstant = calendar.GetStartOfBusinessDateUtc(from).AddHours(12);
+        for (var index = 0; index < fixtureSales.Count; index++)
+        {
+            fixtureSales[index].CreatedAtUtc = firstFixtureInstant.AddDays(index);
+            fixtureSales[index].PostedAtUtc = firstFixtureInstant.AddDays(index);
+        }
+        await db.SaveChangesAsync();
         var scope = new SalesReportReadQuery(from, to, null, null, null, null, null, 1, 25, "day", true);
 
         var result = await new SalesReportingReader(db, calendar).ReadGroupsAsync(
             new SalesGroupedReadQuery(scope, SalesReportGroupDimension.Customer, 1, 25, true));
 
+        var expectedPopulation = await db.SaleDocuments.CountAsync(item =>
+            item.Status == SaleDocumentStatus.Posted &&
+            item.PostedAtUtc >= calendar.GetStartOfBusinessDateUtc(from) &&
+            item.PostedAtUtc < calendar.GetStartOfBusinessDateUtc(to.AddDays(1)));
         Assert.True(result.TotalGroupCount > 1);
-        Assert.Equal(70, result.FilteredInvoiceCount);
-        Assert.Equal(70, result.Items.Sum(item => item.InvoiceCount));
+        Assert.Equal(expectedPopulation, result.FilteredInvoiceCount);
+        Assert.Equal(expectedPopulation, result.Items.Sum(item => item.InvoiceCount));
     }
 
     [ReportsBrowserFixtureFact]
@@ -64,6 +78,12 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
             }
             await db.StockIdentities.Where(item => item.StockIdentityKey.StartsWith("reports-browser-fixture:"))
                 .ExecuteUpdateAsync(update => update.SetProperty(item => item.BatchIdentityStatus, BatchIdentityStatus.ExpiryOnly));
+            // Keep the browser fixture repeatable if another scenario changed
+            // the primary store in this disposable database.
+            await db.StoreLocations.Where(item => item.IsPrimary)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.IsPrimary, false));
+            await db.StoreLocations.Where(item => item.Code == "RPT-DEMO-MAIN")
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.IsPrimary, true));
             var saleCount = await db.SaleDocuments.CountAsync(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:"));
             var historicalCount = await db.LegacySalesEvidence.CountAsync(item => item.SourceLineageId == "reports-browser-fixture-v1");
             var historicalLineCount = await db.LegacySalesLineEvidence.CountAsync(item => item.Document.SourceLineageId == "reports-browser-fixture-v1");

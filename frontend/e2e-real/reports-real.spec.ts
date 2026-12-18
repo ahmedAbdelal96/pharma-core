@@ -33,11 +33,14 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `reports center overflow at ${width}px`).toBeTruthy() }
   await page.setViewportSize({ width: 1440, height: 960 })
 
-  const salesResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?'))
+  const salesResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('from='))
   await page.getByRole('link', { name: /تحليل المبيعات/ }).first().click()
   const salesResult = await salesResponse
-  expect(salesResult.ok(), await salesResult.text()).toBeTruthy()
-  const salesData = await salesResult.json() as { totalCount: number; previousTotalCount: number; dailyTotals: unknown[]; items: unknown[] }
+  expect(salesResult.ok(), `sales analysis returned HTTP ${salesResult.status()}`).toBeTruthy()
+  const salesDataResponse = await page.context().request.get(salesResult.url())
+  expect(salesDataResponse.ok(), `sales analysis retry returned HTTP ${salesDataResponse.status()}`).toBeTruthy()
+  const salesData = await salesDataResponse.json() as { totalCount: number; previousTotalCount: number; dailyTotals: unknown[]; items: unknown[] }
+  console.log(`REPORT_BROWSER_SALES url=${salesResult.url()} totalCount=${salesData.totalCount} previousTotalCount=${salesData.previousTotalCount}`)
   expect(salesData.totalCount).toBeGreaterThan(25)
   expect(salesData.previousTotalCount).toBeGreaterThan(0)
   expect(salesData.dailyTotals.length).toBeGreaterThan(1)
@@ -279,10 +282,25 @@ test('real Chromium discovers and runs the three reporting reference workspaces'
   expect(costingData.unknownCostLineCount).toBeGreaterThanOrEqual(0)
   expect(costingData.knownPhysicalInventoryValueText).toMatch(/^\d+(?:\.\d{1,4})?$/)
   await expect(page.getByRole('heading', { name: 'التكلفة وتغطية المخزون' })).toBeVisible()
-  await expect(page.getByText(/الربح والهامش غير معروضين/)).toBeVisible()
+  await expect(page.getByText(/مساهمة الربح متاحة في تقرير منفصل فقط عند اكتمال/)).toBeVisible()
   expect(costingData.saleCostCoverageComplete).toBe(false)
   await page.screenshot({ path: evidencePath('costing-summary-dashboard-1440.png'), fullPage: true })
   await page.goto('/reports/history')
   await expect(page.getByRole('heading', { name: 'نشاط المبيعات القديمة' })).toBeVisible()
   for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 1440 || width === 390) await page.screenshot({ path: evidencePath(`historical-sales-${width}.png`), fullPage: true }); if (width === 390) { await expect(page.getByText('فلاتر إضافية')).toBeVisible(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).not.toBeVisible(); await page.getByText('فلاتر إضافية').click(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).toBeVisible(); await page.getByText('فلاتر إضافية').click() } expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `historical report overflow at ${width}px`).toBeTruthy() }
+  const heapBefore = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null)
+  const routeVisits = [
+    ['/reports', 'مركز التقارير'],
+    ['/reports/sales', 'تحليل المبيعات'],
+    ['/reports/stock', 'الأرصدة والصلاحية'],
+    ['/reports/history', 'نشاط المبيعات القديمة'],
+  ] as const
+  for (let cycle = 0; cycle < 2; cycle++) {
+    for (const [route, heading] of routeVisits) {
+      await page.goto(route)
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+    }
+  }
+  const heapAfter = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null)
+  console.log(`BROWSER_ROUTE_SESSION navigations=${routeVisits.length * 2} heapBeforeBytes=${heapBefore ?? 'unavailable'} heapAfterBytes=${heapAfter ?? 'unavailable'} database=isolated-pharmacore_test`)
 })

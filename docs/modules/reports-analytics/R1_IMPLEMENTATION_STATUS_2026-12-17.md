@@ -1,9 +1,60 @@
 # PharmaCore R1 Reporting Implementation Status
 
-**Updated:** 2026-12-17  
-**Workspace branch:** `dev`  
+**Updated:** 2026-12-19
+**Workspace branch:** `dev`
 **Baseline for R1-A:** `3a05f193198210451fa57c3ae1d3e5a6316495d6`
-**Status:** R1-A query/aggregation and R1-B reporting workspace/output are implemented and verified. Overall R1 acceptance remains open for the separate follow-up work listed below.
+**Status:** R1-A through R1-D have implementation and local acceptance evidence. R1-D closes the R1 engineering acceptance campaign for the measured local workload; this is not a production-readiness or 8-GB-hardware guarantee.
+
+## R1-D system performance and final acceptance (2026-12-19)
+
+### Environment and measured populations
+
+- Windows 11, Ryzen 7 PRO 4750U (8 cores / 16 logical CPUs), 13.7 GB available RAM, .NET SDK 10.0.402, PostgreSQL 17, Node 24.15. PostgreSQL used `shared_buffers=128MB`, `work_mem=4MB`, and `max_connections=100`. Measurements ran on local SSD-backed `D:`; free disk space was approximately 1.4 GB at the start of this run.
+- `pharmacore_dev` was only queried with PostgreSQL-enforced `default_transaction_read_only=on` and rolled-back read-only transactions. Counts: 33,551 products, 86,743 identifiers, 9,691 stock balances (3,385 positive positions and 6,306 established-zero positions), 3,385 cost layers/snapshots, 25,839 historical sales/return headers and 41,135 lines, and 26,904 historical financial-evidence rows. Operational sales, purchases, and account movements are empty; their populated-write performance is therefore measured only with disposable PostgreSQL fixtures.
+- Synthetic workloads used only named `pharmacore_test_*` databases: 2,000 catalog products including 100 matching Arabic search results; checkout sets of 100 lines and 100 distinct products (500 products across five receipts); 70 dated report-fixture sales plus 3 POS checkout documents in the isolated browser database (33 sales matched the 30-day report filter); 11 stock rows matched the latest browser filter and 3 historical documents. No fixtures were written to `pharmacore_dev`.
+
+### SQL-only PostgreSQL profile
+
+`scripts/profile-pharmacore-dev-reads.ps1 -Samples 50 -Explain` ran 50 repetitions per query inside one read-only transaction. The table reports SQL execution only, first sample and cache state included in the separate first/max values. Plans used `EXPLAIN (ANALYZE, BUFFERS)`.
+
+| Query | p50 | p95 | max | Plan note |
+|---|---:|---:|---:|---|
+| POS exact identifier | 0.24 ms | 0.48 ms | 10.98 ms | Exact normalized-identifier index; plan 0.052 ms, 4 hit blocks |
+| Arabic product-name substring | 0.52 ms | 0.71 ms | 8.89 ms | Trigram index available |
+| POS search count, all branches | 1.88 ms | 2.60 ms | 5.30 ms | Identifier, Arabic/English/scientific-name trigram and source-ID indexes; plan 0.186 ms, 35 hit blocks |
+| POS paged product IDs | 2.34 ms | 2.63 ms | 3.22 ms | Bounded page query |
+| Inventory product/store availability | 0.29 ms | 0.51 ms | 1.81 ms | Product/store and balance indexes; plan 0.040 ms, 9 hit blocks |
+| Purchase supplier picker | 0.52 ms | 0.82 ms | 13.56 ms | SQL-only picker read |
+| Customer statement lookup | 0.15 ms | 0.32 ms | 4.87 ms | No operational receivables in dev |
+| Supplier statement lookup | 0.18 ms | 0.44 ms | 6.54 ms | No operational payables in dev |
+| Financial account movements | 0.16 ms | 0.33 ms | 8.24 ms | No operational account movements in dev |
+| Operational report aggregate | 1.33 ms | 1.97 ms | 20.91 ms | Includes imported balances, while sales/purchases/movements are empty |
+| Unified refresh status | 0.26 ms | 0.69 ms | 6.14 ms | Bounded status count |
+
+The historical valuation snapshot lookup over 3,385 layers used sequential scan plus sort, 46 shared buffers and 1.875 ms total plan execution. At this population an additional index was not justified.
+
+### Authenticated HTTP and concurrency
+
+- On actual read-only `pharmacore_dev`, 30 authenticated TestServer requests per grouped report (first request separated; 29 warm samples): Sales cold 13,472.8 ms / warm p50 16.3 / p95 68.7 / max 115.2 ms; Stock cold 308.2 / warm p50 129.3 / p95 196.4 / max 200.5 ms; Historical cold 387.7 / warm p50 173.2 / p95 256.1 / max 345.3 ms; Cost groups cold 99.3 / warm p50 7.4 / p95 10.3 / max 13.7 ms. These include ASP.NET authorization/service/HTTP handling. The sales first request is an isolated-host startup/JIT/EF warm-up outlier; it is reported separately and is not hidden in warm percentiles.
+- Stock-group requests under read-only HTTP load at concurrency 1/2/4/8: p95 168.8/300.8/322.0/356.6 ms respectively; max at 8 was 430.2 ms; 120 requests completed without HTTP errors or pool timeouts. The full test's process working set was 71.5 MB at start and 205.4 MB at end, average process CPU 5.5% across 16 logical CPUs, configured pool max 100.
+- Authenticated Chromium against isolated populated PostgreSQL data: Sales p95 41.2 ms, Stock p95 41.9 ms, History p95 22.2 ms across 30 warm samples per report; first requests 384.7/240.3/103.8 ms. A full filtered 70-row XLSX took 1,028 ms and was 9,186 bytes. Eight simultaneous Sales report requests at concurrency 1/2/4/8 had p95 29.4/36.1/79.2/99.1 ms and zero errors.
+- `pharmacore_dev` read-path measurements and these populated-fixture measurements are intentionally reported separately. Empty operational tables are not treated as evidence for transaction throughput.
+- Before/after evidence: the Inventory grouped reader initially made two extra label lookups after aggregation (warm TestServer p50/p95 253.6/291.7 ms). Projecting group labels with the aggregate removed those round trips; the paired post-change run was 114.9/125.5 ms (about 55% lower p50 and 57% lower p95). The later independent run above measured 129.3/196.4 ms under a different host-load window. No schema/index change was needed.
+
+### Operational, browser, and integrity acceptance
+
+- Standard single-line checkout on isolated PostgreSQL: first request 1,753.7 ms, then 30 warm requests p50 66.3 / p95 112.3 / max 118.0 ms; 0 errors. A 100-line checkout (5 samples) p50 408 / p95 and max 1,119 ms. A 100-distinct-product checkout (5 batches over 500 products) p50 368 / p95 and max 546 ms. All are below the provisional warm limits of 500 ms and 1.5 s for the supported 100-line boundary.
+- Two concurrent 100-line checkouts using different and shared stock identities completed in 565 ms and 546 ms; lock-wait p95 was 0 and 1 ms, with 4 successes, no conflicts, deadlocks, serialization errors, pool timeouts, or rollback differences.
+- Competing cashier checkouts at concurrency 1/2/4/8 left exactly one successful posted sale against one available unit, rejected all excess attempts, left one movement, and never oversold. Elapsed 1,485.5/273.3/309.3/506.5 ms. At concurrency 8, four report reads (Sales groups, Stock groups, valuation and COGS groups) ran alongside the checkout workload and all returned 200.
+- Full backend PostgreSQL integration suite: 112/112 passed, 0 skipped. It includes costing scenarios, authorization/denial coverage, read-only development database checks, idempotency/rollback and the new 30-sample warm single-line checkout check. Focused reruns also passed for 100-line and 100-distinct-line checkout, shared-stock/independent-stock concurrency, and concurrency 1/2/4/8.
+- Authenticated Chromium verified all three populated reference reports, groups, exports, print/PDF, mobile layout and customer navigation; historical valuation correctly renders unavailable rather than zero. Eight report-route visits retained 50.4 MB JS heap before and after. The POS browser scenario passed: search-to-product 519 ms and checkout-to-receipt 1,344 ms on its first UI run. These UI timings include browser interaction/rendering and are single observations; the API warm checkout measurement is the latency-target comparison.
+- Restricted report authorization returned 403 for the sensitive reports, filters/group details, exports, historical, financial and costing endpoints. These denial requests use a named disposable database so required audit writes never target read-only `pharmacore_dev`. The full request matrix passed. Authenticated Chromium also verified a restricted purchasing employee sees no Reports destination and receives 403 from direct Stock and Sales grouped APIs; cost review, valuation, loss reporting, COGS and profitability browser flows passed.
+- A confirmed sales concurrency defect was fixed: `SaleLine` inserts previously took foreign-key key-share locks before inventory `FOR UPDATE` locks, allowing concurrent lock-upgrade deadlocks. Sales now acquires sorted stock-identity row locks before saving any sale references. Regression coverage verifies cashier concurrency and 100-line concurrent checkout invariants.
+- Frontend production build: 1,953 modules; initial JavaScript 463.58 kB / 144.60 kB gzip; report pages remain lazy-loaded (Sales 21.06 kB, Stock 18.46 kB, Historical Sales 19.45 kB, COGS 13.53 kB, Valuation 11.71 kB, Profitability 12.28 kB). No chunk-size warning. Final typecheck and lint passed; Vitest passed 110/110 tests and the production build passed.
+
+### Scope and limits
+
+R1-D is accepted for the measured local and isolated workloads. The available workstation has 13.7 GB RAM, not the prospective 8-GB floor; no claim is made for 8-GB hardware, 100k+ products, full history growth, forced OS/PostgreSQL cold-cache eviction, or production concurrent user counts. The imported dev database has no operational sales/purchases/payments, so those write throughput distributions remain fixture-based. The single isolated-host 13.5-second first Sales report request is a startup/JIT/EF first-use outlier; warm requests meet the 1-second grouped-report budget. It is retained explicitly in the evidence instead of being blended into warm percentiles. This record does not claim production accounting readiness or owner acceptance.
 
 ## Implemented
 
@@ -142,13 +193,7 @@ Follow-up verification:
 - Read-only PostgreSQL plans used `EXPLAIN (ANALYZE, BUFFERS)`. The stock grouping over 9,691 positions / 3,778 groups took 14.8 ms with 1,435 shared buffer hits. The historical one-day customer grouping scanned 25,839 headers in 22.0 ms (15,059 shared buffer hits/reads) and used the existing indexed line-document lookup. Operational sales for the measured 30-day window are zero, so their plan is intentionally reported as a no-row baseline.
 - R1-A API contract reference: [grouped reporting API handoff](R1A_FRONTEND_HANDOFF.md); R1-B UI delivery is complete as recorded above.
 
-R1 overall is not complete until these separate requirements are closed:
-
-1. Direct authenticated forbidden-response coverage for every sensitive report/filter/export endpoint and restricted employee browser scenarios. Current tests cover owner flows and restricted Sales customer grouping; the full endpoint/browser matrix remains open.
-2. Report queries under concurrent POS/inventory writes and a larger representative growth dataset with actual query plans.
-3. Cost foundation required by R0: purchase unit cost and packaging are retained on draft/operational purchase lines, but immutable receipt-layer cost capture, deterministic cost release, residual allocation under concurrency, and original-cost return restoration do not yet exist. Therefore COGS, valuation, turnover and profitability remain unavailable; legacy opening-stock costs remain unknown.
-
-Do not claim R1 complete or production-scale performance until the above work and reconciliation is verified.
+The gate list above was the original 2026-12-17 R1-A snapshot and has been superseded by the completed R1-C status and R1-D evidence at the start of this document. Retain the historical R1-A/R1-B entries below for implementation traceability; use the current status at the top for delivery state and limits.
 
 ## R1-B final UX and output correction (2026-12-17)
 
@@ -173,7 +218,7 @@ The remaining R1-C cost layer, concurrent write verification and growth-scale lo
 
 ## R1-C costing foundation follow-up (2026-12-18)
 
-See [R1-C costing implementation status](R1C_COSTING_IMPLEMENTATION_STATUS.md) for the selected receipt-layer policy, changes, migrations, verification, and remaining acceptance gates. The Inventory cost-layer foundation, posting hooks, limited permissioned cost summary, authenticated dashboard verification, evidence-backed opening-cost review/approval, and explicit adjustment loss classification are implemented. R1-C remains open: full valuation/COGS/profit/loss reports, acquisition-cost allocation, consumed unknown-cost corrections, bulk file preview/import, and the complete PostgreSQL reconciliation/concurrency acceptance matrix are not complete. R1-D load/concurrency and overall R1 acceptance remain separate.
+The original 2026-12-18 continuation note is superseded by [R1-C costing implementation status](R1C_COSTING_IMPLEMENTATION_STATUS.md), which records R1-C as complete and ready for the R1-D campaign documented above.
 
 
 

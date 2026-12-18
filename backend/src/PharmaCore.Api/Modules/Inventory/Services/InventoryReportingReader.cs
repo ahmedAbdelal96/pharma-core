@@ -15,6 +15,8 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
     private sealed class GroupAggregate
     {
         public string Key { get; set; } = "";
+        public string Label { get; set; } = "";
+        public string UnitLabel { get; set; } = "";
         public int PositionCount { get; set; }
         public int AvailableCount { get; set; }
         public int SellableCount { get; set; }
@@ -404,6 +406,8 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         var grouped = keyed.GroupBy(x => new { x.Key, x.Label }).Select(g => new GroupAggregate
         {
             Key = g.Key.Key,
+            Label = g.Key.Label ?? g.Key.Key,
+            UnitLabel = g.Max(x => x.Row.Unit.NameAr) ?? "",
             PositionCount = g.Count(),
             AvailableCount = g.Count(x => x.Row.Balance.Status == InventoryStockStatus.Available),
             SellableCount = g.Count(x => x.Row.Balance.Status == InventoryStockStatus.Available && x.Row.Store.Lifecycle == StoreLocationLifecycle.Active && x.Row.Identity.Provenance == "MODERN" && (x.Row.Identity.ExpiryDate == null || x.Row.Identity.ExpiryDate >= statusDate) && (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Absent && x.Row.Identity.ExpiryDate == null || (x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.Verified || x.Row.Identity.BatchIdentityStatus == BatchIdentityStatus.ExpiryOnly) && x.Row.Identity.ExpiryDate != null)),
@@ -418,14 +422,11 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         var totalGroups = await grouped.CountAsync(ct);
         var page = new PageRequest(request.Page, request.PageSize);
         var rows = await grouped.OrderByDescending(x => x.PositionCount).ThenBy(x => x.Key).Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
-        var pageKeys = rows.Select(row => row.Key).ToArray();
-        var labels = await keyed.Where(x => pageKeys.Contains(x.Key)).Select(x => new { x.Key, x.Label }).Distinct().ToListAsync(ct);
-        var unitLabels = await keyed.Where(x => pageKeys.Contains(x.Key)).Select(x => new { x.Key, x.Row.Unit.Id, x.Row.Unit.NameAr }).Distinct().ToListAsync(ct);
         var result = rows.Select(row =>
         {
             var mixedUnits = row.UnitCount > 1;
-            var label = labels.FirstOrDefault(x => x.Key == row.Key)?.Label ?? row.Key;
-            var unitName = mixedUnits ? null : unitLabels.FirstOrDefault(x => x.Key == row.Key)?.NameAr;
+            var label = row.Label;
+            var unitName = mixedUnits ? null : row.UnitLabel;
             var compatible = !mixedUnits && row.UnitCount == 1;
             var safeQuantity = compatible && row.AllAvailableQuantitiesKnown ? row.AvailableQuantity?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0" : null;
             var safeSellable = compatible && row.AllSellableQuantitiesKnown ? row.SellableQuantity?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "0" : null;

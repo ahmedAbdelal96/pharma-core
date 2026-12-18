@@ -7,6 +7,7 @@ function summarize(values: number[]) {
   return {
     p50: ordered[Math.ceil(ordered.length * 0.50) - 1],
     p95: ordered[Math.ceil(ordered.length * 0.95) - 1],
+    p99: ordered[Math.ceil(ordered.length * 0.99) - 1],
     max: ordered.at(-1)!,
   }
 }
@@ -24,27 +25,46 @@ test('authenticated reporting HTTP latency against populated isolated PostgreSQL
   }
   for (const [name, path] of Object.entries(queries)) {
     const timings: number[] = []
-    let coldMs = 0
+    let firstRequestMs = 0
+    let errors = 0
     for (let sample = 0; sample < 31; sample++) {
       const started = performance.now()
       const response = await apiRequest.get(`${origin}${path}`)
       const elapsed = performance.now() - started
+      if (!response.ok()) errors++
       expect(response.ok(), `${name} request ${sample + 1} failed: ${response.status()}`).toBeTruthy()
       const payload = await response.json() as { totalCount?: number; items?: unknown[] }
       if (sample === 0) console.log(`REPORT_DATA report=${name} matchingRows=${payload.totalCount ?? 'n/a'} firstPageRows=${payload.items?.length ?? 'n/a'}`)
-      if (sample === 0) coldMs = elapsed
+      if (sample === 0) firstRequestMs = elapsed
       else timings.push(elapsed)
     }
     const result = summarize(timings)
-    console.log(`REPORT_HTTP report=${name} database=pharmacore_test_reports_20261216 rows=fixture-populated coldMs=${coldMs.toFixed(1)} warmSamples=${timings.length} warmP50Ms=${result.p50.toFixed(1)} warmP95Ms=${result.p95.toFixed(1)} warmMaxMs=${result.max.toFixed(1)} concurrency=1`)
+    const throughput = timings.length / (timings.reduce((total, value) => total + value, 0) / 1000)
+    console.log(`REPORT_HTTP report=${name} database=${process.env.PHARMACORE_E2E_DATABASE_LABEL ?? 'isolated-pharmacore_test'} firstRequestMs=${firstRequestMs.toFixed(1)} warmSamples=${timings.length} p50Ms=${result.p50.toFixed(1)} p95Ms=${result.p95.toFixed(1)} p99Ms=${result.p99.toFixed(1)} maxMs=${result.max.toFixed(1)} throughputPerSecond=${throughput.toFixed(1)} errors=${errors} concurrency=1`)
   }
 
   const concurrentPath = `${origin}${queries.sales}`
-  const concurrentStarted = performance.now()
-  const concurrentResponses = await Promise.all(Array.from({ length: 8 }, () => apiRequest.get(concurrentPath)))
-  const concurrentElapsed = performance.now() - concurrentStarted
-  expect(concurrentResponses.every(response => response.ok())).toBeTruthy()
-  console.log(`REPORT_HTTP_CONCURRENT report=sales-analysis concurrentRequests=8 totalMs=${concurrentElapsed.toFixed(1)} averageMs=${(concurrentElapsed / 8).toFixed(1)} dataset=isolated-fixture`)
+  for (const concurrency of [1, 2, 4, 8]) {
+    const samples = 8 * concurrency
+    const timings: number[] = []
+    let errors = 0
+    const started = performance.now()
+    for (let offset = 0; offset < samples; offset += concurrency) {
+      const wave = await Promise.all(Array.from({ length: concurrency }, async () => {
+        const requestStarted = performance.now()
+        const response = await apiRequest.get(concurrentPath)
+        const elapsed = performance.now() - requestStarted
+        if (!response.ok()) errors++
+        expect(response.ok(), `concurrent sales request failed: ${response.status()}`).toBeTruthy()
+        return elapsed
+      }))
+      timings.push(...wave)
+    }
+    const elapsed = performance.now() - started
+    const result = summarize(timings)
+    const throughput = samples / (elapsed / 1000)
+    console.log(`REPORT_HTTP_CONCURRENT report=sales-analysis concurrency=${concurrency} samples=${samples} p50Ms=${result.p50.toFixed(1)} p95Ms=${result.p95.toFixed(1)} p99Ms=${result.p99.toFixed(1)} maxMs=${result.max.toFixed(1)} throughputPerSecond=${throughput.toFixed(1)} errors=${errors} elapsedMs=${elapsed.toFixed(1)} database=${process.env.PHARMACORE_E2E_DATABASE_LABEL ?? 'isolated-pharmacore_test'}`)
+  }
 
   const exportStarted = performance.now()
   const exportResponse = await apiRequest.get(`${origin}/api/reports/sales-analysis/export.xlsx?from=2026-11-18&to=2026-12-17&page=1&pageSize=100&groupBy=week`)
@@ -52,5 +72,5 @@ test('authenticated reporting HTTP latency against populated isolated PostgreSQL
   const exportMs = performance.now() - exportStarted
   expect(exportResponse.ok()).toBeTruthy()
   expect(exportBytes.subarray(0, 2).toString()).toBe('PK')
-  console.log(`REPORT_EXPORT format=xlsx rows=full-filtered-result bytes=${exportBytes.length} durationMs=${exportMs.toFixed(1)} database=pharmacore_test_reports_20261216`)
+  console.log(`REPORT_EXPORT format=xlsx rows=full-filtered-result bytes=${exportBytes.length} durationMs=${exportMs.toFixed(1)} database=${process.env.PHARMACORE_E2E_DATABASE_LABEL ?? 'isolated-pharmacore_test'}`)
 })

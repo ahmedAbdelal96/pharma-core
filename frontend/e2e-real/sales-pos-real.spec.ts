@@ -259,18 +259,26 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
     // Open POS page reliably using the actual CASHIER session
     const scanner = await ensurePosReady(page)
 
+    const searchStartedAt = Date.now()
     await scanner.fill(seeded.barcode)
     await scanner.press('Enter')
 
     // Verify item appeared in cart
     await expect(page.getByText(`بانادول كاشير ${suffix}`)).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('35.50 ج.م').first()).toBeVisible()
+    const searchElapsedMs = Date.now() - searchStartedAt
 
     // Trigger fast checkout via F9 key
+    const checkoutResponsePromise = page.waitForResponse(response => response.url().includes('/api/sales/checkout') && response.request().method() === 'POST')
+    const checkoutStartedAt = Date.now()
     await page.keyboard.press('F9')
+    const checkoutResponse = await checkoutResponsePromise
+    expect(checkoutResponse.status()).toBe(200)
 
     // Verify ReceiptModal opens with document number
     await expect(page.getByText(/تم اعتماد البيع — فاتورة رقم/)).toBeVisible({ timeout: 25_000 })
+    const checkoutElapsedMs = Date.now() - checkoutStartedAt
+    console.log(`POS_BROWSER searchMs=${searchElapsedMs} checkoutToReceiptMs=${checkoutElapsedMs} dataset=isolated-pharmacore_test cashierSession=true`)
     await expect(page.getByRole('dialog').getByText(`بانادول كاشير ${suffix}`)).toBeVisible()
     await expect(page.getByText('35.50 ج.م').first()).toBeVisible()
 

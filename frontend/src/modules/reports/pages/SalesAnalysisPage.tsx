@@ -38,7 +38,7 @@ export function SalesAnalysisPage() {
     to: filters.to ?? (businessDate || undefined),
     search: deferredSearch,
   }
-  const report = useSalesAnalysis(request, groupDimension === 'None')
+  const report = useSalesAnalysis(request, groupDimension === 'None' && Boolean(request.from && request.to))
   const stores = useReportStores()
   const currentUser = useCurrentUser()
   const permissions = currentUser.data?.permissions ?? []

@@ -661,7 +661,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
                 ? "تقييم نهاية اليوم حسب لقطات التكلفة المسجلة؛ التصحيحات اللاحقة تظهر من تاريخ تسجيلها فقط."
                 : $"التقييم التاريخي غير متاح قبل {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow).AddDays(1):yyyy-MM-dd}؛ بدأ حفظ لقطات التكلفة في {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow):yyyy-MM-dd}."
             : $"التقييم بتاريخ سابق متاح من {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow).AddDays(1):yyyy-MM-dd}؛ اختر تاريخًا لعرض لقطات نهاية اليوم. بدون تاريخ، يعرض التقرير آخر حالة مسجلة.";
-        return new(asOf, request.AsOfBusinessDate.HasValue, result.Items.Select(item => new InventoryValuationLayer(
+        return new(asOf, request.AsOfBusinessDate.HasValue, !request.AsOfBusinessDate.HasValue || result.HistoricalAvailable, result.Items.Select(item => new InventoryValuationLayer(
             item.CostLayerId.ToString(), item.ProductId, item.ProductNameAr, item.StoreId, item.StoreNameAr, item.UnitId, item.UnitNameAr,
             item.RemainingQuantityNumerator, item.RemainingQuantityDenominator, item.ExpiryDate, item.CostStatus,
             item.RemainingValue?.ToString("0.0000", CultureInfo.InvariantCulture), item.EffectiveAtUtc, item.SourceDocumentId, item.SourceLineId,

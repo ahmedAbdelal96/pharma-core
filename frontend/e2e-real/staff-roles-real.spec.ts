@@ -76,6 +76,16 @@ test('real Chromium verifies inventory, purchasing, and finance employee roles t
     await page.goto(employee.route)
     await expect(page).toHaveURL(new RegExp(`${employee.route.replaceAll('/', '\\/')}$`))
     await expect(page.getByRole('heading', { name: employee.heading, exact: false })).toBeVisible()
+    if (employee.roleCode === 'PURCHASING') {
+      const mainNavigation = page.getByRole('navigation', { name: 'أقسام النظام الرئيسية' })
+      expect(await mainNavigation.getByText('التقارير', { exact: true }).count()).toBe(0)
+      const reportDenials = await page.evaluate(async () => {
+        const stock = await fetch('/api/reports/stock-availability/groups?dimension=Unit&page=1&pageSize=25', { credentials: 'include' })
+        const sales = await fetch('/api/reports/sales-analysis/groups?from=2026-11-18&to=2026-12-17&dimension=BusinessDate&page=1&pageSize=25', { credentials: 'include' })
+        return { stock: stock.status, sales: sales.status }
+      })
+      expect(reportDenials).toEqual({ stock: 403, sales: 403 })
+    }
     await page.evaluate(async () => {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
     })

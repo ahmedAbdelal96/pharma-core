@@ -1,6 +1,6 @@
 # R1-C costing implementation status
 
-**Current phase status (2026-12-18): R1-C COMPLETE — READY FOR R1-D.** FIFO cost-layer posting, permissioned opening-cost review, classified losses, current and tracked historical valuation, grouped operational COGS, gross profitability, and a cost-aware summary are implemented. The focused costing scenario matrix, PostgreSQL integration suite, authenticated browser flows, exports, and print outputs have been verified. R1-D remains the separate system-wide performance campaign.
+**R1-C status: COMPLETE (2026-12-18). R1-D system acceptance: see the [current R1 implementation status](R1_IMPLEMENTATION_STATUS_2026-12-17.md).** FIFO cost-layer posting, permissioned opening-cost review, classified losses, current and tracked historical valuation, grouped operational COGS, gross profitability, and a cost-aware summary are implemented. The focused costing scenario matrix, PostgreSQL integration suite, authenticated browser flows, exports, and print outputs have been verified.
 
 ## Costing policy
 
@@ -82,4 +82,4 @@ All three additive migrations were applied to local `pharmacore_dev` after verif
 - The same authenticated HTTP test ran against read-only `pharmacore_dev` with 30 samples per grouped endpoint (first request reported separately, remaining 29 treated as warm). Last measured cost-group request: warm p50 6.1 ms, p95 8.7 ms, max 10.3 ms through ASP.NET TestServer on this local host. This is a focused read-path check, not the R1-D performance campaign.
 - Existing cost tests cover exact arithmetic, residual conservation, adjusted acquisition amount, paid-plus-bonus receipt valuation, multiple FIFO layers, verified/unknown sale cost, opening movement behavior, partial/full returns, historical correction, idempotency, cost-review approval, loss classification, Inventory posting regressions, permissions, concurrent stock/return posting, and immutable valuation events. Report tests cover multi-invoice/multi-line totals, split payments, linked returns, report permissions, exports, print, and mobile layouts.
 
-No overall R1 completion or production accounting readiness is claimed.
+This file records the R1-C costing contract and its verification snapshot. The R1-D performance campaign and overall engineering acceptance are recorded in the [current R1 implementation status](R1_IMPLEMENTATION_STATUS_2026-12-17.md). No production accounting readiness is claimed.
