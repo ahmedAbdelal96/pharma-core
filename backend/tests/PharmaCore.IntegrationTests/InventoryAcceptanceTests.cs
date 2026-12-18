@@ -15,6 +15,33 @@ namespace PharmaCore.IntegrationTests;
 public sealed class InventoryAcceptanceTests
 {
     [Fact]
+    public async Task Historical_inventory_valuation_is_unavailable_before_tracking_and_queries_snapshots_after_it()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync(DateTimeOffset.UtcNow.AddDays(3));
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        DateOnly trackingStart;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var startedAt = await db.Database.SqlQuery<DateTimeOffset>($"SELECT tracking_started_at_utc AS \"Value\" FROM inventory_cost_snapshot_tracking WHERE id = true").SingleAsync();
+            var calendar = scope.ServiceProvider.GetRequiredService<PharmaCore.Api.Common.Time.IPharmacyCalendar>();
+            trackingStart = calendar.GetBusinessDate(startedAt);
+        }
+
+        var beforeTracking = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory-valuation?asOfBusinessDate={trackingStart:yyyy-MM-dd}&page=1&pageSize=25");
+        Assert.True(beforeTracking.GetProperty("isHistorical").GetBoolean());
+        Assert.Equal(0, beforeTracking.GetProperty("totalCount").GetInt32());
+        Assert.Contains("غير متاح", beforeTracking.GetProperty("historicalValuationStatus").GetString());
+
+        var trackedDate = trackingStart.AddDays(1);
+        var afterTracking = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory-valuation?asOfBusinessDate={trackedDate:yyyy-MM-dd}&page=1&pageSize=25");
+        Assert.True(afterTracking.GetProperty("isHistorical").GetBoolean());
+        Assert.Equal(trackedDate.ToString("yyyy-MM-dd"), afterTracking.GetProperty("asOfBusinessDate").GetString());
+        Assert.Contains("لقطات", afterTracking.GetProperty("historicalValuationStatus").GetString());
+    }
+
+    [Fact]
     public async Task Stock_read_flow_returns_explicit_unestablished_state_without_fabricating_zero()
     {
         await using var factory = await CreateFactoryWithOwnerAsync();
@@ -213,7 +240,7 @@ public sealed class InventoryAcceptanceTests
     [Fact]
     public async Task Opening_cost_review_queue_keeps_cost_unknown_until_operator_approval()
     {
-        await using var factory = await CreateFactoryWithOwnerAsync();
+        await using var factory = await CreateFactoryWithOwnerAsync(DateTimeOffset.UtcNow.AddDays(3));
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
         var product = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف COST-REVIEW-BROWSER", identifiers = new[] { new { kind = "ProductCode", rawValue = "COST-REVIEW-BROWSER" } } });
@@ -242,10 +269,29 @@ public sealed class InventoryAcceptanceTests
         var unknownValuation = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory-valuation?storeId={storeId}&costStatus=Unknown&page=1&pageSize=25");
         Assert.Equal(1, unknownValuation.GetProperty("unknownLayerCount").GetInt32());
         Assert.False(unknownValuation.GetProperty("isHistorical").GetBoolean());
-        Assert.Contains("غير متاح", unknownValuation.GetProperty("historicalValuationStatus").GetString());
+        Assert.Contains("بتاريخ سابق", unknownValuation.GetProperty("historicalValuationStatus").GetString());
         Assert.Equal("99", unknownValuation.GetProperty("items")[0].GetProperty("remainingQuantityNumerator").GetString());
         var approvedCost = await client.PostAsJsonAsync($"/api/inventory/cost-review/opening/{row.GetProperty("costLayerId").GetGuid()}/approve", new { concurrencyToken = row.GetProperty("concurrencyToken").GetUInt32(), acquisitionAmountText = "89.5000", reason = "مراجعة مستند التكلفة في الاختبار", sourceEvidenceReference = "INV-COST-REVIEW-CSV-01", idempotencyKey = "cost-review-after-preview" });
         Assert.Equal(HttpStatusCode.OK, approvedCost.StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var layerSnapshots = await db.InventoryCostLayerSnapshots.Where(item => item.CostLayerId == row.GetProperty("costLayerId").GetGuid())
+                .OrderBy(item => item.Sequence).Select(item => new { Status = item.Status.ToString(), item.CapturedAtUtc, item.Sequence }).ToArrayAsync();
+            Assert.Contains(layerSnapshots, item => item.Status == "Verified");
+            Assert.Equal(layerSnapshots[0].CapturedAtUtc, layerSnapshots[^1].CapturedAtUtc);
+            Assert.True(layerSnapshots[^1].Sequence > layerSnapshots[0].Sequence);
+            var clock = scope.ServiceProvider.GetRequiredService<PharmaCore.Api.Common.Time.IClock>();
+            var calendar = scope.ServiceProvider.GetRequiredService<PharmaCore.Api.Common.Time.IPharmacyCalendar>();
+            var asOfDate = calendar.GetBusinessDate(clock.UtcNow);
+            var historical = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory-valuation?storeId={storeId}&asOfBusinessDate={asOfDate:yyyy-MM-dd}&page=1&pageSize=25");
+            Assert.Equal(1, historical.GetProperty("totalCount").GetInt32());
+            Assert.True(historical.GetProperty("items")[0].GetProperty("costStatus").GetString() == "Verified",
+                $"Historical status was {historical.GetProperty("items")[0].GetProperty("costStatus").GetString()}; snapshots: {string.Join(";", layerSnapshots.Select(item => $"{item.Status}@{item.CapturedAtUtc:O}"))}");
+            Assert.Equal("89.5", historical.GetProperty("knownValueText").GetString());
+            Assert.Equal("99", historical.GetProperty("items")[0].GetProperty("remainingQuantityNumerator").GetString());
+            Assert.True(historical.GetProperty("isHistorical").GetBoolean());
+        }
         var knownValuation = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory-valuation?storeId={storeId}&costStatus=Verified&page=1&pageSize=25");
         Assert.Equal(89.5m, decimal.Parse(knownValuation.GetProperty("knownValueText").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(1, knownValuation.GetProperty("knownLayerCount").GetInt32());
@@ -488,6 +534,16 @@ public sealed class InventoryAcceptanceTests
         var changed = await client.PostAsJsonAsync("/api/inventory/transfers", new { sourceStockIdentityId = sourceIdentityId, destinationStockIdentityId = destinationIdentityId, unitDefinitionId = unitId, quantityText = "3", sourceModule = "Inventory", sourceDocumentId = "TRANSFER-001", reason = "تحويل ذري", idempotencyKey = "transfer-001" });
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
 
+        var costReview = await client.GetFromJsonAsync<JsonElement>("/api/inventory/cost-review/opening?page=1&pageSize=25");
+        var sourceCostLayer = Assert.Single(costReview.GetProperty("items").EnumerateArray(), item => item.GetProperty("stockIdentityId").GetGuid() == sourceIdentityId);
+        var costApproval = await client.PostAsJsonAsync($"/api/inventory/cost-review/opening/{sourceCostLayer.GetProperty("costLayerId").GetGuid()}/approve", new
+        {
+            concurrencyToken = sourceCostLayer.GetProperty("concurrencyToken").GetUInt32(), acquisitionAmountText = "50",
+            reason = "تكلفة افتتاحية اختبارية قبل التحويل", sourceEvidenceReference = "TRANSFER-OPENING-COST",
+            idempotencyKey = "transfer-opening-cost-approval"
+        });
+        Assert.Equal(HttpStatusCode.OK, costApproval.StatusCode);
+
         var sourceAfterTransfer = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={sourceStoreId}&page=1&pageSize=25");
         var destinationAfterTransfer = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&storeLocationId={destinationStoreId}&page=1&pageSize=25");
         Assert.Equal("3", Assert.Single(sourceAfterTransfer.GetProperty("items").EnumerateArray()).GetProperty("quantity").GetString());
@@ -509,6 +565,10 @@ public sealed class InventoryAcceptanceTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         Assert.Equal(4, await db.StockMovements.CountAsync(item => item.TransferId == transferBody.GetProperty("transferId").GetGuid()));
+        var transferredCostLayer = await db.InventoryCostLayers.SingleAsync(item => item.ParentCostLayerId.HasValue && item.SourceStockMovementId == transferBody.GetProperty("pairedMovementId").GetGuid());
+        Assert.Equal(InventoryCostStatus.Verified, transferredCostLayer.Status);
+        Assert.Equal(10m, transferredCostLayer.RemainingValue);
+        Assert.Contains(await db.InventoryCostLayerSnapshots.Where(item => item.CostLayerId == transferredCostLayer.Id).ToListAsync(), item => item.Status == InventoryCostStatus.Verified);
     }
 
     [Fact]
@@ -1223,9 +1283,11 @@ public sealed class InventoryAcceptanceTests
         Assert.True(activationResponse.IsSuccessStatusCode, await activationResponse.Content.ReadAsStringAsync());
     }
 
-    private static async Task<PharmaCoreWebApplicationFactory> CreateFactoryWithOwnerAsync()
+    private static async Task<PharmaCoreWebApplicationFactory> CreateFactoryWithOwnerAsync(DateTimeOffset? clockUtc = null)
     {
-        var factory = new PharmaCoreWebApplicationFactory();
+        PharmaCoreWebApplicationFactory factory = clockUtc.HasValue
+            ? new ControllablePharmaCoreWebApplicationFactory(clockUtc.Value)
+            : new PharmaCoreWebApplicationFactory();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();

@@ -67,7 +67,7 @@ test('owner approves a verified opening cost and reviews its audited history', a
   await page.goto('/reports/inventory-valuation')
   const valuationResponse = await valuationResponsePromise
   expect(valuationResponse.ok(), await valuationResponse.text()).toBeTruthy()
-  const valuation = await valuationResponse.json() as { items: { productId: string; remainingQuantityNumerator: string; remainingQuantityDenominator: string; remainingValueText: string | null; sellable: boolean; nonSellableReason: string | null }[]; totalCount: number; knownValueText: string }
+  const valuation = await valuationResponse.json() as { asOfBusinessDate: string; items: { productId: string; remainingQuantityNumerator: string; remainingQuantityDenominator: string; remainingValueText: string | null; sellable: boolean | null; nonSellableReason: string | null }[]; totalCount: number; knownValueText: string }
   const valuedLayer = valuation.items.find(item => item.productId === fixture.productId)
   expect(valuedLayer).toBeDefined()
   expect(valuedLayer?.remainingQuantityNumerator).toBe('99')
@@ -99,6 +99,21 @@ test('owner approves a verified opening cost and reviews its audited history', a
   await page.emulateMedia({ media: 'print' })
   await page.pdf({ path: path.join(evidenceDir, 'inventory-valuation.pdf'), format: 'A4', printBackground: true, preferCSSPageSize: true })
   await page.emulateMedia({ media: 'screen' })
+
+  const historicalValuationResponsePromise = page.waitForResponse(response => response.url().includes('/api/reports/inventory-valuation?') && response.url().includes('asOfBusinessDate='))
+  await page.getByLabel('تقييم حتى تاريخ').fill(valuation.asOfBusinessDate)
+  const historicalValuationResponse = await historicalValuationResponsePromise
+  expect(historicalValuationResponse.ok(), await historicalValuationResponse.text()).toBeTruthy()
+  const historicalValuation = await historicalValuationResponse.json() as { isHistorical: boolean; totalCount: number; historicalValuationStatus: string }
+  expect(historicalValuation.isHistorical).toBeTruthy()
+  expect(historicalValuation.totalCount).toBe(0)
+  expect(historicalValuation.historicalValuationStatus).toContain('غير متاح')
+  await expect(page.getByText(historicalValuation.historicalValuationStatus)).toBeVisible()
+  await page.screenshot({ path: path.join(evidenceDir, 'inventory-valuation-historical-unavailable-1440.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+  await page.screenshot({ path: path.join(evidenceDir, 'inventory-valuation-historical-unavailable-390.png'), fullPage: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
 
   const saleResponse = await page.evaluate(async (fixture) => {
     const response = await fetch('/api/sales/checkout', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeLocationId: fixture.storeId, idempotencyKey: `r1c-cogs-e2e-${crypto.randomUUID()}`, lines: [{ productId: fixture.productId, unitDefinitionId: fixture.unitId, stockIdentityId: fixture.stockIdentityId, priceId: fixture.priceId, quantityText: '1' }], allocations: [] }) })

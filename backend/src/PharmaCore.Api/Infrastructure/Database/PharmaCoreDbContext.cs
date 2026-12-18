@@ -72,6 +72,8 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
 
     public DbSet<InventoryCostMovement> InventoryCostMovements => Set<InventoryCostMovement>();
 
+    public DbSet<InventoryCostLayerSnapshot> InventoryCostLayerSnapshots => Set<InventoryCostLayerSnapshot>();
+
     public DbSet<OpeningStockBaseline> OpeningStockBaselines => Set<OpeningStockBaseline>();
 
     public DbSet<StockCountSession> StockCountSessions => Set<StockCountSession>();

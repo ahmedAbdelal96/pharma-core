@@ -132,10 +132,23 @@ public sealed class InventoryCoreService(
         if (root.ParentCostLayerId.HasValue) throw new ApplicationConflictException("اعتماد التكلفة يبدأ من طبقة رصيد البداية الأصلية.");
         if (root.Status != InventoryCostStatus.Unknown) throw new ApplicationConflictException("طبقة التكلفة لم تعد مجهولة؛ حدّث قائمة المراجعة.");
         if (GetConcurrencyToken(root) != request.ConcurrencyToken) throw new ApplicationConflictException("بيانات التكلفة اتغيرت. حدّث القائمة قبل الاعتماد.");
-        var sourceMovement = await dbContext.StockMovements.SingleOrDefaultAsync(x => x.Id == root.SourceStockMovementId, cancellationToken)
-            ?? throw new ApplicationDataIntegrityException("حركة رصيد البداية المرتبطة بطبقة التكلفة غير موجودة.");
-        if (sourceMovement.MovementType != StockMovementType.Opening || sourceMovement.State != StockMovementState.Posted)
-            throw new ApplicationConflictException("اعتماد التكلفة متاح لطبقات رصيد البداية المرحلة فقط.");
+        StockMovement? sourceMovement = null;
+        OpeningStockBaseline? sourceBaseline = null;
+        if (root.SourceStockMovementId.HasValue)
+        {
+            sourceMovement = await dbContext.StockMovements.SingleOrDefaultAsync(x => x.Id == root.SourceStockMovementId.Value, cancellationToken)
+                ?? throw new ApplicationDataIntegrityException("حركة رصيد البداية المرتبطة بطبقة التكلفة غير موجودة.");
+            if (sourceMovement.MovementType != StockMovementType.Opening || sourceMovement.State != StockMovementState.Posted)
+                throw new ApplicationConflictException("اعتماد التكلفة متاح لطبقات رصيد البداية المرحلة فقط.");
+        }
+        else if (root.SourceOpeningBaselineId.HasValue)
+        {
+            sourceBaseline = await dbContext.OpeningStockBaselines.SingleOrDefaultAsync(item => item.Id == root.SourceOpeningBaselineId.Value, cancellationToken)
+                ?? throw new ApplicationDataIntegrityException("رصيد البداية المرتبط بطبقة التكلفة غير موجود.");
+            if (sourceBaseline.Status != OpeningBaselineStatus.Activated || sourceBaseline.StockIdentityId != root.StockIdentityId)
+                throw new ApplicationConflictException("اعتماد التكلفة متاح لأرصدة البداية المستوردة والمفعلة فقط.");
+        }
+        else throw new ApplicationDataIntegrityException("طبقة التكلفة لا تحتوي على مصدر رصيد بداية صالح.");
 
         var family = new List<InventoryCostLayer> { root };
         var knownIds = new HashSet<Guid> { root.Id };
@@ -176,7 +189,7 @@ public sealed class InventoryCoreService(
         }
         var costEvent = new InventoryCostMovement
         {
-            Id = Guid.NewGuid(), StockMovementId = sourceMovement.Id, StockIdentityId = root.StockIdentityId, CostLayerId = root.Id,
+            Id = Guid.NewGuid(), StockMovementId = sourceMovement?.Id, SourceOpeningBaselineId = sourceBaseline?.Id, StockIdentityId = root.StockIdentityId, CostLayerId = root.Id,
             ActorUserId = currentUser.UserId, Kind = InventoryCostMovementKind.OpeningCostApproval,
             Status = amount == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified,
             QuantityNumerator = root.OriginalQuantityNumerator, QuantityDenominator = root.OriginalQuantityDenominator,
@@ -184,6 +197,22 @@ public sealed class InventoryCoreService(
             SourceEvidenceReference = request.SourceEvidenceReference.Trim(), EffectiveAtUtc = clock.UtcNow, CreatedAtUtc = clock.UtcNow
         };
         dbContext.InventoryCostMovements.Add(costEvent);
+        foreach (var childLayer in family.Where(item => item.Id != root.Id))
+        {
+            dbContext.InventoryCostMovements.Add(new InventoryCostMovement
+            {
+                Id = Guid.NewGuid(), StockMovementId = childLayer.SourceStockMovementId,
+                SourceOpeningBaselineId = childLayer.SourceOpeningBaselineId,
+                StockIdentityId = childLayer.StockIdentityId, CostLayerId = childLayer.Id,
+                OriginalCostMovementId = costEvent.Id, ActorUserId = currentUser.UserId,
+                Kind = InventoryCostMovementKind.OpeningCostApproval, Status = costEvent.Status,
+                QuantityNumerator = childLayer.OriginalQuantityNumerator, QuantityDenominator = childLayer.OriginalQuantityDenominator,
+                Amount = childLayer.OriginalValue,
+                IdempotencyKey = $"cost:opening-cost-approval:{costLayerId:N}:{childLayer.Id:N}",
+                Reason = request.Reason.Trim(), SourceEvidenceReference = request.SourceEvidenceReference.Trim(),
+                EffectiveAtUtc = costEvent.EffectiveAtUtc, CreatedAtUtc = costEvent.CreatedAtUtc
+            });
+        }
         auditService.Record(new AuditEventData("INVENTORY_OPENING_COST_APPROVED", "inventory", "opening_cost_approve", "SUCCESS",
             ActorUserId: currentUser.UserId, ResourceType: "inventory_cost_layer", ResourceId: root.Id.ToString(), Reason: request.Reason.Trim(),
             SourceReference: request.SourceEvidenceReference.Trim(), Before: Evidence(("status", InventoryCostStatus.Unknown.ToString())),
@@ -1820,6 +1849,46 @@ public sealed class InventoryCoreService(
 
     private async Task SaveAsync(CancellationToken cancellationToken)
     {
+        dbContext.ChangeTracker.DetectChanges();
+        var pendingCostEvents = dbContext.ChangeTracker.Entries<InventoryCostMovement>()
+            .Where(entry => entry.State == EntityState.Added)
+            .Select(entry => entry.Entity)
+            .ToLookup(item => item.CostLayerId);
+        var changedLayers = dbContext.ChangeTracker.Entries<InventoryCostLayer>()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified)
+            .Select(entry => entry.Entity)
+            .ToArray();
+        var changedLayerIds = changedLayers.Select(item => item.Id).ToArray();
+        var priorSnapshots = changedLayerIds.Length == 0
+            ? new Dictionary<Guid, (int Sequence, DateTimeOffset CapturedAtUtc)>()
+            : await dbContext.InventoryCostLayerSnapshots.AsNoTracking().Where(item => changedLayerIds.Contains(item.CostLayerId))
+                .GroupBy(item => item.CostLayerId).Select(group => new { LayerId = group.Key, Sequence = group.Max(item => item.Sequence), CapturedAtUtc = group.Max(item => item.CapturedAtUtc) })
+                .ToDictionaryAsync(item => item.LayerId, item => (item.Sequence, item.CapturedAtUtc), cancellationToken);
+        foreach (var layer in changedLayers)
+        {
+            var eventForLayer = pendingCostEvents[layer.Id]
+                .OrderByDescending(item => item.EffectiveAtUtc)
+                .ThenByDescending(item => item.CreatedAtUtc)
+                .FirstOrDefault();
+            if (eventForLayer is null)
+                throw new ApplicationDataIntegrityException("A cost layer cannot change without a corresponding immutable cost movement.");
+            dbContext.InventoryCostLayerSnapshots.Add(new InventoryCostLayerSnapshot
+            {
+                Id = Guid.NewGuid(),
+                CostLayerId = layer.Id,
+                CostMovementId = eventForLayer.Id,
+                Sequence = priorSnapshots.TryGetValue(layer.Id, out var previousSnapshot) ? checked(previousSnapshot.Sequence + 1) : 1,
+                // Keep capture time monotonic without inventing future milliseconds. Sequence
+                // orders multiple state changes recorded at the same clock instant.
+                CapturedAtUtc = priorSnapshots.TryGetValue(layer.Id, out previousSnapshot) && previousSnapshot.CapturedAtUtc > clock.UtcNow
+                    ? previousSnapshot.CapturedAtUtc
+                    : clock.UtcNow,
+                Status = layer.Status,
+                RemainingQuantityNumerator = layer.RemainingQuantityNumerator,
+                RemainingQuantityDenominator = layer.RemainingQuantityDenominator,
+                RemainingValue = layer.RemainingValue
+            });
+        }
         try { await dbContext.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("السجل اتغير من مستخدم آخر. أعد تحميل البيانات وحاول مرة أخرى."); }
         catch (DbUpdateException exception) when (FindPostgresException(exception) is { } postgres && IsConcurrencyOrUniqueFailure(postgres)) { throw new ApplicationConflictException("يوجد سجل مخزون مطابق بالفعل أو حدث تعارض متزامن."); }

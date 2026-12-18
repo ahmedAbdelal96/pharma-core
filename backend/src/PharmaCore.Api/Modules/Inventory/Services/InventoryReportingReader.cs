@@ -52,6 +52,29 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         public int UnknownCount { get; set; }
     }
 
+    private sealed class HistoricalCostLayerProjection
+    {
+        public Guid LayerId { get; set; }
+        public Guid ProductId { get; set; }
+        public string ProductName { get; set; } = "";
+        public Guid StoreId { get; set; }
+        public string StoreName { get; set; } = "";
+        public Guid UnitId { get; set; }
+        public string UnitName { get; set; } = "";
+        public string RemainingNumerator { get; set; } = "0";
+        public string RemainingDenominator { get; set; } = "1";
+        public DateOnly? ExpiryDate { get; set; }
+        public string CostStatus { get; set; } = "Unknown";
+        public decimal? RemainingValue { get; set; }
+        public DateTimeOffset EffectiveAtUtc { get; set; }
+        public string SourceDocumentId { get; set; } = "";
+        public string? SourceLineId { get; set; }
+        public string BalanceStatus { get; set; } = "NotEstablished";
+        public string Lifecycle { get; set; } = "Draft";
+        public string BatchIdentityStatus { get; set; } = "NotSupplied";
+        public string Provenance { get; set; } = "MODERN";
+    }
+
     public Task<InventoryReportingPage> ReadAvailabilityAsync(InventoryReportingQuery request, CancellationToken ct = default)
         => ReadPageAsync(BuildQuery(request), request.Page, request.PageSize, request.SortBy, request.SortDirection, calendar.GetBusinessDate(clock.UtcNow), ct);
 
@@ -122,6 +145,8 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
 
     public async Task<InventoryCostLayerPage> ReadCostLayersAsync(InventoryCostLayerQuery request, CancellationToken ct = default)
     {
+        if (request.AsOfBusinessDate.HasValue)
+            return await ReadHistoricalCostLayersAsync(request, ct);
         var query = from layer in db.InventoryCostLayers.AsNoTracking()
                     join identity in db.StockIdentities.AsNoTracking() on layer.StockIdentityId equals identity.Id
                     join product in db.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
@@ -144,19 +169,72 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
             .Skip(page.Skip).Take(page.PageSize).Select(row => new
             {
                 LayerId = row.Layer.Id, ProductId = row.Product.Id, ProductName = row.Product.NameAr, StoreId = row.Store.Id, StoreName = row.Store.NameAr,
-                UnitId = row.Unit.Id, UnitName = row.Unit.NameAr, row.Layer.RemainingQuantityNumerator, row.Layer.RemainingQuantityDenominator,
-                ExpiryDate = row.Identity.ExpiryDate, CostStatus = row.Layer.Status, row.Layer.RemainingValue, row.Layer.EffectiveAtUtc, row.Layer.SourceDocumentId, row.Layer.SourceLineId,
-                BalanceStatus = row.Balance.Status, row.Store.Lifecycle, BatchIdentityStatus = row.Identity.BatchIdentityStatus, row.Identity.Provenance
+                UnitId = row.Unit.Id, UnitName = row.Unit.NameAr, RemainingNumerator = row.Layer.RemainingQuantityNumerator, RemainingDenominator = row.Layer.RemainingQuantityDenominator,
+                ExpiryDate = row.Identity.ExpiryDate, CostStatus = row.Layer.Status, RemainingValue = row.Layer.RemainingValue,
+                EffectiveAtUtc = row.Layer.EffectiveAtUtc, SourceDocumentId = row.Layer.SourceDocumentId, SourceLineId = row.Layer.SourceLineId,
+                BalanceStatus = row.Balance.Status, Lifecycle = row.Store.Lifecycle, BatchIdentityStatus = row.Identity.BatchIdentityStatus, Provenance = row.Identity.Provenance
             }).ToListAsync(ct);
         var today = calendar.GetBusinessDate(clock.UtcNow);
         var items = rows.Select(row =>
         {
             var sellability = GetSellability(row.BalanceStatus, row.Lifecycle, row.ExpiryDate, row.BatchIdentityStatus, row.Provenance, today);
             return new InventoryCostLayerRow(row.LayerId, row.ProductId, row.ProductName, row.StoreId, row.StoreName, row.UnitId, row.UnitName,
-                row.RemainingQuantityNumerator, row.RemainingQuantityDenominator, row.ExpiryDate, row.CostStatus.ToString(),
+                row.RemainingNumerator, row.RemainingDenominator, row.ExpiryDate, row.CostStatus.ToString(),
                 row.RemainingValue, row.EffectiveAtUtc, row.SourceDocumentId, row.SourceLineId, sellability.Sellable, sellability.Reason);
         }).ToArray();
         return new InventoryCostLayerPage(items, page.Page, page.PageSize, total, knownValue, knownCount, unknownCount);
+    }
+
+    private async Task<InventoryCostLayerPage> ReadHistoricalCostLayersAsync(InventoryCostLayerQuery request, CancellationToken ct)
+    {
+        if (request.AsOfBusinessDate == DateOnly.MaxValue)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["asOfBusinessDate"] = ["تاريخ التقييم خارج النطاق المدعوم."] });
+        var trackingStarted = await db.Database.SqlQuery<DateTimeOffset>($"SELECT tracking_started_at_utc AS \"Value\" FROM inventory_cost_snapshot_tracking WHERE id = true").SingleAsync(ct);
+        var firstFullyTrackedDate = calendar.GetBusinessDate(trackingStarted).AddDays(1);
+        var page = new PageRequest(request.Page, request.PageSize);
+        if (request.AsOfBusinessDate < firstFullyTrackedDate)
+            return new([], page.Page, page.PageSize, 0, 0m, 0, 0, false, trackingStarted);
+
+        var cutoff = calendar.GetStartOfBusinessDateUtc(request.AsOfBusinessDate!.Value.AddDays(1));
+        var query = db.Database.SqlQuery<HistoricalCostLayerProjection>($"""
+            WITH latest AS (
+                SELECT DISTINCT ON (snapshot.cost_layer_id) snapshot.*
+                FROM inventory_cost_layer_snapshots snapshot
+                WHERE snapshot.captured_at_utc < {cutoff}
+                ORDER BY snapshot.cost_layer_id, snapshot.captured_at_utc DESC, snapshot.sequence DESC
+            )
+            SELECT layer.id AS "LayerId", product.id AS "ProductId", product.name_ar AS "ProductName",
+                   store.id AS "StoreId", store.name_ar AS "StoreName", unit.id AS "UnitId", unit.name_ar AS "UnitName",
+                   latest.remaining_quantity_numerator AS "RemainingNumerator", latest.remaining_quantity_denominator AS "RemainingDenominator",
+                   identity.expiry_date AS "ExpiryDate", latest.status AS "CostStatus", latest.remaining_value AS "RemainingValue",
+                   layer.effective_at_utc AS "EffectiveAtUtc", layer.source_document_id AS "SourceDocumentId", layer.source_line_id AS "SourceLineId",
+                   balance.status AS "BalanceStatus", store.lifecycle AS "Lifecycle", identity.batch_identity_status AS "BatchIdentityStatus", identity.provenance AS "Provenance"
+            FROM latest
+            JOIN inventory_cost_layers layer ON layer.id = latest.cost_layer_id
+            JOIN stock_identities identity ON identity.id = layer.stock_identity_id
+            JOIN catalog_products product ON product.id = identity.catalog_product_id
+            JOIN store_locations store ON store.id = identity.store_location_id
+            JOIN unit_definitions unit ON unit.id = identity.unit_definition_id
+            JOIN stock_balances balance ON balance.stock_identity_id = identity.id
+            WHERE latest.remaining_quantity_numerator <> '0'
+            """);
+        if (request.StoreId.HasValue) query = query.Where(row => row.StoreId == request.StoreId.Value);
+        if (request.Status.HasValue) query = query.Where(row => row.CostStatus == request.Status.Value.ToString());
+        var search = request.Search?.Trim();
+        if (!string.IsNullOrWhiteSpace(search)) query = query.Where(row => row.ProductName.Contains(search) || row.SourceDocumentId.Contains(search) || (row.SourceLineId != null && row.SourceLineId.Contains(search)));
+        var total = await query.CountAsync(ct);
+        var knownValue = await query.Where(row => row.CostStatus == "Verified" || row.CostStatus == "VerifiedZero").SumAsync(row => (decimal?)row.RemainingValue, ct) ?? 0m;
+        var knownCount = await query.CountAsync(row => row.CostStatus == "Verified" || row.CostStatus == "VerifiedZero", ct);
+        var rows = await query.OrderBy(row => row.ProductName).ThenBy(row => row.StoreName).ThenBy(row => row.EffectiveAtUtc).ThenBy(row => row.LayerId)
+            .Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        var items = rows.Select(row =>
+        {
+            return new InventoryCostLayerRow(row.LayerId, row.ProductId, row.ProductName, row.StoreId, row.StoreName, row.UnitId, row.UnitName,
+                row.RemainingNumerator, row.RemainingDenominator, row.ExpiryDate, row.CostStatus, row.RemainingValue, row.EffectiveAtUtc,
+                row.SourceDocumentId, row.SourceLineId, null, "HistoricalEligibilityNotTracked");
+        }).ToArray();
+        var knownLayerCount = knownCount;
+        return new InventoryCostLayerPage(items, page.Page, page.PageSize, total, knownValue, knownLayerCount, total - knownLayerCount, true, trackingStarted);
     }
 
     public async Task<InventoryLossReport> ReadLossesAsync(InventoryLossQuery request, CancellationToken ct = default)

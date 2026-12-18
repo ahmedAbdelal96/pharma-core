@@ -1984,7 +1984,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(160)")
                         .HasColumnName("source_line_id");
 
-                    b.Property<Guid>("SourceStockMovementId")
+                    b.Property<Guid?>("SourceOpeningBaselineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_opening_baseline_id");
+
+                    b.Property<Guid?>("SourceStockMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_stock_movement_id");
 
@@ -2013,6 +2017,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("ParentCostLayerId");
 
+                    b.HasIndex("SourceOpeningBaselineId")
+                        .IsUnique()
+                        .HasFilter("parent_cost_layer_id IS NULL AND source_opening_baseline_id IS NOT NULL");
+
                     b.HasIndex("SourceStockMovementId")
                         .IsUnique()
                         .HasFilter("parent_cost_layer_id IS NULL");
@@ -2027,7 +2035,73 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_inventory_cost_layer_quantity_denominators", "original_quantity_denominator <> '0' AND remaining_quantity_denominator <> '0'");
 
+                            t.HasCheckConstraint("ck_inventory_cost_layer_source_identity", "(source_stock_movement_id IS NOT NULL) <> (source_opening_baseline_id IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_inventory_cost_layer_value", "(status IN ('Verified', 'VerifiedZero') AND source_amount IS NOT NULL AND original_value IS NOT NULL AND remaining_value IS NOT NULL) OR (status IN ('Partial', 'Unknown', 'Unavailable') AND source_amount IS NULL AND original_value IS NULL AND remaining_value IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Inventory.Entities.InventoryCostLayerSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CapturedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("captured_at_utc");
+
+                    b.Property<Guid>("CostLayerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_layer_id");
+
+                    b.Property<Guid>("CostMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_movement_id");
+
+                    b.Property<string>("RemainingQuantityDenominator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("remaining_quantity_denominator");
+
+                    b.Property<string>("RemainingQuantityNumerator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("remaining_quantity_numerator");
+
+                    b.Property<decimal?>("RemainingValue")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("remaining_value");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CostMovementId")
+                        .IsUnique();
+
+                    b.HasIndex("CostLayerId", "Sequence")
+                        .IsUnique();
+
+                    b.HasIndex("CostLayerId", "CapturedAtUtc", "Id");
+
+                    b.ToTable("inventory_cost_layer_snapshots", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_inventory_cost_layer_snapshot_quantity_denominators", "remaining_quantity_denominator <> '0'");
+
+                            t.HasCheckConstraint("ck_inventory_cost_layer_snapshot_value", "(status IN ('Verified', 'VerifiedZero') AND remaining_value IS NOT NULL) OR (status IN ('Partial', 'Unknown', 'Unavailable') AND remaining_value IS NULL)");
                         });
                 });
 
@@ -2105,6 +2179,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("source_evidence_reference");
 
+                    b.Property<Guid?>("SourceOpeningBaselineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_opening_baseline_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -2115,7 +2193,7 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("stock_identity_id");
 
-                    b.Property<Guid>("StockMovementId")
+                    b.Property<Guid?>("StockMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("stock_movement_id");
 
@@ -2128,6 +2206,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("OriginalCostMovementId");
 
+                    b.HasIndex("SourceOpeningBaselineId");
+
                     b.HasIndex("StockMovementId");
 
                     b.HasIndex("StockIdentityId", "EffectiveAtUtc");
@@ -2137,6 +2217,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.ToTable("inventory_cost_movements", null, t =>
                         {
                             t.HasCheckConstraint("ck_inventory_cost_movement_quantity_denominator", "quantity_denominator <> '0'");
+
+                            t.HasCheckConstraint("ck_inventory_cost_movement_source_identity", "(stock_movement_id IS NOT NULL) <> (source_opening_baseline_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_inventory_cost_movement_status_amount", "(status IN ('Verified', 'VerifiedZero') AND amount IS NOT NULL) OR (status IN ('Partial', 'Unknown', 'Unavailable') AND amount IS NULL)");
                         });
@@ -6787,15 +6869,34 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasForeignKey("ParentCostLayerId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.OpeningStockBaseline", null)
+                        .WithMany()
+                        .HasForeignKey("SourceOpeningBaselineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StockMovement", null)
                         .WithMany()
                         .HasForeignKey("SourceStockMovementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StockIdentity", null)
                         .WithMany()
                         .HasForeignKey("StockIdentityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Inventory.Entities.InventoryCostLayerSnapshot", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.InventoryCostLayer", null)
+                        .WithMany()
+                        .HasForeignKey("CostLayerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.InventoryCostMovement", null)
+                        .WithMany()
+                        .HasForeignKey("CostMovementId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -6818,6 +6919,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasForeignKey("OriginalCostMovementId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.OpeningStockBaseline", null)
+                        .WithMany()
+                        .HasForeignKey("SourceOpeningBaselineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StockIdentity", null)
                         .WithMany()
                         .HasForeignKey("StockIdentityId")
@@ -6827,8 +6933,7 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StockMovement", null)
                         .WithMany()
                         .HasForeignKey("StockMovementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Inventory.Entities.LegacyStockSnapshot", b =>

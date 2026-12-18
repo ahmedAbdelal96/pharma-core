@@ -37,6 +37,9 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.Contains("20261217221637_InventoryCostAllocationOrder", appliedMigrations);
         Assert.Contains("20261218080553_InventoryOpeningCostReview", appliedMigrations);
         Assert.Contains("20261218090739_InventoryLossClassification", appliedMigrations);
+        Assert.Contains("20261218164758_InventoryCostLayerHistorySnapshots", appliedMigrations);
+        Assert.Contains("20261218170837_InventoryCostLayerSnapshotSequence", appliedMigrations);
+        Assert.Contains("20261218171340_ImportedOpeningCostLayerSources", appliedMigrations);
         await using (var command = db.Database.GetDbConnection().CreateCommand())
         {
             command.CommandText = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(@names)";
@@ -50,6 +53,8 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var end = calendar.GetBusinessDate(clock.UtcNow);
         var start = end.AddDays(-29);
         var dashboard = await service.DashboardAsync(start, end, "day", CancellationToken.None);
+        var currentValuation = await service.InventoryValuationAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryValuationRequest(), CancellationToken.None);
+        var historicalValuation = await service.InventoryValuationAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryValuationRequest { AsOfBusinessDate = end }, CancellationToken.None);
         var finance = await service.FinancialSummaryAsync(CancellationToken.None);
         var migration = await service.MigrationSummaryAsync(CancellationToken.None);
         var inventory = await service.StockAsync(null, null, 250, CancellationToken.None);
@@ -85,6 +90,11 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var groupedSalesTimings = await MeasureAsync(async () => await salesReader.ReadGroupsAsync(new(salesScope, PharmaCore.Api.Modules.Sales.Interfaces.SalesReportGroupDimension.BusinessDate, 1, 25, true), CancellationToken.None));
         var groupedStockTimings = await MeasureAsync(async () => await inventoryReader.ReadGroupsAsync(new(stockScope, PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportGroupDimension.Unit, 1, 25), CancellationToken.None));
         Assert.Equal(start, dashboard.From);
+        Assert.Equal(3385, currentValuation.TotalCount);
+        Assert.Equal(3385, currentValuation.UnknownLayerCount);
+        Assert.True(historicalValuation.IsHistorical);
+        Assert.Equal(0, historicalValuation.TotalCount);
+        Assert.Contains("غير متاح", historicalValuation.HistoricalValuationStatus);
         Assert.InRange(inventory.Count, 0, 250);
         Assert.Contains(catalog, item => item.Id == "sales.analysis");
         Assert.Contains(catalog, item => item.Id == "sales.legacy-activity");

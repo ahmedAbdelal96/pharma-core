@@ -650,16 +650,24 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
     public async Task<InventoryValuationResponse> InventoryValuationAsync(InventoryValuationRequest request, CancellationToken ct)
     {
         var status = ParseCostStatus(request.CostStatus);
+        if (request.AsOfBusinessDate.HasValue && request.AsOfBusinessDate.Value > pharmacyCalendar.GetBusinessDate(clock.UtcNow))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["asOfBusinessDate"] = ["تاريخ التقييم ماينفعش يكون بعد تاريخ الصيدلية الحالي."] });
         var page = Math.Clamp(request.Page, 1, 100_000);
         var pageSize = Math.Clamp(request.PageSize, 1, 100);
-        var result = await inventoryReportingReader.ReadCostLayersAsync(new(request.Search, request.StoreId, status, page, pageSize), ct);
-        return new(pharmacyCalendar.GetBusinessDate(clock.UtcNow), false, result.Items.Select(item => new InventoryValuationLayer(
+        var result = await inventoryReportingReader.ReadCostLayersAsync(new(request.Search, request.StoreId, status, page, pageSize, request.AsOfBusinessDate), ct);
+        var asOf = request.AsOfBusinessDate ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var historicalStatus = request.AsOfBusinessDate.HasValue
+            ? result.HistoricalAvailable
+                ? "تقييم نهاية اليوم حسب لقطات التكلفة المسجلة؛ التصحيحات اللاحقة تظهر من تاريخ تسجيلها فقط."
+                : $"التقييم التاريخي غير متاح قبل {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow).AddDays(1):yyyy-MM-dd}؛ بدأ حفظ لقطات التكلفة في {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow):yyyy-MM-dd}."
+            : $"التقييم بتاريخ سابق متاح من {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow).AddDays(1):yyyy-MM-dd}؛ اختر تاريخًا لعرض لقطات نهاية اليوم. بدون تاريخ، يعرض التقرير آخر حالة مسجلة.";
+        return new(asOf, request.AsOfBusinessDate.HasValue, result.Items.Select(item => new InventoryValuationLayer(
             item.CostLayerId.ToString(), item.ProductId, item.ProductNameAr, item.StoreId, item.StoreNameAr, item.UnitId, item.UnitNameAr,
             item.RemainingQuantityNumerator, item.RemainingQuantityDenominator, item.ExpiryDate, item.CostStatus,
             item.RemainingValue?.ToString("0.0000", CultureInfo.InvariantCulture), item.EffectiveAtUtc, item.SourceDocumentId, item.SourceLineId,
             item.Sellable, item.NonSellableReason)).ToArray(), result.Page, result.PageSize, result.TotalCount,
             Fmt(result.KnownValue), result.KnownLayerCount, result.UnknownLayerCount,
-            "التقييم التاريخي حسب تاريخ سابق غير متاح؛ الحركات التاريخية لا تغطي كل قرارات نقل تكلفة الرصيد." );
+            historicalStatus );
     }
 
     public async Task<string> ExportInventoryValuationCsvAsync(InventoryValuationRequest request, CancellationToken ct)
@@ -683,7 +691,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         foreach (var row in rows)
             output.AppendJoin(',', Cell(row.ProductNameAr), Cell(row.StoreNameAr), Cell(row.UnitNameAr), Cell($"{row.RemainingQuantityNumerator}/{row.RemainingQuantityDenominator}"),
                 Cell(row.ExpiryDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "غير محددة"), Cell(StatusLabel(row.CostStatus)), Cell(row.RemainingValueText ?? "غير محسومة"),
-                Cell(row.SourceDocumentId), Cell(row.Sellable ? "نعم" : "لا")).Append("\r\n");
+                Cell(row.SourceDocumentId), Cell(row.Sellable switch { true => "قابل للبيع حاليًا", false => "غير قابل للبيع حاليًا", null => "أهلية البيع غير متاحة تاريخيًا" })).Append("\r\n");
         return output.ToString();
     }
 

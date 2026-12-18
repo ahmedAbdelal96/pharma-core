@@ -9,7 +9,8 @@ public sealed class InventoryCostLayer
 {
     public Guid Id { get; set; }
     public Guid StockIdentityId { get; set; }
-    public Guid SourceStockMovementId { get; set; }
+    public Guid? SourceStockMovementId { get; set; }
+    public Guid? SourceOpeningBaselineId { get; set; }
     public Guid? ParentCostLayerId { get; set; }
     public string SourceDocumentId { get; set; } = string.Empty;
     public string? SourceLineId { get; set; }
@@ -31,7 +32,8 @@ public sealed class InventoryCostLayer
 public sealed class InventoryCostMovement
 {
     public Guid Id { get; set; }
-    public Guid StockMovementId { get; set; }
+    public Guid? StockMovementId { get; set; }
+    public Guid? SourceOpeningBaselineId { get; set; }
     public Guid StockIdentityId { get; set; }
     public Guid CostLayerId { get; set; }
     public Guid? OriginalCostMovementId { get; set; }
