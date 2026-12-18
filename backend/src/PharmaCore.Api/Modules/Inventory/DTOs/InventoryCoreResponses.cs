@@ -101,7 +101,8 @@ public sealed record StockMovementResponse(
     Guid? PairedMovementId = null,
     Guid? ReversalOfTransferId = null,
     InventoryCostStatus CostStatus = InventoryCostStatus.Unknown,
-    string? CostAmountText = null);
+    string? CostAmountText = null,
+    InventoryLossReason? LossReason = null);
 
 public sealed record StockCountLineResponse(
     Guid Id,

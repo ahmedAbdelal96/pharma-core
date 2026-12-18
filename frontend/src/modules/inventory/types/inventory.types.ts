@@ -174,6 +174,7 @@ export type StockMovementState =
   | 'Reversed'
 
 export type ReturnStockDisposition = 'Available' | 'Quarantine' | 'Rejected'
+export type InventoryLossReason = 'ExpiryWriteOff' | 'DamageWriteOff' | 'DestructionWriteOff' | 'ShortageWriteOff' | 'OtherAuthorizedLoss' | 'CountCorrection'
 
 export interface StockMovement {
   id: string
@@ -207,6 +208,7 @@ export interface StockMovement {
   transferId?: string | null
   pairedMovementId?: string | null
   reversalOfTransferId?: string | null
+  lossReason?: InventoryLossReason | null
 }
 
 export interface QueryStockMovementsParams {
@@ -232,6 +234,7 @@ export interface PostStockMovementRequest {
   idempotencyKey: string
   reason?: string | null
   returnDisposition?: ReturnStockDisposition
+  lossReason?: InventoryLossReason | null
   originalMovementId?: string | null
   originalSourceLineId?: string | null
 }

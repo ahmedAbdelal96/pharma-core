@@ -36,6 +36,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.Contains("20261217220150_InventoryCostLayerFoundation", appliedMigrations);
         Assert.Contains("20261217221637_InventoryCostAllocationOrder", appliedMigrations);
         Assert.Contains("20261218080553_InventoryOpeningCostReview", appliedMigrations);
+        Assert.Contains("20261218090739_InventoryLossClassification", appliedMigrations);
         await using (var command = db.Database.GetDbConnection().CreateCommand())
         {
             command.CommandText = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(@names)";
@@ -52,9 +53,11 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var finance = await service.FinancialSummaryAsync(CancellationToken.None);
         var migration = await service.MigrationSummaryAsync(CancellationToken.None);
         var inventory = await service.StockAsync(null, null, 250, CancellationToken.None);
-        var catalog = await service.CatalogAsync(new HashSet<string>(["reports.operational.view", "reports.migration.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stock.view", "inventory.stores.view"]), CancellationToken.None);
+        var catalog = await service.CatalogAsync(new HashSet<string>(["reports.operational.view", "reports.migration.view", "reports.cost.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stock.view", "inventory.stores.view"]), CancellationToken.None);
         var salesAnalysis = await service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
         var costing = await service.CostingSummaryAsync(start, end, null, CancellationToken.None);
+        var inventoryLosses = await service.InventoryLossesAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), CancellationToken.None);
+        var inventoryLossCsv = await service.ExportInventoryLossesCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), CancellationToken.None);
         var stockReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
         var stockExpiryReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, end.AddDays(30), "expiry", "asc", 1, 25, end), CancellationToken.None);
         var salesReader = new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar);
@@ -85,6 +88,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.InRange(inventory.Count, 0, 250);
         Assert.Contains(catalog, item => item.Id == "sales.analysis");
         Assert.Contains(catalog, item => item.Id == "sales.legacy-activity");
+        Assert.Contains(catalog, item => item.Id == "inventory.losses");
         Assert.InRange(salesAnalysis.Items.Count, 0, 25);
         Assert.InRange(stockReport.Items.Count, 0, 25);
         Assert.All(stockExpiryReport.Items, item => Assert.InRange(item.ExpiryDate!.Value, end, end.AddDays(30)));
@@ -136,6 +140,9 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.True(costing.InventoryPositionCount >= 0);
         Assert.True(costing.UnknownCostPositionCount >= 0);
         Assert.False(costing.SaleCostCoverageComplete);
+        Assert.InRange(inventoryLosses.Items.Count, 0, 25);
+        Assert.Equal(inventoryLosses.TotalCount, inventoryLosses.KnownCostCount + inventoryLosses.UnknownCostCount);
+        Assert.StartsWith("التاريخ,الصنف", inventoryLossCsv);
         Assert.StartsWith("\uFEFF", stockCsv);
         Assert.StartsWith("\uFEFF", historyCsv);
         Assert.Contains("معرف الكاشير بالمصدر", historyCsv);

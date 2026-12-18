@@ -2836,6 +2836,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("idempotency_key");
 
+                    b.Property<string>("LossReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("loss_reason");
+
                     b.Property<string>("MovementType")
                         .IsRequired()
                         .HasMaxLength(30)

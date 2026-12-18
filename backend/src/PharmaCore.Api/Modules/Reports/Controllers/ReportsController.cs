@@ -23,6 +23,19 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     public Task<DTOs.CostingSummaryResponse> CostingSummary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? storeId, CancellationToken ct)
         => reports.CostingSummaryAsync(from, to, storeId, ct);
 
+    [HttpGet("inventory-losses"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.InventoryLossesResponse> InventoryLosses([FromQuery] DTOs.InventoryLossesRequest request, CancellationToken ct)
+        => reports.InventoryLossesAsync(request, ct);
+
+    [HttpGet("inventory-losses/export.csv"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public async Task<IActionResult> ExportInventoryLosses([FromQuery] DTOs.InventoryLossesRequest request, CancellationToken ct)
+    {
+        var csv = await reports.ExportInventoryLossesCsvAsync(request, ct);
+        await audit.RecordAndSaveAsync(new AuditEventData("REPORT_EXPORTED", "reports", "inventory.losses_csv_export", "SUCCESS", ResourceType: "report", ResourceId: "inventory.losses"), ct);
+        var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(csv)).ToArray();
+        return File(bytes, "text/csv; charset=utf-8", $"pharmacore-inventory-losses-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.csv");
+    }
+
     [HttpGet("migration-summary"), RequirePermission("reports.migration.view"), RequirePermission("legacy.staging.view")]
     public Task<DTOs.ReportMigrationSummary> MigrationSummary(CancellationToken ct) => reports.MigrationSummaryAsync(ct);
 

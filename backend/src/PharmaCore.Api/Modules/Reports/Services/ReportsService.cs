@@ -482,6 +482,52 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             valuation.PartialCostPositions, valuation.UnknownCostPositions, complete);
     }
 
+    public async Task<InventoryLossesResponse> InventoryLossesAsync(InventoryLossesRequest request, CancellationToken ct)
+    {
+        var end = request.To ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var start = request.From ?? end.AddDays(-29);
+        if (end < start || end.DayNumber - start.DayNumber > 366)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
+        var reason = ParseLossReason(request.Reason);
+        var page = Math.Clamp(request.Page, 1, 100_000);
+        var pageSize = Math.Clamp(request.PageSize, 1, 100);
+        var result = await inventoryReportingReader.ReadLossesAsync(new(
+            pharmacyCalendar.GetStartOfBusinessDateUtc(start), pharmacyCalendar.GetStartOfBusinessDateUtc(end.AddDays(1)),
+            request.StoreId, reason, page, pageSize), ct);
+        return new(start, end, request.StoreId, reason?.ToString(), result.Items.Select(item => new InventoryLossItem(
+            item.MovementId.ToString(), item.EffectiveAtUtc, item.ProductId, item.ProductNameAr, item.StoreId, item.StoreNameAr,
+            item.UnitId, item.UnitNameAr, item.QuantityNumerator, item.QuantityDenominator, item.Reason.ToString(),
+            item.SourceModule, item.SourceDocumentId, item.SourceLineId, item.CostStatus,
+            item.KnownLossValue.HasValue ? Fmt(item.KnownLossValue.Value) : null)).ToArray(), result.Page, result.PageSize,
+            result.TotalCount, Fmt(result.KnownLossValue), result.KnownCostCount, result.UnknownCostCount);
+    }
+
+    public async Task<string> ExportInventoryLossesCsvAsync(InventoryLossesRequest request, CancellationToken ct)
+    {
+        var first = await InventoryLossesAsync(request with { Page = 1, PageSize = 100 }, ct);
+        if (first.TotalCount > 10_000)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["pageSize"] = ["النتائج أكبر من حد التصدير. ضيّق الفترة أو الفلاتر."] });
+        var rows = new List<InventoryLossItem>(first.Items);
+        for (var current = 2; rows.Count < first.TotalCount; current++)
+            rows.AddRange((await InventoryLossesAsync(request with { Page = current, PageSize = 100 }, ct)).Items);
+        static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+        var output = new System.Text.StringBuilder("التاريخ,الصنف,المخزن,الوحدة,الكمية الدقيقة,السبب,المصدر,المستند,قيمة هالك معروفة,حالة التكلفة\r\n");
+        foreach (var row in rows)
+            output.AppendJoin(',', Cell(row.EffectiveAtUtc.ToString("O")), Cell(row.ProductNameAr), Cell(row.StoreNameAr), Cell(row.UnitNameAr),
+                Cell($"{row.QuantityNumerator}/{row.QuantityDenominator}"), Cell(row.Reason), Cell(row.SourceModule), Cell(row.SourceDocumentId),
+                Cell(row.KnownLossValueText ?? "غير محسومة"), Cell(row.CostStatus)).Append("\r\n");
+        return output.ToString();
+    }
+
+    private static PharmaCore.Api.Modules.Inventory.Entities.InventoryLossReason? ParseLossReason(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (Enum.GetNames<PharmaCore.Api.Modules.Inventory.Entities.InventoryLossReason>().Contains(value, StringComparer.OrdinalIgnoreCase)
+            && Enum.TryParse<PharmaCore.Api.Modules.Inventory.Entities.InventoryLossReason>(value, true, out var reason)
+            && reason != PharmaCore.Api.Modules.Inventory.Entities.InventoryLossReason.CountCorrection) return reason;
+        throw new ApplicationValidationException(new Dictionary<string, string[]> { ["reason"] = ["سبب الهالك غير صالح."] });
+    }
+
     public async Task<IReadOnlyList<ReportEmployeePerformance>> EmployeePerformanceAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var end = to ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow); var start = from ?? end.AddDays(-29);

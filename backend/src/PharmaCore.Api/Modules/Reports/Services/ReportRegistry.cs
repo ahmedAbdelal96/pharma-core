@@ -9,7 +9,8 @@ public static class ReportRegistry
     [
         new("sales.analysis", 1, "تحليل المبيعات", "Sales analysis", "تابع فواتير البيع المرحلة خلال فترة وحدد الأصناف أو العملاء المرتبطين بها.", "sales", "chart", "/reports/sales", ["reports.operational.view", "sales.receipt.reprint", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"]),
         new("inventory.availability", 1, "الأرصدة والصلاحية", "Stock availability", "راجع الرصيد حسب الصنف والمخزن والوحدة والصلاحية المسجلة.", "inventory", "boxes", "/reports/stock", ["reports.operational.view", "inventory.stock.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"]),
-        new("sales.legacy-activity", 1, "نشاط المبيعات القديمة", "Historical sales activity", "استعرض مستندات المصدر القديم وعدد سطورها والروابط التي تم التحقق منها، دون اعتبارها مبيعات تشغيلية.", "history", "history", "/reports/history", ["reports.migration.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"])
+        new("sales.legacy-activity", 1, "نشاط المبيعات القديمة", "Historical sales activity", "استعرض مستندات المصدر القديم وعدد سطورها والروابط التي تم التحقق منها، دون اعتبارها مبيعات تشغيلية.", "history", "history", "/reports/history", ["reports.migration.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"]),
+        new("inventory.losses", 1, "هالك المخزون", "Inventory losses", "راجع حركات الهالك المرحلة حسب السبب والقيمة المعروفة، مع إظهار التكلفة غير المحسومة بوضوح.", "inventory", "loss", "/reports/inventory-losses", ["reports.cost.view", "reports.operational.view", "inventory.stock.view", "inventory.stores.view"], true, ["CSV"])
     ];
 
     public static IReadOnlyList<ReportDefinitionResponse> GetAuthorized(ISet<string> permissions) =>

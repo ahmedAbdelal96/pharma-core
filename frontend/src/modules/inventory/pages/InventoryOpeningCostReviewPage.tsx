@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import { Check, ClipboardCheck } from 'lucide-react'
-import { Badge, BidiText, Button, Card, CardContent, DataTable, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EmptyState, FormField, Input, PageHeader, Pagination, SearchField } from '@/common/components'
+import { Badge, BidiText, Button, Card, CardContent, Combobox, DataTable, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EmptyState, FormField, Input, PageHeader, Pagination, SearchField } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
-import { useApproveOpeningCost, useApproveOpeningCosts, useOpeningCostApprovalHistory, useOpeningCostReview } from '../hooks/use-inventory'
+import { useApproveOpeningCost, useApproveOpeningCosts, useInventoryStores, useOpeningCostApprovalHistory, useOpeningCostReview } from '../hooks/use-inventory'
 import type { InventoryCostReviewRow } from '../types/inventory.types'
 import { formatExactQuantity } from '@/common/utils/exact-quantity-display'
 
 export function InventoryOpeningCostReviewPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
+  const [storeId, setStoreId] = useState('')
+  const [expiryFrom, setExpiryFrom] = useState('')
+  const [expiryTo, setExpiryTo] = useState('')
   const [selected, setSelected] = useState<InventoryCostReviewRow | null>(null)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
@@ -21,8 +24,9 @@ export function InventoryOpeningCostReviewPage() {
   const [bulkSources, setBulkSources] = useState<Record<string, string>>({})
   const [bulkReason, setBulkReason] = useState('')
   const [bulkError, setBulkError] = useState('')
-  const query = useOpeningCostReview({ page, pageSize: 25, search: search || undefined })
-  const history = useOpeningCostApprovalHistory({ page, pageSize: 25, search: search || undefined })
+  const stores = useInventoryStores({ page: 1, pageSize: 200 })
+  const query = useOpeningCostReview({ page, pageSize: 25, search: search || undefined, storeId: storeId || undefined, expiryFrom: expiryFrom || undefined, expiryTo: expiryTo || undefined })
+  const history = useOpeningCostApprovalHistory({ page, pageSize: 25, search: search || undefined, storeId: storeId || undefined })
   const approve = useApproveOpeningCost()
   const approveBulk = useApproveOpeningCosts()
   const open = (row: InventoryCostReviewRow) => {
@@ -72,7 +76,7 @@ export function InventoryOpeningCostReviewPage() {
   return <main className="space-y-4 p-4 md:p-6">
     <PageHeader title="مراجعة تكلفة رصيد البداية" subtitle="اعتمد تكلفة الاستحواذ من مستند موثوق. الاعتماد لا يغيّر الكميات ولا ينشئ مشتريات أو مديونيات." />
     <Card><CardContent className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">مواضع تحتاج تكلفة مؤكدة</h2><p className="text-sm text-muted-foreground">التكلفة المجهولة تفضل مجهولة لحد مراجعة مستند فعلي؛ صفر مؤكد اختيار صريح.</p></div><div className="flex flex-wrap items-center gap-2"><SearchField value={search} onChange={value => { setSearch(value); setPage(1) }} placeholder="ابحث باسم الصنف أو مرجع الرصيد"/><Button variant="outline" disabled={selectedRows.length === 0} onClick={() => { setBulkAmounts({}); setBulkSources({}); setBulkReason(''); setBulkError(''); setBulkOpen(true) }}>مراجعة المحدد ({selectedRows.length})</Button></div></div>
+      <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">مواضع تحتاج تكلفة مؤكدة</h2><p className="text-sm text-muted-foreground">التكلفة المجهولة تفضل مجهولة لحد مراجعة مستند فعلي؛ صفر مؤكد اختيار صريح.</p></div><div className="flex flex-wrap items-center gap-2"><SearchField value={search} onChange={value => { setSearch(value); setPage(1) }} placeholder="ابحث باسم الصنف أو مرجع الرصيد"/><Button variant="outline" disabled={selectedRows.length === 0} onClick={() => { setBulkAmounts({}); setBulkSources({}); setBulkReason(''); setBulkError(''); setBulkOpen(true) }}>مراجعة المحدد ({selectedRows.length})</Button></div></div><div className="grid gap-2 sm:grid-cols-3"><div className="space-y-1"><label className="text-xs font-medium" htmlFor="opening-cost-store">المخزن</label><Combobox id="opening-cost-store" options={(stores.data?.items ?? []).map(store => ({ value: store.id, label: store.nameAr }))} value={storeId || null} onChange={value => { setStoreId(value ?? ''); setPage(1) }} placeholder="كل المخازن" searchPlaceholder="ابحث عن مخزن"/></div><FormField label="الصلاحية من" htmlFor="opening-cost-expiry-from"><Input id="opening-cost-expiry-from" type="date" value={expiryFrom} onChange={event => { setExpiryFrom(event.target.value); setPage(1) }}/></FormField><FormField label="الصلاحية إلى" htmlFor="opening-cost-expiry-to"><Input id="opening-cost-expiry-to" type="date" value={expiryTo} onChange={event => { setExpiryTo(event.target.value); setPage(1) }}/></FormField></div></div>
       <div className="hidden md:block"><DataTable columns={columns} data={query.data?.items ?? []} isLoading={query.isLoading} error={query.error as Error | null} onRetry={() => void query.refetch()} getRowId={row => row.costLayerId} emptyTitle="مافيش أرصدة بداية محتاجة مراجعة تكلفة" /></div>
       <div className="space-y-2 md:hidden">
         {query.data?.items.map(row => <Card key={row.costLayerId}><CardContent className="space-y-2 p-3"><div className="flex items-start justify-between gap-2"><span className="font-semibold">{row.productNameAr}</span><Badge variant="warning">تكلفة غير معروفة</Badge></div><p className="text-sm text-muted-foreground">{row.storeNameAr}</p><p className="text-sm">الرصيد: <span dir="ltr" className="tabular-nums">{formatExactQuantity(row.exactQuantityNumerator, row.exactQuantityDenominator) ?? '—'}</span> {row.unitNameAr}</p><p className="text-sm">الصلاحية: {row.expiryDate ?? 'غير محددة'}</p><p className="text-xs text-muted-foreground">مرجع الرصيد: <BidiText>{row.sourceDocumentId}{row.sourceLineId ? ` / ${row.sourceLineId}` : ''}</BidiText></p><div className="flex flex-col gap-2 sm:flex-row"><Button size="sm" className="w-full sm:w-auto" variant="outline" onClick={() => open(row)}>مراجعة التكلفة</Button><Button size="sm" className="w-full sm:w-auto" variant={selectedRows.some(x => x.costLayerId === row.costLayerId) ? 'default' : 'ghost'} disabled={selectedRows.length >= 100 && !selectedRows.some(x => x.costLayerId === row.costLayerId)} onClick={() => setSelectedRows(current => current.some(x => x.costLayerId === row.costLayerId) ? current.filter(x => x.costLayerId !== row.costLayerId) : [...current, row])}>{selectedRows.some(x => x.costLayerId === row.costLayerId) ? 'محدد' : 'اختيار للمراجعة الجماعية'}</Button></div></CardContent></Card>)}

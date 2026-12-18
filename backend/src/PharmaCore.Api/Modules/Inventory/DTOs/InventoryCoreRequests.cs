@@ -163,6 +163,8 @@ public sealed class PostStockMovementRequest
 
     public ReturnStockDisposition ReturnDisposition { get; set; } = ReturnStockDisposition.Available;
 
+    public InventoryLossReason? LossReason { get; set; }
+
     public Guid? OriginalMovementId { get; set; }
 
     [StringLength(120)]

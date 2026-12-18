@@ -33,7 +33,7 @@ export const INVENTORY_QUERY_KEYS = {
   countSessions: (params?: QueryStockCountSessionsParams) => ['inventory', 'count-sessions', params] as const,
   countSession: (sessionId: string, params?: QueryStockCountLinesParams) => ['inventory', 'count-session', sessionId, params] as const,
   reconciliation: () => ['inventory', 'reconciliation'] as const,
-  openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string }) => ['inventory', 'opening-cost-review', params] as const,
+  openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string; expiryFrom?: string; expiryTo?: string }) => ['inventory', 'opening-cost-review', params] as const,
 }
 
 // Queries
@@ -102,7 +102,7 @@ export function useInventoryReconciliation() {
   })
 }
 
-export function useOpeningCostReview(params: { page: number; pageSize: number; search?: string; storeId?: string }) {
+export function useOpeningCostReview(params: { page: number; pageSize: number; search?: string; storeId?: string; expiryFrom?: string; expiryTo?: string }) {
   return useQuery({ queryKey: INVENTORY_QUERY_KEYS.openingCostReview(params), queryFn: () => inventoryApi.openingCostReview(params) })
 }
 

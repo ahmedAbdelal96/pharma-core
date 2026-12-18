@@ -140,7 +140,7 @@ export const inventoryApi = {
       activity: 'background',
     }),
 
-  openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string }) =>
+  openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string; expiryFrom?: string; expiryTo?: string }) =>
     apiClient.get<InventoryCostReviewPage>(`/inventory/cost-review/opening?${queryString(params)}`, { activity: 'background' }),
 
   openingCostApprovalHistory: (params: { page: number; pageSize: number; search?: string; storeId?: string }) =>

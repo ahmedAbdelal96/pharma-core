@@ -29,6 +29,7 @@ export function InventoryAdjustmentsPage() {
   const [selectedProductId, setSelectedProductId] = useState(preselectedProductId)
   const [selectedIdentityId, setSelectedIdentityId] = useState(preselectedIdentityId)
   const [adjustmentType, setAdjustmentType] = useState<'deduct' | 'add'>('deduct') // deduct (عجز/تلف) or add (زيادة)
+  const [lossReason, setLossReason] = useState<'ExpiryWriteOff' | 'DamageWriteOff' | 'DestructionWriteOff' | 'ShortageWriteOff' | 'OtherAuthorizedLoss'>('ShortageWriteOff')
   const [amount, setAmount] = useState('1')
   const [selectedUnitId, setSelectedUnitId] = useState('')
   const [quickReason, setQuickReason] = useState('عجز جردي')
@@ -140,6 +141,7 @@ export function InventoryAdjustmentsPage() {
         sourceDocumentId: docId,
         idempotencyKey,
         reason: finalReason,
+        lossReason: adjustmentType === 'deduct' ? lossReason : undefined,
         postingVersion: 1,
       })
 
@@ -326,17 +328,20 @@ export function InventoryAdjustmentsPage() {
               </div>
             </div>
 
+            {adjustmentType === 'deduct' && <div className="space-y-1.5"><label className="text-xs font-semibold text-slate-700">تصنيف الشطب</label><Combobox value={lossReason} onChange={value => { if (value) setLossReason(value as typeof lossReason) }} options={[{ value: 'ShortageWriteOff', label: 'عجز فعلي' }, { value: 'ExpiryWriteOff', label: 'منتهي الصلاحية' }, { value: 'DamageWriteOff', label: 'تلف أو كسر' }, { value: 'DestructionWriteOff', label: 'إتلاف معتمد' }, { value: 'OtherAuthorizedLoss', label: 'سبب خسارة معتمد آخر' }]} placeholder="اختار سبب الشطب" /></div>}
+
             {/* Quick Reason Chips */}
             <div className="space-y-1.5 pt-2">
               <label className="text-xs font-semibold text-slate-600">سبب التسوية:</label>
               <div className="flex flex-wrap gap-2">
-                {['عجز جردي', 'تلف أو كسر في العبوة', 'منتهي الصلاحية (إكسباير)', 'زيادة جردية', 'تسوية استلام'].map((r) => (
+                {['عجز جردي', 'تلف أو كسر في العبوة', 'منتهي الصلاحية (إكسباير)'].map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => {
                       setQuickReason(r)
                       setCustomReason('')
+                      setLossReason(r.includes('تلف') ? 'DamageWriteOff' : r.includes('منتهي') ? 'ExpiryWriteOff' : 'ShortageWriteOff')
                     }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
                       quickReason === r && !customReason

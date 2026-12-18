@@ -65,6 +65,17 @@ public enum ReturnStockDisposition
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum InventoryLossReason
+{
+    ExpiryWriteOff,
+    DamageWriteOff,
+    DestructionWriteOff,
+    ShortageWriteOff,
+    OtherAuthorizedLoss,
+    CountCorrection
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum OpeningBaselineStatus
 {
     Draft,

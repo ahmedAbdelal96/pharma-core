@@ -146,6 +146,7 @@ Metric record requirements (applied to every row below): stable ID and version, 
 | `inventory.low_stock` | النواقص | Requires authorized product/store min/target, unit, lead-time and safety-stock policy. |
 | `inventory.slow_moving` | الرواكد | Requires declared no-sale lookback and completeness; legacy sales dates cannot supply a reliable history. |
 | `inventory.stock_valuation` | قيمة المخزون | The current summary exposes only known value remaining in current receipt layers and separately identifies unknown/partial positions. Inventory now supports explicit audited review/approval of unknown opening-layer cost, but this is not an as-of historical valuation report. Raw legacy buy price remains candidate evidence only. |
+| `inventory.loss.writeoff` | هالك المخزون | Permissioned report of posted negative adjustments with an explicit loss reason; exact quantities remain scoped to their recorded unit. Known value is based only on cost movement evidence. Unknown or partial cost stays unresolved. Count corrections and reversed movements are excluded. |
 | `inventory.turnover` | دوران المخزون | Requires COGS and average verified historical stock value over the same period. |
 | `customer.overdue` / `supplier.overdue` | المتأخرات | Due dates/payment terms not recorded; age since invoice/entry is not delinquency. |
 | `finance.legacy.balance` | رصيد مالي قديم | Type codes/direction/reference collisions unresolved; no posting or netting allowed. |

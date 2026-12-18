@@ -16,6 +16,9 @@ public sealed record InventoryGroupedResult(InventoryReportGroupDimension Dimens
 public sealed record InventoryGroupDetailsQuery(InventoryGroupedQuery GroupQuery, string GroupKey, int Page, int PageSize);
 public sealed record InventoryCostValuation(decimal KnownPhysicalValue, decimal KnownSellableValue, int PositionCount, int FullyKnownCostPositions, int PartialCostPositions, int UnknownCostPositions);
 public sealed record InventoryCostPeriodActivity(decimal ReleasedCost, decimal SalesReturnReversal, int UnresolvedCostMovements);
+public sealed record InventoryLossQuery(DateTimeOffset FromUtc, DateTimeOffset UntilUtc, Guid? StoreId, InventoryLossReason? Reason, int Page, int PageSize);
+public sealed record InventoryLossRow(Guid MovementId, DateTimeOffset EffectiveAtUtc, Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr, Guid UnitId, string UnitNameAr, string QuantityNumerator, string QuantityDenominator, InventoryLossReason Reason, string SourceModule, string SourceDocumentId, string? SourceLineId, string CostStatus, decimal? KnownLossValue);
+public sealed record InventoryLossReport(IReadOnlyList<InventoryLossRow> Items, int Page, int PageSize, int TotalCount, decimal KnownLossValue, int KnownCostCount, int UnknownCostCount);
 
 public interface IInventoryReportingReader
 {
@@ -24,4 +27,5 @@ public interface IInventoryReportingReader
     Task<InventoryReportingPage> ReadGroupDetailsAsync(InventoryGroupDetailsQuery query, CancellationToken cancellationToken = default);
     Task<InventoryCostValuation> ReadCostValuationAsync(Guid? storeId, CancellationToken cancellationToken = default);
     Task<InventoryCostPeriodActivity> ReadCostPeriodActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
+    Task<InventoryLossReport> ReadLossesAsync(InventoryLossQuery query, CancellationToken cancellationToken = default);
 }

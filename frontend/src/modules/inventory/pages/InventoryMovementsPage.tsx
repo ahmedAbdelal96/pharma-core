@@ -50,6 +50,15 @@ const typeOptions = [
   { value: 'Opening', label: 'رصيد بداية' },
 ]
 
+const lossReasonLabels: Record<NonNullable<StockMovement['lossReason']>, string> = {
+  ExpiryWriteOff: 'شطب منتهي الصلاحية',
+  DamageWriteOff: 'شطب تالف أو مكسور',
+  DestructionWriteOff: 'إتلاف معتمد',
+  ShortageWriteOff: 'عجز فعلي',
+  OtherAuthorizedLoss: 'خسارة معتمدة أخرى',
+  CountCorrection: 'تصحيح جرد',
+}
+
 export function InventoryMovementsPage() {
   const navigate = useNavigate()
   const { data: currentUser } = useCurrentUser()
@@ -216,7 +225,7 @@ export function InventoryMovementsPage() {
       id: 'reason',
       header: 'السبب / الملاحظات',
       cell: ({ row }) => (
-        <span className="text-xs text-slate-600 line-clamp-1">{row.reason || '—'}</span>
+        <div className="text-xs text-slate-600"><span className="line-clamp-1">{row.reason || '—'}</span>{row.lossReason && <Badge variant={row.lossReason === 'CountCorrection' ? 'secondary' : 'warning'} className="mt-1">{lossReasonLabels[row.lossReason]}</Badge>}</div>
       ),
     },
     {

@@ -17,6 +17,7 @@ public sealed class StockMovement
     public InventoryCostStatus CostStatus { get; set; } = InventoryCostStatus.Unknown;
     public decimal? CostAmount { get; set; }
     public ReturnStockDisposition? ReturnDisposition { get; set; }
+    public InventoryLossReason? LossReason { get; set; }
     public Guid? ReturnOfMovementId { get; set; }
     public Guid? TransferId { get; set; }
     public Guid? PairedMovementId { get; set; }

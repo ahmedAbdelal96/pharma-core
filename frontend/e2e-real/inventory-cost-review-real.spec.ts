@@ -37,4 +37,25 @@ test('owner approves a verified opening cost and reviews its audited history', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   await expect(page.getByText('INV-COST-REVIEW-001', { exact: true }).last()).toBeVisible()
   await page.screenshot({ path: path.join(evidenceDir, 'opening-cost-review-390.png'), fullPage: true })
+
+  const position = await page.evaluate(async () => {
+    const response = await fetch('/api/inventory/stock?search=COST-REVIEW-BROWSER&page=1&pageSize=10', { credentials: 'include' })
+    const body = await response.json() as { items: { productId: string; stockIdentityId?: string; unitDefinitionId?: string }[] }
+    const row = body.items[0]
+    return row ? { productId: row.productId, stockIdentityId: row.stockIdentityId, unitDefinitionId: row.unitDefinitionId } : null
+  })
+  expect(position?.stockIdentityId).toBeTruthy()
+  await page.goto(`/inventory/adjustments?productId=${position!.productId}&stockIdentityId=${position!.stockIdentityId}`)
+  await expect(page.getByRole('heading', { name: /تعديل رصيد صنف/ })).toBeVisible()
+  await page.getByPlaceholder(/مثال: 1 أو 2/).fill('1')
+  await page.getByRole('button', { name: 'تأكيد خصم الكمية' }).click()
+  await expect(page.getByText(/تم تسجيل التسوية/)).toBeVisible()
+  const loss = await page.evaluate(async (stockIdentityId) => {
+    const response = await fetch(`/api/inventory/movements?stockIdentityId=${stockIdentityId}&page=1&pageSize=10`, { credentials: 'include' })
+    const body = await response.json() as { items: { lossReason?: string | null; exactQuantityNumerator?: string | null }[] }
+    return body.items.find(item => item.lossReason !== null && item.lossReason !== undefined) ?? null
+  }, position!.stockIdentityId)
+  expect(loss?.lossReason).toBe('ShortageWriteOff')
+  expect(loss?.exactQuantityNumerator).toBe('-1')
+
 })

@@ -44,6 +44,14 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         public int UnresolvedCostMovements { get; set; }
     }
 
+    private sealed class LossAggregate
+    {
+        public int TotalCount { get; set; }
+        public decimal KnownValue { get; set; }
+        public int KnownCount { get; set; }
+        public int UnknownCount { get; set; }
+    }
+
     public Task<InventoryReportingPage> ReadAvailabilityAsync(InventoryReportingQuery request, CancellationToken ct = default)
         => ReadPageAsync(BuildQuery(request), request.Page, request.PageSize, request.SortBy, request.SortDirection, calendar.GetBusinessDate(clock.UtcNow), ct);
 
@@ -97,6 +105,82 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
               AND ({storeId}::uuid IS NULL OR sm.store_location_id = {storeId})
             """).SingleAsync(ct);
         return new InventoryCostPeriodActivity(result.ReleasedCost, result.SalesReturnReversal, result.UnresolvedCostMovements);
+    }
+
+    public async Task<InventoryLossReport> ReadLossesAsync(InventoryLossQuery request, CancellationToken ct = default)
+    {
+        var baseQuery = from movement in db.StockMovements.AsNoTracking()
+                        join identity in db.StockIdentities.AsNoTracking() on movement.StockIdentityId equals identity.Id
+                        join product in db.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                        join store in db.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
+                        join unit in db.UnitDefinitions.AsNoTracking() on movement.UnitDefinitionId equals unit.Id
+                        where movement.State == StockMovementState.Posted
+                           && movement.MovementType == StockMovementType.Adjustment
+                           && movement.LossReason != null && movement.LossReason != InventoryLossReason.CountCorrection
+                           && movement.Quantity != null && movement.Quantity < 0
+                           && movement.EffectiveAtUtc >= request.FromUtc && movement.EffectiveAtUtc < request.UntilUtc
+                           && (!request.StoreId.HasValue || movement.StoreLocationId == request.StoreId.Value)
+                           && (!request.Reason.HasValue || movement.LossReason == request.Reason.Value)
+                        select new { movement, identity, product, store, unit };
+
+        var reasonCode = request.Reason?.ToString();
+        var aggregate = await db.Database.SqlQuery<LossAggregate>($"""
+            WITH losses AS (
+                SELECT movement.id, movement.cost_status
+                FROM stock_movements movement
+                WHERE movement.state = 'Posted' AND movement.movement_type = 'Adjustment'
+                  AND movement.loss_reason IS NOT NULL AND movement.loss_reason <> 'CountCorrection'
+                  AND movement.quantity < 0 AND movement.effective_at_utc >= {request.FromUtc} AND movement.effective_at_utc < {request.UntilUtc}
+                  AND ({request.StoreId}::uuid IS NULL OR movement.store_location_id = {request.StoreId})
+                  AND ({reasonCode}::text IS NULL OR movement.loss_reason = {reasonCode})
+            ), cost_by_movement AS (
+                SELECT cost.stock_movement_id,
+                       coalesce(sum(-cost.amount) FILTER (WHERE cost.status IN ('Verified', 'VerifiedZero')), 0)::numeric AS known_value,
+                       count(*) FILTER (WHERE cost.status NOT IN ('Verified', 'VerifiedZero'))::int AS unknown_count,
+                       count(*)::int AS event_count
+                FROM inventory_cost_movements cost
+                JOIN losses loss ON loss.id = cost.stock_movement_id
+                WHERE cost.kind = 'Adjustment'
+                GROUP BY cost.stock_movement_id
+            ), enriched AS (
+                SELECT loss.cost_status, coalesce(cost.known_value, 0)::numeric AS known_value,
+                       coalesce(cost.unknown_count, 0)::int AS unknown_count, coalesce(cost.event_count, 0)::int AS event_count
+                FROM losses loss LEFT JOIN cost_by_movement cost ON cost.stock_movement_id = loss.id
+            )
+            SELECT count(*)::int AS "TotalCount",
+                   coalesce(sum(known_value) FILTER (WHERE cost_status IN ('Verified', 'VerifiedZero', 'Partial')), 0)::numeric AS "KnownValue",
+                   count(*) FILTER (WHERE cost_status IN ('Verified', 'VerifiedZero') AND unknown_count = 0 AND event_count > 0)::int AS "KnownCount",
+                   count(*) FILTER (WHERE cost_status NOT IN ('Verified', 'VerifiedZero') OR unknown_count > 0 OR event_count = 0)::int AS "UnknownCount"
+            FROM enriched
+            """).SingleAsync(ct);
+
+        var costByMovement = db.InventoryCostMovements.AsNoTracking()
+            .Where(cost => cost.Kind == InventoryCostMovementKind.Adjustment)
+            .GroupBy(cost => cost.StockMovementId)
+            .Select(group => new
+            {
+                MovementId = group.Key,
+                KnownValue = group.Where(cost => cost.Status == InventoryCostStatus.Verified || cost.Status == InventoryCostStatus.VerifiedZero)
+                    .Sum(cost => (decimal?)(cost.Amount.HasValue ? -cost.Amount.Value : 0m)),
+                HasUnknown = group.Any(cost => cost.Status != InventoryCostStatus.Verified && cost.Status != InventoryCostStatus.VerifiedZero)
+            });
+
+        var page = new PageRequest(request.Page, request.PageSize);
+        var items = await (from row in baseQuery
+                           join cost in costByMovement on row.movement.Id equals cost.MovementId into costs
+                           from cost in costs.DefaultIfEmpty()
+                           orderby row.movement.EffectiveAtUtc descending, row.movement.Id descending
+                           select new InventoryLossRow(row.movement.Id, row.movement.EffectiveAtUtc, row.product.Id, row.product.NameAr,
+                               row.store.Id, row.store.NameAr, row.unit.Id, row.unit.NameAr,
+                               row.movement.ExactQuantityNumerator ?? row.movement.Quantity!.Value.ToString(),
+                               row.movement.ExactQuantityDenominator ?? "1", row.movement.LossReason!.Value,
+                               row.movement.SourceModule, row.movement.SourceDocumentId, row.movement.SourceLineId,
+                               cost == null && (row.movement.CostStatus == InventoryCostStatus.Verified || row.movement.CostStatus == InventoryCostStatus.VerifiedZero)
+                                   ? InventoryCostStatus.Unavailable.ToString() : row.movement.CostStatus.ToString(),
+                               cost == null ? null : cost.KnownValue))
+            .Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
+        return new InventoryLossReport(items, page.Page, page.PageSize, aggregate.TotalCount, aggregate.KnownValue,
+            aggregate.KnownCount, aggregate.UnknownCount);
     }
 
     public async Task<InventoryReportingPage> ReadGroupDetailsAsync(InventoryGroupDetailsQuery request, CancellationToken ct = default)

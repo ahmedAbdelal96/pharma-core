@@ -172,6 +172,8 @@ public sealed class InventoryAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         Assert.True(await db.StockMovements.CountAsync() >= 1);
         var openingMovement = await db.StockMovements.SingleAsync(item => item.StockIdentityId == identityId && item.MovementType == StockMovementType.Opening);
+        var countMovement = await db.StockMovements.SingleAsync(item => item.StockIdentityId == identityId && item.SourceDocumentId == $"COUNT:{countSessionId:N}");
+        Assert.Equal(InventoryLossReason.CountCorrection, countMovement.LossReason);
         Assert.Equal(InventoryCostStatus.Unknown, openingMovement.CostStatus);
         Assert.Null(openingMovement.CostAmount);
         var openingCostEvent = await db.InventoryCostMovements.SingleAsync(item => item.StockMovementId == openingMovement.Id && item.Kind == InventoryCostMovementKind.Opening);
@@ -227,6 +229,35 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal("Unknown", row.GetProperty("costStatus").GetString());
         Assert.Equal("99", row.GetProperty("exactQuantityNumerator").GetString());
         Assert.Equal("8", row.GetProperty("exactQuantityDenominator").GetString());
+    }
+
+    [Fact]
+    public async Task Negative_inventory_adjustments_require_and_preserve_a_loss_classification()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var product = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف اختبار تصنيف الشطب" });
+        var productId = (await product.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitId = await CreateUnitAsync(client, "علبة اختبار التصنيف");
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+        var storeId = await CreateAndActivateStoreAsync(client, "LOSS-STORE", "مخزن اختبار الشطب");
+        var identity = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" });
+        var identityId = (await identity.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ActivateOpeningAsync(client, identityId, unitId, "5", "loss-opening-1");
+
+        var missingClass = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = unitId, movementType = "Adjustment", quantityText = "-1", sourceModule = "inventory", sourceDocumentId = "LOSS-001", idempotencyKey = "loss-missing-class", reason = "خصم بلا تصنيف" });
+        Assert.Equal(HttpStatusCode.BadRequest, missingClass.StatusCode);
+        var posted = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = unitId, movementType = "Adjustment", quantityText = "-1", sourceModule = "inventory", sourceDocumentId = "LOSS-001", idempotencyKey = "loss-damage-1", reason = "تلف مثبت أثناء الفحص", lossReason = "DamageWriteOff" });
+        Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+        var body = await posted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("DamageWriteOff", body.GetProperty("lossReason").GetString());
+        Assert.Equal("-1", body.GetProperty("exactQuantityNumerator").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var movement = await db.StockMovements.SingleAsync(x => x.Id == body.GetProperty("id").GetGuid());
+        Assert.Equal(InventoryLossReason.DamageWriteOff, movement.LossReason);
+        Assert.Equal(InventoryCostStatus.Unknown, movement.CostStatus);
     }
 
     [Fact]
