@@ -451,13 +451,14 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             .OrderByDescending(x => x.Count).ThenBy(x => x.ProductNameArSnapshot).Take(10)
             .Select(x => new ReportTopProduct(x.CatalogProductId, x.ProductNameArSnapshot, x.Count, x.Value.ToString("0.####", CultureInfo.InvariantCulture))).ToListAsync(ct);
 
+        var inventoryCounts = await inventoryReportingReader.ReadAvailabilityAsync(new(null, null, null, null, null, "product", "asc", 1, 1), ct);
         var stock = db.StockBalances.AsNoTracking().Where(x => x.Status == InventoryStockStatus.Available && x.Quantity != null);
-        var inventoryCounts = await stock.GroupBy(_ => 1).Select(g => new { Available = g.Count(), Expired = g.Count(x => x.StockIdentity.ExpiryDate < today), Near = g.Count(x => x.StockIdentity.ExpiryDate >= today && x.StockIdentity.ExpiryDate <= today.AddDays(90)) }).SingleOrDefaultAsync(ct);
-        var zeroCount = await db.StockBalances.AsNoTracking().CountAsync(x => x.Status == InventoryStockStatus.EstablishedZero, ct);
+        var expiredCount = await stock.CountAsync(x => x.StockIdentity.ExpiryDate < today, ct);
+        var nearExpiryCount = await stock.CountAsync(x => x.StockIdentity.ExpiryDate >= today && x.StockIdentity.ExpiryDate <= today.AddDays(90), ct);
         var returns = await db.SaleReturns.AsNoTracking().CountAsync(x => x.Status == SaleReturnStatus.Posted && x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < untilUtc, ct);
         var receipts = await db.GoodsReceipts.AsNoTracking().CountAsync(x => x.Status == GoodsReceiptStatus.Posted && x.PostedAtUtc >= fromUtc && x.PostedAtUtc < untilUtc, ct);
         return new(start, end, grouping, clock.UtcNow, salesSummary?.Count ?? 0, Fmt(salesSummary?.Value ?? 0), lines, previous?.Count ?? 0, Fmt(previous?.Value ?? 0), returns, receipts,
-            inventoryCounts?.Available ?? 0, zeroCount, inventoryCounts?.Expired ?? 0, inventoryCounts?.Near ?? 0,
+            inventoryCounts.AvailableCount, inventoryCounts.SellableCount, inventoryCounts.EstablishedZeroCount, expiredCount, nearExpiryCount,
             daily, top, ["صافي الربح وهامش الربح وتكلفة البضاعة: غير متاحة لعدم وجود قاعدة تقييم معتمدة.", "حد النواقص: غير متاح لعدم وجود حد إعادة طلب معتمد.", "تاريخ المبيعات التاريخية: وقت إدخال المصدر فقط ولا يمثل تاريخ البيع."], Fmt(peak));
     }
 
@@ -517,19 +518,9 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
 
     public async Task<IReadOnlyList<ReportStockRow>> StockAsync(Guid? storeId, string? search, int limit, CancellationToken ct)
     {
-        var rows = from balance in db.StockBalances.AsNoTracking()
-                   join identity in db.StockIdentities.AsNoTracking() on balance.StockIdentityId equals identity.Id
-                   join product in db.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
-                   join store in db.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
-                   join unit in db.UnitDefinitions.AsNoTracking() on identity.UnitDefinitionId equals unit.Id
-                   where balance.Status == InventoryStockStatus.Available || balance.Status == InventoryStockStatus.EstablishedZero
-                   select new { balance, identity, product, store, unit };
-        if (storeId.HasValue) rows = rows.Where(x => x.identity.StoreLocationId == storeId.Value);
-        if (!string.IsNullOrWhiteSpace(search)) rows = rows.Where(x => x.product.NameAr.Contains(search) || (x.product.NameEn != null && x.product.NameEn.Contains(search)));
-        var projected = rows.OrderBy(x => x.product.NameAr).ThenBy(x => x.store.NameAr).ThenBy(x => x.identity.ExpiryDate)
-            .Select(x => new ReportStockRow(x.product.Id, x.product.NameAr, x.store.Id, x.store.NameAr, x.unit.Id, x.unit.NameAr,
-                x.balance.Quantity == null ? "" : x.balance.Quantity.Value.ToString(), x.identity.ExpiryDate, x.balance.Status.ToString(), x.identity.Provenance));
-        return await projected.Take(Math.Clamp(limit, 1, 250)).ToListAsync(ct);
+        var page = await inventoryReportingReader.ReadAvailabilityAsync(new(search, storeId, null, null, null, "product", "asc", 1, Math.Clamp(limit, 1, 250)), ct);
+        return page.Items.Select(x => new ReportStockRow(x.ProductId, x.ProductNameAr, x.StoreId, x.StoreNameAr, x.UnitId, x.UnitNameAr,
+            x.QuantityText ?? "", x.ExactNumerator, x.ExactDenominator, x.ExpiryDate, x.StockStatus, x.EvidenceSource, x.Sellable, x.NonSellableReason)).ToArray();
     }
 
     public async Task<IReadOnlyList<ReportAccountRow>> AccountsAsync(CancellationToken ct) => await db.FinancialAccounts.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name)

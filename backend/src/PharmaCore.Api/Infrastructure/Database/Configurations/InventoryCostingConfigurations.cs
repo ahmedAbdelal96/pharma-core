@@ -38,6 +38,7 @@ public sealed class InventoryCostLayerConfiguration : IEntityTypeConfiguration<I
         builder.HasOne<StockIdentity>().WithMany().HasForeignKey(x => x.StockIdentityId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.SourceStockMovementId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<InventoryCostLayer>().WithMany().HasForeignKey(x => x.ParentCostLayerId).OnDelete(DeleteBehavior.Restrict);
+        builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
 
@@ -57,12 +58,15 @@ public sealed class InventoryCostMovementConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.CostLayerId).HasColumnName("cost_layer_id").IsRequired();
         builder.Property(x => x.OriginalCostMovementId).HasColumnName("original_cost_movement_id");
         builder.Property(x => x.AllocationOrder).HasColumnName("allocation_order").HasDefaultValue(0).IsRequired();
+        builder.Property(x => x.ActorUserId).HasColumnName("actor_user_id");
         builder.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(x => x.QuantityNumerator).HasColumnName("quantity_numerator").HasMaxLength(200).IsRequired();
         builder.Property(x => x.QuantityDenominator).HasColumnName("quantity_denominator").HasMaxLength(200).IsRequired();
         builder.Property(x => x.Amount).HasColumnName("amount").HasPrecision(20, 4);
         builder.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(500).IsRequired();
+        builder.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(500);
+        builder.Property(x => x.SourceEvidenceReference).HasColumnName("source_evidence_reference").HasMaxLength(200);
         builder.Property(x => x.EffectiveAtUtc).HasColumnName("effective_at_utc").IsRequired();
         builder.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.HasIndex(x => x.IdempotencyKey).IsUnique();
@@ -72,5 +76,6 @@ public sealed class InventoryCostMovementConfiguration : IEntityTypeConfiguratio
         builder.HasOne<StockIdentity>().WithMany().HasForeignKey(x => x.StockIdentityId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<InventoryCostLayer>().WithMany().HasForeignKey(x => x.CostLayerId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<InventoryCostMovement>().WithMany().HasForeignKey(x => x.OriginalCostMovementId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<PharmaCore.Api.Modules.Identity.Entities.UserAccount>().WithMany().HasForeignKey(x => x.ActorUserId).OnDelete(DeleteBehavior.Restrict);
     }
 }

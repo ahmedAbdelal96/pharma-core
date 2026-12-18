@@ -35,6 +35,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.Contains("20261216215914_ReportsUserPreferences", appliedMigrations);
         Assert.Contains("20261217220150_InventoryCostLayerFoundation", appliedMigrations);
         Assert.Contains("20261217221637_InventoryCostAllocationOrder", appliedMigrations);
+        Assert.Contains("20261218080553_InventoryOpeningCostReview", appliedMigrations);
         await using (var command = db.Database.GetDbConnection().CreateCommand())
         {
             command.CommandText = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(@names)";

@@ -5,7 +5,7 @@ public sealed record ReportDashboardResponse(
     int PostedSalesCount, string PostedSalesValueText, int PostedSalesLines,
     int PreviousSalesCount, string PreviousSalesValueText,
     int PostedReturnsCount, int PostedPurchaseReceiptsCount,
-    int AvailableStockPositions, int ZeroStockPositions, int ExpiredPositions, int NearExpiryPositions,
+    int AvailableStockPositions, int SellableStockPositions, int ZeroStockPositions, int ExpiredPositions, int NearExpiryPositions,
     IReadOnlyList<ReportDailySalesPoint> DailySales,
     IReadOnlyList<ReportTopProduct> TopProducts,
     IReadOnlyList<string> UnavailableMetrics,
@@ -14,7 +14,7 @@ public sealed record ReportDashboardResponse(
 public sealed record ReportDailySalesPoint(DateOnly Day, int InvoiceCount, string ValueText, int HeightPercent);
 public sealed record ReportDailyAggregateProjection(DateOnly Day, int Count, decimal Value);
 public sealed record ReportTopProduct(Guid ProductId, string NameAr, int LineCount, string ValueText);
-public sealed record ReportStockRow(Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr, Guid UnitId, string UnitNameAr, string QuantityText, DateOnly? ExpiryDate, string Status, string? SourceKind);
+public sealed record ReportStockRow(Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr, Guid UnitId, string UnitNameAr, string QuantityText, string? ExactNumerator, string? ExactDenominator, DateOnly? ExpiryDate, string Status, string? SourceKind, bool Sellable, string? NonSellableReason);
 public sealed record ReportAccountRow(Guid AccountId, string Name, string Type, string Currency, string BalanceText);
 public sealed record ReportSupplierPayableRow(Guid SupplierId, string SupplierNameAr, string BalanceText);
 public sealed record ReportCustomerReceivableRow(Guid CustomerId, string CustomerNameAr, string BalanceText);

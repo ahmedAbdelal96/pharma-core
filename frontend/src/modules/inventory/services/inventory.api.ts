@@ -1,12 +1,16 @@
 import { apiClient } from '@/common/api/api-client'
 import type {
   AddStockCountLineRequest,
+  ApproveOpeningCostRequest,
+  BulkApproveOpeningCostRequest,
   ApproveWorkflowRequest,
   CreateOpeningBaselineRequest,
   CreateStockCountSessionRequest,
   CreateStockIdentityRequest,
   CreateStoreLocationDraftRequest,
   InventoryReconciliation,
+  InventoryCostReviewPage,
+  InventoryCostApprovalHistoryPage,
   InventoryStockDetail,
   InventoryStockPage,
   OpeningBaseline,
@@ -135,4 +139,16 @@ export const inventoryApi = {
     apiClient.get<InventoryReconciliation>('/inventory/reconciliation', {
       activity: 'background',
     }),
+
+  openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string }) =>
+    apiClient.get<InventoryCostReviewPage>(`/inventory/cost-review/opening?${queryString(params)}`, { activity: 'background' }),
+
+  openingCostApprovalHistory: (params: { page: number; pageSize: number; search?: string; storeId?: string }) =>
+    apiClient.get<InventoryCostApprovalHistoryPage>(`/inventory/cost-review/opening/history?${queryString(params)}`, { activity: 'background' }),
+
+  approveOpeningCost: (costLayerId: string, request: ApproveOpeningCostRequest) =>
+    apiClient.post<{ costLayerId: string; status: string; message?: string; approvedAmountText?: string }>(`/inventory/cost-review/opening/${costLayerId}/approve`, request),
+
+  approveOpeningCosts: (request: BulkApproveOpeningCostRequest) =>
+    apiClient.post<{ items: { costLayerId: string; status: string; message?: string; approvedAmountText?: string }[]; approvedCount: number; needsReviewCount: number }>('/inventory/cost-review/opening/approve-bulk', request),
 }

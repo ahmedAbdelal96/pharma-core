@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { inventoryApi } from '../services/inventory.api'
 import type {
   AddStockCountLineRequest,
+  ApproveOpeningCostRequest,
+  BulkApproveOpeningCostRequest,
   ApproveWorkflowRequest,
   CreateOpeningBaselineRequest,
   CreateStockCountSessionRequest,
@@ -17,6 +19,7 @@ import type {
   QueryStockMovementsParams,
   QueryStoreLocationsParams,
   ReverseStockMovementRequest,
+  InventoryCostReviewRow,
 } from '../types/inventory.types'
 
 export const INVENTORY_QUERY_KEYS = {
@@ -30,6 +33,7 @@ export const INVENTORY_QUERY_KEYS = {
   countSessions: (params?: QueryStockCountSessionsParams) => ['inventory', 'count-sessions', params] as const,
   countSession: (sessionId: string, params?: QueryStockCountLinesParams) => ['inventory', 'count-session', sessionId, params] as const,
   reconciliation: () => ['inventory', 'reconciliation'] as const,
+  openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string }) => ['inventory', 'opening-cost-review', params] as const,
 }
 
 // Queries
@@ -95,6 +99,39 @@ export function useInventoryReconciliation() {
   return useQuery({
     queryKey: INVENTORY_QUERY_KEYS.reconciliation(),
     queryFn: () => inventoryApi.reconciliation(),
+  })
+}
+
+export function useOpeningCostReview(params: { page: number; pageSize: number; search?: string; storeId?: string }) {
+  return useQuery({ queryKey: INVENTORY_QUERY_KEYS.openingCostReview(params), queryFn: () => inventoryApi.openingCostReview(params) })
+}
+
+export function useOpeningCostApprovalHistory(params: { page: number; pageSize: number; search?: string; storeId?: string }) {
+  return useQuery({ queryKey: ['inventory', 'opening-cost-approval-history', params], queryFn: () => inventoryApi.openingCostApprovalHistory(params) })
+}
+
+export function useApproveOpeningCost() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ row, request }: { row: InventoryCostReviewRow; request: ApproveOpeningCostRequest }) => inventoryApi.approveOpeningCost(row.costLayerId, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'opening-cost-review'] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'opening-cost-approval-history'] })
+      void queryClient.invalidateQueries({ queryKey: ['reports', 'costing-summary'] })
+      void queryClient.invalidateQueries({ queryKey: ['reports', 'inventory'] })
+    },
+  })
+}
+
+export function useApproveOpeningCosts() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: BulkApproveOpeningCostRequest) => inventoryApi.approveOpeningCosts(request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'opening-cost-review'] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'opening-cost-approval-history'] })
+      void queryClient.invalidateQueries({ queryKey: ['reports', 'costing-summary'] })
+    },
   })
 }
 

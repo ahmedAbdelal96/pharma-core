@@ -145,7 +145,7 @@ Metric record requirements (applied to every row below): stable ID and version, 
 | `inventory.historical.daily_balance` | رصيد المخزون بتاريخ سابق | Snapshot is opening/current evidence; change tables are not a complete verified movement ledger. |
 | `inventory.low_stock` | النواقص | Requires authorized product/store min/target, unit, lead-time and safety-stock policy. |
 | `inventory.slow_moving` | الرواكد | Requires declared no-sale lookback and completeness; legacy sales dates cannot supply a reliable history. |
-| `inventory.stock_valuation` | قيمة المخزون | The current summary exposes only known value remaining in current receipt layers and separately identifies unknown/partial positions. It is not an as-of historical valuation and has no legacy opening-cost approval workflow; raw legacy buy price is candidate evidence only. |
+| `inventory.stock_valuation` | قيمة المخزون | The current summary exposes only known value remaining in current receipt layers and separately identifies unknown/partial positions. Inventory now supports explicit audited review/approval of unknown opening-layer cost, but this is not an as-of historical valuation report. Raw legacy buy price remains candidate evidence only. |
 | `inventory.turnover` | دوران المخزون | Requires COGS and average verified historical stock value over the same period. |
 | `customer.overdue` / `supplier.overdue` | المتأخرات | Due dates/payment terms not recorded; age since invoice/entry is not delinquency. |
 | `finance.legacy.balance` | رصيد مالي قديم | Type codes/direction/reference collisions unresolved; no posting or netting allowed. |

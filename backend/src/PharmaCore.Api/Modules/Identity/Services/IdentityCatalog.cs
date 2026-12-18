@@ -62,6 +62,7 @@ public static class IdentityCatalog
         new("inventory.stores.manage", "إدارة المخازن", PermissionSensitivity.Medium),
         new("inventory.opening.prepare", "تجهيز رصيد البداية", PermissionSensitivity.High),
         new("inventory.opening.approve", "اعتماد رصيد البداية", PermissionSensitivity.Critical),
+        new("inventory.cost.review", "مراجعة واعتماد تكلفة رصيد البداية", PermissionSensitivity.Critical),
         new("purchases.view", "عرض المشتريات", PermissionSensitivity.Low),
         new("purchases.create", "إنشاء فاتورة شراء", PermissionSensitivity.Medium),
         new("purchases.edit", "تعديل فاتورة شراء", PermissionSensitivity.Medium),

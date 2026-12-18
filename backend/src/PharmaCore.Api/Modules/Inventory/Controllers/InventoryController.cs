@@ -62,6 +62,28 @@ public sealed class InventoryCoreController(IInventoryCoreService service, ICurr
     public async Task<ActionResult<PagedResult<OpeningBaselineResponse>>> QueryOpeningBaselines([FromQuery] QueryOpeningBaselinesRequest request, CancellationToken cancellationToken)
         => Ok(await service.QueryOpeningBaselinesAsync(request, cancellationToken));
 
+    [HttpGet("cost-review/opening")]
+    [RequirePermission("inventory.stock.view")]
+    [RequirePermission("inventory.cost.review")]
+    public async Task<ActionResult<InventoryCostReviewPage>> QueryOpeningCostReview([FromQuery] QueryInventoryCostReviewRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryOpeningCostReviewAsync(request, cancellationToken));
+
+    [HttpGet("cost-review/opening/history")]
+    [RequirePermission("inventory.stock.view")]
+    [RequirePermission("inventory.cost.review")]
+    public async Task<ActionResult<InventoryCostApprovalHistoryPage>> QueryOpeningCostApprovalHistory([FromQuery] QueryInventoryCostReviewRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryOpeningCostApprovalHistoryAsync(request, cancellationToken));
+
+    [HttpPost("cost-review/opening/{costLayerId:guid}/approve")]
+    [RequirePermission("inventory.cost.review")]
+    public async Task<ActionResult<InventoryCostReviewResult>> ApproveOpeningCost(Guid costLayerId, ApproveOpeningCostRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ApproveOpeningCostAsync(costLayerId, request, cancellationToken));
+
+    [HttpPost("cost-review/opening/approve-bulk")]
+    [RequirePermission("inventory.cost.review")]
+    public async Task<ActionResult<BulkInventoryCostReviewResult>> ApproveOpeningCosts(BulkApproveOpeningCostRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ApproveOpeningCostsAsync(request, cancellationToken));
+
     [HttpPost("opening-balances")]
     [RequirePermission("inventory.opening.prepare")]
     public async Task<ActionResult<OpeningBaselineResponse>> CreateOpeningBaseline(CreateOpeningBaselineRequest request, CancellationToken cancellationToken)

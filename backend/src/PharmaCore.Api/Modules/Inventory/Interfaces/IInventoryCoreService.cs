@@ -15,6 +15,10 @@ public interface IInventoryCoreService
     Task<StockIdentityResponse> CreatePurchaseReceivingStockIdentityAsync(InventoryPurchaseStockIdentityRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<StockIdentityResponse>> GetPurchaseEligibleStockIdentitiesAsync(Guid purchaseId, CancellationToken cancellationToken = default);
     Task<PagedResult<OpeningBaselineResponse>> QueryOpeningBaselinesAsync(QueryOpeningBaselinesRequest request, CancellationToken cancellationToken = default);
+    Task<InventoryCostReviewPage> QueryOpeningCostReviewAsync(QueryInventoryCostReviewRequest request, CancellationToken cancellationToken = default);
+    Task<InventoryCostApprovalHistoryPage> QueryOpeningCostApprovalHistoryAsync(QueryInventoryCostReviewRequest request, CancellationToken cancellationToken = default);
+    Task<InventoryCostReviewResult> ApproveOpeningCostAsync(Guid costLayerId, ApproveOpeningCostRequest request, CancellationToken cancellationToken = default);
+    Task<BulkInventoryCostReviewResult> ApproveOpeningCostsAsync(BulkApproveOpeningCostRequest request, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> CreateOpeningBaselineAsync(CreateOpeningBaselineRequest request, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> ApproveOpeningBaselineAsync(Guid baselineId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> ActivateOpeningBaselineAsync(Guid baselineId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default);

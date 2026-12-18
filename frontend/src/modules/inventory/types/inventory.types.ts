@@ -396,5 +396,11 @@ export type InventoryStockPage = BackendPagedResult<InventoryStockItem>
 export type StoreLocationPage = BackendPagedResult<StoreLocation>
 export type StockIdentityPage = BackendPagedResult<StockIdentity>
 export type OpeningBaselinePage = BackendPagedResult<OpeningBaseline>
+export interface InventoryCostReviewRow { costLayerId: string; stockIdentityId: string; productId: string; productNameAr: string; storeId: string; storeNameAr: string; unitId: string; unitNameAr: string; exactQuantityNumerator: string; exactQuantityDenominator: string; remainingQuantityNumerator: string; remainingQuantityDenominator: string; expiryDate?: string | null; sourceDocumentId: string; sourceLineId?: string | null; costStatus: string; concurrencyToken: number; approvalEventCount: number }
+export interface InventoryCostReviewPage { items: InventoryCostReviewRow[]; page: number; pageSize: number; totalCount: number }
+export interface InventoryCostApprovalHistoryRow { id: string; costLayerId: string; productNameAr: string; storeNameAr: string; unitNameAr: string; exactQuantityNumerator: string; exactQuantityDenominator: string; amountText: string; status: string; actorName?: string | null; reason: string; sourceEvidenceReference: string; approvedAtUtc: string }
+export interface InventoryCostApprovalHistoryPage { items: InventoryCostApprovalHistoryRow[]; page: number; pageSize: number; totalCount: number }
+export interface ApproveOpeningCostRequest { concurrencyToken: number; acquisitionAmountText: string; reason: string; sourceEvidenceReference: string; idempotencyKey: string }
+export interface BulkApproveOpeningCostRequest { items: { costLayerId: string; approval: ApproveOpeningCostRequest }[] }
 export type StockMovementPage = BackendPagedResult<StockMovement>
 export type StockCountSessionPage = BackendPagedResult<StockCountSession>

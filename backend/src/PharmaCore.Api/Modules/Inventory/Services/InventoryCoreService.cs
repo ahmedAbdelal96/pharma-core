@@ -36,6 +36,181 @@ public sealed class InventoryCoreService(
     private static readonly IReadOnlyList<string> PostingDecisionCodes =
         ["INV-D03", "INV-D04", "INV-D06", "INV-D07", "INV-D08", "INV-D09", "INV-D11", "INV-D12"];
 
+    public async Task<InventoryCostReviewPage> QueryOpeningCostReviewAsync(QueryInventoryCostReviewRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.cost.review");
+        if (request.ExpiryFrom.HasValue && request.ExpiryTo.HasValue && request.ExpiryFrom > request.ExpiryTo)
+            throw Validation("expiry", "فترة الصلاحية لازم تكون صحيحة.");
+        var query = from layer in dbContext.InventoryCostLayers.AsNoTracking()
+                    join identity in dbContext.StockIdentities.AsNoTracking() on layer.StockIdentityId equals identity.Id
+                    join product in dbContext.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                    join store in dbContext.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
+                    join unit in dbContext.UnitDefinitions.AsNoTracking() on identity.UnitDefinitionId equals unit.Id
+                    where layer.ParentCostLayerId == null && layer.Status == InventoryCostStatus.Unknown
+                    select new { layer, identity, product, store, unit };
+        if (request.StoreId.HasValue) query = query.Where(x => x.identity.StoreLocationId == request.StoreId.Value);
+        if (request.ExpiryFrom.HasValue) query = query.Where(x => x.identity.ExpiryDate >= request.ExpiryFrom.Value);
+        if (request.ExpiryTo.HasValue) query = query.Where(x => x.identity.ExpiryDate <= request.ExpiryTo.Value);
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var term = request.Search.Trim();
+            query = query.Where(x => x.product.NameAr.Contains(term) || (x.product.NameEn != null && x.product.NameEn.Contains(term))
+                || x.layer.SourceDocumentId.Contains(term) || (x.layer.SourceLineId != null && x.layer.SourceLineId.Contains(term)));
+        }
+        var total = await query.CountAsync(cancellationToken);
+        var page = request.ToPageRequest();
+        var rows = await query.OrderBy(x => x.product.NameAr).ThenBy(x => x.store.NameAr).ThenBy(x => x.identity.ExpiryDate).ThenBy(x => x.layer.Id)
+            .Skip(page.Skip).Take(page.PageSize)
+            .Select(x => new InventoryCostReviewRow(x.layer.Id, x.identity.Id, x.product.Id, x.product.NameAr,
+                x.store.Id, x.store.NameAr, x.unit.Id, x.unit.NameAr, x.layer.OriginalQuantityNumerator,
+                x.layer.OriginalQuantityDenominator, x.layer.RemainingQuantityNumerator, x.layer.RemainingQuantityDenominator,
+                x.identity.ExpiryDate, x.layer.SourceDocumentId, x.layer.SourceLineId, x.layer.Status.ToString(),
+                EF.Property<uint>(x.layer, "xmin"), dbContext.InventoryCostMovements.Count(m => m.CostLayerId == x.layer.Id && m.Kind == InventoryCostMovementKind.OpeningCostApproval)))
+            .ToListAsync(cancellationToken);
+        return new InventoryCostReviewPage(rows, page.Page, page.PageSize, total);
+    }
+
+    public async Task<InventoryCostApprovalHistoryPage> QueryOpeningCostApprovalHistoryAsync(QueryInventoryCostReviewRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.cost.review");
+        var query = from movement in dbContext.InventoryCostMovements.AsNoTracking()
+                    join layer in dbContext.InventoryCostLayers.AsNoTracking() on movement.CostLayerId equals layer.Id
+                    join identity in dbContext.StockIdentities.AsNoTracking() on layer.StockIdentityId equals identity.Id
+                    join product in dbContext.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                    join store in dbContext.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
+                    join unit in dbContext.UnitDefinitions.AsNoTracking() on identity.UnitDefinitionId equals unit.Id
+                    join actor in dbContext.UserAccounts.AsNoTracking() on movement.ActorUserId equals actor.Id into actorRows
+                    from actor in actorRows.DefaultIfEmpty()
+                    where movement.Kind == InventoryCostMovementKind.OpeningCostApproval
+                    select new { movement, layer, product, store, unit, actor };
+        if (request.StoreId.HasValue) query = query.Where(x => x.store.Id == request.StoreId.Value);
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var term = request.Search.Trim();
+            query = query.Where(x => x.product.NameAr.Contains(term) || x.movement.SourceEvidenceReference!.Contains(term) || x.movement.Reason!.Contains(term));
+        }
+        var total = await query.CountAsync(cancellationToken);
+        var page = request.ToPageRequest();
+        var selected = await query.OrderByDescending(x => x.movement.CreatedAtUtc).ThenBy(x => x.movement.Id).Skip(page.Skip).Take(page.PageSize)
+            .Select(x => new { Id = x.movement.Id, LayerId = x.layer.Id, ProductName = x.product.NameAr, StoreName = x.store.NameAr, UnitName = x.unit.NameAr,
+                x.movement.QuantityNumerator, x.movement.QuantityDenominator, Amount = x.movement.Amount!.Value, x.movement.Status,
+                ActorName = x.actor == null ? null : x.actor.DisplayName, x.movement.Reason, x.movement.SourceEvidenceReference, x.movement.CreatedAtUtc })
+            .ToListAsync(cancellationToken);
+        var rows = selected.Select(x => new InventoryCostApprovalHistoryRow(x.Id, x.LayerId, x.ProductName, x.StoreName, x.UnitName,
+            x.QuantityNumerator, x.QuantityDenominator, x.Amount.ToString("0.0000", CultureInfo.InvariantCulture), x.Status.ToString(),
+            x.ActorName, x.Reason!, x.SourceEvidenceReference!, x.CreatedAtUtc)).ToArray();
+        return new InventoryCostApprovalHistoryPage(rows, page.Page, page.PageSize, total);
+    }
+
+    public async Task<InventoryCostReviewResult> ApproveOpeningCostAsync(Guid costLayerId, ApproveOpeningCostRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.cost.review");
+        if (!decimal.TryParse(request.AcquisitionAmountText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            || amount < 0m || decimal.Round(amount, 4, MidpointRounding.AwayFromZero) != amount)
+            throw Validation("acquisitionAmountText", "اكتب تكلفة مؤكدة بأربع خانات عشرية كحد أقصى، أو صفر مؤكد.");
+        if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.SourceEvidenceReference) || string.IsNullOrWhiteSpace(request.IdempotencyKey))
+            throw Validation("review", "سبب الاعتماد ومرجع المستند ومفتاح العملية مطلوبين.");
+
+        var identityId = await dbContext.InventoryCostLayers.AsNoTracking().Where(x => x.Id == costLayerId)
+            .Select(x => (Guid?)x.StockIdentityId).SingleOrDefaultAsync(cancellationToken)
+            ?? throw new ApplicationNotFoundException("طبقة التكلفة غير موجودة.");
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({request.IdempotencyKey.Trim()}, 0))", cancellationToken);
+        var prior = await dbContext.InventoryCostMovements.AsNoTracking().SingleOrDefaultAsync(x => x.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken);
+        if (prior is not null)
+        {
+            if (prior.CostLayerId != costLayerId || prior.Kind != InventoryCostMovementKind.OpeningCostApproval || prior.Amount != amount
+                || !string.Equals(prior.Reason, request.Reason.Trim(), StringComparison.Ordinal)
+                || !string.Equals(prior.SourceEvidenceReference, request.SourceEvidenceReference.Trim(), StringComparison.Ordinal))
+                throw new ApplicationConflictException("مفتاح العملية مستخدم لاعتماد مختلف.");
+            await transaction.CommitAsync(cancellationToken);
+            return new InventoryCostReviewResult(costLayerId, prior.Status.ToString(), "تم اعتماد التكلفة بالفعل.", prior.Amount?.ToString("0.0000", CultureInfo.InvariantCulture));
+        }
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {identityId} FOR UPDATE", cancellationToken);
+        var root = await dbContext.InventoryCostLayers.SingleOrDefaultAsync(x => x.Id == costLayerId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("طبقة التكلفة غير موجودة.");
+        if (root.ParentCostLayerId.HasValue) throw new ApplicationConflictException("اعتماد التكلفة يبدأ من طبقة رصيد البداية الأصلية.");
+        if (root.Status != InventoryCostStatus.Unknown) throw new ApplicationConflictException("طبقة التكلفة لم تعد مجهولة؛ حدّث قائمة المراجعة.");
+        if (GetConcurrencyToken(root) != request.ConcurrencyToken) throw new ApplicationConflictException("بيانات التكلفة اتغيرت. حدّث القائمة قبل الاعتماد.");
+        var sourceMovement = await dbContext.StockMovements.SingleOrDefaultAsync(x => x.Id == root.SourceStockMovementId, cancellationToken)
+            ?? throw new ApplicationDataIntegrityException("حركة رصيد البداية المرتبطة بطبقة التكلفة غير موجودة.");
+        if (sourceMovement.MovementType != StockMovementType.Opening || sourceMovement.State != StockMovementState.Posted)
+            throw new ApplicationConflictException("اعتماد التكلفة متاح لطبقات رصيد البداية المرحلة فقط.");
+
+        var family = new List<InventoryCostLayer> { root };
+        var knownIds = new HashSet<Guid> { root.Id };
+        while (true)
+        {
+            var parentIds = family.Select(x => x.Id).ToArray();
+            var children = await dbContext.InventoryCostLayers.Where(x => x.ParentCostLayerId.HasValue && parentIds.Contains(x.ParentCostLayerId.Value))
+                .Where(x => !knownIds.Contains(x.Id)).ToListAsync(cancellationToken);
+            if (children.Count == 0) break;
+            family.AddRange(children);
+            foreach (var child in children) knownIds.Add(child.Id);
+        }
+        var affectedIdentityIds = family.Select(x => x.StockIdentityId).Distinct().Order().ToArray();
+        if (affectedIdentityIds.Length > 1)
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = ANY({affectedIdentityIds}) ORDER BY id FOR UPDATE", cancellationToken);
+        foreach (var layer in family.Where(x => x.Id != root.Id)) await dbContext.Entry(layer).ReloadAsync(cancellationToken);
+        var units = await dbContext.StockIdentities.AsNoTracking().Where(x => affectedIdentityIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.UnitDefinitionId }).ToDictionaryAsync(x => x.Id, x => x.UnitDefinitionId, cancellationToken);
+        var unitIds = family.Select(x => units[x.StockIdentityId]).Distinct().ToArray();
+        if (unitIds.Length != 1) throw new ApplicationBlockedException("تعذر اعتماد طبقات منقولة بوحدات مختلفة قبل إثبات تحويل وحداتها.", ["COST-UNIT-REVIEW"]);
+
+        var rootQuantity = ReadExact(root.OriginalQuantityNumerator, root.OriginalQuantityDenominator, null);
+        if (rootQuantity.Numerator <= 0) throw new ApplicationDataIntegrityException("كمية طبقة رصيد البداية غير صالحة.");
+        var unitCost = InventoryCostMath.DivideToUnitCostScale12(amount, rootQuantity);
+        foreach (var layer in family)
+        {
+            var originalQuantity = ReadExact(layer.OriginalQuantityNumerator, layer.OriginalQuantityDenominator, null);
+            var remainingQuantity = ReadExact(layer.RemainingQuantityNumerator, layer.RemainingQuantityDenominator, null);
+            var originalValue = InventoryCostMath.RoundCostProduct(unitCost, originalQuantity);
+            var remainingValue = remainingQuantity.IsZero ? 0m : InventoryCostMath.RoundCostProduct(unitCost, remainingQuantity);
+            remainingValue = Math.Min(originalValue, remainingValue);
+            layer.Status = amount == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified;
+            layer.Currency = "EGP";
+            layer.SourceAmount = originalValue;
+            layer.OriginalValue = originalValue;
+            layer.RemainingValue = remainingValue;
+            layer.UnitCostScale12 = unitCost;
+        }
+        var costEvent = new InventoryCostMovement
+        {
+            Id = Guid.NewGuid(), StockMovementId = sourceMovement.Id, StockIdentityId = root.StockIdentityId, CostLayerId = root.Id,
+            ActorUserId = currentUser.UserId, Kind = InventoryCostMovementKind.OpeningCostApproval,
+            Status = amount == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified,
+            QuantityNumerator = root.OriginalQuantityNumerator, QuantityDenominator = root.OriginalQuantityDenominator,
+            Amount = amount, IdempotencyKey = request.IdempotencyKey.Trim(), Reason = request.Reason.Trim(),
+            SourceEvidenceReference = request.SourceEvidenceReference.Trim(), EffectiveAtUtc = clock.UtcNow, CreatedAtUtc = clock.UtcNow
+        };
+        dbContext.InventoryCostMovements.Add(costEvent);
+        auditService.Record(new AuditEventData("INVENTORY_OPENING_COST_APPROVED", "inventory", "opening_cost_approve", "SUCCESS",
+            ActorUserId: currentUser.UserId, ResourceType: "inventory_cost_layer", ResourceId: root.Id.ToString(), Reason: request.Reason.Trim(),
+            SourceReference: request.SourceEvidenceReference.Trim(), Before: Evidence(("status", InventoryCostStatus.Unknown.ToString())),
+            After: Evidence(("status", costEvent.Status.ToString()), ("approvedAmount", amount), ("affectedLayers", family.Count))));
+        await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new InventoryCostReviewResult(root.Id, costEvent.Status.ToString(), "تم اعتماد تكلفة رصيد البداية بدون تغيير كمية المخزون.", amount.ToString("0.0000", CultureInfo.InvariantCulture));
+    }
+
+    public async Task<BulkInventoryCostReviewResult> ApproveOpeningCostsAsync(BulkApproveOpeningCostRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.cost.review");
+        if (request.Items.Count is < 1 or > 100 || request.Items.Select(x => x.CostLayerId).Distinct().Count() != request.Items.Count)
+            throw Validation("items", "اختار من 1 إلى 100 رصيد مختلف للمراجعة الجماعية.");
+        var results = new List<InventoryCostReviewResult>(request.Items.Count);
+        foreach (var item in request.Items)
+        {
+            try { results.Add(await ApproveOpeningCostAsync(item.CostLayerId, item.Approval, cancellationToken)); }
+            catch (Exception ex) when (ex is ApplicationValidationException or ApplicationConflictException or ApplicationBlockedException or ApplicationNotFoundException)
+            {
+                results.Add(new InventoryCostReviewResult(item.CostLayerId, "NeedsReview", ex.Message, null));
+            }
+        }
+        var approved = results.Count(x => x.Status is nameof(InventoryCostStatus.Verified) or nameof(InventoryCostStatus.VerifiedZero));
+        return new BulkInventoryCostReviewResult(results, approved, results.Count - approved);
+    }
+
     public async Task<PagedResult<StoreLocationResponse>> QueryStoresAsync(QueryStoreLocationsRequest request, CancellationToken cancellationToken = default)
     {
         Require("inventory.stores.view");

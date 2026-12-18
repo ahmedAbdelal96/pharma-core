@@ -2003,6 +2003,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("numeric(38,12)")
                         .HasColumnName("unit_cost_scale12");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ParentCostLayerId");
@@ -2031,6 +2037,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
 
                     b.Property<int>("AllocationOrder")
                         .ValueGeneratedOnAdd()
@@ -2085,6 +2095,16 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("quantity_numerator");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("SourceEvidenceReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_evidence_reference");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -2100,6 +2120,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnName("stock_movement_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
@@ -6775,6 +6797,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Inventory.Entities.InventoryCostMovement", b =>
                 {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.InventoryCostLayer", null)
                         .WithMany()
                         .HasForeignKey("CostLayerId")

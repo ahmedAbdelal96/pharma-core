@@ -9,6 +9,7 @@ const InventoryCountsPage = lazyRoutePage(() => import('./pages/InventoryCountsP
 const InventoryExpiryPage = lazyRoutePage(() => import('./pages/InventoryExpiryPage').then((module) => ({ default: module.InventoryExpiryPage })))
 const InventoryMovementsPage = lazyRoutePage(() => import('./pages/InventoryMovementsPage').then((module) => ({ default: module.InventoryMovementsPage })))
 const InventoryOpeningBalancesPage = lazyRoutePage(() => import('./pages/InventoryOpeningBalancesPage').then((module) => ({ default: module.InventoryOpeningBalancesPage })))
+const InventoryOpeningCostReviewPage = lazyRoutePage(() => import('./pages/InventoryOpeningCostReviewPage').then((module) => ({ default: module.InventoryOpeningCostReviewPage })))
 const InventoryReconciliationPage = lazyRoutePage(() => import('./pages/InventoryReconciliationPage').then((module) => ({ default: module.InventoryReconciliationPage })))
 const InventoryStockDetailPage = lazyRoutePage(() => import('./pages/InventoryStockDetailPage').then((module) => ({ default: module.InventoryStockDetailPage })))
 const InventoryStockPage = lazyRoutePage(() => import('./pages/InventoryStockPage').then((module) => ({ default: module.InventoryStockPage })))
@@ -35,6 +36,10 @@ export const inventoryRoutes: RouteObject[] = [
   {
     path: '/inventory/opening-balances',
     element: protect('inventory.reconcile', <InventoryOpeningBalancesPage />),
+  },
+  {
+    path: '/inventory/cost-review/opening',
+    element: protect('inventory.cost.review', <InventoryOpeningCostReviewPage />),
   },
   {
     path: '/inventory/movements',

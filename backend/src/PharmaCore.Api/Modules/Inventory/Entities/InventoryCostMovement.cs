@@ -36,12 +36,15 @@ public sealed class InventoryCostMovement
     public Guid CostLayerId { get; set; }
     public Guid? OriginalCostMovementId { get; set; }
     public int AllocationOrder { get; set; }
+    public Guid? ActorUserId { get; set; }
     public InventoryCostMovementKind Kind { get; set; }
     public InventoryCostStatus Status { get; set; }
     public string QuantityNumerator { get; set; } = "0";
     public string QuantityDenominator { get; set; } = "1";
     public decimal? Amount { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
+    public string? Reason { get; set; }
+    public string? SourceEvidenceReference { get; set; }
     public DateTimeOffset EffectiveAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
 }
@@ -67,5 +70,7 @@ public enum InventoryCostMovementKind
     TransferOut,
     TransferIn,
     Adjustment,
-    Reversal
+    Reversal,
+    OpeningCostApproval,
+    HistoricalCostCorrection
 }

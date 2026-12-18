@@ -113,6 +113,29 @@ public sealed class InventoryAcceptanceTests
         var activation = await client.PostAsJsonAsync($"/api/inventory/opening-balances/{baselineId}/activate", new { concurrencyToken = approved.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل رصيد حديث" });
         Assert.True(activation.IsSuccessStatusCode, await activation.Content.ReadAsStringAsync());
 
+        var beforeCostApproval = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&page=1&pageSize=25");
+        var costReview = await client.GetFromJsonAsync<JsonElement>("/api/inventory/cost-review/opening?page=1&pageSize=25");
+        var reviewRow = Assert.Single(costReview.GetProperty("items").EnumerateArray(), item => item.GetProperty("stockIdentityId").GetGuid() == identityId);
+        var costApprovalPayload = new { concurrencyToken = reviewRow.GetProperty("concurrencyToken").GetUInt32(), acquisitionAmountText = "1.2345", reason = "فاتورة شراء أصلية للمراجعة الاختبارية", sourceEvidenceReference = "TEST-INVOICE-OPENING-1", idempotencyKey = "opening-cost-approval-inventory-1" };
+        var costApproval = await client.PostAsJsonAsync($"/api/inventory/cost-review/opening/{reviewRow.GetProperty("costLayerId").GetGuid()}/approve", costApprovalPayload);
+        Assert.Equal(HttpStatusCode.OK, costApproval.StatusCode);
+        var costApprovalRetry = await client.PostAsJsonAsync($"/api/inventory/cost-review/opening/{reviewRow.GetProperty("costLayerId").GetGuid()}/approve", costApprovalPayload);
+        Assert.Equal(HttpStatusCode.OK, costApprovalRetry.StatusCode);
+        var changedEvidenceRetry = await client.PostAsJsonAsync($"/api/inventory/cost-review/opening/{reviewRow.GetProperty("costLayerId").GetGuid()}/approve", new { concurrencyToken = costApprovalPayload.concurrencyToken, acquisitionAmountText = costApprovalPayload.acquisitionAmountText, reason = "سبب مختلف", sourceEvidenceReference = costApprovalPayload.sourceEvidenceReference, idempotencyKey = costApprovalPayload.idempotencyKey });
+        Assert.Equal(HttpStatusCode.Conflict, changedEvidenceRetry.StatusCode);
+        var bulkRetry = await client.PostAsJsonAsync("/api/inventory/cost-review/opening/approve-bulk", new { items = new[] { new { costLayerId = reviewRow.GetProperty("costLayerId").GetGuid(), approval = costApprovalPayload } } });
+        Assert.Equal(HttpStatusCode.OK, bulkRetry.StatusCode);
+        var bulkRetryBody = await bulkRetry.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, bulkRetryBody.GetProperty("approvedCount").GetInt32());
+        Assert.Equal(0, bulkRetryBody.GetProperty("needsReviewCount").GetInt32());
+        var costApprovalHistory = await client.GetFromJsonAsync<JsonElement>("/api/inventory/cost-review/opening/history?page=1&pageSize=25");
+        var historyRow = Assert.Single(costApprovalHistory.GetProperty("items").EnumerateArray());
+        Assert.Equal("TEST-INVOICE-OPENING-1", historyRow.GetProperty("sourceEvidenceReference").GetString());
+        Assert.Equal("1.2345", historyRow.GetProperty("amountText").GetString());
+        var afterCostApproval = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stock-identities?productId={productId}&page=1&pageSize=25");
+        Assert.Equal(beforeCostApproval.GetProperty("items")[0].GetProperty("exactQuantityNumerator").GetString(), afterCostApproval.GetProperty("items")[0].GetProperty("exactQuantityNumerator").GetString());
+        Assert.Equal(beforeCostApproval.GetProperty("items")[0].GetProperty("exactQuantityDenominator").GetString(), afterCostApproval.GetProperty("items")[0].GetProperty("exactQuantityDenominator").GetString());
+
         var movement = await client.PostAsJsonAsync("/api/inventory/movements", new { stockIdentityId = identityId, unitDefinitionId = unitId, movementType = "Adjustment", quantityText = "12345678901234567890.123456789012345678", sourceModule = "Synthetic", sourceDocumentId = "DOC-1", postingVersion = 1, idempotencyKey = "movement-inv-core-001", reason = "لا يجب أن يترحل" });
         Assert.Equal(HttpStatusCode.OK, movement.StatusCode);
         var movementBody = await movement.Content.ReadFromJsonAsync<JsonElement>();
@@ -151,13 +174,17 @@ public sealed class InventoryAcceptanceTests
         var openingMovement = await db.StockMovements.SingleAsync(item => item.StockIdentityId == identityId && item.MovementType == StockMovementType.Opening);
         Assert.Equal(InventoryCostStatus.Unknown, openingMovement.CostStatus);
         Assert.Null(openingMovement.CostAmount);
-        var openingCostEvent = await db.InventoryCostMovements.SingleAsync(item => item.StockMovementId == openingMovement.Id);
+        var openingCostEvent = await db.InventoryCostMovements.SingleAsync(item => item.StockMovementId == openingMovement.Id && item.Kind == InventoryCostMovementKind.Opening);
         Assert.Equal(InventoryCostStatus.Unknown, openingCostEvent.Status);
         Assert.Null(openingCostEvent.Amount);
+        var approvedCostEvent = await db.InventoryCostMovements.SingleAsync(item => item.StockMovementId == openingMovement.Id && item.Kind == InventoryCostMovementKind.OpeningCostApproval);
+        Assert.Equal(InventoryCostStatus.Verified, approvedCostEvent.Status);
+        Assert.Equal(1.2345m, approvedCostEvent.Amount);
+        Assert.Equal("TEST-INVOICE-OPENING-1", approvedCostEvent.SourceEvidenceReference);
         await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlRawAsync("UPDATE inventory_cost_movements SET amount = 1 WHERE id = {0}", openingCostEvent.Id));
         Assert.Equal(1, await db.StockBalances.CountAsync());
         Assert.Equal(1, await db.OpeningStockBaselines.CountAsync(item => item.Status == PharmaCore.Api.Modules.Inventory.Entities.OpeningBaselineStatus.Activated));
-        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name IN ('store_locations', 'stock_identities', 'stock_balances', 'stock_movements', 'opening_stock_baselines', 'stock_count_sessions') AND column_name = 'xmin'").SingleAsync());
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name IN ('store_locations', 'stock_identities', 'stock_balances', 'stock_movements', 'opening_stock_baselines', 'stock_count_sessions', 'inventory_cost_layers') AND column_name = 'xmin'").SingleAsync());
         var reconciliation = await client.GetFromJsonAsync<JsonElement>("/api/inventory/reconciliation");
         Assert.Equal("MODERN_OPERATIONAL", reconciliation.GetProperty("status").GetString());
         Assert.Equal(1, reconciliation.GetProperty("activeModernStockPositions").GetInt32());
@@ -179,6 +206,27 @@ public sealed class InventoryAcceptanceTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         Assert.Equal(1, await db.OpeningStockBaselines.CountAsync(item => item.IdempotencyKey == payload.idempotencyKey));
+    }
+
+    [Fact]
+    public async Task Opening_cost_review_queue_keeps_cost_unknown_until_operator_approval()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var product = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف COST-REVIEW-BROWSER", identifiers = new[] { new { kind = "ProductCode", rawValue = "COST-REVIEW-BROWSER" } } });
+        var productId = (await product.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitId = await CreateUnitAsync(client, "علبة مراجعة التكلفة");
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+        var storeId = await CreateAndActivateStoreAsync(client, "COST-REVIEW-STORE", "مخزن مراجعة التكلفة");
+        var identity = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "NotSupplied" });
+        var identityId = (await identity.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ActivateOpeningAsync(client, identityId, unitId, "12.375", "opening-cost-review-browser");
+        var review = await client.GetFromJsonAsync<JsonElement>("/api/inventory/cost-review/opening?page=1&pageSize=25");
+        var row = Assert.Single(review.GetProperty("items").EnumerateArray(), item => item.GetProperty("stockIdentityId").GetGuid() == identityId);
+        Assert.Equal("Unknown", row.GetProperty("costStatus").GetString());
+        Assert.Equal("99", row.GetProperty("exactQuantityNumerator").GetString());
+        Assert.Equal("8", row.GetProperty("exactQuantityDenominator").GetString());
     }
 
     [Fact]

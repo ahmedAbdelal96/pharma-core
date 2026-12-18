@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   Boxes,
   CalendarClock,
+  Coins,
   ClipboardCheck,
   FileSpreadsheet,
   Scale,
@@ -52,6 +53,13 @@ export const INVENTORY_NAVIGATION = [
     path: '/inventory/opening-balances',
     icon: FileSpreadsheet,
     permission: 'inventory.reconcile',
+  },
+  {
+    id: 'inventory-opening-cost-review',
+    title: 'مراجعة تكلفة الرصيد',
+    path: '/inventory/cost-review/opening',
+    icon: Coins,
+    permission: 'inventory.cost.review',
   },
   {
     id: 'inventory-stores',
