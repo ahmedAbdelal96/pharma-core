@@ -111,10 +111,29 @@ test('owner approves a verified opening cost and reviews its audited history', a
   await page.goto('/reports/cost-of-sales')
   const cogsResponse = await cogsResponsePromise
   expect(cogsResponse.ok(), await cogsResponse.text()).toBeTruthy()
-  const cogs = await cogsResponse.json() as { saleLineCount: number; hasSaleLines: boolean; saleCostCoverageComplete: boolean; netCogsText: string }
+  const cogs = await cogsResponse.json() as { from: string; to: string; saleLineCount: number; hasSaleLines: boolean; saleCostCoverageComplete: boolean; saleCostMovementReconciliationComplete: boolean; netCogsText: string; releasedCostText: string }
   expect(cogs.saleLineCount).toBe(1)
   expect(cogs.hasSaleLines).toBeTruthy()
   expect(cogs.saleCostCoverageComplete).toBeTruthy()
+  expect(cogs.saleCostMovementReconciliationComplete).toBeTruthy()
+  expect(cogs.netCogsText).toBe('7.2323')
+
+  const returnResult = await page.evaluate(async ({ saleId, saleLineId }) => {
+    const response = await fetch('/api/sales/returns', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ originalSaleId: saleId, idempotencyKey: `r1c-cogs-return-e2e-${crypto.randomUUID()}`, reason: 'إرجاع كامل للتحقق من عكس التكلفة', lines: [{ originalSaleLineId: saleLineId, quantityText: '1', disposition: 'Available', noRefund: true }] }) })
+    if (!response.ok) throw new Error(`fixture return failed: ${response.status} ${await response.text()}`)
+    return response.json()
+  }, { saleId: saleResponse.id as string, saleLineId: saleResponse.lines[0].id as string })
+  expect(returnResult).toBeTruthy()
+  const returnedCogsResponsePromise = page.waitForResponse(response => response.url().includes('/api/reports/costing-summary?'))
+  await page.reload()
+  const returnedCogsResponse = await returnedCogsResponsePromise
+  expect(returnedCogsResponse.ok(), await returnedCogsResponse.text()).toBeTruthy()
+  const returnedCogs = await returnedCogsResponse.json() as { saleCostCoverageComplete: boolean; saleCostMovementReconciliationComplete: boolean; releasedCostText: string; salesReturnCostReversalText: string; netCogsText: string }
+  expect(returnedCogs.saleCostCoverageComplete).toBeTruthy()
+  expect(returnedCogs.saleCostMovementReconciliationComplete).toBeTruthy()
+  expect(returnedCogs.releasedCostText).toBe('7.2323')
+  expect(returnedCogs.salesReturnCostReversalText).toBe('7.2323')
+  expect(returnedCogs.netCogsText).toBe('0')
   await expect(page.getByRole('heading', { name: 'تكلفة البضاعة المباعة' })).toBeVisible()
   await expect(page.getByText('تغطية تكلفة البيع مكتملة')).toBeVisible()
   await page.screenshot({ path: path.join(evidenceDir, 'cost-of-sales-1440.png'), fullPage: true })

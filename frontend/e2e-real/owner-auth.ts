@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 const ownerCredentials = [
+  ...(process.env.PHARMACORE_E2E_OWNER_PASSWORD ? [{ username: 'owner', password: process.env.PHARMACORE_E2E_OWNER_PASSWORD, mustChangeTo: 'Owner1234!New' as const }] : []),
   { username: 'owner', password: 'Owner1234!New', mustChangeTo: null },
   { username: 'owner', password: 'Owner1234!', mustChangeTo: 'Owner1234!New' },
   { username: 'sales-owner', password: 'Sales1234!', mustChangeTo: null },
