@@ -35,6 +35,8 @@ public sealed class SalesReportingReader(
         public int GroupInvoiceCount { get; set; }
         public int GroupSaleLineCount { get; set; }
         public decimal GroupCommercialLineValue { get; set; }
+        public decimal GroupReturnedCommercialValue { get; set; }
+        public int GroupUnresolvedReturnCommercialCount { get; set; }
         public decimal GroupKnownCogs { get; set; }
         public decimal GroupReturnedCogs { get; set; }
         public int GroupVerifiedLineCount { get; set; }
@@ -46,6 +48,8 @@ public sealed class SalesReportingReader(
         public int TotalInvoiceCount { get; set; }
         public int TotalSaleLineCount { get; set; }
         public decimal TotalCommercialLineValue { get; set; }
+        public decimal TotalReturnedCommercialValue { get; set; }
+        public int TotalUnresolvedReturnCommercialCount { get; set; }
         public decimal TotalKnownCogs { get; set; }
         public decimal TotalReturnedCogs { get; set; }
         public int TotalVerifiedLineCount { get; set; }
@@ -67,6 +71,8 @@ public sealed class SalesReportingReader(
         public string QuantityDenominator { get; set; } = string.Empty;
         public string QuantityText { get; set; } = string.Empty;
         public decimal CommercialLineValue { get; set; }
+        public decimal ReturnedCommercialValue { get; set; }
+        public int UnresolvedReturnCommercialCount { get; set; }
         public string CostStatus { get; set; } = string.Empty;
         public decimal? KnownCogs { get; set; }
         public decimal ReturnedCogs { get; set; }
@@ -74,6 +80,8 @@ public sealed class SalesReportingReader(
         public int UnresolvedReturnCostCount { get; set; }
         public int TotalCount { get; set; }
         public decimal TotalCommercialLineValue { get; set; }
+        public decimal TotalReturnedCommercialValue { get; set; }
+        public int TotalUnresolvedReturnCommercialCount { get; set; }
         public decimal TotalKnownCogs { get; set; }
         public decimal TotalReturnedCogs { get; set; }
         public int TotalVerifiedLineCount { get; set; }
@@ -718,6 +726,18 @@ public sealed class SalesReportingReader(
                 FROM inventory_cost_movements restore
                 JOIN inventory_cost_movements original ON original.id = restore.original_cost_movement_id
                 WHERE restore.kind = 'SaleReturnRestore' GROUP BY original.stock_movement_id
+            ), commercial_returns AS (
+                SELECT return_line.original_sale_line_id,
+                       coalesce(sum(original.unit_price * return_line.exact_quantity_numerator::numeric
+                           / return_line.exact_quantity_denominator::numeric)
+                           FILTER (WHERE mod(original.unit_price * 10000 * return_line.exact_quantity_numerator::numeric,
+                                             return_line.exact_quantity_denominator::numeric) = 0), 0)::numeric AS returned_commercial_value,
+                       count(*) FILTER (WHERE mod(original.unit_price * 10000 * return_line.exact_quantity_numerator::numeric,
+                                                  return_line.exact_quantity_denominator::numeric) <> 0)::int AS unresolved_return_commercial_count
+                FROM sale_return_lines return_line
+                JOIN sale_returns return_document ON return_document.id = return_line.sale_return_id AND return_document.status = 'Posted'
+                JOIN sale_lines original ON original.id = return_line.original_sale_line_id
+                GROUP BY return_line.original_sale_line_id
             ), enriched AS (
                 SELECT line.*,
                        coalesce(issue.issue_count, 0)::int AS issue_count,
@@ -726,11 +746,14 @@ public sealed class SalesReportingReader(
                        coalesce(correction.correction_count, 0)::int AS correction_count,
                        coalesce(correction.correction_amount, 0)::numeric AS correction_amount,
                        coalesce(returned.returned_cogs, 0)::numeric AS returned_cogs,
-                       coalesce(returned.unresolved_return_cost_count, 0)::int AS unresolved_return_cost_count
+                       coalesce(returned.unresolved_return_cost_count, 0)::int AS unresolved_return_cost_count,
+                       coalesce(commercial_returns.returned_commercial_value, 0)::numeric AS returned_commercial_value,
+                       coalesce(commercial_returns.unresolved_return_commercial_count, 0)::int AS unresolved_return_commercial_count
                 FROM scoped line
                 LEFT JOIN issues issue ON issue.stock_movement_id = line.inventory_movement_id
                 LEFT JOIN corrections correction ON correction.stock_movement_id = line.inventory_movement_id
                 LEFT JOIN returned ON returned.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN commercial_returns ON commercial_returns.original_sale_line_id = line.line_id
             ), classified AS (
                 SELECT *,
                     CASE WHEN snapshot_status IN ('Verified', 'VerifiedZero') THEN snapshot_status
@@ -744,6 +767,8 @@ public sealed class SalesReportingReader(
             ), groups AS (
                 SELECT {key} AS key, {label} AS label, count(DISTINCT sale_id)::int AS group_invoice_count,
                        count(*)::int AS group_sale_line_count, sum(line_total)::numeric AS group_commercial_line_value,
+                       sum(returned_commercial_value)::numeric AS group_returned_commercial_value,
+                       sum(unresolved_return_commercial_count)::int AS group_unresolved_return_commercial_count,
                        sum(effective_cogs)::numeric AS group_known_cogs, sum(returned_cogs)::numeric AS group_returned_cogs,
                        count(*) FILTER (WHERE effective_status = 'Verified')::int AS group_verified_line_count,
                        count(*) FILTER (WHERE effective_status = 'VerifiedZero')::int AS group_verified_zero_line_count,
@@ -754,6 +779,8 @@ public sealed class SalesReportingReader(
             ), overall AS (
                 SELECT count(DISTINCT sale_id)::int AS total_invoice_count, count(*)::int AS total_sale_line_count,
                        coalesce(sum(line_total), 0)::numeric AS total_commercial_line_value,
+                       coalesce(sum(returned_commercial_value), 0)::numeric AS total_returned_commercial_value,
+                       coalesce(sum(unresolved_return_commercial_count), 0)::int AS total_unresolved_return_commercial_count,
                        coalesce(sum(effective_cogs), 0)::numeric AS total_known_cogs,
                        coalesce(sum(returned_cogs), 0)::numeric AS total_returned_cogs,
                        count(*) FILTER (WHERE effective_status = 'Verified')::int AS total_verified_line_count,
@@ -765,12 +792,17 @@ public sealed class SalesReportingReader(
             )
             SELECT groups.key AS "Key", groups.label AS "Label", groups.group_invoice_count AS "GroupInvoiceCount",
                    groups.group_sale_line_count AS "GroupSaleLineCount", groups.group_commercial_line_value AS "GroupCommercialLineValue",
+                   groups.group_returned_commercial_value AS "GroupReturnedCommercialValue",
+                   groups.group_unresolved_return_commercial_count AS "GroupUnresolvedReturnCommercialCount",
                    groups.group_known_cogs AS "GroupKnownCogs", groups.group_returned_cogs AS "GroupReturnedCogs",
                    groups.group_verified_line_count AS "GroupVerifiedLineCount", groups.group_verified_zero_line_count AS "GroupVerifiedZeroLineCount",
                    groups.group_partial_line_count AS "GroupPartialLineCount", groups.group_unknown_line_count AS "GroupUnknownLineCount",
                    groups.group_unresolved_return_cost_count AS "GroupUnresolvedReturnCostCount", count(*) OVER()::int AS "TotalGroupCount",
                    overall.total_invoice_count AS "TotalInvoiceCount", overall.total_sale_line_count AS "TotalSaleLineCount",
-                   overall.total_commercial_line_value AS "TotalCommercialLineValue", overall.total_known_cogs AS "TotalKnownCogs",
+                   overall.total_commercial_line_value AS "TotalCommercialLineValue",
+                   overall.total_returned_commercial_value AS "TotalReturnedCommercialValue",
+                   overall.total_unresolved_return_commercial_count AS "TotalUnresolvedReturnCommercialCount",
+                   overall.total_known_cogs AS "TotalKnownCogs",
                    overall.total_returned_cogs AS "TotalReturnedCogs", overall.total_verified_line_count AS "TotalVerifiedLineCount",
                    overall.total_verified_zero_line_count AS "TotalVerifiedZeroLineCount", overall.total_partial_line_count AS "TotalPartialLineCount",
                    overall.total_unknown_line_count AS "TotalUnknownLineCount", overall.total_unresolved_return_cost_count AS "TotalUnresolvedReturnCostCount"
@@ -780,14 +812,16 @@ public sealed class SalesReportingReader(
             new NpgsqlParameter("from_utc", request.FromUtc), new NpgsqlParameter("until_utc", request.UntilUtc),
             new NpgsqlParameter("store_id", store), new NpgsqlParameter("search", search),
             new NpgsqlParameter("skip", page.Skip), new NpgsqlParameter("take", page.PageSize)).ToListAsync(cancellationToken);
-        if (result.Count == 0) return new(request.Grouping, [], page.Page, page.PageSize, 0, 0, 0, 0m, 0m, 0m, 0, 0, 0, 0, 0);
+        if (result.Count == 0) return new(request.Grouping, [], page.Page, page.PageSize, 0, 0, 0, 0m, 0m, 0m, 0m, 0, 0, 0, 0, 0, 0);
         var first = result[0];
         return new(request.Grouping, result.Select(row => new SalesCostGroupedReadRow(row.Key, row.Label,
-                row.GroupInvoiceCount, row.GroupSaleLineCount, row.GroupCommercialLineValue, row.GroupKnownCogs,
-                row.GroupReturnedCogs, row.GroupVerifiedLineCount, row.GroupVerifiedZeroLineCount,
+                row.GroupInvoiceCount, row.GroupSaleLineCount, row.GroupCommercialLineValue,
+                row.GroupReturnedCommercialValue, row.GroupKnownCogs, row.GroupReturnedCogs,
+                row.GroupUnresolvedReturnCommercialCount, row.GroupVerifiedLineCount, row.GroupVerifiedZeroLineCount,
                 row.GroupPartialLineCount, row.GroupUnknownLineCount, row.GroupUnresolvedReturnCostCount)).ToArray(),
             page.Page, page.PageSize, first.TotalGroupCount, first.TotalInvoiceCount, first.TotalSaleLineCount,
-            first.TotalCommercialLineValue, first.TotalKnownCogs, first.TotalReturnedCogs,
+            first.TotalCommercialLineValue, first.TotalReturnedCommercialValue, first.TotalKnownCogs, first.TotalReturnedCogs,
+            first.TotalUnresolvedReturnCommercialCount,
             first.TotalVerifiedLineCount, first.TotalVerifiedZeroLineCount, first.TotalPartialLineCount,
             first.TotalUnknownLineCount, first.TotalUnresolvedReturnCostCount);
     }
@@ -835,6 +869,18 @@ public sealed class SalesReportingReader(
                 SELECT line.original_sale_line_id, count(*)::int AS return_line_count
                 FROM sale_return_lines line JOIN sale_returns document ON document.id = line.sale_return_id
                 WHERE document.status = 'Posted' GROUP BY line.original_sale_line_id
+            ), commercial_returns AS (
+                SELECT return_line.original_sale_line_id,
+                       coalesce(sum(original.unit_price * return_line.exact_quantity_numerator::numeric
+                           / return_line.exact_quantity_denominator::numeric)
+                           FILTER (WHERE mod(original.unit_price * 10000 * return_line.exact_quantity_numerator::numeric,
+                                             return_line.exact_quantity_denominator::numeric) = 0), 0)::numeric AS returned_commercial_value,
+                       count(*) FILTER (WHERE mod(original.unit_price * 10000 * return_line.exact_quantity_numerator::numeric,
+                                                  return_line.exact_quantity_denominator::numeric) <> 0)::int AS unresolved_return_commercial_count
+                FROM sale_return_lines return_line
+                JOIN sale_returns return_document ON return_document.id = return_line.sale_return_id AND return_document.status = 'Posted'
+                JOIN sale_lines original ON original.id = return_line.original_sale_line_id
+                GROUP BY return_line.original_sale_line_id
             ), enriched AS (
                 SELECT line.*, coalesce(issue.issue_count, 0)::int AS issue_count,
                        coalesce(issue.unknown_count, 0)::int AS unknown_count,
@@ -843,11 +889,14 @@ public sealed class SalesReportingReader(
                        coalesce(correction.correction_amount, 0)::numeric AS correction_amount,
                        coalesce(returned.returned_cogs, 0)::numeric AS returned_cogs,
                        coalesce(returned.unresolved_return_cost_count, 0)::int AS unresolved_return_cost_count,
+                       coalesce(commercial_returns.returned_commercial_value, 0)::numeric AS returned_commercial_value,
+                       coalesce(commercial_returns.unresolved_return_commercial_count, 0)::int AS unresolved_return_commercial_count,
                        coalesce(return_lines.return_line_count, 0)::int AS return_line_count
                 FROM scoped line
                 LEFT JOIN issues issue ON issue.stock_movement_id = line.inventory_movement_id
                 LEFT JOIN corrections correction ON correction.stock_movement_id = line.inventory_movement_id
                 LEFT JOIN returned ON returned.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN commercial_returns ON commercial_returns.original_sale_line_id = line.line_id
                 LEFT JOIN return_lines ON return_lines.original_sale_line_id = line.line_id
             ), classified AS (
                 SELECT *,
@@ -862,10 +911,13 @@ public sealed class SalesReportingReader(
             SELECT sale_id AS "SaleId", document_number AS "InvoiceNumber", posted_at_utc AS "PostedAtUtc",
                    product_id AS "ProductId", product_name_ar AS "ProductNameAr", unit_id AS "UnitId", unit_name_ar AS "UnitNameAr",
                    exact_quantity_numerator AS "QuantityNumerator", exact_quantity_denominator AS "QuantityDenominator", quantity_text AS "QuantityText",
-                   line_total AS "CommercialLineValue", effective_status AS "CostStatus",
+                   line_total AS "CommercialLineValue", returned_commercial_value AS "ReturnedCommercialValue",
+                   unresolved_return_commercial_count AS "UnresolvedReturnCommercialCount", effective_status AS "CostStatus",
                    CASE WHEN effective_status IN ('Verified', 'VerifiedZero', 'Partial') THEN effective_cogs ELSE NULL END AS "KnownCogs",
                    returned_cogs AS "ReturnedCogs", return_line_count AS "ReturnLineCount", unresolved_return_cost_count AS "UnresolvedReturnCostCount",
                    count(*) OVER()::int AS "TotalCount", sum(line_total) OVER()::numeric AS "TotalCommercialLineValue",
+                   coalesce(sum(returned_commercial_value) OVER(), 0)::numeric AS "TotalReturnedCommercialValue",
+                   coalesce(sum(unresolved_return_commercial_count) OVER(), 0)::int AS "TotalUnresolvedReturnCommercialCount",
                    coalesce(sum(effective_cogs) OVER(), 0)::numeric AS "TotalKnownCogs",
                    coalesce(sum(returned_cogs) OVER(), 0)::numeric AS "TotalReturnedCogs",
                    count(*) FILTER (WHERE effective_status = 'Verified') OVER()::int AS "TotalVerifiedLineCount",
@@ -876,13 +928,15 @@ public sealed class SalesReportingReader(
             FROM classified ORDER BY posted_at_utc DESC, document_number DESC, sale_id, line_id
             OFFSET {page.Skip} LIMIT {page.PageSize}
             """).ToListAsync(cancellationToken);
-        if (rows.Count == 0) return new([], page.Page, page.PageSize, 0, 0m, 0m, 0m, 0, 0, 0, 0, 0);
+        if (rows.Count == 0) return new([], page.Page, page.PageSize, 0, 0m, 0m, 0, 0m, 0m, 0, 0, 0, 0, 0);
         var totals = rows[0];
         return new(rows.Select(row => new SalesCostLineReadRow(row.SaleId, row.InvoiceNumber, row.PostedAtUtc,
                 row.ProductId, row.ProductNameAr, row.UnitId, row.UnitNameAr, row.QuantityNumerator,
-                row.QuantityDenominator, row.QuantityText, row.CommercialLineValue, row.CostStatus, row.KnownCogs,
-                row.ReturnedCogs, row.ReturnLineCount, row.UnresolvedReturnCostCount)).ToArray(), page.Page, page.PageSize,
-            totals.TotalCount, totals.TotalCommercialLineValue, totals.TotalKnownCogs, totals.TotalReturnedCogs,
+                row.QuantityDenominator, row.QuantityText, row.CommercialLineValue, row.ReturnedCommercialValue,
+                row.UnresolvedReturnCommercialCount, row.CostStatus, row.KnownCogs, row.ReturnedCogs,
+                row.ReturnLineCount, row.UnresolvedReturnCostCount)).ToArray(), page.Page, page.PageSize,
+            totals.TotalCount, totals.TotalCommercialLineValue, totals.TotalReturnedCommercialValue,
+            totals.TotalUnresolvedReturnCommercialCount, totals.TotalKnownCogs, totals.TotalReturnedCogs,
             totals.TotalVerifiedLineCount, totals.TotalVerifiedZeroLineCount, totals.TotalPartialLineCount,
             totals.TotalUnknownLineCount, totals.TotalUnresolvedReturnCostCount);
     }

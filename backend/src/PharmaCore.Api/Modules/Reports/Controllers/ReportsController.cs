@@ -31,19 +31,19 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     public Task<IActionResult> ExportCostingSummaryXlsx([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? storeId, CancellationToken ct)
         => ExportExcelAsync("sales.cogs", "تكلفة المبيعات", reports.ExportCostingSummaryCsvAsync(from, to, storeId, ct), ct);
 
-    [HttpGet("cost-of-sales/groups"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    [HttpGet("cost-of-sales/groups"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.CostOfSalesResponse> CostOfSales([FromQuery] DTOs.CostOfSalesRequest request, CancellationToken ct)
         => reports.CostOfSalesAsync(request, ct);
 
-    [HttpGet("cost-of-sales/groups/details"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    [HttpGet("cost-of-sales/groups/details"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.CostOfSalesGroupDetailsResponse> CostOfSalesDetails([FromQuery] DTOs.CostOfSalesGroupDetailsRequest request, CancellationToken ct)
         => reports.CostOfSalesGroupDetailsAsync(request, ct);
 
-    [HttpGet("cost-of-sales/groups/export.csv"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    [HttpGet("cost-of-sales/groups/export.csv"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
     public Task<IActionResult> ExportCostOfSales([FromQuery] DTOs.CostOfSalesRequest request, CancellationToken ct)
         => ExportAsync("sales.cogs_grouped", reports.ExportCostOfSalesCsvAsync(request, ct), ct);
 
-    [HttpGet("cost-of-sales/groups/export.xlsx"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    [HttpGet("cost-of-sales/groups/export.xlsx"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
     public Task<IActionResult> ExportCostOfSalesXlsx([FromQuery] DTOs.CostOfSalesRequest request, CancellationToken ct)
         => ExportExcelAsync("sales.cogs_grouped", "تكلفة البضاعة المباعة", reports.ExportCostOfSalesCsvAsync(request, ct), ct);
 

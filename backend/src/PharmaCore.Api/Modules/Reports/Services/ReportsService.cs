@@ -519,13 +519,32 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var result = await salesReportingReader.ReadCostGroupsAsync(query, ct);
         var complete = result.SaleLineCount > 0 && result.PartialLineCount == 0
             && result.UnknownLineCount == 0 && result.UnresolvedReturnCostCount == 0;
-        return new(start, end, request.StoreId, query.Grouping.ToString(), result.Items.Select(row =>
-                new CostOfSalesGroupItem(row.Key, row.Label, row.InvoiceCount, row.SaleLineCount,
-                    Fmt(row.CommercialLineValue), Fmt(row.KnownCogs), Fmt(row.ReturnedCogs), Fmt(row.KnownCogs - row.ReturnedCogs),
-                    row.VerifiedLineCount, row.VerifiedZeroLineCount, row.PartialLineCount, row.UnknownLineCount,
-                    row.UnresolvedReturnCostCount)).ToArray(), result.Page, result.PageSize, result.TotalGroupCount,
-            result.InvoiceCount, result.SaleLineCount, Fmt(result.CommercialLineValue), Fmt(result.KnownCogs),
-            Fmt(result.ReturnedCogs), Fmt(result.KnownCogs - result.ReturnedCogs), result.VerifiedLineCount,
+        var groups = result.Items.Select(row =>
+        {
+            var netSales = row.CommercialLineValue - row.ReturnedCommercialValue;
+            var completeProfit = row.PartialLineCount == 0 && row.UnknownLineCount == 0
+                && row.UnresolvedReturnCostCount == 0 && row.UnresolvedReturnCommercialCount == 0 && netSales >= 0m;
+            var netCogs = row.KnownCogs - row.ReturnedCogs;
+            var grossProfit = completeProfit ? netSales - netCogs : (decimal?)null;
+            var grossMargin = grossProfit.HasValue && netSales > 0m ? Fmt(grossProfit.Value * 100m / netSales) : null;
+            return new CostOfSalesGroupItem(row.Key, row.Label, row.InvoiceCount, row.SaleLineCount,
+                Fmt(row.CommercialLineValue), Fmt(row.ReturnedCommercialValue), Fmt(netSales),
+                Fmt(row.KnownCogs), Fmt(row.ReturnedCogs), Fmt(netCogs), row.UnresolvedReturnCommercialCount,
+                grossProfit.HasValue ? Fmt(grossProfit.Value) : null, grossMargin, completeProfit,
+                row.VerifiedLineCount, row.VerifiedZeroLineCount, row.PartialLineCount, row.UnknownLineCount,
+                row.UnresolvedReturnCostCount);
+        }).ToArray();
+        var netSalesTotal = result.CommercialLineValue - result.ReturnedCommercialValue;
+        var profitabilityComplete = complete && result.UnresolvedReturnCommercialCount == 0 && netSalesTotal >= 0m;
+        var netCogsTotal = result.KnownCogs - result.ReturnedCogs;
+        var grossProfitTotal = profitabilityComplete ? netSalesTotal - netCogsTotal : (decimal?)null;
+        var grossMarginTotal = grossProfitTotal.HasValue && netSalesTotal > 0m
+            ? Fmt(grossProfitTotal.Value * 100m / netSalesTotal) : null;
+        return new(start, end, request.StoreId, query.Grouping.ToString(), groups, result.Page, result.PageSize, result.TotalGroupCount,
+            result.InvoiceCount, result.SaleLineCount, Fmt(result.CommercialLineValue), Fmt(result.ReturnedCommercialValue),
+            Fmt(netSalesTotal), null, Fmt(result.KnownCogs), Fmt(result.ReturnedCogs), Fmt(netCogsTotal),
+            result.UnresolvedReturnCommercialCount, "NoSeparateDiscountField",
+            grossProfitTotal.HasValue ? Fmt(grossProfitTotal.Value) : null, grossMarginTotal, profitabilityComplete, result.VerifiedLineCount,
             result.VerifiedZeroLineCount, result.PartialLineCount, result.UnknownLineCount,
             result.UnresolvedReturnCostCount, complete);
     }
@@ -538,9 +557,11 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return new(start, end, request.StoreId, result.Items.Select(row => new CostOfSalesLineItem(row.SaleId,
                 row.InvoiceNumber, row.PostedAtUtc, row.ProductId, row.ProductNameAr, row.UnitId, row.UnitNameAr,
                 row.QuantityNumerator, row.QuantityDenominator, row.QuantityText, Fmt(row.CommercialLineValue),
-                row.CostStatus, row.KnownCogs.HasValue ? Fmt(row.KnownCogs.Value) : null, Fmt(row.ReturnedCogs),
+                Fmt(row.ReturnedCommercialValue), row.UnresolvedReturnCommercialCount, row.CostStatus,
+                row.KnownCogs.HasValue ? Fmt(row.KnownCogs.Value) : null, Fmt(row.ReturnedCogs),
                 row.ReturnLineCount, row.UnresolvedReturnCostCount)).ToArray(), result.Page, result.PageSize,
-            result.TotalCount, Fmt(result.CommercialLineValue), Fmt(result.KnownCogs), Fmt(result.ReturnedCogs),
+            result.TotalCount, Fmt(result.CommercialLineValue), Fmt(result.ReturnedCommercialValue),
+            result.UnresolvedReturnCommercialCount, Fmt(result.KnownCogs), Fmt(result.ReturnedCogs),
             result.VerifiedLineCount, result.VerifiedZeroLineCount, result.PartialLineCount,
             result.UnknownLineCount, result.UnresolvedReturnCostCount);
     }
@@ -554,16 +575,18 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         if (first.TotalGroupCount > 10_000)
             throw new ApplicationValidationException(new Dictionary<string, string[]> { ["export"] = ["النتائج أكبر من حد التصدير 10,000 مجموعة. ضيّق البحث أو اختر مخزنًا."] });
         static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-        var output = new System.Text.StringBuilder("نوع المجموعة,المجموعة,الفواتير,سطور البيع,قيمة البيع التجاري,تكلفة البيع المعروفة,عكس تكلفة المرتجعات,صافي التكلفة المعروف,سطور غير محسومة,عكس غير محسوم\r\n");
+        var output = new System.Text.StringBuilder("نوع المجموعة,المجموعة,الفواتير,سطور البيع,قيمة البيع التجاري,قيمة المرتجعات التجارية,صافي قيمة البيع,تكلفة البيع المعروفة,عكس تكلفة المرتجعات,صافي التكلفة المعروف,مساهمة الربح المعروفة,هامش الربح %,سطور غير محسومة,عكس تجاري غير محسوم\r\n");
         var pages = new List<CostOfSalesResponse> { first };
         for (var page = 2; (page - 1) * 100 < first.TotalGroupCount; page++)
             pages.Add(await CostOfSalesAsync(request with { Page = page, PageSize = 100 }, ct));
         foreach (var row in pages.SelectMany(page => page.Items))
             output.AppendJoin(',', Cell(first.Dimension == "Product" ? "الصنف" : "الفاتورة"), Cell(row.Label),
                 Cell(row.InvoiceCount.ToString(CultureInfo.InvariantCulture)), Cell(row.SaleLineCount.ToString(CultureInfo.InvariantCulture)),
-                Cell(row.CommercialLineValueText), Cell(row.KnownCogsText), Cell(row.ReturnedCogsText), Cell(row.KnownNetCogsText),
+                Cell(row.CommercialLineValueText), Cell(row.ReturnedCommercialValueText), Cell(row.NetCommercialSalesText),
+                Cell(row.KnownCogsText), Cell(row.ReturnedCogsText), Cell(row.KnownNetCogsText),
+                Cell(row.GrossProfitText ?? "غير مكتمل"), Cell(row.GrossMarginPercentText ?? "غير مكتمل"),
                 Cell((row.PartialLineCount + row.UnknownLineCount).ToString(CultureInfo.InvariantCulture)),
-                Cell(row.UnresolvedReturnCostCount.ToString(CultureInfo.InvariantCulture))).Append("\r\n");
+                Cell(row.UnresolvedReturnCommercialCount.ToString(CultureInfo.InvariantCulture))).Append("\r\n");
         if (snapshot is not null) await snapshot.CommitAsync(ct);
         return output.ToString();
     }

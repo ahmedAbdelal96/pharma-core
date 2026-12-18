@@ -168,21 +168,23 @@ public enum SalesCostReportGrouping { Invoice, Product }
 public sealed record SalesCostReportReadQuery(DateTimeOffset FromUtc, DateTimeOffset UntilUtc, Guid? StoreId,
     SalesCostReportGrouping Grouping, string? Search, int Page, int PageSize);
 public sealed record SalesCostGroupedReadRow(string Key, string Label, int InvoiceCount, int SaleLineCount,
-    decimal CommercialLineValue, decimal KnownCogs, decimal ReturnedCogs, int VerifiedLineCount,
-    int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount, int UnresolvedReturnCostCount);
+    decimal CommercialLineValue, decimal ReturnedCommercialValue, decimal KnownCogs, decimal ReturnedCogs,
+    int UnresolvedReturnCommercialCount, int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount,
+    int UnknownLineCount, int UnresolvedReturnCostCount);
 public sealed record SalesCostGroupedReadResult(SalesCostReportGrouping Grouping,
     IReadOnlyList<SalesCostGroupedReadRow> Items, int Page, int PageSize, int TotalGroupCount,
-    int InvoiceCount, int SaleLineCount, decimal CommercialLineValue, decimal KnownCogs,
-    decimal ReturnedCogs, int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount,
-    int UnknownLineCount, int UnresolvedReturnCostCount);
+    int InvoiceCount, int SaleLineCount, decimal CommercialLineValue, decimal ReturnedCommercialValue,
+    decimal KnownCogs, decimal ReturnedCogs, int UnresolvedReturnCommercialCount, int VerifiedLineCount,
+    int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount, int UnresolvedReturnCostCount);
 public sealed record SalesCostLineReadRow(Guid SaleId, long InvoiceNumber, DateTimeOffset PostedAtUtc,
     Guid ProductId, string ProductNameAr, Guid UnitId, string UnitNameAr, string QuantityNumerator,
-    string QuantityDenominator, string QuantityText, decimal CommercialLineValue, string CostStatus,
-    decimal? KnownCogs, decimal ReturnedCogs, int ReturnLineCount, int UnresolvedReturnCostCount);
+    string QuantityDenominator, string QuantityText, decimal CommercialLineValue, decimal ReturnedCommercialValue,
+    int UnresolvedReturnCommercialCount, string CostStatus, decimal? KnownCogs, decimal ReturnedCogs,
+    int ReturnLineCount, int UnresolvedReturnCostCount);
 public sealed record SalesCostGroupDetailsReadResult(IReadOnlyList<SalesCostLineReadRow> Items,
-    int Page, int PageSize, int TotalCount, decimal CommercialLineValue, decimal KnownCogs,
-    decimal ReturnedCogs, int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount,
-    int UnknownLineCount, int UnresolvedReturnCostCount);
+    int Page, int PageSize, int TotalCount, decimal CommercialLineValue, decimal ReturnedCommercialValue,
+    int UnresolvedReturnCommercialCount, decimal KnownCogs, decimal ReturnedCogs, int VerifiedLineCount,
+    int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount, int UnresolvedReturnCostCount);
 
 public interface ISalesReportingReader
 {

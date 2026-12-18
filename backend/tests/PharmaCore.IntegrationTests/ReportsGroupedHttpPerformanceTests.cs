@@ -43,7 +43,8 @@ public sealed class ReportsGroupedHttpPerformanceTests
         {
             "/api/reports/sales-analysis/groups?from=2026-11-18&to=2026-12-17&dimension=BusinessDate&page=1&pageSize=25",
             "/api/reports/stock-availability/groups?dimension=Unit&page=1&pageSize=25",
-            "/api/reports/historical-sales/groups?insertedFrom=2025-01-15&insertedTo=2025-01-15&dimension=Customer&page=1&pageSize=25"
+            "/api/reports/historical-sales/groups?insertedFrom=2025-01-15&insertedTo=2025-01-15&dimension=Customer&page=1&pageSize=25",
+            "/api/reports/cost-of-sales/groups?from=2026-11-18&to=2026-12-17&dimension=Product&page=1&pageSize=25"
         };
         foreach (var endpoint in endpoints)
         {
@@ -68,6 +69,16 @@ public sealed class ReportsGroupedHttpPerformanceTests
             using var costingDocument = System.Text.Json.JsonDocument.Parse(await costingResponse.Content.ReadAsStringAsync());
             Assert.True(costingDocument.RootElement.TryGetProperty("knownPhysicalInventoryValueText", out _));
             Assert.True(costingDocument.RootElement.TryGetProperty("unknownCostPositionCount", out _));
+        }
+        using (var profitabilityResponse = await client.GetAsync(endpoints[3]))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, profitabilityResponse.StatusCode);
+            using var profitabilityDocument = System.Text.Json.JsonDocument.Parse(await profitabilityResponse.Content.ReadAsStringAsync());
+            Assert.True(profitabilityDocument.RootElement.TryGetProperty("grossProfitText", out _));
+            Assert.True(profitabilityDocument.RootElement.TryGetProperty("profitabilityComplete", out _));
+            Assert.True(profitabilityDocument.RootElement.TryGetProperty("discountEvidenceStatus", out _));
+            Assert.True(profitabilityDocument.RootElement.TryGetProperty("recordedDiscountText", out var discount));
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, discount.ValueKind);
         }
         var concurrentTimer = System.Diagnostics.Stopwatch.StartNew();
         var concurrent = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
@@ -101,6 +112,8 @@ public sealed class ReportsGroupedHttpPerformanceTests
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, hiddenCustomerGroups.StatusCode);
         var hiddenCostingSummary = await client.GetAsync("/api/reports/costing-summary?from=2026-11-18&to=2026-12-17");
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, hiddenCostingSummary.StatusCode);
+        var hiddenProfitability = await client.GetAsync(endpoints[3]);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, hiddenProfitability.StatusCode);
     }
 }
 

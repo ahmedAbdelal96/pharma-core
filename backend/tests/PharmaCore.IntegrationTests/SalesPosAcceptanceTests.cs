@@ -87,6 +87,82 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Grouped_cost_and_profitability_totals_keep_multiline_invoices_split_payments_and_returns_at_sale_line_grain()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await using (var setup = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = setup.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var balance = await db.StockBalances.SingleAsync(item => item.StockIdentityId == fixture.StockForReturn);
+            balance.Quantity = 2m;
+            balance.ExactQuantityNumerator = "2";
+            balance.ExactQuantityDenominator = "1";
+            await db.SaveChangesAsync();
+        }
+
+        using var multiLineResponse = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            customerId = fixture.CustomerId,
+            lines = new[]
+            {
+                new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" },
+                new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForRace, quantityText = "1" },
+            },
+            allocations = new[] { new { method = "CashDrawer", amountText = "10" }, new { method = "Credit", amountText = "10" } },
+            idempotencyKey = "grouped-cost-multiline-split-tender",
+        });
+        Assert.Equal(HttpStatusCode.OK, multiLineResponse.StatusCode);
+        var multiLineSale = await multiLineResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, multiLineSale.GetProperty("lines").GetArrayLength());
+        Assert.Equal(2, multiLineSale.GetProperty("allocations").GetArrayLength());
+
+        using var secondSaleResponse = await CheckoutAsync(fixture.Client, fixture, fixture.StockForReturn, "grouped-cost-second-invoice");
+        Assert.Equal(HttpStatusCode.OK, secondSaleResponse.StatusCode);
+        var secondSale = await secondSaleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var returnedLineId = multiLineSale.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        using var returnResponse = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
+        {
+            originalSaleId = multiLineSale.GetProperty("id").GetGuid(),
+            reason = "إرجاع سطر واحد للتحقق من تجميع التقرير",
+            idempotencyKey = "grouped-cost-return-one-line",
+            lines = new[] { new { originalSaleLineId = returnedLineId, quantityText = "1", disposition = "Available", noRefund = true } },
+        });
+        Assert.Equal(HttpStatusCode.OK, returnResponse.StatusCode);
+
+        var businessTime = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/platform/business-time");
+        var businessDate = businessTime.GetProperty("businessDate").GetString();
+        using var invoiceResponse = await fixture.Client.GetAsync($"/api/reports/cost-of-sales/groups?from={businessDate}&to={businessDate}&dimension=Invoice&page=1&pageSize=25");
+        Assert.Equal(HttpStatusCode.OK, invoiceResponse.StatusCode);
+        var invoiceGroups = await invoiceResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, invoiceGroups.GetProperty("invoiceCount").GetInt32());
+        Assert.Equal(3, invoiceGroups.GetProperty("saleLineCount").GetInt32());
+        Assert.Equal(2, invoiceGroups.GetProperty("totalGroupCount").GetInt32());
+        Assert.Equal("30", invoiceGroups.GetProperty("commercialLineValueText").GetString());
+        Assert.Equal("10", invoiceGroups.GetProperty("returnedCommercialValueText").GetString());
+        Assert.Equal("20", invoiceGroups.GetProperty("netCommercialSalesText").GetString());
+        Assert.Equal(JsonValueKind.Null, invoiceGroups.GetProperty("grossProfitText").ValueKind);
+        Assert.Equal(JsonValueKind.Null, invoiceGroups.GetProperty("recordedDiscountText").ValueKind);
+
+        using var productResponse = await fixture.Client.GetAsync($"/api/reports/cost-of-sales/groups?from={businessDate}&to={businessDate}&dimension=Product&page=1&pageSize=25");
+        Assert.Equal(HttpStatusCode.OK, productResponse.StatusCode);
+        var productGroups = await productResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var productGroup = Assert.Single(productGroups.GetProperty("items").EnumerateArray());
+        Assert.Equal(2, productGroup.GetProperty("invoiceCount").GetInt32());
+        Assert.Equal(3, productGroup.GetProperty("saleLineCount").GetInt32());
+        Assert.Equal("30", productGroup.GetProperty("commercialLineValueText").GetString());
+        Assert.Equal("10", productGroup.GetProperty("returnedCommercialValueText").GetString());
+        Assert.Equal("20", productGroup.GetProperty("netCommercialSalesText").GetString());
+        Assert.False(productGroup.GetProperty("profitabilityComplete").GetBoolean());
+
+        await using var verify = fixture.Factory.Services.CreateAsyncScope();
+        var verifyDb = verify.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        Assert.Equal(2, await verifyDb.SalePaymentAllocations.CountAsync(item => item.SaleDocumentId == multiLineSale.GetProperty("id").GetGuid()));
+        Assert.Equal(2, await verifyDb.SaleDocuments.CountAsync(item => item.Status == SaleDocumentStatus.Posted));
+        Assert.Equal(1, await verifyDb.SaleReturns.CountAsync(item => item.Status == SaleReturnStatus.Posted));
+    }
+
+    [Fact]
     public async Task Reports_and_platform_clock_use_Africa_Cairo_business_day_boundaries()
     {
         await using var fixture = await CreateFixtureAsync();
