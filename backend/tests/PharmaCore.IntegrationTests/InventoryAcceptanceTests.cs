@@ -239,6 +239,21 @@ public sealed class InventoryAcceptanceTests
         var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(1, preview.GetProperty("validCount").GetInt32());
         Assert.Equal(1, preview.GetProperty("rejectedCount").GetInt32());
+        var unknownValuation = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory-valuation?storeId={storeId}&costStatus=Unknown&page=1&pageSize=25");
+        Assert.Equal(1, unknownValuation.GetProperty("unknownLayerCount").GetInt32());
+        Assert.False(unknownValuation.GetProperty("isHistorical").GetBoolean());
+        Assert.Contains("غير متاح", unknownValuation.GetProperty("historicalValuationStatus").GetString());
+        Assert.Equal("99", unknownValuation.GetProperty("items")[0].GetProperty("remainingQuantityNumerator").GetString());
+        var approvedCost = await client.PostAsJsonAsync($"/api/inventory/cost-review/opening/{row.GetProperty("costLayerId").GetGuid()}/approve", new { concurrencyToken = row.GetProperty("concurrencyToken").GetUInt32(), acquisitionAmountText = "89.5000", reason = "مراجعة مستند التكلفة في الاختبار", sourceEvidenceReference = "INV-COST-REVIEW-CSV-01", idempotencyKey = "cost-review-after-preview" });
+        Assert.Equal(HttpStatusCode.OK, approvedCost.StatusCode);
+        var knownValuation = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory-valuation?storeId={storeId}&costStatus=Verified&page=1&pageSize=25");
+        Assert.Equal(89.5m, decimal.Parse(knownValuation.GetProperty("knownValueText").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(1, knownValuation.GetProperty("knownLayerCount").GetInt32());
+        var valuationCsvResponse = await client.GetAsync($"/api/reports/inventory-valuation/export.csv?storeId={storeId}&costStatus=Verified&page=1&pageSize=25");
+        Assert.Equal(HttpStatusCode.OK, valuationCsvResponse.StatusCode);
+        var valuationCsv = await valuationCsvResponse.Content.ReadAsStringAsync();
+        Assert.Contains("تكلفة معروفة", valuationCsv);
+        Assert.Contains("89.5000", valuationCsv);
     }
 
     [Fact]

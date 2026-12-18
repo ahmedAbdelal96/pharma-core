@@ -520,6 +520,53 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return output.ToString();
     }
 
+    public async Task<InventoryValuationResponse> InventoryValuationAsync(InventoryValuationRequest request, CancellationToken ct)
+    {
+        var status = ParseCostStatus(request.CostStatus);
+        var page = Math.Clamp(request.Page, 1, 100_000);
+        var pageSize = Math.Clamp(request.PageSize, 1, 100);
+        var result = await inventoryReportingReader.ReadCostLayersAsync(new(request.Search, request.StoreId, status, page, pageSize), ct);
+        return new(pharmacyCalendar.GetBusinessDate(clock.UtcNow), false, result.Items.Select(item => new InventoryValuationLayer(
+            item.CostLayerId.ToString(), item.ProductId, item.ProductNameAr, item.StoreId, item.StoreNameAr, item.UnitId, item.UnitNameAr,
+            item.RemainingQuantityNumerator, item.RemainingQuantityDenominator, item.ExpiryDate, item.CostStatus,
+            item.RemainingValue?.ToString("0.0000", CultureInfo.InvariantCulture), item.EffectiveAtUtc, item.SourceDocumentId, item.SourceLineId,
+            item.Sellable, item.NonSellableReason)).ToArray(), result.Page, result.PageSize, result.TotalCount,
+            Fmt(result.KnownValue), result.KnownLayerCount, result.UnknownLayerCount,
+            "التقييم التاريخي حسب تاريخ سابق غير متاح؛ الحركات التاريخية لا تغطي كل قرارات نقل تكلفة الرصيد." );
+    }
+
+    public async Task<string> ExportInventoryValuationCsvAsync(InventoryValuationRequest request, CancellationToken ct)
+    {
+        var first = await InventoryValuationAsync(request with { Page = 1, PageSize = 100 }, ct);
+        if (first.TotalCount > 10_000) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["pageSize"] = ["النتائج أكبر من حد التصدير. ضيّق البحث أو اختر مخزنًا."] });
+        var rows = new List<InventoryValuationLayer>(first.Items);
+        for (var page = 2; rows.Count < first.TotalCount; page++)
+            rows.AddRange((await InventoryValuationAsync(request with { Page = page, PageSize = 100 }, ct)).Items);
+        static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+        static string StatusLabel(string status) => status switch
+        {
+            "Verified" => "تكلفة معروفة",
+            "VerifiedZero" => "صفر تكلفة مؤكد",
+            "Partial" => "تكلفة جزئية",
+            "Unknown" => "تكلفة غير محسومة",
+            "Unavailable" => "التكلفة غير متاحة",
+            _ => "حالة غير معروفة"
+        };
+        var output = new System.Text.StringBuilder("الصنف,المخزن,الوحدة,الرصيد الدقيق,الصلاحية,الحالة,قيمة الطبقة المعروفة,مرجع المصدر,قابل للبيع\r\n");
+        foreach (var row in rows)
+            output.AppendJoin(',', Cell(row.ProductNameAr), Cell(row.StoreNameAr), Cell(row.UnitNameAr), Cell($"{row.RemainingQuantityNumerator}/{row.RemainingQuantityDenominator}"),
+                Cell(row.ExpiryDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "غير محددة"), Cell(StatusLabel(row.CostStatus)), Cell(row.RemainingValueText ?? "غير محسومة"),
+                Cell(row.SourceDocumentId), Cell(row.Sellable ? "نعم" : "لا")).Append("\r\n");
+        return output.ToString();
+    }
+
+    private static InventoryCostStatus? ParseCostStatus(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (Enum.TryParse<InventoryCostStatus>(value, true, out var status) && Enum.IsDefined(status)) return status;
+        throw new ApplicationValidationException(new Dictionary<string, string[]> { ["costStatus"] = ["حالة التكلفة غير صالحة."] });
+    }
+
     private static PharmaCore.Api.Modules.Inventory.Entities.InventoryLossReason? ParseLossReason(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;

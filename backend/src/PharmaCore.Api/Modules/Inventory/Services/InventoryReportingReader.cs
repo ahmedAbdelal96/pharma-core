@@ -120,6 +120,45 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         return new InventoryCostPeriodActivity(result.ReleasedCost, result.SalesReturnReversal, result.UnresolvedCostMovements);
     }
 
+    public async Task<InventoryCostLayerPage> ReadCostLayersAsync(InventoryCostLayerQuery request, CancellationToken ct = default)
+    {
+        var query = from layer in db.InventoryCostLayers.AsNoTracking()
+                    join identity in db.StockIdentities.AsNoTracking() on layer.StockIdentityId equals identity.Id
+                    join product in db.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                    join store in db.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
+                    join unit in db.UnitDefinitions.AsNoTracking() on identity.UnitDefinitionId equals unit.Id
+                    join balance in db.StockBalances.AsNoTracking() on identity.Id equals balance.StockIdentityId
+                    where layer.RemainingQuantityNumerator != "0"
+                    select new { Layer = layer, Identity = identity, Product = product, Store = store, Unit = unit, Balance = balance };
+        if (request.StoreId.HasValue) query = query.Where(row => row.Store.Id == request.StoreId.Value);
+        if (request.Status.HasValue) query = query.Where(row => row.Layer.Status == request.Status.Value);
+        var search = request.Search?.Trim();
+        if (!string.IsNullOrWhiteSpace(search)) query = query.Where(row => row.Product.NameAr.Contains(search) || row.Layer.SourceDocumentId.Contains(search) || (row.Layer.SourceLineId != null && row.Layer.SourceLineId.Contains(search)));
+        var total = await query.CountAsync(ct);
+        var knownValue = await query.Where(row => row.Layer.Status == InventoryCostStatus.Verified || row.Layer.Status == InventoryCostStatus.VerifiedZero)
+            .SumAsync(row => (decimal?)row.Layer.RemainingValue, ct) ?? 0m;
+        var knownCount = await query.CountAsync(row => row.Layer.Status == InventoryCostStatus.Verified || row.Layer.Status == InventoryCostStatus.VerifiedZero, ct);
+        var unknownCount = total - knownCount;
+        var page = new PageRequest(request.Page, request.PageSize);
+        var rows = await query.OrderBy(row => row.Product.NameAr).ThenBy(row => row.Store.NameAr).ThenBy(row => row.Layer.EffectiveAtUtc).ThenBy(row => row.Layer.Id)
+            .Skip(page.Skip).Take(page.PageSize).Select(row => new
+            {
+                LayerId = row.Layer.Id, ProductId = row.Product.Id, ProductName = row.Product.NameAr, StoreId = row.Store.Id, StoreName = row.Store.NameAr,
+                UnitId = row.Unit.Id, UnitName = row.Unit.NameAr, row.Layer.RemainingQuantityNumerator, row.Layer.RemainingQuantityDenominator,
+                ExpiryDate = row.Identity.ExpiryDate, CostStatus = row.Layer.Status, row.Layer.RemainingValue, row.Layer.EffectiveAtUtc, row.Layer.SourceDocumentId, row.Layer.SourceLineId,
+                BalanceStatus = row.Balance.Status, row.Store.Lifecycle, BatchIdentityStatus = row.Identity.BatchIdentityStatus, row.Identity.Provenance
+            }).ToListAsync(ct);
+        var today = calendar.GetBusinessDate(clock.UtcNow);
+        var items = rows.Select(row =>
+        {
+            var sellability = GetSellability(row.BalanceStatus, row.Lifecycle, row.ExpiryDate, row.BatchIdentityStatus, row.Provenance, today);
+            return new InventoryCostLayerRow(row.LayerId, row.ProductId, row.ProductName, row.StoreId, row.StoreName, row.UnitId, row.UnitName,
+                row.RemainingQuantityNumerator, row.RemainingQuantityDenominator, row.ExpiryDate, row.CostStatus.ToString(),
+                row.RemainingValue, row.EffectiveAtUtc, row.SourceDocumentId, row.SourceLineId, sellability.Sellable, sellability.Reason);
+        }).ToArray();
+        return new InventoryCostLayerPage(items, page.Page, page.PageSize, total, knownValue, knownCount, unknownCount);
+    }
+
     public async Task<InventoryLossReport> ReadLossesAsync(InventoryLossQuery request, CancellationToken ct = default)
     {
         var baseQuery = from movement in db.StockMovements.AsNoTracking()

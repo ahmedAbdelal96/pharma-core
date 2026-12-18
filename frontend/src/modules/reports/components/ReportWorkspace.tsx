@@ -84,7 +84,7 @@ export function ReportWorkspace({ title, purpose, actions, filters, onFiltersCha
   const selectedTo = filters?.to ?? today
   const setPeriod = (from: string, to: string) => onFiltersChange?.({ ...filters, from, to, page: 1 })
   const defaultFrom = today ? shift(today, -29) : ''
-  const applied = [showPeriod && filters?.from && (filters.from !== defaultFrom || filters.to !== today) ? 'الفترة' : null, search?.trim() ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null, filters?.status ? 'حالة' : null, filters?.expiringAfter || filters?.expiringBefore ? 'صلاحية' : null].filter(Boolean).length
+  const applied = [showPeriod && filters?.from && (filters.from !== defaultFrom || filters.to !== today) ? 'الفترة' : null, search?.trim() ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null, filters?.status || filters?.costStatus ? 'حالة' : null, filters?.expiringAfter || filters?.expiringBefore ? 'صلاحية' : null].filter(Boolean).length
   return <main data-report-workspace data-print-title={title} className="mx-auto w-full max-w-[1600px] space-y-3 p-3 md:p-5 print:p-0">
     <PageHeader title={title} subtitle={<span>{purpose}<span className="ms-2 text-muted-foreground">• بتوقيت الصيدلية</span></span>} breadcrumbs={[{ label: 'التقارير', href: '/reports' }, { label: title }]} secondaryActions={<div className="flex w-full max-w-full flex-wrap justify-end gap-2 print:hidden sm:w-auto">{actions}</div>} />
     <div className="report-screen-content space-y-3">

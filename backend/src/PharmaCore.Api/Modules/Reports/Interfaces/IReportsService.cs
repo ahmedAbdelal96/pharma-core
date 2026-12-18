@@ -38,4 +38,6 @@ public interface IReportsService
     Task<CostingSummaryResponse> CostingSummaryAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct);
     Task<InventoryLossesResponse> InventoryLossesAsync(InventoryLossesRequest request, CancellationToken ct);
     Task<string> ExportInventoryLossesCsvAsync(InventoryLossesRequest request, CancellationToken ct);
+    Task<InventoryValuationResponse> InventoryValuationAsync(InventoryValuationRequest request, CancellationToken ct);
+    Task<string> ExportInventoryValuationCsvAsync(InventoryValuationRequest request, CancellationToken ct);
 }

@@ -1,6 +1,6 @@
 import { apiClient } from '@/common/api/api-client'
-import type { CostingSummary, HistoricalGrouped, HistoricalSales, HistoricalSalesCoverage, InventoryLosses, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, SalesGroupDetails, SalesGrouped, StockAvailability, StockGrouped } from '../types/reports.types'
-export interface ReportFilters { from?: string; to?: string; search?: string; storeId?: string; customerId?: string; productId?: string; sourceTable?: string; insertedFrom?: string; insertedTo?: string; status?: string; reason?: string; expiringAfter?: string; expiringBefore?: string; sortBy?: string; sortDirection?: 'asc' | 'desc'; groupBy?: 'day' | 'week' | 'month'; page?: number; pageSize?: number }
+import type { CostingSummary, HistoricalGrouped, HistoricalSales, HistoricalSalesCoverage, InventoryLosses, InventoryValuation, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, SalesGroupDetails, SalesGrouped, StockAvailability, StockGrouped } from '../types/reports.types'
+export interface ReportFilters { from?: string; to?: string; search?: string; storeId?: string; customerId?: string; productId?: string; sourceTable?: string; insertedFrom?: string; insertedTo?: string; status?: string; costStatus?: string; reason?: string; expiringAfter?: string; expiringBefore?: string; sortBy?: string; sortDirection?: 'asc' | 'desc'; groupBy?: 'day' | 'week' | 'month'; page?: number; pageSize?: number }
 const query = (input: object) => new URLSearchParams(Object.entries(input).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString()
 export const reportsApi = {
   catalog: (signal?: AbortSignal) => apiClient.get<ReportDefinition[]>('/reports/catalog', { signal }),
@@ -11,6 +11,9 @@ export const reportsApi = {
   finance: () => apiClient.get<ReportFinancialSummary>('/reports/financial-summary'),
   costingSummary: (from?: string, to?: string, storeId?: string) => apiClient.get<CostingSummary>(`/reports/costing-summary?${query({ from, to, storeId })}`),
   inventoryLosses: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<InventoryLosses>(`/reports/inventory-losses?${query(filters)}`, { signal }),
+  inventoryValuation: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<InventoryValuation>(`/reports/inventory-valuation?${query(filters)}`, { signal }),
+  exportInventoryValuation: (filters: ReportFilters) => apiClient.download(`/reports/inventory-valuation/export.csv?${query(filters)}`, { activity: 'user' }),
+  exportInventoryValuationXlsx: (filters: ReportFilters) => apiClient.download(`/reports/inventory-valuation/export.xlsx?${query(filters)}`, { activity: 'user' }),
   exportInventoryLosses: (filters: ReportFilters) => apiClient.download(`/reports/inventory-losses/export.csv?${query(filters)}`, { activity: 'user' }),
   exportInventoryLossesXlsx: (filters: ReportFilters) => apiClient.download(`/reports/inventory-losses/export.xlsx?${query(filters)}`, { activity: 'user' }),
   migration: () => apiClient.get<ReportMigrationSummary>('/reports/migration-summary'),

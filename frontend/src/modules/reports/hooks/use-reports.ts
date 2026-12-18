@@ -6,6 +6,7 @@ export function useReportEmployees(from: string, to: string, enabled: boolean) {
 export function useReportFinance(enabled: boolean) { return useQuery({ queryKey: ['reports', 'finance'], queryFn: reportsApi.finance, enabled }) }
 export function useReportCosting(from: string, to: string, enabled: boolean) { return useQuery({ queryKey: ['reports', 'costing', from, to], queryFn: () => reportsApi.costingSummary(from, to), enabled, staleTime: 15_000 }) }
 export function useInventoryLosses(filters: ReportFilters, enabled = true) { return useQuery({ queryKey: ['reports', 'inventory-losses', filters], queryFn: ({ signal }) => reportsApi.inventoryLosses(filters, signal), enabled, placeholderData: keepPreviousData, staleTime: 15_000 }) }
+export function useInventoryValuation(filters: ReportFilters, enabled = true) { return useQuery({ queryKey: ['reports', 'inventory-valuation', filters], queryFn: ({ signal }) => reportsApi.inventoryValuation(filters, signal), enabled, placeholderData: keepPreviousData, staleTime: 15_000 }) }
 export function useReportMigration(enabled: boolean) { return useQuery({ queryKey: ['reports', 'migration'], queryFn: reportsApi.migration, enabled }) }
 export function useReportInventory(search: string) { return useQuery({ queryKey: ['reports', 'inventory', search], queryFn: () => reportsApi.inventory(search) }) }
 export function useReportCatalog() { return useQuery({ queryKey: ['reports', 'catalog'], queryFn: ({ signal }) => reportsApi.catalog(signal), staleTime: 60_000 }) }
