@@ -4,7 +4,7 @@ import type { ColumnDef } from '@/common/types/grid.types'
 
 export function ReportPrintDocument<T>({ title, period, filters, generatedAt, note, columns, rows, totals }: {
   title: string
-  period?: string
+  period?: ReactNode
   filters: string
   generatedAt: string
   note?: string

@@ -9,6 +9,7 @@ const StockAvailabilityPage = lazyRoutePage(() => import('./pages/StockAvailabil
 const HistoricalSalesActivityPage = lazyRoutePage(() => import('./pages/HistoricalSalesActivityPage').then((module) => ({ default: module.HistoricalSalesActivityPage })))
 const InventoryLossesPage = lazyRoutePage(() => import('./pages/InventoryLossesPage').then((module) => ({ default: module.InventoryLossesPage })))
 const InventoryValuationPage = lazyRoutePage(() => import('./pages/InventoryValuationPage').then((module) => ({ default: module.InventoryValuationPage })))
+const CostOfSalesPage = lazyRoutePage(() => import('./pages/CostOfSalesPage').then((module) => ({ default: module.CostOfSalesPage })))
 
 const op = (element: ReactNode) => <RequirePermission permission="reports.operational.view">{element}</RequirePermission>
 const migrationSales = <RequirePermission permission="employees.list.view"><RequirePermission permission="sales.receipt.reprint"><RequirePermission permission="reports.migration.view"><HistoricalSalesActivityPage /></RequirePermission></RequirePermission></RequirePermission>
@@ -21,4 +22,5 @@ export const reportsRoutes = [
   { path: '/reports/history', element: migrationSales },
   { path: '/reports/inventory-losses', element: <RequirePermission permission="reports.cost.view"><RequirePermission permission="inventory.stock.view">{op(<InventoryLossesPage />)}</RequirePermission></RequirePermission> },
   { path: '/reports/inventory-valuation', element: <RequirePermission permission="reports.cost.view"><RequirePermission permission="inventory.stock.view">{op(<InventoryValuationPage />)}</RequirePermission></RequirePermission> },
+  { path: '/reports/cost-of-sales', element: <RequirePermission permission="reports.cost.view"><RequirePermission permission="sales.receipt.reprint"><RequirePermission permission="inventory.stock.view"><RequirePermission permission="inventory.stores.view">{op(<CostOfSalesPage />)}</RequirePermission></RequirePermission></RequirePermission></RequirePermission> },
 ]

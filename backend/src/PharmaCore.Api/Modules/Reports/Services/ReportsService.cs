@@ -473,14 +473,43 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var coverage = await salesReportingReader.ReadCostCoverageAsync(startUtc, untilUtc, storeId, ct);
         var activity = await inventoryReportingReader.ReadCostPeriodActivityAsync(startUtc, untilUtc, storeId, ct);
         var valuation = await inventoryReportingReader.ReadCostValuationAsync(storeId, ct);
-        var complete = coverage.SaleLineCount > 0 && coverage.PartialCostLineCount == 0 && coverage.UnknownCostLineCount == 0 && activity.UnresolvedCostMovements == 0;
+        var movementReconcilesToSales = coverage.KnownCostSnapshotAmount == activity.ReleasedCost;
+        var complete = coverage.SaleLineCount > 0 && coverage.PartialCostLineCount == 0 && coverage.UnknownCostLineCount == 0
+            && activity.UnresolvedCostMovements == 0 && movementReconcilesToSales;
         return new CostingSummaryResponse(start, end, storeId, coverage.SaleLineCount, coverage.VerifiedCostLineCount,
             coverage.VerifiedZeroCostLineCount, coverage.PartialCostLineCount, coverage.UnknownCostLineCount,
             Fmt(coverage.CommercialLineValue), Fmt(coverage.KnownCostSnapshotAmount), Fmt(activity.ReleasedCost),
             Fmt(activity.SalesReturnReversal), activity.UnresolvedCostMovements, Fmt(valuation.KnownPhysicalValue),
             Fmt(valuation.KnownSellableValue), valuation.PositionCount, valuation.FullyKnownCostPositions,
             valuation.PartialCostPositions, valuation.UnknownCostPositions, complete,
-            Fmt(activity.ReleasedCost - activity.SalesReturnReversal));
+            Fmt(activity.ReleasedCost - activity.SalesReturnReversal), movementReconcilesToSales);
+    }
+
+    public async Task<string> ExportCostingSummaryCsvAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct)
+    {
+        var report = await CostingSummaryAsync(from, to, storeId, ct);
+        static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+        var rows = new (string Metric, string Value, string Meaning)[]
+        {
+            ("إجمالي قيمة سطور البيع", report.CommercialLineValueText, "إجمالي سطور الفواتير المرحلة ضمن الفترة"),
+            ("تكلفة البيع المعروفة", report.ReleasedCostText, "قيمة التكلفة المعروفة حسب طبقات المخزون"),
+            ("عكس تكلفة المرتجعات", report.SalesReturnCostReversalText, "التكلفة المعادة حسب رابط سطر البيع الأصلي"),
+            (!report.HasSaleLines ? "لا توجد سطور بيع" : report.SaleCostCoverageComplete ? "صافي تكلفة البضاعة المباعة" : "صافي تكلفة البضاعة المعروفة جزئيًا",
+                report.HasSaleLines ? report.NetCogsText : "—",
+                !report.HasSaleLines ? "لا توجد فواتير بيع تشغيلية مرحلة في الفترة" : report.SaleCostCoverageComplete ? "التكلفة مكتملة للسجلات المطابقة" : "مجموع معروف فقط، التغطية غير مكتملة"),
+            ("سطور البيع", report.SaleLineCount.ToString(CultureInfo.InvariantCulture), ""),
+            ("تكلفة معروفة", report.VerifiedCostLineCount.ToString(CultureInfo.InvariantCulture), ""),
+            ("صفر تكلفة مؤكد", report.VerifiedZeroCostLineCount.ToString(CultureInfo.InvariantCulture), ""),
+            ("تكلفة جزئية", report.PartialCostLineCount.ToString(CultureInfo.InvariantCulture), ""),
+            ("تكلفة غير محسومة", report.UnknownCostLineCount.ToString(CultureInfo.InvariantCulture), ""),
+            ("حركات تكلفة غير محسومة", report.UnresolvedCostMovementCount.ToString(CultureInfo.InvariantCulture), ""),
+            ("تطابق تكلفة سطور البيع مع حركات المخزون", report.SaleCostMovementReconciliationComplete ? "نعم" : "لا", "تطابق إجمالي تكلفة سطور البيع المعروفة مع تكلفة المخزون المسجلة")
+        };
+        var output = new System.Text.StringBuilder("المقياس,القيمة,التوضيح,من تاريخ,إلى تاريخ,المخزن\r\n");
+        foreach (var row in rows)
+            output.AppendJoin(',', Cell(row.Metric), Cell(row.Value), Cell(row.Meaning), Cell(report.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                Cell(report.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), Cell(report.StoreId?.ToString("D") ?? "كل المخازن")).Append("\r\n");
+        return output.ToString();
     }
 
     public async Task<InventoryLossesResponse> InventoryLossesAsync(InventoryLossesRequest request, CancellationToken ct)

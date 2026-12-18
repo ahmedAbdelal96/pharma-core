@@ -311,6 +311,21 @@ public sealed class InventoryAcceptanceTests
         var costing = await client.GetFromJsonAsync<JsonElement>($"/api/reports/costing-summary?from=2026-01-01&to=2026-12-31&storeId={identity.StoreId}");
         Assert.Equal("1.2345", costing.GetProperty("releasedCostText").GetString());
         Assert.Equal("1.2345", costing.GetProperty("netCogsText").GetString());
+        Assert.False(costing.GetProperty("hasSaleLines").GetBoolean());
+        Assert.False(costing.GetProperty("saleCostMovementReconciliationComplete").GetBoolean());
+        // This test posts an Inventory sale movement directly. It deliberately does not create a
+        // Sales-owned invoice line, so inventory cost evidence cannot be certified as complete
+        // sale COGS for the reporting period.
+        Assert.False(costing.GetProperty("saleCostCoverageComplete").GetBoolean(), costing.ToString());
+        var cogsCsv = await client.GetAsync($"/api/reports/costing-summary/export.csv?from=2026-01-01&to=2026-12-31&storeId={identity.StoreId}");
+        Assert.Equal(HttpStatusCode.OK, cogsCsv.StatusCode);
+        var cogsContent = await cogsCsv.Content.ReadAsStringAsync();
+        Assert.Contains("لا توجد سطور بيع", cogsContent);
+        Assert.Contains("تطابق تكلفة سطور البيع مع حركات المخزون", cogsContent);
+        Assert.Contains("1.2345", cogsContent);
+        var cogsXlsx = await client.GetAsync($"/api/reports/costing-summary/export.xlsx?from=2026-01-01&to=2026-12-31&storeId={identity.StoreId}");
+        Assert.Equal(HttpStatusCode.OK, cogsXlsx.StatusCode);
+        Assert.Contains("spreadsheetml", cogsXlsx.Content.Headers.ContentType?.MediaType ?? "");
     }
 
     [Fact]

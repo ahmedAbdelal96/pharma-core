@@ -12,6 +12,7 @@ Use [`R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md`](../../../../docs/modul
 - Use exact PostgreSQL decimal arithmetic and invariant decimal text. Preserve rational quantities and units; convert only through the approved ProductsCatalog packaging snapshot.
 - Define source date for every metric. Historical source insertion time is not a sale business date.
 - Returns remain a separate population unless an approved metric specifies original link, date basis, and precision.
+- The current costing-summary/COGS summary is coverage evidence, not a grouped COGS or profitability report. A direct Inventory sale movement without a matching posted Sales line cannot make sale-cost coverage complete. Keep known partial cost distinct from total COGS, and require original sale-line linkage plus return valuation before reporting net COGS or gross profit.
 - Export uses the same report definition, filters and scope as the screen, is audited and safe against spreadsheet formula injection, and rejects oversize ranges rather than truncating.
 - XLSX uses the same complete filtered rows and authorized columns as CSV, exposes Arabic filter/provenance metadata, uses RTL sheet direction, and preserves exact money/rational text where Excel numeric precision could alter the source. Report browser printing must disclose whether it covers the visible page or full filtered population.
 - Run real PostgreSQL integration coverage on `pharmacore_test_*`; read-only operational verification must not post fixture rows.

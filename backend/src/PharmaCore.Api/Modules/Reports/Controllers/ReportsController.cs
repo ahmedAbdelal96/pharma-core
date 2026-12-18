@@ -23,6 +23,14 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     public Task<DTOs.CostingSummaryResponse> CostingSummary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? storeId, CancellationToken ct)
         => reports.CostingSummaryAsync(from, to, storeId, ct);
 
+    [HttpGet("costing-summary/export.csv"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportCostingSummary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? storeId, CancellationToken ct)
+        => ExportAsync("sales.cogs", reports.ExportCostingSummaryCsvAsync(from, to, storeId, ct), ct);
+
+    [HttpGet("costing-summary/export.xlsx"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportCostingSummaryXlsx([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? storeId, CancellationToken ct)
+        => ExportExcelAsync("sales.cogs", "تكلفة المبيعات", reports.ExportCostingSummaryCsvAsync(from, to, storeId, ct), ct);
+
     [HttpGet("inventory-losses"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.InventoryLossesResponse> InventoryLosses([FromQuery] DTOs.InventoryLossesRequest request, CancellationToken ct)
         => reports.InventoryLossesAsync(request, ct);

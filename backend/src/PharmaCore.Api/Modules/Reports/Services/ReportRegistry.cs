@@ -11,7 +11,8 @@ public static class ReportRegistry
         new("inventory.availability", 1, "الأرصدة والصلاحية", "Stock availability", "راجع الرصيد حسب الصنف والمخزن والوحدة والصلاحية المسجلة.", "inventory", "boxes", "/reports/stock", ["reports.operational.view", "inventory.stock.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"]),
         new("sales.legacy-activity", 1, "نشاط المبيعات القديمة", "Historical sales activity", "استعرض مستندات المصدر القديم وعدد سطورها والروابط التي تم التحقق منها، دون اعتبارها مبيعات تشغيلية.", "history", "history", "/reports/history", ["reports.migration.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"]),
         new("inventory.losses", 1, "هالك المخزون", "Inventory losses", "راجع حركات الهالك المرحلة حسب السبب والقيمة المعروفة، مع إظهار التكلفة غير المحسومة بوضوح.", "inventory", "loss", "/reports/inventory-losses", ["reports.cost.view", "reports.operational.view", "inventory.stock.view", "inventory.stores.view"], true, ["CSV"]),
-        new("inventory.valuation", 1, "تقييم المخزون الحالي", "Current inventory valuation", "راجع قيمة طبقات التكلفة الحالية المعروفة مع فصل الرصيد القابل للبيع والتكلفة غير المحسومة.", "inventory", "coins", "/reports/inventory-valuation", ["reports.cost.view", "reports.operational.view", "inventory.stock.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"])
+        new("inventory.valuation", 1, "تقييم المخزون الحالي", "Current inventory valuation", "راجع قيمة طبقات التكلفة الحالية المعروفة مع فصل الرصيد القابل للبيع والتكلفة غير المحسومة.", "inventory", "coins", "/reports/inventory-valuation", ["reports.cost.view", "reports.operational.view", "inventory.stock.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"]),
+        new("sales.cogs", 1, "تكلفة البضاعة المباعة", "Cost of goods sold", "راجع تكلفة البيع المعروفة وعكس تكلفة المرتجعات وتغطية التكلفة للفترة.", "sales", "coins", "/reports/cost-of-sales", ["reports.cost.view", "reports.operational.view", "sales.receipt.reprint", "inventory.stock.view", "inventory.stores.view"], true, ["CSV", "XLSX", "PRINT"])
     ];
 
     public static IReadOnlyList<ReportDefinitionResponse> GetAuthorized(ISet<string> permissions) =>
@@ -29,6 +30,7 @@ public static class ReportRegistry
         "inventory.availability" => new[] { "search", "storeId", "status", "expiringAfter", "expiringBefore", "sortBy", "sortDirection", "pageSize" }.Contains(key, StringComparer.Ordinal),
         "sales.legacy-activity" => new[] { "sourceTable", "insertedFrom", "insertedTo", "customerId", "storeId", "productId", "search", "sortBy", "sortDirection", "pageSize" }.Contains(key, StringComparer.Ordinal),
         "inventory.valuation" => new[] { "storeId", "search", "costStatus", "pageSize", "sortBy", "sortDirection" }.Contains(key, StringComparer.Ordinal),
+        "sales.cogs" => new[] { "from", "to", "storeId" }.Contains(key, StringComparer.Ordinal),
         _ => false
     };
 
@@ -38,6 +40,7 @@ public static class ReportRegistry
         "inventory.availability" => new[] { "product", "store", "unit", "quantity", "expiry", "batch", "status" }.Contains(column, StringComparer.Ordinal),
         "sales.legacy-activity" => new[] { "type", "source", "insertedAt", "customer", "store", "cashier", "insertActor", "lines", "mapped" }.Contains(column, StringComparer.Ordinal),
         "inventory.valuation" => new[] { "product", "store", "unit", "quantity", "expiry", "costStatus", "value", "sellable", "source" }.Contains(column, StringComparer.Ordinal),
+        "sales.cogs" => new[] { "metric", "value", "coverage", "unknown" }.Contains(column, StringComparer.Ordinal),
         _ => false
     };
 
