@@ -43,3 +43,16 @@ public sealed class BulkApproveOpeningCostRequest
 }
 public sealed record BulkOpeningCostApprovalItem(Guid CostLayerId, ApproveOpeningCostRequest Approval);
 public sealed record BulkInventoryCostReviewResult(IReadOnlyList<InventoryCostReviewResult> Items, int ApprovedCount, int NeedsReviewCount);
+
+public sealed class CorrectHistoricalCostRequest
+{
+    [Required, StringLength(32)] public string CostAmountText { get; set; } = string.Empty;
+    [Required, StringLength(500)] public string Reason { get; set; } = string.Empty;
+    [Required, StringLength(200)] public string SourceEvidenceReference { get; set; } = string.Empty;
+    [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
+}
+public sealed record HistoricalCostCorrectionResponse(Guid CorrectionId, Guid OriginalCostMovementId, string CostAmountText, string Status, bool WasAlreadyRecorded);
+
+public sealed record OpeningCostImportInput(int RowNumber, string CostLayerIdText, string AcquisitionAmountText, string Reason, string SourceEvidenceReference, string IdempotencyKey, string ConcurrencyTokenText);
+public sealed record OpeningCostImportRow(int RowNumber, Guid? CostLayerId, string? ProductNameAr, string AcquisitionAmountText, string Reason, string SourceEvidenceReference, string IdempotencyKey, uint? ConcurrencyToken, bool IsValid, IReadOnlyList<string> Errors);
+public sealed record OpeningCostImportPreview(IReadOnlyList<OpeningCostImportRow> Rows, int ValidCount, int RejectedCount);

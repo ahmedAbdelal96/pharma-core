@@ -17,6 +17,16 @@ public sealed class SalesReportingReader(
     PharmaCoreDbContext db,
     IPharmacyCalendar calendar) : ISalesReportingReader
 {
+    private sealed class SalesCostCoverageAggregate
+    {
+        public int SaleLineCount { get; set; }
+        public int VerifiedCostLineCount { get; set; }
+        public int VerifiedZeroCostLineCount { get; set; }
+        public int PartialCostLineCount { get; set; }
+        public int UnknownCostLineCount { get; set; }
+        public decimal CommercialLineValue { get; set; }
+        public decimal KnownCostSnapshotAmount { get; set; }
+    }
     private sealed class DailyAggregate
     {
         public DateOnly Day { get; set; }
@@ -557,21 +567,59 @@ public sealed class SalesReportingReader(
 
     public async Task<SalesCostCoverage> ReadCostCoverageAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default)
     {
-        var lines = db.SaleLines.AsNoTracking().Where(line => line.SaleDocument.Status == SaleDocumentStatus.Posted
-            && line.SaleDocument.PostedAtUtc >= fromUtc && line.SaleDocument.PostedAtUtc < untilUtc
-            && (!storeId.HasValue || line.SaleDocument.StoreLocationId == storeId.Value));
-        var result = await lines.GroupBy(_ => 1).Select(group => new
-        {
-            Count = group.Count(),
-            Verified = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Verified),
-            VerifiedZero = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.VerifiedZero),
-            Partial = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Partial),
-            Unknown = group.Count(line => line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Unknown || line.CostStatus == PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Unavailable),
-            CommercialValue = group.Sum(line => line.LineTotal),
-            KnownCost = group.Sum(line => (decimal?)line.CostAmount) ?? 0m
-        }).SingleOrDefaultAsync(cancellationToken);
-        return new SalesCostCoverage(result?.Count ?? 0, result?.Verified ?? 0, result?.VerifiedZero ?? 0,
-            result?.Partial ?? 0, result?.Unknown ?? 0, result?.CommercialValue ?? 0m, result?.KnownCost ?? 0m);
+        var store = storeId?.ToString("D") ?? string.Empty;
+        var result = await db.Database.SqlQuery<SalesCostCoverageAggregate>($"""
+            WITH scoped_lines AS (
+                SELECT line.id, line.cost_status, line.cost_amount, line.inventory_movement_id, line.line_total
+                FROM sale_lines line JOIN sale_documents sale ON sale.id = line.sale_document_id
+                WHERE sale.status = 'Posted' AND sale.posted_at_utc >= {fromUtc} AND sale.posted_at_utc < {untilUtc}
+                  AND (NULLIF({store}, '') IS NULL OR sale.store_location_id = CAST(NULLIF({store}, '') AS uuid))
+            ), issues AS (
+                SELECT movement.stock_movement_id, count(*)::int AS issue_count,
+                       count(*) FILTER (WHERE movement.amount IS NULL OR movement.status NOT IN ('Verified', 'VerifiedZero'))::int AS unknown_count,
+                       coalesce(sum(-movement.amount) FILTER (WHERE movement.amount IS NOT NULL AND movement.status IN ('Verified', 'VerifiedZero')), 0)::numeric AS known_amount
+                FROM inventory_cost_movements movement
+                WHERE movement.kind = 'SaleIssue'
+                GROUP BY movement.stock_movement_id
+            ), corrections AS (
+                SELECT original.stock_movement_id, count(*)::int AS correction_count,
+                       coalesce(sum(correction.amount), 0)::numeric AS correction_amount
+                FROM inventory_cost_movements correction
+                JOIN inventory_cost_movements original ON original.id = correction.original_cost_movement_id
+                WHERE correction.kind = 'HistoricalCostCorrection'
+                GROUP BY original.stock_movement_id
+            ), enriched AS (
+                SELECT line.*,
+                       coalesce(issue.issue_count, 0)::int AS issue_count,
+                       coalesce(issue.unknown_count, 0)::int AS unknown_count,
+                       coalesce(issue.known_amount, line.cost_amount, 0)::numeric AS known_amount,
+                       coalesce(correction.correction_count, 0)::int AS correction_count,
+                       coalesce(correction.correction_amount, 0)::numeric AS correction_amount
+                FROM scoped_lines line
+                LEFT JOIN issues issue ON issue.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN corrections correction ON correction.stock_movement_id = line.inventory_movement_id
+            ), classified AS (
+                SELECT *,
+                  CASE WHEN cost_status IN ('Verified', 'VerifiedZero') THEN cost_status
+                       WHEN issue_count > 0 AND unknown_count > 0 AND correction_count >= unknown_count
+                         THEN CASE WHEN known_amount + correction_amount = 0 THEN 'VerifiedZero' ELSE 'Verified' END
+                       WHEN known_amount + correction_amount > 0 THEN 'Partial'
+                       ELSE 'Unknown' END AS effective_status,
+                  CASE WHEN cost_status IN ('Verified', 'VerifiedZero') THEN coalesce(cost_amount, 0)
+                       ELSE known_amount + correction_amount END AS effective_cost
+                FROM enriched
+            )
+            SELECT count(*)::int AS "SaleLineCount",
+                   count(*) FILTER (WHERE effective_status = 'Verified')::int AS "VerifiedCostLineCount",
+                   count(*) FILTER (WHERE effective_status = 'VerifiedZero')::int AS "VerifiedZeroCostLineCount",
+                   count(*) FILTER (WHERE effective_status = 'Partial')::int AS "PartialCostLineCount",
+                   count(*) FILTER (WHERE effective_status IN ('Unknown', 'Unavailable'))::int AS "UnknownCostLineCount",
+                   coalesce(sum(line_total), 0)::numeric AS "CommercialLineValue",
+                   coalesce(sum(effective_cost), 0)::numeric AS "KnownCostSnapshotAmount"
+            FROM classified
+            """).SingleAsync(cancellationToken);
+        return new SalesCostCoverage(result.SaleLineCount, result.VerifiedCostLineCount, result.VerifiedZeroCostLineCount,
+            result.PartialCostLineCount, result.UnknownCostLineCount, result.CommercialLineValue, result.KnownCostSnapshotAmount);
     }
 
     private IQueryable<SaleLine> FilteredLines(IQueryable<SaleDocument> invoices)

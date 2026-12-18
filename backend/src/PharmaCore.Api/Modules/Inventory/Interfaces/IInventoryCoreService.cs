@@ -19,6 +19,8 @@ public interface IInventoryCoreService
     Task<InventoryCostApprovalHistoryPage> QueryOpeningCostApprovalHistoryAsync(QueryInventoryCostReviewRequest request, CancellationToken cancellationToken = default);
     Task<InventoryCostReviewResult> ApproveOpeningCostAsync(Guid costLayerId, ApproveOpeningCostRequest request, CancellationToken cancellationToken = default);
     Task<BulkInventoryCostReviewResult> ApproveOpeningCostsAsync(BulkApproveOpeningCostRequest request, CancellationToken cancellationToken = default);
+    Task<OpeningCostImportPreview> PreviewOpeningCostImportAsync(IReadOnlyList<OpeningCostImportInput> rows, CancellationToken cancellationToken = default);
+    Task<HistoricalCostCorrectionResponse> CorrectHistoricalCostAsync(Guid saleCostMovementId, CorrectHistoricalCostRequest request, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> CreateOpeningBaselineAsync(CreateOpeningBaselineRequest request, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> ApproveOpeningBaselineAsync(Guid baselineId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default);
     Task<OpeningBaselineResponse> ActivateOpeningBaselineAsync(Guid baselineId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default);

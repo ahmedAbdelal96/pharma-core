@@ -215,7 +215,10 @@ public sealed class SuppliersPurchasesService(
         }
         if (existingLines.Count > newLines.Count) dbContext.PurchaseLines.RemoveRange(existingLines.Skip(newLines.Count));
         item.Lines = retainedLines;
-        item.Subtotal = newLines.Sum(x => x.LineTotal); item.DiscountTotal = 0; item.ChargesTotal = 0; item.GrandTotal = item.Subtotal; item.UpdatedAtUtc = clock.UtcNow;
+        item.Subtotal = newLines.Sum(x => x.LineTotal);
+        ValidateDocumentAdjustments(item.Subtotal, request.DiscountTotal, request.ChargesTotal);
+        item.DiscountTotal = request.DiscountTotal; item.ChargesTotal = request.ChargesTotal;
+        item.GrandTotal = item.Subtotal - item.DiscountTotal + item.ChargesTotal; item.UpdatedAtUtc = clock.UtcNow;
         auditService.Record(new AuditEventData("PURCHASE_DRAFT_UPDATED", "purchases", "purchase_edit", "SUCCESS", ResourceType: "purchase_document", ResourceId: item.Id.ToString(), After: Evidence(("supplierId", item.SupplierId), ("invoiceNumber", item.InvoiceNumber), ("grandTotal", item.GrandTotal))));
         try { await dbContext.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("الفاتورة اتعدلت من مستخدم آخر. أعد تحميلها وحاول مرة أخرى."); }
@@ -269,8 +272,9 @@ public sealed class SuppliersPurchasesService(
             subtotal += lineTotal;
             lines.Add(new PurchaseLine { Id = Guid.NewGuid(), LineNumber = lineNumber++, CatalogProductId = input.CatalogProductId, UnitDefinitionId = input.UnitDefinitionId, PackagingDefinitionId = approvedPackaging.DefinitionId, PackagingVersionNumber = approvedPackaging.VersionNumber, PackagingSnapshotJson = JsonSerializer.Serialize(approvedPackaging), QuantityText = input.QuantityText.Trim(), BonusQuantityText = Clean(input.BonusQuantityText), UnitCost = input.UnitCost, LineTotal = lineTotal, ExpiryDate = input.ExpiryDate, BatchReference = Clean(input.BatchReference), LegacyCounterId = input.LegacyCounterId, LegacyQuantityRaw = input.QuantityText.Trim(), LegacyUnitRaw = input.UnitDefinitionId.ToString(), Notes = Clean(input.Notes) });
         }
+        ValidateDocumentAdjustments(subtotal, request.DiscountTotal, request.ChargesTotal);
         var now = clock.UtcNow;
-        var document = new PurchaseDocument { Id = Guid.NewGuid(), SupplierId = supplier.Id, StoreLocationId = request.StoreLocationId, InvoiceNumber = request.InvoiceNumber.Trim(), InvoiceDate = request.InvoiceDate, Status = PurchaseDocumentStatus.Draft, Subtotal = subtotal, DiscountTotal = 0, ChargesTotal = 0, GrandTotal = subtotal, Notes = Clean(request.Notes), IdempotencyKey = idempotency, CreatedByUserId = currentUser.UserId, CreatedAtUtc = now, UpdatedAtUtc = now, Lines = lines };
+        var document = new PurchaseDocument { Id = Guid.NewGuid(), SupplierId = supplier.Id, StoreLocationId = request.StoreLocationId, InvoiceNumber = request.InvoiceNumber.Trim(), InvoiceDate = request.InvoiceDate, Status = PurchaseDocumentStatus.Draft, Subtotal = subtotal, DiscountTotal = request.DiscountTotal, ChargesTotal = request.ChargesTotal, GrandTotal = subtotal - request.DiscountTotal + request.ChargesTotal, Notes = Clean(request.Notes), IdempotencyKey = idempotency, CreatedByUserId = currentUser.UserId, CreatedAtUtc = now, UpdatedAtUtc = now, Lines = lines };
         dbContext.PurchaseDocuments.Add(document);
         auditService.Record(new AuditEventData("PURCHASE_DRAFT_CREATED", "purchases", "purchase_create", "SUCCESS", ResourceType: "purchase_document", ResourceId: document.Id.ToString(), After: Evidence(("supplierId", document.SupplierId), ("invoiceNumber", document.InvoiceNumber), ("grandTotal", document.GrandTotal))));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -362,7 +366,7 @@ public sealed class SuppliersPurchasesService(
             try
             {
                 var purchaseLine = purchase.Lines.Single(x => x.Id == line.PurchaseLineId);
-                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, purchase.Id, line.PurchaseLineId, receipt.Id, line.Id, 1, $"purchase-receipt:{receipt.Id}:{line.Id}", $"استلام فاتورة {purchase.InvoiceNumber}", line.BonusQuantityText, purchaseLine.UnitCost), cancellationToken);
+                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, purchase.Id, line.PurchaseLineId, receipt.Id, line.Id, 1, $"purchase-receipt:{receipt.Id}:{line.Id}", $"استلام فاتورة {purchase.InvoiceNumber}", line.BonusQuantityText, GetAllocatedAcquisitionUnitCost(purchase, purchaseLine)), cancellationToken);
                 line.InventoryMovementId = movement.Id;
                 line.CostStatus = movement.CostStatus.ToString();
                 line.CostAmount = movement.CostAmountText is null ? null : decimal.Parse(movement.CostAmountText, CultureInfo.InvariantCulture);
@@ -549,13 +553,14 @@ public sealed class SuppliersPurchasesService(
         }
         document.Status = PurchaseReturnStatus.Posted; document.PostedAtUtc = clock.UtcNow; document.FinancialStatus = "FinancialPostingPending"; document.UpdatedAtUtc = clock.UtcNow;
         var purchaseLines = await dbContext.PurchaseLines.Where(x => x.PurchaseDocumentId == document.PurchaseDocumentId).ToDictionaryAsync(x => x.Id, cancellationToken);
+        var purchaseDocument = await dbContext.PurchaseDocuments.SingleAsync(item => item.Id == document.PurchaseDocumentId, cancellationToken);
         decimal returnValue = 0m;
         foreach (var returnLine in document.Lines)
         {
             var line = purchaseLines[returnLine.OriginalPurchaseLineId];
             var quantity = ParsePositive(returnLine.QuantityText, "quantityText");
             if (!quantity.TryToPostgresDecimal(out var quantityValue)) { returnValue = 0m; document.FinancialStatus = "FinancialReviewRequired"; document.LastPostingError = "كمية المرتجع لا يمكن تمثيلها بدقة مالية من غير تقريب."; break; }
-            returnValue += quantityValue * line.UnitCost;
+            returnValue += quantityValue * GetAllocatedAcquisitionUnitCost(purchaseDocument, line);
         }
         await using var returnFinancialTransaction = returnValue > 0 ? await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken) : null;
         if (returnValue > 0)
@@ -689,8 +694,50 @@ public sealed class SuppliersPurchasesService(
         return value;
     }
     private static ApplicationValidationException Validation(string field, string message) => new(new Dictionary<string, string[]> { [field] = [message] });
+    private static void ValidateDocumentAdjustments(decimal subtotal, decimal discount, decimal charges)
+    {
+        if (discount < 0 || charges < 0 || discount > subtotal)
+            throw Validation("discountTotal", "الخصم لازم يكون من صفر لإجمالي الأصناف، ومصاريف الاستحواذ لا تكون سالبة.");
+        if (decimal.GetBits(discount)[3] >> 16 > 6 || decimal.GetBits(charges)[3] >> 16 > 6)
+            throw Validation("chargesTotal", "الخصم ومصاريف الاستحواذ يقبلوا حتى 6 خانات عشرية.");
+        if (subtotal == 0 && (discount > 0 || charges > 0))
+            throw Validation("chargesTotal", "لا يمكن توزيع خصم أو مصاريف استحواذ على فاتورة بدون قيمة أصناف.");
+    }
+
+    // Supplier discount reduces acquisition cost; verified freight/other charges increase it.
+    // Both use proportional-to-net-line-value allocation. The final line receives the
+    // rounding remainder so the allocated document amounts reconcile exactly.
+    private static decimal GetAllocatedAcquisitionUnitCost(PurchaseDocument document, PurchaseLine line)
+    {
+        var ordered = ParsePositive(line.QuantityText, "quantityText");
+        if (!ordered.TryToPostgresDecimal(out var orderedDecimal))
+            throw new ApplicationBlockedException("كمية الشراء لا يمكن تسعيرها بدون تقريب.", ["PUR-D04"]);
+        var discount = AllocateDocumentAmount(document, line, document.DiscountTotal);
+        var charges = AllocateDocumentAmount(document, line, document.ChargesTotal);
+        var allocatedValue = line.LineTotal - discount + charges;
+        if (allocatedValue < 0) throw new ApplicationDataIntegrityException("Purchase cost allocation produced a negative line acquisition value.");
+        return allocatedValue / orderedDecimal;
+    }
+
+    private static decimal AllocateDocumentAmount(PurchaseDocument document, PurchaseLine target, decimal amount)
+    {
+        if (amount == 0 || document.Subtotal == 0) return 0;
+        var ordered = document.Lines.OrderBy(item => item.LineNumber).ToList();
+        decimal allocated = 0;
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            var line = ordered[index];
+            var share = index == ordered.Count - 1
+                ? amount - allocated
+                : decimal.Round(amount * line.LineTotal / document.Subtotal, 6, MidpointRounding.AwayFromZero);
+            if (line.Id == target.Id) return share;
+            allocated += share;
+        }
+        throw new ApplicationDataIntegrityException("Purchase line was not found during acquisition cost allocation.");
+    }
+
     private static bool MatchesPurchase(PurchaseDocument existing, CreatePurchaseRequest request)
-        => existing.SupplierId == request.SupplierId && existing.StoreLocationId == request.StoreLocationId && existing.InvoiceNumber == request.InvoiceNumber.Trim() && existing.InvoiceDate == request.InvoiceDate && existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.LineNumber).Zip(request.Lines, (stored, incoming) => stored.CatalogProductId == incoming.CatalogProductId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim() && stored.BonusQuantityText == Clean(incoming.BonusQuantityText) && stored.UnitCost == incoming.UnitCost && stored.ExpiryDate == incoming.ExpiryDate && stored.BatchReference == Clean(incoming.BatchReference)).All(x => x);
+        => existing.SupplierId == request.SupplierId && existing.StoreLocationId == request.StoreLocationId && existing.InvoiceNumber == request.InvoiceNumber.Trim() && existing.InvoiceDate == request.InvoiceDate && existing.DiscountTotal == request.DiscountTotal && existing.ChargesTotal == request.ChargesTotal && existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.LineNumber).Zip(request.Lines, (stored, incoming) => stored.CatalogProductId == incoming.CatalogProductId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim() && stored.BonusQuantityText == Clean(incoming.BonusQuantityText) && stored.UnitCost == incoming.UnitCost && stored.ExpiryDate == incoming.ExpiryDate && stored.BatchReference == Clean(incoming.BatchReference)).All(x => x);
     private static bool MatchesReceipt(GoodsReceipt existing, CreateReceiptRequest request)
         => existing.Lines.Count == request.Lines.Count && existing.Lines.OrderBy(x => x.PurchaseLineId).Zip(request.Lines.OrderBy(x => x.PurchaseLineId), (stored, incoming) => stored.PurchaseLineId == incoming.PurchaseLineId && stored.StockIdentityId == incoming.StockIdentityId && stored.UnitDefinitionId == incoming.UnitDefinitionId && stored.QuantityText == incoming.QuantityText.Trim() && stored.BonusQuantityText == incoming.BonusQuantityText?.Trim()).All(x => x) && existing.CashDrawerAccountId == request.CashDrawerAccountId && existing.PaymentAmountText == Clean(request.PaymentAmountText);
     private static bool MatchesReturn(PurchaseReturnDocument existing, CreateReturnRequest request, string reason)

@@ -49,6 +49,18 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+if (DisposableTestProvisioningCommand.IsMigrationRequested(args))
+{
+    await DisposableTestProvisioningCommand.MigrateAsync(app.Services);
+    return;
+}
+
+if (DisposableTestProvisioningCommand.IsRequested(args))
+{
+    await DisposableTestProvisioningCommand.ExecuteAsync(app.Services);
+    return;
+}
+
 if (BootstrapCommand.IsRequested(args))
 {
     await using var bootstrapScope = app.Services.CreateAsyncScope();

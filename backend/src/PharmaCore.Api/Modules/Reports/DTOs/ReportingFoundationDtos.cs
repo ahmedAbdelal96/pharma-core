@@ -129,4 +129,4 @@ public sealed record CostingSummaryResponse(DateOnly From, DateOnly To, Guid? St
     string ReleasedCostText, string SalesReturnCostReversalText, int UnresolvedCostMovementCount,
     string KnownPhysicalInventoryValueText, string KnownSellableInventoryValueText,
     int InventoryPositionCount, int FullyKnownCostPositionCount, int PartialCostPositionCount, int UnknownCostPositionCount,
-    bool SaleCostCoverageComplete);
+    bool SaleCostCoverageComplete, string NetCogsText = "0");

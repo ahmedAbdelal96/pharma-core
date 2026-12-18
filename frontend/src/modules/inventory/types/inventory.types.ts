@@ -405,5 +405,7 @@ export interface InventoryCostApprovalHistoryRow { id: string; costLayerId: stri
 export interface InventoryCostApprovalHistoryPage { items: InventoryCostApprovalHistoryRow[]; page: number; pageSize: number; totalCount: number }
 export interface ApproveOpeningCostRequest { concurrencyToken: number; acquisitionAmountText: string; reason: string; sourceEvidenceReference: string; idempotencyKey: string }
 export interface BulkApproveOpeningCostRequest { items: { costLayerId: string; approval: ApproveOpeningCostRequest }[] }
+export interface OpeningCostImportRow { rowNumber: number; costLayerId: string | null; productNameAr: string | null; acquisitionAmountText: string; reason: string; sourceEvidenceReference: string; idempotencyKey: string; concurrencyToken: number | null; isValid: boolean; errors: string[] }
+export interface OpeningCostImportPreview { rows: OpeningCostImportRow[]; validCount: number; rejectedCount: number }
 export type StockMovementPage = BackendPagedResult<StockMovement>
 export type StockCountSessionPage = BackendPagedResult<StockCountSession>

@@ -36,6 +36,10 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
         return File(bytes, "text/csv; charset=utf-8", $"pharmacore-inventory-losses-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.csv");
     }
 
+    [HttpGet("inventory-losses/export.xlsx"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportInventoryLossesXlsx([FromQuery] DTOs.InventoryLossesRequest request, CancellationToken ct)
+        => ExportExcelAsync("inventory.losses", "هالك المخزون", reports.ExportInventoryLossesCsvAsync(request, ct), ct);
+
     [HttpGet("migration-summary"), RequirePermission("reports.migration.view"), RequirePermission("legacy.staging.view")]
     public Task<DTOs.ReportMigrationSummary> MigrationSummary(CancellationToken ct) => reports.MigrationSummaryAsync(ct);
 

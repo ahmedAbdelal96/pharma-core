@@ -96,13 +96,26 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
     public async Task<InventoryCostPeriodActivity> ReadCostPeriodActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken ct = default)
     {
         var result = await db.Database.SqlQuery<CostPeriodAggregate>($"""
-            SELECT coalesce(sum(-cm.amount) FILTER (WHERE cm.kind = 'SaleIssue' AND cm.amount IS NOT NULL), 0)::numeric AS "ReleasedCost",
-                   coalesce(sum(cm.amount) FILTER (WHERE cm.kind = 'SaleReturnRestore' AND cm.amount IS NOT NULL), 0)::numeric AS "SalesReturnReversal",
-                   count(*) FILTER (WHERE cm.kind IN ('SaleIssue', 'SaleReturnRestore') AND cm.amount IS NULL)::int AS "UnresolvedCostMovements"
-            FROM inventory_cost_movements cm
-            JOIN stock_movements sm ON sm.id = cm.stock_movement_id
-            WHERE cm.effective_at_utc >= {fromUtc} AND cm.effective_at_utc < {untilUtc}
-              AND ({storeId}::uuid IS NULL OR sm.store_location_id = {storeId})
+            WITH events AS (
+                SELECT cm.id, cm.kind, cm.amount, cm.status, cm.stock_movement_id,
+                       coalesce(original.effective_at_utc, cm.effective_at_utc) AS report_at_utc,
+                       sm.store_location_id,
+                       EXISTS (SELECT 1 FROM inventory_cost_movements correction
+                               WHERE correction.kind = 'HistoricalCostCorrection'
+                                 AND correction.original_cost_movement_id = cm.id) AS corrected
+                FROM inventory_cost_movements cm
+                JOIN stock_movements sm ON sm.id = cm.stock_movement_id
+                LEFT JOIN inventory_cost_movements original ON original.id = cm.original_cost_movement_id
+                WHERE cm.kind IN ('SaleIssue', 'SaleReturnRestore', 'HistoricalCostCorrection')
+            )
+            SELECT coalesce(sum(-amount) FILTER (WHERE kind = 'SaleIssue' AND amount IS NOT NULL), 0)
+                     + coalesce(sum(amount) FILTER (WHERE kind = 'HistoricalCostCorrection' AND amount IS NOT NULL), 0) AS "ReleasedCost",
+                   coalesce(sum(amount) FILTER (WHERE kind = 'SaleReturnRestore' AND amount IS NOT NULL), 0) AS "SalesReturnReversal",
+                   count(*) FILTER (WHERE (kind = 'SaleIssue' AND amount IS NULL AND NOT corrected)
+                                  OR (kind = 'SaleReturnRestore' AND amount IS NULL))::int AS "UnresolvedCostMovements"
+            FROM events
+            WHERE report_at_utc >= {fromUtc} AND report_at_utc < {untilUtc}
+              AND ({storeId}::uuid IS NULL OR store_location_id = {storeId})
             """).SingleAsync(ct);
         return new InventoryCostPeriodActivity(result.ReleasedCost, result.SalesReturnReversal, result.UnresolvedCostMovements);
     }

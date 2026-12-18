@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.VisualBasic.FileIO;
+using System.Globalization;
+using System.Text;
 using PharmaCore.Api.Common.Authorization;
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Modules.Inventory.DTOs;
@@ -83,6 +86,52 @@ public sealed class InventoryCoreController(IInventoryCoreService service, ICurr
     [RequirePermission("inventory.cost.review")]
     public async Task<ActionResult<BulkInventoryCostReviewResult>> ApproveOpeningCosts(BulkApproveOpeningCostRequest request, CancellationToken cancellationToken)
         => Ok(await service.ApproveOpeningCostsAsync(request, cancellationToken));
+
+    [HttpPost("cost-review/opening/import/preview")]
+    [RequirePermission("inventory.cost.review")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(2_097_152)]
+    public async Task<ActionResult<OpeningCostImportPreview>> PreviewOpeningCostImport([FromForm] IFormFile file, CancellationToken cancellationToken)
+    {
+        if (file.Length is < 1 or > 2_097_152 || !string.Equals(Path.GetExtension(file.FileName), ".csv", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "ارفع ملف CSV صالحًا بحجم لا يتجاوز 2 ميجابايت." });
+
+        var rows = new List<OpeningCostImportInput>();
+        await using var stream = file.OpenReadStream();
+        using var parser = new TextFieldParser(stream, Encoding.UTF8, detectEncoding: true) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
+        parser.SetDelimiters(",");
+        if (parser.EndOfData) return BadRequest(new { message = "ملف CSV فارغ." });
+        string[] header;
+        try { header = parser.ReadFields()?.Select(value => value.Trim()).ToArray() ?? []; }
+        catch (MalformedLineException) { return BadRequest(new { message = "صيغة ترويسة CSV غير صحيحة." }); }
+        var expected = new[] { "costLayerId", "acquisitionAmount", "reason", "evidenceReference", "idempotencyKey", "concurrencyToken" };
+        if (!header.SequenceEqual(expected, StringComparer.OrdinalIgnoreCase))
+            return BadRequest(new { message = "ترتيب أعمدة الملف لازم يكون costLayerId, acquisitionAmount, reason, evidenceReference, idempotencyKey, concurrencyToken." });
+        try
+        {
+            var rowNumber = 1;
+            while (!parser.EndOfData)
+            {
+                var fields = parser.ReadFields() ?? [];
+                rowNumber++;
+                if (fields.Length != expected.Length)
+                    rows.Add(new OpeningCostImportInput(rowNumber, "", "", "", "", "", ""));
+                else
+                    rows.Add(new OpeningCostImportInput(rowNumber, fields[0], fields[1], fields[2], fields[3], fields[4], fields[5]));
+                if (rows.Count > 1000) return BadRequest(new { message = "الحد الأقصى 1000 رصيد في الملف الواحد." });
+            }
+        }
+        catch (MalformedLineException)
+        {
+            return BadRequest(new { message = "صيغة CSV غير مكتملة أو بها علامات اقتباس غير صحيحة." });
+        }
+        return Ok(await service.PreviewOpeningCostImportAsync(rows, cancellationToken));
+    }
+
+    [HttpPost("cost-review/historical/{saleCostMovementId:guid}/correct")]
+    [RequirePermission("inventory.cost.review")]
+    public async Task<ActionResult<HistoricalCostCorrectionResponse>> CorrectHistoricalCost(Guid saleCostMovementId, CorrectHistoricalCostRequest request, CancellationToken cancellationToken)
+        => Ok(await service.CorrectHistoricalCostAsync(saleCostMovementId, request, cancellationToken));
 
     [HttpPost("opening-balances")]
     [RequirePermission("inventory.opening.prepare")]

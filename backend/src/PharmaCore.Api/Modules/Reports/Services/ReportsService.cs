@@ -479,7 +479,8 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             Fmt(coverage.CommercialLineValue), Fmt(coverage.KnownCostSnapshotAmount), Fmt(activity.ReleasedCost),
             Fmt(activity.SalesReturnReversal), activity.UnresolvedCostMovements, Fmt(valuation.KnownPhysicalValue),
             Fmt(valuation.KnownSellableValue), valuation.PositionCount, valuation.FullyKnownCostPositions,
-            valuation.PartialCostPositions, valuation.UnknownCostPositions, complete);
+            valuation.PartialCostPositions, valuation.UnknownCostPositions, complete,
+            Fmt(activity.ReleasedCost - activity.SalesReturnReversal));
     }
 
     public async Task<InventoryLossesResponse> InventoryLossesAsync(InventoryLossesRequest request, CancellationToken ct)

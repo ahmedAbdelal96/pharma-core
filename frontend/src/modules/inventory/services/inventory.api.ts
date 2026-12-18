@@ -11,6 +11,7 @@ import type {
   InventoryReconciliation,
   InventoryCostReviewPage,
   InventoryCostApprovalHistoryPage,
+  OpeningCostImportPreview,
   InventoryStockDetail,
   InventoryStockPage,
   OpeningBaseline,
@@ -151,4 +152,8 @@ export const inventoryApi = {
 
   approveOpeningCosts: (request: BulkApproveOpeningCostRequest) =>
     apiClient.post<{ items: { costLayerId: string; status: string; message?: string; approvedAmountText?: string }[]; approvedCount: number; needsReviewCount: number }>('/inventory/cost-review/opening/approve-bulk', request),
+  previewOpeningCostImport: (file: File) => {
+    const form = new FormData(); form.append('file', file)
+    return apiClient.post<OpeningCostImportPreview>('/inventory/cost-review/opening/import/preview', form)
+  },
 }

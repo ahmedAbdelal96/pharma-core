@@ -38,6 +38,8 @@ export function PurchaseFormPage() {
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0])
   const [notes, setNotes] = useState('')
+  const [discountTotal, setDiscountTotal] = useState('0')
+  const [chargesTotal, setChargesTotal] = useState('0')
   const [lines, setLines] = useState<EditableLine[]>([])
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -73,6 +75,8 @@ export function PurchaseFormPage() {
       setInvoiceNumber(existingPurchase.invoiceNumber)
       setInvoiceDate(existingPurchase.invoiceDate)
       setNotes(existingPurchase.notes ?? '')
+      setDiscountTotal(String(existingPurchase.discountTotal))
+      setChargesTotal(String(existingPurchase.chargesTotal))
 
       const mappedLines: EditableLine[] = existingPurchase.lines.map((l) => ({
         id: l.id,
@@ -240,6 +244,7 @@ export function PurchaseFormPage() {
   }
 
   const subtotal = calculateProvisionalSubtotal(lines)
+  const displayedGrandTotal = Math.max(0, subtotal - (Number(discountTotal) || 0) + (Number(chargesTotal) || 0))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -259,6 +264,13 @@ export function PurchaseFormPage() {
     }
     if (lines.length === 0) {
       setErrorMessage('لا يمكن حفظ الفاتورة بدون إضافة صنف واحد على الأقل.')
+      return
+    }
+
+    const discountValue = Number(discountTotal || '0')
+    const chargesValue = Number(chargesTotal || '0')
+    if (!Number.isFinite(discountValue) || discountValue < 0 || discountValue > subtotal || !Number.isFinite(chargesValue) || chargesValue < 0) {
+      setErrorMessage('راجع خصم الفاتورة ومصاريف الاستحواذ؛ الخصم لا يتجاوز إجمالي الأصناف.')
       return
     }
 
@@ -286,6 +298,8 @@ export function PurchaseFormPage() {
             storeLocationId,
             invoiceNumber: invoiceNumber.trim(),
             invoiceDate,
+            discountTotal: discountValue,
+            chargesTotal: chargesValue,
             idempotencyKey: `${sessionKey}-edit-${existingPurchase.id}`,
             notes: notes.trim() || null,
             lines: cleanLines,
@@ -299,6 +313,8 @@ export function PurchaseFormPage() {
           storeLocationId,
           invoiceNumber: invoiceNumber.trim(),
           invoiceDate,
+          discountTotal: discountValue,
+          chargesTotal: chargesValue,
           idempotencyKey: `${sessionKey}-new`,
           notes: notes.trim() || null,
           lines: cleanLines,
@@ -567,15 +583,29 @@ export function PurchaseFormPage() {
         </div>
 
         {/* Invoice Lines Table */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white dark:bg-card p-3 rounded-xl border border-border shadow-xs">
+          <div className="text-xs text-muted-foreground self-center">الخصم ومصاريف التوريد يتوزعوا على تكلفة الأصناف حسب قيمة كل سطر.</div>
+          <FormField label="خصم الفاتورة">
+            <Input inputMode="decimal" value={discountTotal} onChange={(event) => setDiscountTotal(event.target.value)} className="h-9" dir="ltr" />
+          </FormField>
+          <FormField label="مصاريف استحواذ موثقة">
+            <Input inputMode="decimal" value={chargesTotal} onChange={(event) => setChargesTotal(event.target.value)} className="h-9" dir="ltr" />
+          </FormField>
+        </div>
+
         <div className="bg-white dark:bg-card rounded-xl border border-border shadow-xs overflow-hidden">
           <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between">
             <span className="text-xs font-bold text-foreground">أصناف الفاتورة المسجلة ({lines.length})</span>
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-end">
               <span className="text-xs font-semibold text-muted-foreground">الإجمالي التقديري المؤقت:</span>
-              <span className="text-sm font-extrabold text-primary">
-                <MoneyDisplay value={subtotal} />
-              </span>
+              <span className="text-sm font-extrabold text-primary"><MoneyDisplay value={displayedGrandTotal} /></span>
             </div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-xs">
+            <span className="text-muted-foreground">إجمالي الأصناف: <MoneyDisplay value={subtotal} /></span>
+            <span className="text-emerald-700">الخصم: <MoneyDisplay value={Number(discountTotal) || 0} /></span>
+            <span className="text-muted-foreground">مصاريف الاستحواذ: <MoneyDisplay value={Number(chargesTotal) || 0} /></span>
+            <strong className="text-foreground">المطلوب: <MoneyDisplay value={displayedGrandTotal} /></strong>
           </div>
 
           <div className="overflow-x-auto">

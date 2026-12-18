@@ -135,6 +135,10 @@ export function useApproveOpeningCosts() {
   })
 }
 
+export function usePreviewOpeningCostImport() {
+  return useMutation({ mutationFn: (file: File) => inventoryApi.previewOpeningCostImport(file) })
+}
+
 // Mutations
 export function useCreateStore() {
   const queryClient = useQueryClient()

@@ -18,6 +18,10 @@ public class CreatePurchaseRequest
     [Required] public Guid StoreLocationId { get; set; }
     [Required, StringLength(120)] public string InvoiceNumber { get; set; } = string.Empty;
     [Required] public DateOnly InvoiceDate { get; set; }
+    /// <summary>Document-level supplier discount allocated by line net value.</summary>
+    [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal DiscountTotal { get; set; }
+    /// <summary>Verified freight/other acquisition cost allocated by line net value.</summary>
+    [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal ChargesTotal { get; set; }
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
     [StringLength(1000)] public string? Notes { get; set; }
     [MinLength(1)] public List<CreatePurchaseLineRequest> Lines { get; set; } = [];

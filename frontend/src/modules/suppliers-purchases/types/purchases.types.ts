@@ -189,6 +189,10 @@ export interface CreatePurchaseRequest {
   storeLocationId: string
   invoiceNumber: string
   invoiceDate: string
+  /** Allocated by net line value and deducted from acquisition cost. */
+  discountTotal: number
+  /** Verified freight/other acquisition costs allocated by net line value. */
+  chargesTotal: number
   idempotencyKey: string
   notes?: string | null
   lines: CreatePurchaseLineRequest[]

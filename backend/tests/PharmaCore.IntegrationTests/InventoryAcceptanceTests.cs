@@ -229,6 +229,73 @@ public sealed class InventoryAcceptanceTests
         Assert.Equal("Unknown", row.GetProperty("costStatus").GetString());
         Assert.Equal("99", row.GetProperty("exactQuantityNumerator").GetString());
         Assert.Equal("8", row.GetProperty("exactQuantityDenominator").GetString());
+        var csv = string.Join("\r\n", "costLayerId,acquisitionAmount,reason,evidenceReference,idempotencyKey,concurrencyToken",
+            $"{row.GetProperty("costLayerId").GetGuid()},89.5000,مستند شراء,INV-COST-CSV-01,cost-csv-valid,{row.GetProperty("concurrencyToken").GetUInt32()}",
+            "not-a-layer,invalid,سبب,,cost-csv-invalid,0");
+        using var multipart = new MultipartFormDataContent();
+        multipart.Add(new StringContent(csv, System.Text.Encoding.UTF8, "text/csv"), "file", "opening-costs.csv");
+        var previewResponse = await client.PostAsync("/api/inventory/cost-review/opening/import/preview", multipart);
+        Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+        var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, preview.GetProperty("validCount").GetInt32());
+        Assert.Equal(1, preview.GetProperty("rejectedCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task Historical_unknown_sale_cost_correction_is_audited_idempotent_and_does_not_rewrite_sale_snapshot()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var identity = await CreateInventoryIdentityAsync(client, "COST-HISTORICAL-CORRECTION", "MAIN-COST-CORRECTION", "Absent");
+        var storePage = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/stores?search=MAIN-COST-CORRECTION&page=1&pageSize=5");
+        var store = Assert.Single(storePage.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{identity.StoreId}/activate", new { concurrencyToken = store.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مخزن تصحيح التكلفة" })).StatusCode);
+        await ActivateOpeningAsync(client, identity.IdentityId, identity.UnitId, "2", "cost-correction-opening");
+        var saleResponse = await client.PostAsJsonAsync("/api/inventory/movements", new
+        {
+            stockIdentityId = identity.IdentityId, unitDefinitionId = identity.UnitId, movementType = "Sale", quantityText = "1",
+            sourceModule = "Sales", sourceDocumentId = "SALE-COST-CORRECTION", sourceLineId = "SALE-LINE-COST-CORRECTION",
+            postingVersion = 1, idempotencyKey = "sale-cost-correction", reason = "بيع لاختبار تصحيح التكلفة التاريخية"
+        });
+        Assert.Equal(HttpStatusCode.OK, saleResponse.StatusCode);
+        var saleMovement = await saleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Guid saleCostMovementId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var saleStockMovementId = saleMovement.GetProperty("id").GetGuid();
+            var saleCost = await db.InventoryCostMovements.SingleAsync(item => item.StockMovementId == saleStockMovementId && item.Kind == InventoryCostMovementKind.SaleIssue);
+            Assert.Equal(InventoryCostStatus.Unknown, saleCost.Status);
+            Assert.Null(saleCost.Amount);
+            saleCostMovementId = saleCost.Id;
+        }
+
+        var correctionRequest = new { costAmountText = "1.2345", reason = "فاتورة موثقة بعد البيع", sourceEvidenceReference = "INV-HIST-COST-001", idempotencyKey = "cost-correction-once" };
+        var correctionResponse = await client.PostAsJsonAsync($"/api/inventory/cost-review/historical/{saleCostMovementId}/correct", correctionRequest);
+        Assert.Equal(HttpStatusCode.OK, correctionResponse.StatusCode);
+        Assert.False((await correctionResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("wasAlreadyRecorded").GetBoolean());
+        var retryResponse = await client.PostAsJsonAsync($"/api/inventory/cost-review/historical/{saleCostMovementId}/correct", correctionRequest);
+        Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+        Assert.True((await retryResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("wasAlreadyRecorded").GetBoolean());
+        var changed = await client.PostAsJsonAsync($"/api/inventory/cost-review/historical/{saleCostMovementId}/correct", new { costAmountText = "2.0000", correctionRequest.reason, correctionRequest.sourceEvidenceReference, idempotencyKey = correctionRequest.idempotencyKey });
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var original = await db.InventoryCostMovements.SingleAsync(item => item.Id == saleCostMovementId);
+            Assert.Null(original.Amount);
+            Assert.Equal(InventoryCostStatus.Unknown, original.Status);
+            var correction = await db.InventoryCostMovements.SingleAsync(item => item.Kind == InventoryCostMovementKind.HistoricalCostCorrection && item.OriginalCostMovementId == saleCostMovementId);
+            Assert.Equal(1.2345m, correction.Amount);
+            Assert.Equal("INV-HIST-COST-001", correction.SourceEvidenceReference);
+            Assert.Equal("فاتورة موثقة بعد البيع", correction.Reason);
+            Assert.NotNull(await db.SecurityAuditLogs.SingleOrDefaultAsync(item => item.ResourceId == saleCostMovementId.ToString() && item.Action == "historical_cost_correct"));
+        }
+        var costing = await client.GetFromJsonAsync<JsonElement>($"/api/reports/costing-summary?from=2026-01-01&to=2026-12-31&storeId={identity.StoreId}");
+        Assert.Equal("1.2345", costing.GetProperty("releasedCostText").GetString());
+        Assert.Equal("1.2345", costing.GetProperty("netCogsText").GetString());
     }
 
     [Fact]

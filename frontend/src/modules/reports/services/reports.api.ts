@@ -12,6 +12,7 @@ export const reportsApi = {
   costingSummary: (from?: string, to?: string, storeId?: string) => apiClient.get<CostingSummary>(`/reports/costing-summary?${query({ from, to, storeId })}`),
   inventoryLosses: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<InventoryLosses>(`/reports/inventory-losses?${query(filters)}`, { signal }),
   exportInventoryLosses: (filters: ReportFilters) => apiClient.download(`/reports/inventory-losses/export.csv?${query(filters)}`, { activity: 'user' }),
+  exportInventoryLossesXlsx: (filters: ReportFilters) => apiClient.download(`/reports/inventory-losses/export.xlsx?${query(filters)}`, { activity: 'user' }),
   migration: () => apiClient.get<ReportMigrationSummary>('/reports/migration-summary'),
   inventory: (search?: string) => apiClient.get<ReportStockRow[]>(`/reports/inventory?${query({ search, limit: 50 })}`),
   exportSales: (from: string, to: string) => apiClient.download(`/reports/sales/export.csv?${query({ from, to })}`, { activity: 'user' }),

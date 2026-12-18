@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Check, ClipboardCheck } from 'lucide-react'
 import { Badge, BidiText, Button, Card, CardContent, Combobox, DataTable, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, EmptyState, FormField, Input, PageHeader, Pagination, SearchField } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
-import { useApproveOpeningCost, useApproveOpeningCosts, useInventoryStores, useOpeningCostApprovalHistory, useOpeningCostReview } from '../hooks/use-inventory'
+import { useApproveOpeningCost, useApproveOpeningCosts, useInventoryStores, useOpeningCostApprovalHistory, useOpeningCostReview, usePreviewOpeningCostImport } from '../hooks/use-inventory'
 import type { InventoryCostReviewRow } from '../types/inventory.types'
 import { formatExactQuantity } from '@/common/utils/exact-quantity-display'
 
@@ -29,6 +29,29 @@ export function InventoryOpeningCostReviewPage() {
   const history = useOpeningCostApprovalHistory({ page, pageSize: 25, search: search || undefined, storeId: storeId || undefined })
   const approve = useApproveOpeningCost()
   const approveBulk = useApproveOpeningCosts()
+  const importPreview = usePreviewOpeningCostImport()
+  const [importError, setImportError] = useState('')
+  const importFile = async (file?: File) => {
+    if (!file) return
+    setImportError('')
+    importPreview.reset()
+    try { await importPreview.mutateAsync(file) } catch (e) { setImportError(e instanceof Error ? e.message : 'تعذر قراءة الملف.') }
+  }
+  const approveImported = async () => {
+    const rows = importPreview.data?.rows.filter(row => row.isValid && row.costLayerId && row.concurrencyToken !== null) ?? []
+    if (!rows.length) return
+    try {
+      let approvedCount = 0
+      let needsReviewCount = 0
+      for (let index = 0; index < rows.length; index += 100) {
+        const result = await approveBulk.mutateAsync({ items: rows.slice(index, index + 100).map(row => ({ costLayerId: row.costLayerId!, approval: { concurrencyToken: row.concurrencyToken!, acquisitionAmountText: row.acquisitionAmountText, reason: row.reason, sourceEvidenceReference: row.sourceEvidenceReference, idempotencyKey: row.idempotencyKey } })) })
+        approvedCount += result.approvedCount
+        needsReviewCount += result.needsReviewCount
+      }
+      setImportError(`تم اعتماد ${approvedCount} رصيد. راجع ${needsReviewCount} رصيد من قائمة الاستثناءات.`)
+      importPreview.reset()
+    } catch (e) { setImportError(e instanceof Error ? e.message : 'تعذر اعتماد الأرصدة الصالحة.') }
+  }
   const open = (row: InventoryCostReviewRow) => {
     setSelected(row); setAmount(''); setReason(''); setSource(row.sourceDocumentId); setError('')
     setRequestKey(`opening-cost-${row.costLayerId}-${crypto.randomUUID()}`)
@@ -75,6 +98,13 @@ export function InventoryOpeningCostReviewPage() {
   ]
   return <main className="space-y-4 p-4 md:p-6">
     <PageHeader title="مراجعة تكلفة رصيد البداية" subtitle="اعتمد تكلفة الاستحواذ من مستند موثوق. الاعتماد لا يغيّر الكميات ولا ينشئ مشتريات أو مديونيات." />
+    <Card><CardContent className="space-y-3">
+      <div><h2 className="font-semibold">استيراد ملف تكاليف</h2><p className="text-sm text-muted-foreground">ارفع CSV لمعاينة الصفوف والتحقق من المراجع والتكرار قبل اعتماد أي تكلفة.</p></div>
+      <div className="flex flex-wrap items-center gap-2"><Input aria-label="ملف تكاليف CSV" type="file" accept=".csv,text/csv" onChange={event => void importFile(event.target.files?.[0])} /><span className="text-sm text-muted-foreground">{importPreview.isPending ? 'جارٍ فحص الملف…' : importPreview.data ? 'اكتملت المعاينة' : ''}</span><Button disabled={!importPreview.data?.validCount || importPreview.isPending || approveBulk.isPending} onClick={() => void approveImported()}>اعتماد الصفوف الصالحة ({importPreview.data?.validCount ?? 0})</Button></div>
+      <p className="text-xs text-muted-foreground">ترتيب الأعمدة `costLayerId, acquisitionAmount, reason, evidenceReference, idempotencyKey, concurrencyToken`، بحد أقصى 1000 صف و2 ميجابايت.</p>
+      {importError && <p role="status" className="text-sm text-amber-800">{importError}</p>}
+      {importPreview.data && <div className="max-h-72 space-y-2 overflow-y-auto rounded-md border p-2"><p className="text-sm font-medium">صالحة {importPreview.data.validCount} · تحتاج مراجعة {importPreview.data.rejectedCount}</p>{importPreview.data.rows.filter(row => !row.isValid).map(row => <div key={row.rowNumber} className="text-sm"><span className="font-semibold">السطر {row.rowNumber}</span> · {row.productNameAr ?? row.costLayerId ?? 'رصيد غير معروف'} · {row.errors.join('، ')}</div>)}</div>}
+    </CardContent></Card>
     <Card><CardContent className="space-y-4">
       <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">مواضع تحتاج تكلفة مؤكدة</h2><p className="text-sm text-muted-foreground">التكلفة المجهولة تفضل مجهولة لحد مراجعة مستند فعلي؛ صفر مؤكد اختيار صريح.</p></div><div className="flex flex-wrap items-center gap-2"><SearchField value={search} onChange={value => { setSearch(value); setPage(1) }} placeholder="ابحث باسم الصنف أو مرجع الرصيد"/><Button variant="outline" disabled={selectedRows.length === 0} onClick={() => { setBulkAmounts({}); setBulkSources({}); setBulkReason(''); setBulkError(''); setBulkOpen(true) }}>مراجعة المحدد ({selectedRows.length})</Button></div></div><div className="grid gap-2 sm:grid-cols-3"><div className="space-y-1"><label className="text-xs font-medium" htmlFor="opening-cost-store">المخزن</label><Combobox id="opening-cost-store" options={(stores.data?.items ?? []).map(store => ({ value: store.id, label: store.nameAr }))} value={storeId || null} onChange={value => { setStoreId(value ?? ''); setPage(1) }} placeholder="كل المخازن" searchPlaceholder="ابحث عن مخزن"/></div><FormField label="الصلاحية من" htmlFor="opening-cost-expiry-from"><Input id="opening-cost-expiry-from" type="date" value={expiryFrom} onChange={event => { setExpiryFrom(event.target.value); setPage(1) }}/></FormField><FormField label="الصلاحية إلى" htmlFor="opening-cost-expiry-to"><Input id="opening-cost-expiry-to" type="date" value={expiryTo} onChange={event => { setExpiryTo(event.target.value); setPage(1) }}/></FormField></div></div>
       <div className="hidden md:block"><DataTable columns={columns} data={query.data?.items ?? []} isLoading={query.isLoading} error={query.error as Error | null} onRetry={() => void query.refetch()} getRowId={row => row.costLayerId} emptyTitle="مافيش أرصدة بداية محتاجة مراجعة تكلفة" /></div>

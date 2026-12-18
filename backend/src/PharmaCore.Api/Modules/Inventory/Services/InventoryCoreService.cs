@@ -211,6 +211,104 @@ public sealed class InventoryCoreService(
         return new BulkInventoryCostReviewResult(results, approved, results.Count - approved);
     }
 
+    public async Task<OpeningCostImportPreview> PreviewOpeningCostImportAsync(IReadOnlyList<OpeningCostImportInput> rows, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.cost.review");
+        if (rows.Count is < 1 or > 1000) throw Validation("file", "ملف التكلفة لازم يحتوي من سطر إلى 1000 رصيد.");
+        var ids = rows.Select(row => Guid.TryParse(row.CostLayerIdText, out var id) ? (Guid?)id : null).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
+        var layerLookup = await (from layer in dbContext.InventoryCostLayers.AsNoTracking()
+                                 join identity in dbContext.StockIdentities.AsNoTracking() on layer.StockIdentityId equals identity.Id
+                                 join product in dbContext.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                                 where ids.Contains(layer.Id)
+                                 select new { layer.Id, layer.Status, layer.ParentCostLayerId, ProductName = product.NameAr, Token = EF.Property<uint>(layer, "xmin") })
+            .ToDictionaryAsync(row => row.Id, cancellationToken);
+        var keys = rows.Select(row => row.IdempotencyKey.Trim()).Where(key => key.Length > 0).Distinct().ToArray();
+        var usedKeys = await dbContext.InventoryCostMovements.AsNoTracking().Where(movement => keys.Contains(movement.IdempotencyKey))
+            .Select(movement => movement.IdempotencyKey).ToHashSetAsync(cancellationToken);
+        var duplicateIds = rows.Where(row => Guid.TryParse(row.CostLayerIdText, out _)).GroupBy(row => row.CostLayerIdText.Trim(), StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var duplicateKeys = rows.Where(row => !string.IsNullOrWhiteSpace(row.IdempotencyKey)).GroupBy(row => row.IdempotencyKey.Trim(), StringComparer.Ordinal).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        var previewRows = new List<OpeningCostImportRow>(rows.Count);
+        foreach (var row in rows)
+        {
+            var errors = new List<string>();
+            if (row.RowNumber < 2) errors.Add("رقم السطر في الملف غير صالح.");
+            Guid? layerId = Guid.TryParse(row.CostLayerIdText, out var parsedId) ? parsedId : null;
+            if (!layerId.HasValue) errors.Add("معرّف طبقة التكلفة غير صالح.");
+            if (layerId.HasValue && !layerLookup.TryGetValue(layerId.Value, out _)) errors.Add("رصيد التكلفة غير موجود.");
+            if (layerId.HasValue && layerLookup.TryGetValue(layerId.Value, out var layer))
+            {
+                if (layer.ParentCostLayerId.HasValue || layer.Status != InventoryCostStatus.Unknown) errors.Add("الرصيد ليس طبقة افتتاحية مجهولة جاهزة للمراجعة.");
+                if (!uint.TryParse(row.ConcurrencyTokenText, NumberStyles.None, CultureInfo.InvariantCulture, out var token) || token == 0 || token != layer.Token) errors.Add("بيانات الرصيد تغيرت، حدّث الملف قبل الاعتماد.");
+            }
+            if (layerId.HasValue && duplicateIds.Contains(row.CostLayerIdText.Trim())) errors.Add("معرّف الرصيد مكرر داخل الملف.");
+            if (!decimal.TryParse(row.AcquisitionAmountText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+                || amount < 0 || decimal.Round(amount, 4, MidpointRounding.AwayFromZero) != amount) errors.Add("التكلفة غير صالحة، استخدم حتى أربع خانات عشرية.");
+            if (string.IsNullOrWhiteSpace(row.Reason)) errors.Add("سبب الاعتماد مطلوب.");
+            else if (row.Reason.Trim().Length > 500) errors.Add("سبب الاعتماد لا يزيد عن 500 حرف.");
+            if (string.IsNullOrWhiteSpace(row.SourceEvidenceReference)) errors.Add("مرجع مستند التكلفة مطلوب.");
+            else if (row.SourceEvidenceReference.Trim().Length > 200) errors.Add("مرجع المستند لا يزيد عن 200 حرف.");
+            if (string.IsNullOrWhiteSpace(row.IdempotencyKey)) errors.Add("مفتاح العملية مطلوب.");
+            else if (row.IdempotencyKey.Trim().Length > 500) errors.Add("مفتاح العملية لا يزيد عن 500 حرف.");
+            else if (usedKeys.Contains(row.IdempotencyKey.Trim())) errors.Add("مفتاح العملية مستخدم من قبل.");
+            if (duplicateKeys.Contains(row.IdempotencyKey.Trim())) errors.Add("مفتاح العملية مكرر داخل الملف.");
+            uint? concurrency = uint.TryParse(row.ConcurrencyTokenText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedToken) ? parsedToken : null;
+            previewRows.Add(new OpeningCostImportRow(row.RowNumber, layerId, layerId.HasValue && layerLookup.TryGetValue(layerId.Value, out var found) ? found.ProductName : null,
+                row.AcquisitionAmountText.Trim(), row.Reason.Trim(), row.SourceEvidenceReference.Trim(), row.IdempotencyKey.Trim(), concurrency, errors.Count == 0, errors));
+        }
+        return new OpeningCostImportPreview(previewRows, previewRows.Count(row => row.IsValid), previewRows.Count(row => !row.IsValid));
+    }
+
+    public async Task<HistoricalCostCorrectionResponse> CorrectHistoricalCostAsync(Guid saleCostMovementId, CorrectHistoricalCostRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.cost.review");
+        if (!decimal.TryParse(request.CostAmountText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            || amount < 0m || decimal.Round(amount, 4, MidpointRounding.AwayFromZero) != amount)
+            throw Validation("costAmountText", "اكتب تكلفة مؤكدة حتى أربع خانات عشرية؛ الصفر يحتاج تأكيدًا واضحًا.");
+        if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.SourceEvidenceReference) || string.IsNullOrWhiteSpace(request.IdempotencyKey))
+            throw Validation("correction", "سبب التصحيح ومرجع المستند ومفتاح العملية مطلوبين.");
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var key = request.IdempotencyKey.Trim();
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
+        var prior = await dbContext.InventoryCostMovements.AsNoTracking().SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
+        if (prior is not null)
+        {
+            if (prior.Kind != InventoryCostMovementKind.HistoricalCostCorrection || prior.OriginalCostMovementId != saleCostMovementId || prior.Amount != amount
+                || prior.Reason != request.Reason.Trim() || prior.SourceEvidenceReference != request.SourceEvidenceReference.Trim())
+                throw new ApplicationConflictException("مفتاح العملية مستخدم لتصحيح تكلفة مختلف.");
+            await transaction.CommitAsync(cancellationToken);
+            return new HistoricalCostCorrectionResponse(prior.Id, saleCostMovementId, amount.ToString("0.0000", CultureInfo.InvariantCulture), prior.Status.ToString(), true);
+        }
+
+        var original = await dbContext.InventoryCostMovements.SingleOrDefaultAsync(x => x.Id == saleCostMovementId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("حركة تكلفة البيع غير موجودة.");
+        if (original.Kind != InventoryCostMovementKind.SaleIssue || original.Amount.HasValue || original.Status != InventoryCostStatus.Unknown)
+            throw new ApplicationConflictException("التصحيح التاريخي متاح لتكلفة بيع مجهولة لم يسبق تصحيحها فقط.");
+        if (await dbContext.InventoryCostMovements.AnyAsync(x => x.Kind == InventoryCostMovementKind.HistoricalCostCorrection && x.OriginalCostMovementId == original.Id, cancellationToken))
+            throw new ApplicationConflictException("تم تسجيل تصحيح تكلفة لهذه الحركة من قبل.");
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM stock_identities WHERE id = {original.StockIdentityId} FOR UPDATE", cancellationToken);
+        var now = clock.UtcNow;
+        var correction = new InventoryCostMovement
+        {
+            Id = Guid.NewGuid(), StockMovementId = original.StockMovementId, StockIdentityId = original.StockIdentityId,
+            CostLayerId = original.CostLayerId, OriginalCostMovementId = original.Id, ActorUserId = currentUser.UserId,
+            Kind = InventoryCostMovementKind.HistoricalCostCorrection,
+            Status = amount == 0m ? InventoryCostStatus.VerifiedZero : InventoryCostStatus.Verified,
+            QuantityNumerator = original.QuantityNumerator, QuantityDenominator = original.QuantityDenominator,
+            Amount = amount, IdempotencyKey = key, Reason = request.Reason.Trim(),
+            SourceEvidenceReference = request.SourceEvidenceReference.Trim(), EffectiveAtUtc = now, CreatedAtUtc = now
+        };
+        dbContext.InventoryCostMovements.Add(correction);
+        auditService.Record(new AuditEventData("INVENTORY_HISTORICAL_COST_CORRECTED", "inventory", "historical_cost_correct", "SUCCESS",
+            ActorUserId: currentUser.UserId, ResourceType: "inventory_cost_movement", ResourceId: original.Id.ToString(),
+            Reason: request.Reason.Trim(), SourceReference: request.SourceEvidenceReference.Trim(),
+            Before: Evidence(("costStatus", InventoryCostStatus.Unknown.ToString()), ("costAmount", null)),
+            After: Evidence(("costStatus", correction.Status.ToString()), ("costAmount", amount), ("correctionId", correction.Id))));
+        await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new HistoricalCostCorrectionResponse(correction.Id, original.Id, amount.ToString("0.0000", CultureInfo.InvariantCulture), correction.Status.ToString(), false);
+    }
+
     public async Task<PagedResult<StoreLocationResponse>> QueryStoresAsync(QueryStoreLocationsRequest request, CancellationToken cancellationToken = default)
     {
         Require("inventory.stores.view");

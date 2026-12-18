@@ -6,7 +6,7 @@ if (!process.env.PHARMACORE_DISPOSABLE_DATABASE) {
 
 const apiPort = process.env.PHARMACORE_E2E_API_PORT ?? '5080'
 const frontendPort = process.env.PHARMACORE_E2E_FRONTEND_PORT ?? '5173'
-const apiCommand = process.env.PHARMACORE_E2E_API_COMMAND ?? `dotnet run --project ../backend/src/PharmaCore.Api/PharmaCore.Api.csproj --launch-profile http --urls http://localhost:${apiPort}`
+const apiCommand = process.env.PHARMACORE_E2E_API_COMMAND ?? `dotnet run --no-launch-profile --project ../backend/src/PharmaCore.Api/PharmaCore.Api.csproj -- --urls http://localhost:${apiPort}`
 
 export default defineConfig({
   testDir: './e2e-real',
