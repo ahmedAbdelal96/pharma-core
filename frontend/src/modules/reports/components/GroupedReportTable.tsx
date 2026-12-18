@@ -20,6 +20,7 @@ export function GroupedReportTable<TGroup extends ReportGroupRow, TDetail>({
   onRetry,
   detailColumns,
   loadDetails,
+  renderGroupMobile,
   renderDetails,
   emptyTitle,
   emptyDescription,
@@ -38,6 +39,7 @@ export function GroupedReportTable<TGroup extends ReportGroupRow, TDetail>({
   onRetry: () => void
   detailColumns: readonly ColumnDef<TDetail>[]
   loadDetails: (group: TGroup, page: number, pageSize: number, signal: AbortSignal) => Promise<{ items: TDetail[]; totalCount: number }>
+  renderGroupMobile?: (group: TGroup, expanded: boolean, onToggle: () => void) => ReactNode
   renderDetails?: (group: TGroup, items: readonly TDetail[]) => ReactNode
   emptyTitle: string
   emptyDescription: string
@@ -62,7 +64,14 @@ export function GroupedReportTable<TGroup extends ReportGroupRow, TDetail>({
         <div><h2 className="text-sm font-bold">{title}</h2><p className="mt-1 text-xs text-muted-foreground">كل صف مجموعة بإجماليه؛ التفاصيل تُحمّل عند الفتح.</p></div>
         {isLoading && <span role="status" className="text-xs text-muted-foreground">تحديث المجموعات…</span>}
       </div>
-      <DataTable columns={groupColumns} data={groups} isLoading={isLoading} error={error ?? null} onRetry={onRetry} getRowId={row => row.key} expandedRowIds={expandedIds} renderExpandedRow={group => <ReportGroupDetail key={`${scopeKey}:${group.key}`} group={group} scopeKey={scopeKey} columns={detailColumns} loadDetails={loadDetails} renderDetails={renderDetails}/> } emptyTitle={emptyTitle} emptyDescription={emptyDescription}/>
+      {renderGroupMobile && <div className="space-y-2 px-3 sm:hidden" aria-label={title}>{isLoading && groups.length === 0 ? <p role="status" className="py-5 text-center text-sm text-muted-foreground">جاري تحميل المجموعات…</p> : groups.length === 0 ? <p className="py-5 text-center text-sm text-muted-foreground">{emptyTitle}. {emptyDescription}</p> : groups.map(group => {
+        const isOpen = expanded.has(group.key)
+        const toggle = () => setExpanded(current => { const next = new Set(current); if (isOpen) next.delete(group.key); else next.add(group.key); return next })
+        return <div key={group.key} className="space-y-2">{renderGroupMobile(group, isOpen, toggle)}{isOpen && <ReportGroupDetail group={group} scopeKey={scopeKey} columns={detailColumns} loadDetails={loadDetails} renderDetails={renderDetails}/>}</div>
+      })}</div>}
+      <div className={renderGroupMobile ? 'hidden sm:block' : undefined}>
+        <DataTable columns={groupColumns} data={groups} isLoading={isLoading} error={error ?? null} onRetry={onRetry} getRowId={row => row.key} expandedRowIds={expandedIds} renderExpandedRow={group => <ReportGroupDetail key={`${scopeKey}:${group.key}`} group={group} scopeKey={scopeKey} columns={detailColumns} loadDetails={loadDetails} renderDetails={renderDetails}/> } emptyTitle={emptyTitle} emptyDescription={emptyDescription}/>
+      </div>
       <Pagination pageIndex={groupPage - 1} pageSize={groupPageSize} totalCount={totalGroups} onPageChange={page => onGroupPageChange(page + 1)} onPageSizeChange={onGroupPageSizeChange}/>
     </CardContent>
   </Card>

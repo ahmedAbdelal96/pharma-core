@@ -164,6 +164,25 @@ public sealed record HistoricalSalesReadResult(IReadOnlyList<HistoricalSalesRead
     int TotalCount, int TotalLineCount, int MappedProductLineCount, int UnmappedProductLineCount);
 public sealed record HistoricalSalesCoverage(DateTimeOffset? FirstInsertionUtc, DateTimeOffset? LastInsertionUtc, int HeaderCount);
 public sealed record SalesCostCoverage(int SaleLineCount, int VerifiedCostLineCount, int VerifiedZeroCostLineCount, int PartialCostLineCount, int UnknownCostLineCount, decimal CommercialLineValue, decimal KnownCostSnapshotAmount);
+public enum SalesCostReportGrouping { Invoice, Product }
+public sealed record SalesCostReportReadQuery(DateTimeOffset FromUtc, DateTimeOffset UntilUtc, Guid? StoreId,
+    SalesCostReportGrouping Grouping, string? Search, int Page, int PageSize);
+public sealed record SalesCostGroupedReadRow(string Key, string Label, int InvoiceCount, int SaleLineCount,
+    decimal CommercialLineValue, decimal KnownCogs, decimal ReturnedCogs, int VerifiedLineCount,
+    int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount, int UnresolvedReturnCostCount);
+public sealed record SalesCostGroupedReadResult(SalesCostReportGrouping Grouping,
+    IReadOnlyList<SalesCostGroupedReadRow> Items, int Page, int PageSize, int TotalGroupCount,
+    int InvoiceCount, int SaleLineCount, decimal CommercialLineValue, decimal KnownCogs,
+    decimal ReturnedCogs, int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount,
+    int UnknownLineCount, int UnresolvedReturnCostCount);
+public sealed record SalesCostLineReadRow(Guid SaleId, long InvoiceNumber, DateTimeOffset PostedAtUtc,
+    Guid ProductId, string ProductNameAr, Guid UnitId, string UnitNameAr, string QuantityNumerator,
+    string QuantityDenominator, string QuantityText, decimal CommercialLineValue, string CostStatus,
+    decimal? KnownCogs, decimal ReturnedCogs, int ReturnLineCount, int UnresolvedReturnCostCount);
+public sealed record SalesCostGroupDetailsReadResult(IReadOnlyList<SalesCostLineReadRow> Items,
+    int Page, int PageSize, int TotalCount, decimal CommercialLineValue, decimal KnownCogs,
+    decimal ReturnedCogs, int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount,
+    int UnknownLineCount, int UnresolvedReturnCostCount);
 
 public interface ISalesReportingReader
 {
@@ -174,4 +193,6 @@ public interface ISalesReportingReader
     Task<HistoricalSalesCoverage> ReadHistoricalCoverageAsync(CancellationToken cancellationToken = default);
     Task<HistoricalSalesGroupedResult> ReadHistoricalGroupsAsync(HistoricalSalesGroupedQuery query, CancellationToken cancellationToken = default);
     Task<SalesCostCoverage> ReadCostCoverageAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
+    Task<SalesCostGroupedReadResult> ReadCostGroupsAsync(SalesCostReportReadQuery query, CancellationToken cancellationToken = default);
+    Task<SalesCostGroupDetailsReadResult> ReadCostGroupDetailsAsync(SalesCostReportReadQuery query, string groupKey, int page, int pageSize, CancellationToken cancellationToken = default);
 }

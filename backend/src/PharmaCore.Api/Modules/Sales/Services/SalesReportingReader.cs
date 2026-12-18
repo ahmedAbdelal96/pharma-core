@@ -1,6 +1,7 @@
 using System.Data;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
 using PharmaCore.Api.Common.Time;
@@ -26,6 +27,60 @@ public sealed class SalesReportingReader(
         public int UnknownCostLineCount { get; set; }
         public decimal CommercialLineValue { get; set; }
         public decimal KnownCostSnapshotAmount { get; set; }
+    }
+    private sealed class SalesCostGroupSqlRow
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public int GroupInvoiceCount { get; set; }
+        public int GroupSaleLineCount { get; set; }
+        public decimal GroupCommercialLineValue { get; set; }
+        public decimal GroupKnownCogs { get; set; }
+        public decimal GroupReturnedCogs { get; set; }
+        public int GroupVerifiedLineCount { get; set; }
+        public int GroupVerifiedZeroLineCount { get; set; }
+        public int GroupPartialLineCount { get; set; }
+        public int GroupUnknownLineCount { get; set; }
+        public int GroupUnresolvedReturnCostCount { get; set; }
+        public int TotalGroupCount { get; set; }
+        public int TotalInvoiceCount { get; set; }
+        public int TotalSaleLineCount { get; set; }
+        public decimal TotalCommercialLineValue { get; set; }
+        public decimal TotalKnownCogs { get; set; }
+        public decimal TotalReturnedCogs { get; set; }
+        public int TotalVerifiedLineCount { get; set; }
+        public int TotalVerifiedZeroLineCount { get; set; }
+        public int TotalPartialLineCount { get; set; }
+        public int TotalUnknownLineCount { get; set; }
+        public int TotalUnresolvedReturnCostCount { get; set; }
+    }
+    private sealed class SalesCostLineSqlRow
+    {
+        public Guid SaleId { get; set; }
+        public long InvoiceNumber { get; set; }
+        public DateTimeOffset PostedAtUtc { get; set; }
+        public Guid ProductId { get; set; }
+        public string ProductNameAr { get; set; } = string.Empty;
+        public Guid UnitId { get; set; }
+        public string UnitNameAr { get; set; } = string.Empty;
+        public string QuantityNumerator { get; set; } = string.Empty;
+        public string QuantityDenominator { get; set; } = string.Empty;
+        public string QuantityText { get; set; } = string.Empty;
+        public decimal CommercialLineValue { get; set; }
+        public string CostStatus { get; set; } = string.Empty;
+        public decimal? KnownCogs { get; set; }
+        public decimal ReturnedCogs { get; set; }
+        public int ReturnLineCount { get; set; }
+        public int UnresolvedReturnCostCount { get; set; }
+        public int TotalCount { get; set; }
+        public decimal TotalCommercialLineValue { get; set; }
+        public decimal TotalKnownCogs { get; set; }
+        public decimal TotalReturnedCogs { get; set; }
+        public int TotalVerifiedLineCount { get; set; }
+        public int TotalVerifiedZeroLineCount { get; set; }
+        public int TotalPartialLineCount { get; set; }
+        public int TotalUnknownLineCount { get; set; }
+        public int TotalUnresolvedReturnCostCount { get; set; }
     }
     private sealed class DailyAggregate
     {
@@ -620,6 +675,216 @@ public sealed class SalesReportingReader(
             """).SingleAsync(cancellationToken);
         return new SalesCostCoverage(result.SaleLineCount, result.VerifiedCostLineCount, result.VerifiedZeroCostLineCount,
             result.PartialCostLineCount, result.UnknownCostLineCount, result.CommercialLineValue, result.KnownCostSnapshotAmount);
+    }
+
+    public async Task<SalesCostGroupedReadResult> ReadCostGroupsAsync(SalesCostReportReadQuery request, CancellationToken cancellationToken = default)
+    {
+        var page = new PageRequest(request.Page, request.PageSize);
+        var store = request.StoreId?.ToString("D") ?? string.Empty;
+        var search = request.Search?.Trim() ?? string.Empty;
+        const string invoiceKey = "sale_id::text";
+        const string productKey = "product_id::text";
+        var key = request.Grouping == SalesCostReportGrouping.Invoice ? invoiceKey : productKey;
+        var label = request.Grouping == SalesCostReportGrouping.Invoice ? "document_number::text" : "min(product_name_ar)";
+        var groupBy = request.Grouping == SalesCostReportGrouping.Invoice ? "sale_id::text, document_number::text" : "product_id::text";
+        var sql = $"""
+            WITH scoped AS (
+                SELECT sale.id AS sale_id, sale.document_number, sale.posted_at_utc, sale.store_location_id,
+                       line.id AS line_id, line.catalog_product_id AS product_id, line.product_name_ar_snapshot AS product_name_ar,
+                       line.unit_definition_id AS unit_id, line.unit_name_ar_snapshot AS unit_name_ar,
+                       line.exact_quantity_numerator, line.exact_quantity_denominator, line.quantity_text,
+                       line.line_total, line.cost_status::text AS snapshot_status, line.cost_amount, line.inventory_movement_id
+                FROM sale_documents sale
+                JOIN sale_lines line ON line.sale_document_id = sale.id
+                WHERE sale.status = 'Posted' AND sale.posted_at_utc >= @from_utc AND sale.posted_at_utc < @until_utc
+                  AND (NULLIF(@store_id, '') IS NULL OR sale.store_location_id = CAST(NULLIF(@store_id, '') AS uuid))
+                  AND (@search = '' OR sale.document_number::text ILIKE '%' || @search || '%'
+                       OR line.product_name_ar_snapshot ILIKE '%' || @search || '%')
+            ), issues AS (
+                SELECT movement.stock_movement_id, count(*)::int AS issue_count,
+                       count(*) FILTER (WHERE movement.amount IS NULL OR movement.status NOT IN ('Verified', 'VerifiedZero'))::int AS unknown_count,
+                       coalesce(sum(-movement.amount) FILTER (WHERE movement.amount IS NOT NULL AND movement.status IN ('Verified', 'VerifiedZero')), 0)::numeric AS known_amount
+                FROM inventory_cost_movements movement WHERE movement.kind = 'SaleIssue' GROUP BY movement.stock_movement_id
+            ), corrections AS (
+                SELECT original.stock_movement_id, count(*)::int AS correction_count,
+                       coalesce(sum(correction.amount), 0)::numeric AS correction_amount
+                FROM inventory_cost_movements correction
+                JOIN inventory_cost_movements original ON original.id = correction.original_cost_movement_id
+                WHERE correction.kind = 'HistoricalCostCorrection' GROUP BY original.stock_movement_id
+            ), returned AS (
+                SELECT original.stock_movement_id,
+                       coalesce(sum(restore.amount) FILTER (WHERE restore.amount IS NOT NULL AND restore.status IN ('Verified', 'VerifiedZero')), 0)::numeric AS returned_cogs,
+                       count(*) FILTER (WHERE restore.amount IS NULL OR restore.status NOT IN ('Verified', 'VerifiedZero'))::int AS unresolved_return_cost_count
+                FROM inventory_cost_movements restore
+                JOIN inventory_cost_movements original ON original.id = restore.original_cost_movement_id
+                WHERE restore.kind = 'SaleReturnRestore' GROUP BY original.stock_movement_id
+            ), enriched AS (
+                SELECT line.*,
+                       coalesce(issue.issue_count, 0)::int AS issue_count,
+                       coalesce(issue.unknown_count, 0)::int AS unknown_count,
+                       coalesce(issue.known_amount, line.cost_amount, 0)::numeric AS known_amount,
+                       coalesce(correction.correction_count, 0)::int AS correction_count,
+                       coalesce(correction.correction_amount, 0)::numeric AS correction_amount,
+                       coalesce(returned.returned_cogs, 0)::numeric AS returned_cogs,
+                       coalesce(returned.unresolved_return_cost_count, 0)::int AS unresolved_return_cost_count
+                FROM scoped line
+                LEFT JOIN issues issue ON issue.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN corrections correction ON correction.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN returned ON returned.stock_movement_id = line.inventory_movement_id
+            ), classified AS (
+                SELECT *,
+                    CASE WHEN snapshot_status IN ('Verified', 'VerifiedZero') THEN snapshot_status
+                         WHEN issue_count > 0 AND unknown_count > 0 AND correction_count >= unknown_count
+                           THEN CASE WHEN known_amount + correction_amount = 0 THEN 'VerifiedZero' ELSE 'Verified' END
+                         WHEN known_amount + correction_amount > 0 THEN 'Partial'
+                         ELSE 'Unknown' END AS effective_status,
+                    CASE WHEN snapshot_status IN ('Verified', 'VerifiedZero') THEN coalesce(cost_amount, 0)
+                         ELSE known_amount + correction_amount END AS effective_cogs
+                FROM enriched
+            ), groups AS (
+                SELECT {key} AS key, {label} AS label, count(DISTINCT sale_id)::int AS group_invoice_count,
+                       count(*)::int AS group_sale_line_count, sum(line_total)::numeric AS group_commercial_line_value,
+                       sum(effective_cogs)::numeric AS group_known_cogs, sum(returned_cogs)::numeric AS group_returned_cogs,
+                       count(*) FILTER (WHERE effective_status = 'Verified')::int AS group_verified_line_count,
+                       count(*) FILTER (WHERE effective_status = 'VerifiedZero')::int AS group_verified_zero_line_count,
+                       count(*) FILTER (WHERE effective_status = 'Partial')::int AS group_partial_line_count,
+                       count(*) FILTER (WHERE effective_status IN ('Unknown', 'Unavailable'))::int AS group_unknown_line_count,
+                       sum(unresolved_return_cost_count)::int AS group_unresolved_return_cost_count
+                FROM classified GROUP BY {groupBy}
+            ), overall AS (
+                SELECT count(DISTINCT sale_id)::int AS total_invoice_count, count(*)::int AS total_sale_line_count,
+                       coalesce(sum(line_total), 0)::numeric AS total_commercial_line_value,
+                       coalesce(sum(effective_cogs), 0)::numeric AS total_known_cogs,
+                       coalesce(sum(returned_cogs), 0)::numeric AS total_returned_cogs,
+                       count(*) FILTER (WHERE effective_status = 'Verified')::int AS total_verified_line_count,
+                       count(*) FILTER (WHERE effective_status = 'VerifiedZero')::int AS total_verified_zero_line_count,
+                       count(*) FILTER (WHERE effective_status = 'Partial')::int AS total_partial_line_count,
+                       count(*) FILTER (WHERE effective_status IN ('Unknown', 'Unavailable'))::int AS total_unknown_line_count,
+                       coalesce(sum(unresolved_return_cost_count), 0)::int AS total_unresolved_return_cost_count
+                FROM classified
+            )
+            SELECT groups.key AS "Key", groups.label AS "Label", groups.group_invoice_count AS "GroupInvoiceCount",
+                   groups.group_sale_line_count AS "GroupSaleLineCount", groups.group_commercial_line_value AS "GroupCommercialLineValue",
+                   groups.group_known_cogs AS "GroupKnownCogs", groups.group_returned_cogs AS "GroupReturnedCogs",
+                   groups.group_verified_line_count AS "GroupVerifiedLineCount", groups.group_verified_zero_line_count AS "GroupVerifiedZeroLineCount",
+                   groups.group_partial_line_count AS "GroupPartialLineCount", groups.group_unknown_line_count AS "GroupUnknownLineCount",
+                   groups.group_unresolved_return_cost_count AS "GroupUnresolvedReturnCostCount", count(*) OVER()::int AS "TotalGroupCount",
+                   overall.total_invoice_count AS "TotalInvoiceCount", overall.total_sale_line_count AS "TotalSaleLineCount",
+                   overall.total_commercial_line_value AS "TotalCommercialLineValue", overall.total_known_cogs AS "TotalKnownCogs",
+                   overall.total_returned_cogs AS "TotalReturnedCogs", overall.total_verified_line_count AS "TotalVerifiedLineCount",
+                   overall.total_verified_zero_line_count AS "TotalVerifiedZeroLineCount", overall.total_partial_line_count AS "TotalPartialLineCount",
+                   overall.total_unknown_line_count AS "TotalUnknownLineCount", overall.total_unresolved_return_cost_count AS "TotalUnresolvedReturnCostCount"
+            FROM groups CROSS JOIN overall ORDER BY groups.label, groups.key OFFSET @skip LIMIT @take
+            """;
+        var result = await db.Database.SqlQueryRaw<SalesCostGroupSqlRow>(sql,
+            new NpgsqlParameter("from_utc", request.FromUtc), new NpgsqlParameter("until_utc", request.UntilUtc),
+            new NpgsqlParameter("store_id", store), new NpgsqlParameter("search", search),
+            new NpgsqlParameter("skip", page.Skip), new NpgsqlParameter("take", page.PageSize)).ToListAsync(cancellationToken);
+        if (result.Count == 0) return new(request.Grouping, [], page.Page, page.PageSize, 0, 0, 0, 0m, 0m, 0m, 0, 0, 0, 0, 0);
+        var first = result[0];
+        return new(request.Grouping, result.Select(row => new SalesCostGroupedReadRow(row.Key, row.Label,
+                row.GroupInvoiceCount, row.GroupSaleLineCount, row.GroupCommercialLineValue, row.GroupKnownCogs,
+                row.GroupReturnedCogs, row.GroupVerifiedLineCount, row.GroupVerifiedZeroLineCount,
+                row.GroupPartialLineCount, row.GroupUnknownLineCount, row.GroupUnresolvedReturnCostCount)).ToArray(),
+            page.Page, page.PageSize, first.TotalGroupCount, first.TotalInvoiceCount, first.TotalSaleLineCount,
+            first.TotalCommercialLineValue, first.TotalKnownCogs, first.TotalReturnedCogs,
+            first.TotalVerifiedLineCount, first.TotalVerifiedZeroLineCount, first.TotalPartialLineCount,
+            first.TotalUnknownLineCount, first.TotalUnresolvedReturnCostCount);
+    }
+
+    public async Task<SalesCostGroupDetailsReadResult> ReadCostGroupDetailsAsync(SalesCostReportReadQuery request, string groupKey, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParse(groupKey, out var parsedKey))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["groupKey"] = ["مفتاح مجموعة التكلفة غير صالح."] });
+        var invoiceId = request.Grouping == SalesCostReportGrouping.Invoice ? parsedKey : (Guid?)null;
+        var productId = request.Grouping == SalesCostReportGrouping.Product ? parsedKey : (Guid?)null;
+        var page = new PageRequest(pageNumber, pageSize);
+        var store = request.StoreId?.ToString("D") ?? string.Empty;
+        var search = request.Search?.Trim() ?? string.Empty;
+        var rows = await db.Database.SqlQuery<SalesCostLineSqlRow>($"""
+            WITH scoped AS (
+                SELECT sale.id AS sale_id, sale.document_number, sale.posted_at_utc, line.id AS line_id,
+                       line.catalog_product_id AS product_id, line.product_name_ar_snapshot AS product_name_ar,
+                       line.unit_definition_id AS unit_id, line.unit_name_ar_snapshot AS unit_name_ar,
+                       line.exact_quantity_numerator, line.exact_quantity_denominator, line.quantity_text,
+                       line.line_total, line.cost_status::text AS snapshot_status, line.cost_amount, line.inventory_movement_id
+                FROM sale_documents sale JOIN sale_lines line ON line.sale_document_id = sale.id
+                WHERE sale.status = 'Posted' AND sale.posted_at_utc >= {request.FromUtc} AND sale.posted_at_utc < {request.UntilUtc}
+                  AND (NULLIF({store}, '') IS NULL OR sale.store_location_id = CAST(NULLIF({store}, '') AS uuid))
+                  AND ({invoiceId}::uuid IS NULL OR sale.id = {invoiceId})
+                  AND ({productId}::uuid IS NULL OR line.catalog_product_id = {productId})
+                  AND (NULLIF({search}, '') IS NULL OR sale.document_number::text ILIKE '%' || {search} || '%'
+                       OR line.product_name_ar_snapshot ILIKE '%' || {search} || '%')
+            ), issues AS (
+                SELECT movement.stock_movement_id, count(*)::int AS issue_count,
+                       count(*) FILTER (WHERE movement.amount IS NULL OR movement.status NOT IN ('Verified', 'VerifiedZero'))::int AS unknown_count,
+                       coalesce(sum(-movement.amount) FILTER (WHERE movement.amount IS NOT NULL AND movement.status IN ('Verified', 'VerifiedZero')), 0)::numeric AS known_amount
+                FROM inventory_cost_movements movement WHERE movement.kind = 'SaleIssue' GROUP BY movement.stock_movement_id
+            ), corrections AS (
+                SELECT original.stock_movement_id, count(*)::int AS correction_count,
+                       coalesce(sum(correction.amount), 0)::numeric AS correction_amount
+                FROM inventory_cost_movements correction JOIN inventory_cost_movements original ON original.id = correction.original_cost_movement_id
+                WHERE correction.kind = 'HistoricalCostCorrection' GROUP BY original.stock_movement_id
+            ), returned AS (
+                SELECT original.stock_movement_id,
+                       coalesce(sum(restore.amount) FILTER (WHERE restore.amount IS NOT NULL AND restore.status IN ('Verified', 'VerifiedZero')), 0)::numeric AS returned_cogs,
+                       count(*) FILTER (WHERE restore.amount IS NULL OR restore.status NOT IN ('Verified', 'VerifiedZero'))::int AS unresolved_return_cost_count
+                FROM inventory_cost_movements restore JOIN inventory_cost_movements original ON original.id = restore.original_cost_movement_id
+                WHERE restore.kind = 'SaleReturnRestore' GROUP BY original.stock_movement_id
+            ), return_lines AS (
+                SELECT line.original_sale_line_id, count(*)::int AS return_line_count
+                FROM sale_return_lines line JOIN sale_returns document ON document.id = line.sale_return_id
+                WHERE document.status = 'Posted' GROUP BY line.original_sale_line_id
+            ), enriched AS (
+                SELECT line.*, coalesce(issue.issue_count, 0)::int AS issue_count,
+                       coalesce(issue.unknown_count, 0)::int AS unknown_count,
+                       coalesce(issue.known_amount, line.cost_amount, 0)::numeric AS known_amount,
+                       coalesce(correction.correction_count, 0)::int AS correction_count,
+                       coalesce(correction.correction_amount, 0)::numeric AS correction_amount,
+                       coalesce(returned.returned_cogs, 0)::numeric AS returned_cogs,
+                       coalesce(returned.unresolved_return_cost_count, 0)::int AS unresolved_return_cost_count,
+                       coalesce(return_lines.return_line_count, 0)::int AS return_line_count
+                FROM scoped line
+                LEFT JOIN issues issue ON issue.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN corrections correction ON correction.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN returned ON returned.stock_movement_id = line.inventory_movement_id
+                LEFT JOIN return_lines ON return_lines.original_sale_line_id = line.line_id
+            ), classified AS (
+                SELECT *,
+                    CASE WHEN snapshot_status IN ('Verified', 'VerifiedZero') THEN snapshot_status
+                         WHEN issue_count > 0 AND unknown_count > 0 AND correction_count >= unknown_count
+                           THEN CASE WHEN known_amount + correction_amount = 0 THEN 'VerifiedZero' ELSE 'Verified' END
+                         WHEN known_amount + correction_amount > 0 THEN 'Partial' ELSE 'Unknown' END AS effective_status,
+                    CASE WHEN snapshot_status IN ('Verified', 'VerifiedZero') THEN coalesce(cost_amount, 0)
+                         ELSE known_amount + correction_amount END AS effective_cogs
+                FROM enriched
+            )
+            SELECT sale_id AS "SaleId", document_number AS "InvoiceNumber", posted_at_utc AS "PostedAtUtc",
+                   product_id AS "ProductId", product_name_ar AS "ProductNameAr", unit_id AS "UnitId", unit_name_ar AS "UnitNameAr",
+                   exact_quantity_numerator AS "QuantityNumerator", exact_quantity_denominator AS "QuantityDenominator", quantity_text AS "QuantityText",
+                   line_total AS "CommercialLineValue", effective_status AS "CostStatus",
+                   CASE WHEN effective_status IN ('Verified', 'VerifiedZero', 'Partial') THEN effective_cogs ELSE NULL END AS "KnownCogs",
+                   returned_cogs AS "ReturnedCogs", return_line_count AS "ReturnLineCount", unresolved_return_cost_count AS "UnresolvedReturnCostCount",
+                   count(*) OVER()::int AS "TotalCount", sum(line_total) OVER()::numeric AS "TotalCommercialLineValue",
+                   coalesce(sum(effective_cogs) OVER(), 0)::numeric AS "TotalKnownCogs",
+                   coalesce(sum(returned_cogs) OVER(), 0)::numeric AS "TotalReturnedCogs",
+                   count(*) FILTER (WHERE effective_status = 'Verified') OVER()::int AS "TotalVerifiedLineCount",
+                   count(*) FILTER (WHERE effective_status = 'VerifiedZero') OVER()::int AS "TotalVerifiedZeroLineCount",
+                   count(*) FILTER (WHERE effective_status = 'Partial') OVER()::int AS "TotalPartialLineCount",
+                   count(*) FILTER (WHERE effective_status IN ('Unknown', 'Unavailable')) OVER()::int AS "TotalUnknownLineCount",
+                   coalesce(sum(unresolved_return_cost_count) OVER(), 0)::int AS "TotalUnresolvedReturnCostCount"
+            FROM classified ORDER BY posted_at_utc DESC, document_number DESC, sale_id, line_id
+            OFFSET {page.Skip} LIMIT {page.PageSize}
+            """).ToListAsync(cancellationToken);
+        if (rows.Count == 0) return new([], page.Page, page.PageSize, 0, 0m, 0m, 0m, 0, 0, 0, 0, 0);
+        var totals = rows[0];
+        return new(rows.Select(row => new SalesCostLineReadRow(row.SaleId, row.InvoiceNumber, row.PostedAtUtc,
+                row.ProductId, row.ProductNameAr, row.UnitId, row.UnitNameAr, row.QuantityNumerator,
+                row.QuantityDenominator, row.QuantityText, row.CommercialLineValue, row.CostStatus, row.KnownCogs,
+                row.ReturnedCogs, row.ReturnLineCount, row.UnresolvedReturnCostCount)).ToArray(), page.Page, page.PageSize,
+            totals.TotalCount, totals.TotalCommercialLineValue, totals.TotalKnownCogs, totals.TotalReturnedCogs,
+            totals.TotalVerifiedLineCount, totals.TotalVerifiedZeroLineCount, totals.TotalPartialLineCount,
+            totals.TotalUnknownLineCount, totals.TotalUnresolvedReturnCostCount);
     }
 
     private IQueryable<SaleLine> FilteredLines(IQueryable<SaleDocument> invoices)

@@ -133,3 +133,26 @@ public sealed record CostingSummaryResponse(DateOnly From, DateOnly To, Guid? St
 {
     public bool HasSaleLines => SaleLineCount > 0;
 }
+
+public sealed record CostOfSalesRequest(DateOnly? From, DateOnly? To, Guid? StoreId, string? Search,
+    string? Dimension, int Page = 1, int PageSize = 25);
+public sealed record CostOfSalesGroupItem(string Key, string Label, int InvoiceCount, int SaleLineCount,
+    string CommercialLineValueText, string KnownCogsText, string ReturnedCogsText, string KnownNetCogsText,
+    int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount,
+    int UnresolvedReturnCostCount);
+public sealed record CostOfSalesResponse(DateOnly From, DateOnly To, Guid? StoreId, string Dimension,
+    IReadOnlyList<CostOfSalesGroupItem> Items, int Page, int PageSize, int TotalGroupCount,
+    int InvoiceCount, int SaleLineCount, string CommercialLineValueText, string KnownCogsText,
+    string ReturnedCogsText, string KnownNetCogsText, int VerifiedLineCount, int VerifiedZeroLineCount,
+    int PartialLineCount, int UnknownLineCount, int UnresolvedReturnCostCount, bool CoverageComplete);
+public sealed record CostOfSalesGroupDetailsRequest(DateOnly? From, DateOnly? To, Guid? StoreId,
+    string? Search, string? Dimension, string GroupKey, int Page = 1, int PageSize = 25);
+public sealed record CostOfSalesLineItem(Guid SaleId, long InvoiceNumber, DateTimeOffset PostedAtUtc,
+    Guid ProductId, string ProductNameAr, Guid UnitId, string UnitNameAr, string QuantityNumerator,
+    string QuantityDenominator, string QuantityText, string CommercialLineValueText, string CostStatus,
+    string? KnownCogsText, string ReturnedCogsText, int ReturnLineCount, int UnresolvedReturnCostCount);
+public sealed record CostOfSalesGroupDetailsResponse(DateOnly From, DateOnly To, Guid? StoreId,
+    IReadOnlyList<CostOfSalesLineItem> Items, int Page, int PageSize, int TotalCount,
+    string CommercialLineValueText, string KnownCogsText, string ReturnedCogsText,
+    int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount,
+    int UnresolvedReturnCostCount);

@@ -512,6 +512,81 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return output.ToString();
     }
 
+    public async Task<CostOfSalesResponse> CostOfSalesAsync(CostOfSalesRequest request, CancellationToken ct)
+    {
+        var (start, end, query) = ResolveCostOfSalesQuery(request.From, request.To, request.StoreId,
+            request.Search, request.Dimension, request.Page, request.PageSize);
+        var result = await salesReportingReader.ReadCostGroupsAsync(query, ct);
+        var complete = result.SaleLineCount > 0 && result.PartialLineCount == 0
+            && result.UnknownLineCount == 0 && result.UnresolvedReturnCostCount == 0;
+        return new(start, end, request.StoreId, query.Grouping.ToString(), result.Items.Select(row =>
+                new CostOfSalesGroupItem(row.Key, row.Label, row.InvoiceCount, row.SaleLineCount,
+                    Fmt(row.CommercialLineValue), Fmt(row.KnownCogs), Fmt(row.ReturnedCogs), Fmt(row.KnownCogs - row.ReturnedCogs),
+                    row.VerifiedLineCount, row.VerifiedZeroLineCount, row.PartialLineCount, row.UnknownLineCount,
+                    row.UnresolvedReturnCostCount)).ToArray(), result.Page, result.PageSize, result.TotalGroupCount,
+            result.InvoiceCount, result.SaleLineCount, Fmt(result.CommercialLineValue), Fmt(result.KnownCogs),
+            Fmt(result.ReturnedCogs), Fmt(result.KnownCogs - result.ReturnedCogs), result.VerifiedLineCount,
+            result.VerifiedZeroLineCount, result.PartialLineCount, result.UnknownLineCount,
+            result.UnresolvedReturnCostCount, complete);
+    }
+
+    public async Task<CostOfSalesGroupDetailsResponse> CostOfSalesGroupDetailsAsync(CostOfSalesGroupDetailsRequest request, CancellationToken ct)
+    {
+        var (start, end, query) = ResolveCostOfSalesQuery(request.From, request.To, request.StoreId,
+            request.Search, request.Dimension, request.Page, request.PageSize);
+        var result = await salesReportingReader.ReadCostGroupDetailsAsync(query, request.GroupKey, query.Page, query.PageSize, ct);
+        return new(start, end, request.StoreId, result.Items.Select(row => new CostOfSalesLineItem(row.SaleId,
+                row.InvoiceNumber, row.PostedAtUtc, row.ProductId, row.ProductNameAr, row.UnitId, row.UnitNameAr,
+                row.QuantityNumerator, row.QuantityDenominator, row.QuantityText, Fmt(row.CommercialLineValue),
+                row.CostStatus, row.KnownCogs.HasValue ? Fmt(row.KnownCogs.Value) : null, Fmt(row.ReturnedCogs),
+                row.ReturnLineCount, row.UnresolvedReturnCostCount)).ToArray(), result.Page, result.PageSize,
+            result.TotalCount, Fmt(result.CommercialLineValue), Fmt(result.KnownCogs), Fmt(result.ReturnedCogs),
+            result.VerifiedLineCount, result.VerifiedZeroLineCount, result.PartialLineCount,
+            result.UnknownLineCount, result.UnresolvedReturnCostCount);
+    }
+
+    public async Task<string> ExportCostOfSalesCsvAsync(CostOfSalesRequest request, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)
+            : null;
+        var first = await CostOfSalesAsync(request with { Page = 1, PageSize = 100 }, ct);
+        if (first.TotalGroupCount > 10_000)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["export"] = ["النتائج أكبر من حد التصدير 10,000 مجموعة. ضيّق البحث أو اختر مخزنًا."] });
+        static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+        var output = new System.Text.StringBuilder("نوع المجموعة,المجموعة,الفواتير,سطور البيع,قيمة البيع التجاري,تكلفة البيع المعروفة,عكس تكلفة المرتجعات,صافي التكلفة المعروف,سطور غير محسومة,عكس غير محسوم\r\n");
+        var pages = new List<CostOfSalesResponse> { first };
+        for (var page = 2; (page - 1) * 100 < first.TotalGroupCount; page++)
+            pages.Add(await CostOfSalesAsync(request with { Page = page, PageSize = 100 }, ct));
+        foreach (var row in pages.SelectMany(page => page.Items))
+            output.AppendJoin(',', Cell(first.Dimension == "Product" ? "الصنف" : "الفاتورة"), Cell(row.Label),
+                Cell(row.InvoiceCount.ToString(CultureInfo.InvariantCulture)), Cell(row.SaleLineCount.ToString(CultureInfo.InvariantCulture)),
+                Cell(row.CommercialLineValueText), Cell(row.KnownCogsText), Cell(row.ReturnedCogsText), Cell(row.KnownNetCogsText),
+                Cell((row.PartialLineCount + row.UnknownLineCount).ToString(CultureInfo.InvariantCulture)),
+                Cell(row.UnresolvedReturnCostCount.ToString(CultureInfo.InvariantCulture))).Append("\r\n");
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        return output.ToString();
+    }
+
+    private (DateOnly Start, DateOnly End, PharmaCore.Api.Modules.Sales.Interfaces.SalesCostReportReadQuery Query)
+        ResolveCostOfSalesQuery(DateOnly? from, DateOnly? to, Guid? storeId, string? search, string? dimension, int page, int pageSize)
+    {
+        var end = to ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var start = from ?? end.AddDays(-29);
+        if (end < start || end.DayNumber - start.DayNumber > 366)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
+        if (!Enum.TryParse<PharmaCore.Api.Modules.Sales.Interfaces.SalesCostReportGrouping>(dimension, true, out var grouping))
+            grouping = PharmaCore.Api.Modules.Sales.Interfaces.SalesCostReportGrouping.Invoice;
+        var normalizedSearch = NormalizeSearch(search);
+        if (normalizedSearch?.Length > 120)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["search"] = ["البحث لازم يكون 120 حرفًا أو أقل."] });
+        var boundedPage = Math.Clamp(page, 1, 100_000);
+        var boundedSize = Math.Clamp(pageSize, 1, 100);
+        return (start, end, new(pharmacyCalendar.GetStartOfBusinessDateUtc(start),
+            pharmacyCalendar.GetStartOfBusinessDateUtc(end.AddDays(1)), storeId, grouping,
+            normalizedSearch, boundedPage, boundedSize));
+    }
+
     public async Task<InventoryLossesResponse> InventoryLossesAsync(InventoryLossesRequest request, CancellationToken ct)
     {
         var end = request.To ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);

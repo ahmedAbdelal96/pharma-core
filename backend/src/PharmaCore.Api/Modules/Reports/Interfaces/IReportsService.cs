@@ -37,6 +37,9 @@ public interface IReportsService
     Task<HistoricalSalesCoverageResponse> HistoricalSalesCoverageAsync(CancellationToken ct);
     Task<CostingSummaryResponse> CostingSummaryAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct);
     Task<string> ExportCostingSummaryCsvAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct);
+    Task<CostOfSalesResponse> CostOfSalesAsync(CostOfSalesRequest request, CancellationToken ct);
+    Task<CostOfSalesGroupDetailsResponse> CostOfSalesGroupDetailsAsync(CostOfSalesGroupDetailsRequest request, CancellationToken ct);
+    Task<string> ExportCostOfSalesCsvAsync(CostOfSalesRequest request, CancellationToken ct);
     Task<InventoryLossesResponse> InventoryLossesAsync(InventoryLossesRequest request, CancellationToken ct);
     Task<string> ExportInventoryLossesCsvAsync(InventoryLossesRequest request, CancellationToken ct);
     Task<InventoryValuationResponse> InventoryValuationAsync(InventoryValuationRequest request, CancellationToken ct);
