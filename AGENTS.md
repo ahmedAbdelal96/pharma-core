@@ -194,6 +194,7 @@ backend/src/PharmaCore.Api/Modules/<ModuleName>/
 ## R2 financial operations
 
 - CashFinancial owns immutable account movements and balances. Expenses and other income post from classified documents; owner contributions/withdrawals and internal transfers have explicit non-operating classifications. Reversals are compensating movements and reports must net them against their originals.
+- Record expenses and other income through classified financial documents. Keep direct cash movement choices for deposits, withdrawals, owner capital and internal transfers.
 - Snapshot payment fee policy and agreed fee per tender allocation. A fee configuration change never changes posted history; customer-paid fees require explicit account policy and sale acceptance. Do not assume processor fees are refunded.
 - Sales owns exact line/invoice discounts and approved price overrides. Returns use the original sale's saved net amounts and discount allocation; unknown historical discount evidence stays unknown.
 - Cashier shifts are optional by drawer policy. Counts and variances are observations; review does not post an adjustment. Handover closes one shift and opens the next under the same drawer lock.

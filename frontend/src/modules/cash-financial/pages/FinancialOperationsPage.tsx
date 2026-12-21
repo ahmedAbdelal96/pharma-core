@@ -27,7 +27,7 @@ export function FinancialOperationsPage() {
   const [message, setMessage] = useState('')
   const [accountId, setAccountId] = useState('')
   const [destinationId, setDestinationId] = useState('')
-  const [operation, setOperation] = useState<CashOperation>('Expense')
+  const [operation, setOperation] = useState<CashOperation>('Deposit')
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [customerId, setCustomerId] = useState('')
@@ -89,7 +89,7 @@ export function FinancialOperationsPage() {
       </> : <>
         {tab === 'customer' && <FormField label="العميل"><Combobox value={customerId} onChange={(v) => setCustomerId(v ?? '')} options={customers.map((x) => ({ value: x.id, label: x.nameAr, description: x.code }))} placeholder="ابحث عن العميل" /></FormField>}
         {tab === 'supplier' && <FormField label="المورد"><Combobox value={supplierId} onChange={(v) => setSupplierId(v ?? '')} options={suppliers.map((x) => ({ value: x.id, label: x.nameAr, description: x.code }))} placeholder="ابحث عن المورد" /></FormField>}
-        <FormField label={tab === 'cash' ? 'نوع الحركة' : 'حساب الاستلام / الصرف'}>{tab === 'cash' ? <Combobox value={operation} onChange={(v) => setOperation((v ?? 'Expense') as CashOperation)} options={[{ value: 'Deposit', label: 'إيداع' }, { value: 'Withdrawal', label: 'سحب' }, ...(canManageOwnerCapital ? [{ value: 'OwnerContribution', label: 'مساهمة من المالك' }, { value: 'OwnerWithdrawal', label: 'سحب للمالك' }] : []), { value: 'Expense', label: 'مصروف' }, { value: 'OtherIncome', label: 'إيراد آخر' }, { value: 'Transfer', label: 'تحويل بين الحسابات' }]} /> : <Combobox value={accountId} onChange={(v) => setAccountId(v ?? '')} options={accountOptions} placeholder="اختر الحساب" />}</FormField>
+        <FormField label={tab === 'cash' ? 'نوع الحركة' : 'حساب الاستلام / الصرف'}>{tab === 'cash' ? <Combobox value={operation} onChange={(v) => setOperation((v ?? 'Deposit') as CashOperation)} options={[{ value: 'Deposit', label: 'إيداع' }, { value: 'Withdrawal', label: 'سحب' }, ...(canManageOwnerCapital ? [{ value: 'OwnerContribution', label: 'مساهمة من المالك' }, { value: 'OwnerWithdrawal', label: 'سحب للمالك' }] : []), { value: 'Transfer', label: 'تحويل بين الحسابات' }]} /> : <Combobox value={accountId} onChange={(v) => setAccountId(v ?? '')} options={accountOptions} placeholder="اختر الحساب" />}</FormField>
         {tab === 'cash' && <FormField label="الحساب"><Combobox value={accountId} onChange={(v) => setAccountId(v ?? '')} options={accountOptions} placeholder="اختر الحساب" /></FormField>}
         {tab === 'cash' && operation === 'Transfer' && <FormField label="حساب الوجهة"><Combobox value={destinationId} onChange={(v) => setDestinationId(v ?? '')} options={accountOptions.filter((x) => x.value !== accountId)} /></FormField>}
         <FormField label="المبلغ بالجنيه"><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></FormField>
