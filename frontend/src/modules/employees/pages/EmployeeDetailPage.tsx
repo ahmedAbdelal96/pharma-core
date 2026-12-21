@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, Briefcase, Calendar, History, KeyRound, Link2, Pencil, Phone, ShieldCheck, UserCheck, UserRoundX } from 'lucide-react'
-import { Badge, BidiText, Button, Card, CardContent, CardHeader, CardTitle, Combobox, ErrorState, Input, PageHeader } from '@/common/components'
+import { Badge, BidiText, Button, Card, CardContent, CardHeader, CardTitle, Combobox, ErrorState, FormField, Input, PageHeader } from '@/common/components'
 import { useCurrentUser } from '@/modules/identity'
 import {
   useChangeEmployeeStatus,
@@ -12,6 +12,7 @@ import {
   useLinkEmployeeAccount,
   useUnlinkEmployeeAccount,
   useUpdateEmployee,
+  useSetMonthlySalary,
 } from '../hooks/use-employees'
 import type { EmployeeRequest, EmploymentStatus } from '../types/employees.types'
 import { EmployeeFormDialog } from '../components/EmployeeFormDialog'
@@ -41,6 +42,8 @@ export function EmployeeDetailPage() {
   const [linkReason, setLinkReason] = useState('')
   const [unlinkReason, setUnlinkReason] = useState('')
   const [statusReason, setStatusReason] = useState('')
+  const [monthlySalaryText, setMonthlySalaryText] = useState('')
+  const [salaryReason, setSalaryReason] = useState('')
 
   const canEdit = currentUser.data?.permissions.includes('employees.edit') ?? false
   const canRetire = currentUser.data?.permissions.includes('employees.retire') ?? false
@@ -55,6 +58,8 @@ export function EmployeeDetailPage() {
   const changeStatusMutation = useChangeEmployeeStatus()
   const linkMutation = useLinkEmployeeAccount()
   const unlinkMutation = useUnlinkEmployeeAccount()
+  const salaryMutation = useSetMonthlySalary()
+  useEffect(() => setMonthlySalaryText(employeeQuery.data?.monthlySalaryText ?? ''), [employeeQuery.data?.id, employeeQuery.data?.monthlySalaryText])
 
   if (employeeQuery.isLoading) {
     return (
@@ -149,6 +154,20 @@ export function EmployeeDetailPage() {
             : undefined
         }
       />
+
+      {(currentUser.data?.permissions.includes('employees.salary.view') || currentUser.data?.permissions.includes('employees.salary.manage')) && (
+        <Card className="border border-slate-200/80 bg-white shadow-xs">
+          <CardHeader className="border-b border-slate-100 bg-slate-50/50 pb-3"><CardTitle className="text-base font-bold text-slate-900">الراتب الشهري</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap items-end gap-3 pt-4">
+            <div className="min-w-44 flex-1"><FormField label="المبلغ المتفق عليه"><Input value={monthlySalaryText} disabled={!currentUser.data?.permissions.includes('employees.salary.manage')} onChange={(event) => setMonthlySalaryText(event.target.value)} inputMode="decimal" dir="ltr" placeholder="غير محدد" /></FormField></div>
+            {currentUser.data?.permissions.includes('employees.salary.manage') && <>
+              <div className="min-w-56 flex-1"><FormField label="سبب التعديل" required><Input value={salaryReason} onChange={(event) => setSalaryReason(event.target.value)} placeholder="سبب واضح للتعديل" /></FormField></div>
+              <Button disabled={salaryMutation.isPending || !salaryReason.trim()} onClick={() => salaryMutation.mutate({ id: employee.id, amountText: monthlySalaryText.trim() || null, concurrencyToken: employee.concurrencyToken, reason: salaryReason.trim() }, { onSuccess: () => setSalaryReason('') })}>{salaryMutation.isPending ? 'جاري الحفظ...' : 'حفظ الراتب'}</Button>
+            </>}
+            {salaryMutation.isError && <p role="alert" className="w-full text-sm text-destructive">تعذر حفظ الراتب. قد تكون البيانات تغيرت؛ حدّث الصفحة وحاول مرة أخرى.</p>}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Quick KPI Executive Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

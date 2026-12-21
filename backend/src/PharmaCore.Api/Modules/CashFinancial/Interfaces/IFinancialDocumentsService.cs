@@ -6,6 +6,7 @@ namespace PharmaCore.Api.Modules.CashFinancial.Interfaces;
 
 public interface IFinancialDocumentsService
 {
+    Task<FinancialDocumentResponse> PostSalaryExpenseInCurrentTransactionAsync(Guid employeeId, string monthReference, Guid accountId, string amountText, DateOnly businessDate, string idempotencyKey, CancellationToken cancellationToken = default);
     Task<PagedResult<FinancialCategoryResponse>> QueryCategoriesAsync(QueryFinancialCategoriesRequest request, CancellationToken cancellationToken = default);
     Task<FinancialCategoryResponse> CreateCategoryAsync(CreateFinancialCategoryRequest request, CancellationToken cancellationToken = default);
     Task<FinancialCategoryResponse> UpdateCategoryAsync(Guid id, UpdateFinancialCategoryRequest request, CancellationToken cancellationToken = default);

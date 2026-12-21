@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
@@ -39,7 +40,7 @@ public sealed class EmployeeService(
         var total = await query.CountAsync(cancellationToken);
         var employees = await query.OrderBy(item => item.NameAr).ThenBy(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
         var tokens = await dbContext.Employees.AsNoTracking().Where(item => employees.Select(employee => employee.Id).Contains(item.Id)).Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);
-        return new PagedResult<EmployeeListResponse>(await MapListAsync(employees, tokens, cancellationToken), page.Page, page.PageSize, total);
+        return new PagedResult<EmployeeListResponse>(await MapListAsync(employees, tokens, CanViewSalary(), cancellationToken), page.Page, page.PageSize, total);
     }
 
     public async Task<EmployeeResponse> GetAsync(Guid employeeId, CancellationToken cancellationToken = default)
@@ -53,7 +54,7 @@ public sealed class EmployeeService(
             auditService.Record(new AuditEventData("EMPLOYEE_SENSITIVE_VIEWED", "employees", "employee_detail", "SUCCESS", EmployeeId: employee.Id, LegacyEmployeeId: employee.LegacyEmployeeId, ResourceType: "employee", ResourceId: employee.Id.ToString(), Reason: "SENSITIVE_PERMISSION"));
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        return Map(employee, job, account, includeSensitive);
+        return Map(employee, job, account, includeSensitive, CanViewSalary());
     }
 
     public async Task<EmployeeResponse> CreateAsync(CreateEmployeeRequest request, CancellationToken cancellationToken = default)
@@ -66,7 +67,7 @@ public sealed class EmployeeService(
         dbContext.Employees.Add(employee);
         auditService.Record(new AuditEventData("EMPLOYEE_CREATED", "employees", "employee_create", "SUCCESS", EmployeeId: employee.Id, ResourceType: "employee", ResourceId: employee.Id.ToString(), After: SafeEvidence(employee)));
         await dbContext.SaveChangesAsync(cancellationToken);
-        return Map(employee, null, null, currentUser.HasPermission("employees.sensitive.view"));
+        return Map(employee, null, null, currentUser.HasPermission("employees.sensitive.view"), CanViewSalary());
     }
 
     public async Task<EmployeeResponse> UpdateAsync(Guid employeeId, UpdateEmployeeRequest request, CancellationToken cancellationToken = default)
@@ -85,6 +86,27 @@ public sealed class EmployeeService(
         if (request.JobIdProvided) employee.JobId = request.JobId;
         employee.UpdatedAtUtc = clock.UtcNow;
         auditService.Record(new AuditEventData("EMPLOYEE_UPDATED", "employees", "employee_edit", "SUCCESS", EmployeeId: employee.Id, LegacyEmployeeId: employee.LegacyEmployeeId, ResourceType: "employee", ResourceId: employee.Id.ToString(), Before: before, After: SafeEvidence(employee)));
+        await SaveWithConcurrencyAsync(cancellationToken);
+        return await GetAsync(employeeId, cancellationToken);
+    }
+
+    public async Task<EmployeeResponse> SetMonthlySalaryAsync(Guid employeeId, SetMonthlySalaryRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!currentUser.HasPermission("employees.salary.manage")) throw new ApplicationForbiddenException();
+        if (string.IsNullOrWhiteSpace(request.Reason)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["reason"] = ["سبب تعديل الراتب مطلوب."] });
+        decimal? amount = null;
+        if (!string.IsNullOrWhiteSpace(request.AmountText))
+        {
+            if (!decimal.TryParse(request.AmountText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed) || parsed <= 0 || (decimal.GetBits(parsed)[3] >> 16 & 0x7F) > 4)
+                throw new ApplicationValidationException(new Dictionary<string, string[]> { ["amountText"] = ["اكتب راتبًا شهريًا موجبًا حتى 4 منازل عشرية، أو اتركه فارغًا لإزالة الإعداد الحالي."] });
+            amount = parsed;
+        }
+        var employee = await dbContext.Employees.SingleOrDefaultAsync(x => x.Id == employeeId, cancellationToken) ?? throw new ApplicationNotFoundException("الموظف غير موجود.");
+        dbContext.Entry(employee).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+        var before = employee.MonthlySalary?.ToString("0.####", CultureInfo.InvariantCulture);
+        employee.MonthlySalary = amount;
+        employee.UpdatedAtUtc = clock.UtcNow;
+        auditService.Record(new AuditEventData("EMPLOYEE_MONTHLY_SALARY_CHANGED", "employees", "employee_salary_config", "SUCCESS", EmployeeId: employee.Id, LegacyEmployeeId: employee.LegacyEmployeeId, ResourceType: "employee", ResourceId: employee.Id.ToString(), Reason: request.Reason.Trim(), Before: AuditEvidence.Fields(("monthlySalaryText", before)), After: AuditEvidence.Fields(("monthlySalaryText", amount?.ToString("0.####", CultureInfo.InvariantCulture)))));
         await SaveWithConcurrencyAsync(cancellationToken);
         return await GetAsync(employeeId, cancellationToken);
     }
@@ -138,17 +160,19 @@ public sealed class EmployeeService(
     public Task<PagedResult<AuditEventResponse>> GetHistoryAsync(Guid employeeId, int page, int pageSize, CancellationToken cancellationToken = default)
         => auditQuery.QueryAsync(currentUser.UserId!.Value, new AuditQueryRequest(page, pageSize, EmployeeId: employeeId), cancellationToken);
 
-    private async Task<IReadOnlyList<EmployeeListResponse>> MapListAsync(IReadOnlyList<Employee> employees, IReadOnlyDictionary<Guid, uint> tokens, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<EmployeeListResponse>> MapListAsync(IReadOnlyList<Employee> employees, IReadOnlyDictionary<Guid, uint> tokens, bool includeSalary, CancellationToken cancellationToken)
     {
         var accountIds = employees.Where(item => item.UserAccountId.HasValue).Select(item => item.UserAccountId!.Value).Distinct().ToArray();
         var accounts = await identityRead.GetUserAccountSummariesByIdsAsync(accountIds, cancellationToken);
         var accountMap = accounts.Where(item => accountIds.Contains(item.Id)).ToDictionary(item => item.Id);
         var jobIds = employees.Where(item => item.JobId.HasValue).Select(item => item.JobId!.Value).Distinct().ToArray();
         var jobs = await dbContext.Jobs.AsNoTracking().Where(item => jobIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
-        return employees.Select(item => new EmployeeListResponse(item.Id, item.LegacyEmployeeId, item.EmployeeCode, item.NameAr, item.NameEn, item.Status, item.StatusSource, item.JobId.HasValue && jobs.TryGetValue(item.JobId.Value, out var job) ? MapJob(job) : null, item.UserAccountId.HasValue && accountMap.TryGetValue(item.UserAccountId.Value, out var account) ? MapAccount(account) : null, tokens.GetValueOrDefault(item.Id))).ToList();
+        return employees.Select(item => new EmployeeListResponse(item.Id, item.LegacyEmployeeId, item.EmployeeCode, item.NameAr, item.NameEn, item.Status, item.StatusSource, item.JobId.HasValue && jobs.TryGetValue(item.JobId.Value, out var job) ? MapJob(job) : null, item.UserAccountId.HasValue && accountMap.TryGetValue(item.UserAccountId.Value, out var account) ? MapAccount(account) : null, tokens.GetValueOrDefault(item.Id), includeSalary ? Format(item.MonthlySalary) : null)).ToList();
     }
 
-    private EmployeeResponse Map(Employee employee, Job? job, UserAccountSummary? account, bool includeSensitive) => new(employee.Id, employee.LegacyEmployeeId, employee.EmployeeCode, employee.NameAr, employee.NameEn, includeSensitive ? employee.PhoneNumber : null, employee.HiredOn, employee.Status, employee.StatusSource, employee.LegacyIsActive, job is null ? null : MapJob(job), account is null ? null : MapAccount(account), TokenFromEntry(employee), employee.CreatedAtUtc, employee.UpdatedAtUtc);
+    private EmployeeResponse Map(Employee employee, Job? job, UserAccountSummary? account, bool includeSensitive, bool includeSalary) => new(employee.Id, employee.LegacyEmployeeId, employee.EmployeeCode, employee.NameAr, employee.NameEn, includeSensitive ? employee.PhoneNumber : null, employee.HiredOn, employee.Status, employee.StatusSource, employee.LegacyIsActive, job is null ? null : MapJob(job), account is null ? null : MapAccount(account), TokenFromEntry(employee), employee.CreatedAtUtc, employee.UpdatedAtUtc, includeSalary ? Format(employee.MonthlySalary) : null);
+    private static string? Format(decimal? value) => value?.ToString("0.####", CultureInfo.InvariantCulture);
+    private bool CanViewSalary() => currentUser.HasPermission("employees.salary.view") || currentUser.HasPermission("employees.salary.manage");
     private static JobResponse MapJob(Job item) => new(item.Id, item.LegacyJobId, item.Code, item.NameAr, item.NameEn, item.IsActive);
     private static UserAccountSummaryResponse MapAccount(UserAccountSummary item) => new(item.Id, item.Username, item.DisplayName, item.Status);
     private uint TokenFromEntry(Employee item) => dbContext.Entry(item).Property<uint>("xmin").CurrentValue;

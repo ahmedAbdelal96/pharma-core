@@ -63,11 +63,12 @@ public sealed class LegacyImportSqlServerAcceptanceTests
                 CREATE TABLE dbo.Back_sales_header (back_sales_id bigint NOT NULL PRIMARY KEY, bill_number nvarchar(100) NULL, customer_id bigint NULL, store_id bigint NULL);
                 CREATE TABLE dbo.Back_Sales_details (back_sales_details_id bigint NOT NULL PRIMARY KEY);
                 CREATE TABLE dbo.Sale_classes (sale_class_id bigint NOT NULL PRIMARY KEY, sale_class_name nvarchar(200) NULL);
-                CREATE TABLE dbo.Employee (emp_id bigint NOT NULL PRIMARY KEY, emp_code nvarchar(100) NULL, emp_name_ar nvarchar(200) NULL, emp_name_en nvarchar(200) NULL, job_id bigint NULL);
+                CREATE TABLE dbo.Employee (emp_id bigint NOT NULL PRIMARY KEY, emp_code nvarchar(100) NULL, emp_name_ar nvarchar(200) NULL, emp_name_en nvarchar(200) NULL, job_id bigint NULL, monthly_salary decimal(18,4) NULL);
                 INSERT dbo.Stores(store_id, store_code, store_name_ar, store_name_en, active) VALUES (1, N'S-1', N'مخزن اختبار', N'Test Store', 1);
                 INSERT dbo.Product_units(unit_id, unit_name_ar, unit_name_en, deleted) VALUES (1, N'علبة', N'Box', 1);
                 INSERT dbo.Products(product_id, product_name_ar, product_code, product_print_barcode, product_unit1, sell_price, unit2_sell_price, unit3_sell_price, buy_price, tax_price, active, deleted, product_has_expire) VALUES (101, N'صنف fixture', N'FX-101', 1, 1, 15, 5, 1, 10, 0, 1, 0, 1);
                 INSERT dbo.Product_Amount(pa_id, store_id, product_id, counter_id, amount, buy_price, sell_price, tax_price) VALUES (501, 1, 101, 1, 12.500, 10, 15, 0);
+                INSERT dbo.Employee(emp_id, emp_code, emp_name_ar, emp_name_en, job_id, monthly_salary) VALUES (701, N'EMP-701', N'موظف مصدر اختبار', N'Source Employee', 1, 12345.6700);
                 """);
             await ExecuteAsync(localConnection, "master", $"BACKUP DATABASE [{sourceDatabase}] TO DISK = N'{SqlLiteral(backupPath)}' WITH INIT, COPY_ONLY");
             await ExecuteAsync(localConnection, sourceDatabase, "UPDATE dbo.Products SET product_name_ar = N'صنف fixture أحدث'");
@@ -98,6 +99,10 @@ public sealed class LegacyImportSqlServerAcceptanceTests
             Assert.Equal("صنف fixture أحدث", snapshot.Products[0].NameAr);
             Assert.Single(snapshot.Inventory);
             Assert.Equal("12.500", snapshot.Inventory[0].RawQuantityText);
+            var stagedEmployee = Assert.Single(snapshot.BusinessRows, row => row.SourceTable == "Employee");
+            Assert.Equal("701", stagedEmployee.SourceRecordId);
+            Assert.DoesNotContain("monthly_salary", stagedEmployee.RawDataJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("12345.67", stagedEmployee.RawDataJson, StringComparison.Ordinal);
             Assert.StartsWith("PharmaCoreLegacyImport_", snapshot.AnalysisDatabaseName, StringComparison.Ordinal);
             Assert.True(await DatabaseExistsAsync(localConnection, unrelatedAnalysisDatabase));
             analysisDatabase = snapshot.AnalysisDatabaseName;

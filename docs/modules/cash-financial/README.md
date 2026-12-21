@@ -50,3 +50,7 @@ No legacy row is promoted to a payment, receivable, payable, cash movement, jour
 Implementation remains blocked pending the owner decisions listed in [`10_RISKS_DECISIONS_AND_ACCEPTANCE.md`](10_RISKS_DECISIONS_AND_ACCEPTANCE.md).
 
 Modern operational implementation status is tracked separately in [`R2_IMPLEMENTATION_STATUS.md`](R2_IMPLEMENTATION_STATUS.md). The legacy decision log remains authoritative for classifying legacy rows; unresolved historical accounting meaning does not block the separately verified CashFinancial operating workflows.
+
+### R3 employee salary expenses
+
+Employee monthly salary payments use the existing `SALARIES` expense category and normal immutable `FinancialDocument`/`AccountMovement` contracts. The employee salary module snapshots each monthly obligation and asks CashFinancial to post each actual payment within the same PostgreSQL transaction. Salary payment history is not an additional financial ledger. A normal permissioned expense reversal changes the financial document state; the salary view then reopens the unreversed amount while retaining the original payment evidence. Approved salary obligations are not cash expenses until actually paid.

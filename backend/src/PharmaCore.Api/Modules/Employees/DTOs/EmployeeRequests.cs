@@ -54,6 +54,7 @@ public sealed class UpdateEmployeeRequest
 public sealed record ChangeEmployeeStatusRequest(EmploymentStatus Status, uint ConcurrencyToken, string Reason);
 
 public sealed record LinkEmployeeAccountRequest(Guid UserAccountId, string Reason);
+public sealed record SetMonthlySalaryRequest(string? AmountText, uint ConcurrencyToken, string Reason);
 
 public sealed record EmployeeResponse(
     Guid Id,
@@ -70,7 +71,8 @@ public sealed record EmployeeResponse(
     UserAccountSummaryResponse? Account,
     uint ConcurrencyToken,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string? MonthlySalaryText);
 
 public sealed record EmployeeListResponse(
     Guid Id,
@@ -82,7 +84,14 @@ public sealed record EmployeeListResponse(
     EmploymentStatusSource StatusSource,
     JobResponse? Job,
     UserAccountSummaryResponse? Account,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    string? MonthlySalaryText);
+
+public sealed record MonthlySalaryEmployeeResponse(Guid ObligationId, Guid EmployeeId, string EmployeeName, string? EmployeeCode, string AgreedAmountText, string PaidAmountText, string RemainingAmountText, string Status, IReadOnlyList<SalaryPaymentResponse> Payments);
+public sealed record SalaryPaymentResponse(Guid Id, Guid FinancialDocumentId, string AmountText, DateOnly PaymentDate, string Status, Guid? MovementId);
+public sealed record MonthlySalarySummaryResponse(int Year, int Month, string AgreedTotalText, string PaidTotalText, string RemainingTotalText, int ConfiguredEmployees, int UnknownSalaryEmployees, IReadOnlyList<MonthlySalaryEmployeeResponse> Employees);
+public sealed record PrepareMonthlySalariesRequest(int Year, int Month);
+public sealed record CreateSalaryPaymentRequest(Guid ObligationId, Guid AccountId, string AmountText, DateOnly PaymentDate, string IdempotencyKey);
 
 public sealed record JobResponse(Guid Id, long? LegacyJobId, string Code, string? NameAr, string? NameEn, bool IsActive);
 

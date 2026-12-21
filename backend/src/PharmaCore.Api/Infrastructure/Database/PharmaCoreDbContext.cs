@@ -45,6 +45,8 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<LegacyIdentityStaging> LegacyIdentityStaging => Set<LegacyIdentityStaging>();
 
     public DbSet<Employee> Employees => Set<Employee>();
+    public DbSet<MonthlySalaryObligation> MonthlySalaryObligations => Set<MonthlySalaryObligation>();
+    public DbSet<SalaryPayment> SalaryPayments => Set<SalaryPayment>();
 
     public DbSet<Job> Jobs => Set<Job>();
 

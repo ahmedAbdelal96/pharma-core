@@ -16,6 +16,9 @@ public sealed class Employee
 
     public DateOnly? HiredOn { get; set; }
 
+    // Current agreed monthly salary. Null means the amount is unknown or not configured.
+    public decimal? MonthlySalary { get; set; }
+
     public EmploymentStatus Status { get; set; } = EmploymentStatus.Active;
 
     public EmploymentStatusSource StatusSource { get; set; } = EmploymentStatusSource.Modern;
@@ -30,6 +33,29 @@ public sealed class Employee
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+public sealed class MonthlySalaryObligation
+{
+    public Guid Id { get; set; }
+    public Guid EmployeeId { get; set; }
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public decimal AgreedAmount { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public Guid CreatedByUserId { get; set; }
+}
+
+public sealed class SalaryPayment
+{
+    public Guid Id { get; set; }
+    public Guid ObligationId { get; set; }
+    public Guid FinancialDocumentId { get; set; }
+    public decimal Amount { get; set; }
+    public DateOnly PaymentDate { get; set; }
+    public string IdempotencyKey { get; set; } = string.Empty;
+    public Guid CreatedByUserId { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]

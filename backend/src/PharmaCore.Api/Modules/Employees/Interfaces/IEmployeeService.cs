@@ -10,6 +10,7 @@ public interface IEmployeeService
     Task<EmployeeResponse> GetAsync(Guid employeeId, CancellationToken cancellationToken = default);
     Task<EmployeeResponse> CreateAsync(CreateEmployeeRequest request, CancellationToken cancellationToken = default);
     Task<EmployeeResponse> UpdateAsync(Guid employeeId, UpdateEmployeeRequest request, CancellationToken cancellationToken = default);
+    Task<EmployeeResponse> SetMonthlySalaryAsync(Guid employeeId, SetMonthlySalaryRequest request, CancellationToken cancellationToken = default);
     Task<EmployeeResponse> ChangeStatusAsync(Guid employeeId, ChangeEmployeeStatusRequest request, CancellationToken cancellationToken = default);
     Task LinkAccountAsync(Guid employeeId, LinkEmployeeAccountRequest request, CancellationToken cancellationToken = default);
     Task UnlinkAccountAsync(Guid employeeId, string reason, CancellationToken cancellationToken = default);

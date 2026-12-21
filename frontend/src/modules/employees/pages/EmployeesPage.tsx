@@ -117,6 +117,9 @@ export function EmployeesPage() {
       ),
     },
   ]
+  if (currentUser.data?.permissions.includes('employees.salary.view')) {
+    columns.splice(1, 0, { id: 'salary', header: 'الراتب الشهري', cell: ({ row }) => row.monthlySalaryText ? `${row.monthlySalaryText} ج.م` : <span className="text-muted-foreground">غير محدد</span> })
+  }
 
   return (
     <div className="space-y-5">
@@ -133,6 +136,8 @@ export function EmployeesPage() {
             : undefined
         }
       />
+
+      {currentUser.data?.permissions.includes('employees.salary.view') && <div className="flex justify-end"><Button variant="outline" onClick={() => navigate('/employees/salaries')}>إدارة مرتبات الشهر</Button></div>}
 
       <FilterBar
         searchInput={

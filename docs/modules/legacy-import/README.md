@@ -105,3 +105,7 @@ The source-reader and full refresh pipeline preserve the selected SQL Server bac
 The refresh applies source-owned updates under the established mapping and ownership rules. It does not require legacy-only values to remain unchanged when the newer source legitimately changes them. Modern posted sales, returns, expenses, account movements, account fee settings, cashier shifts and reconciliations were fingerprinted and retained. Opening-stock identities with modern movements were protected and marked for reconciliation when source snapshots changed. No historical invoice or financial evidence was replayed into operational stock or cash. The regression ran only against a verified disposable `pharmacore_test_*` database. The read-only source restores were separate LocalDB databases. `pharmacore_dev` was not used for the write-based acceptance.
 
 The migration review and exact source counts are recorded in [R2 Financial Management — Final Closure](../cash-financial/R2_IMPLEMENTATION_STATUS.md).
+
+### Employee salary preservation (R3)
+
+The safe legacy employee source projection contains source employee ID, employee code, Arabic/English names, and job ID only. It does not import salary or credentials. On refresh, the employee import updates only its explicitly source-owned fields; it does not assign or clear `employees.monthly_salary`, and it never writes monthly salary obligations or payment history. Unknown imported salaries remain SQL `NULL` until an authorized modern salary configuration is entered.

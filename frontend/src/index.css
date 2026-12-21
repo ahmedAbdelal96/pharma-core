@@ -254,4 +254,31 @@ textarea {
   main[data-report-workspace] nav[aria-label="شريط التنقل بين الصفحات"] {
     display: none !important;
   }
+
+  .salary-print-document,
+  .salary-print-document * {
+    visibility: visible !important;
+  }
+
+  .salary-print-document {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #111827 !important;
+    font-size: 10pt !important;
+  }
+
+  .salary-print-document [data-slot="card"] {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    box-shadow: none !important;
+  }
+
+  .salary-print-document button,
+  .salary-print-document [role="combobox"] {
+    display: none !important;
+  }
 }

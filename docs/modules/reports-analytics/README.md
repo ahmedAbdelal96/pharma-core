@@ -16,3 +16,5 @@ The R0 specification supersedes the former separate discovery, UX, security, per
 The existing `/reports` route is one operational dashboard with server-owned sales/receipt/return and inventory summaries plus permissioned financial, employee, migration and CSV endpoints. The live database baseline has no modern sale/purchase/receipt/movement rows; historical records remain read-only source evidence. See the R0 data baseline before interpreting empty dashboards.
 
 Report formula changes must update the metric dictionary, source-domain contract, reconciliation tests and all consumer surfaces together. R0 is an architecture/documentation phase; R1–R7 implement the specified workflows.
+
+R3 salary facts remain separated: an agreed monthly employee obligation is not paid expense or cash flow. Future salary reporting must source approved obligations from Employees and actual posted/reversed salary expenses from CashFinancial, reconcile the two by employee/month, and never count the obligation and payment as two expenses.

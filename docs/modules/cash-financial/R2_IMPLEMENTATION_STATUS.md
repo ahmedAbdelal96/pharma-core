@@ -4,6 +4,8 @@ Updated: 2026-12-21
 
 **Status: R2 COMPLETE — READY FOR R3 EMPLOYEES & PAYROLL.** This closure covers the R2 financial operations and compatibility gates. Historical R1/C costing acceptance remains a separate boundary.
 
+R3 monthly salaries are now implemented in Employees and post through this module's existing `SALARIES` expense category and immutable movement contracts. See [R3 implementation status](../employees/R3_IMPLEMENTATION_STATUS.md) for the separate acceptance record.
+
 ## Delivered financial contracts and workflows
 
 - CashFinancial owns typed accounts and immutable movements, classified expense and other-income documents, posting/reversal, internal transfers, owner contributions/withdrawals, customer collections, supplier settlements, and cashier shift open/close/review/handover.

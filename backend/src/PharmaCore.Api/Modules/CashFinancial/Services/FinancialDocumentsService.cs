@@ -19,6 +19,32 @@ public sealed class FinancialDocumentsService(
     IClock clock,
     IPharmacyCalendar calendar) : IFinancialDocumentsService
 {
+    public async Task<FinancialDocumentResponse> PostSalaryExpenseInCurrentTransactionAsync(Guid employeeId, string monthReference, Guid accountId, string amountText, DateOnly businessDate, string idempotencyKey, CancellationToken ct = default)
+    {
+        Require("cash.expense.post");
+        var amount = ParseMoney(amountText, positive: true);
+        if (!await db.Employees.AnyAsync(x => x.Id == employeeId, ct)) throw new ApplicationNotFoundException("الموظف غير موجود.");
+        var existing = await db.FinancialDocuments.SingleOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, ct);
+        if (existing is not null)
+        {
+            if (existing.Kind != FinancialDocumentKind.Expense || existing.EmployeeId != employeeId || existing.SupportingDocumentReference != monthReference || existing.AccountId != accountId || existing.Amount != amount || existing.BusinessDate != businessDate || existing.Status != FinancialDocumentStatus.Posted)
+                throw new ApplicationConflictException("مفتاح دفعة الراتب مستخدم ببيانات مختلفة.");
+            return await MapAsync(existing, ct);
+        }
+        var category = await db.FinancialCategories.SingleOrDefaultAsync(x => x.Kind == FinancialCategoryKind.Expense && x.Code == "SALARIES" && x.IsActive, ct) ?? throw new ApplicationConflictException("تصنيف الرواتب غير متاح. راجع تصنيفات المصروفات.");
+        var account = await db.FinancialAccounts.SingleOrDefaultAsync(x => x.Id == accountId && x.IsActive && (x.AssignedUserId == null || x.AssignedUserId == user.UserId), ct) ?? throw new ApplicationNotFoundException("الحساب غير موجود أو غير متاح.");
+        var now = clock.UtcNow;
+        var document = new FinancialDocument { Id = Guid.NewGuid(), DocumentNumber = $"EXP-{Guid.NewGuid():N}"[..24], Kind = FinancialDocumentKind.Expense, CategoryId = category.Id, AccountId = account.Id, BusinessDate = businessDate, Amount = amount, AmountText = Format(amount), Description = "صرف راتب شهري", Beneficiary = await db.Employees.Where(x => x.Id == employeeId).Select(x => x.NameAr).SingleAsync(ct), EmployeeId = employeeId, SupportingDocumentReference = monthReference, Status = FinancialDocumentStatus.Posted, IdempotencyKey = idempotencyKey, CreatedByUserId = user.UserId ?? throw new ApplicationForbiddenException(), PostedByUserId = user.UserId, CreatedAtUtc = now, PostedAtUtc = now };
+        var movementId = Guid.NewGuid();
+        document.MovementId = movementId;
+        var movement = new AccountMovement { Id = movementId, AccountId = account.Id, Account = account, MovementType = FinancialMovementType.Expense, Amount = -amount, AmountText = Format(-amount), SourceModule = "CashFinancial", SourceDocumentId = "FD:" + document.Id.ToString("N"), IdempotencyKey = "financial-document:" + document.Id.ToString("N"), Reason = document.Description, OperatorReference = monthReference, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, ActorUserId = user.UserId, CreatedAtUtc = now, BusinessDate = businessDate, ClassificationCode = category.Code };
+        movement.CashierShiftId = await ResolveCashierShiftAsync(account, ct);
+        db.FinancialDocuments.Add(document);
+        db.AccountMovements.Add(movement);
+        audit.Record(new AuditEventData("SALARY_EXPENSE_POSTED", "cash-financial", "salary_expense_post", "SUCCESS", EmployeeId: employeeId, ResourceType: "financial_document", ResourceId: document.Id.ToString(), SourceReference: monthReference, After: AuditEvidence.Fields(("amountText", document.AmountText), ("businessDate", businessDate), ("category", category.Code), ("accountId", account.Id))));
+        return Map(document, category.NameAr, account.Name);
+    }
+
     public async Task<PagedResult<FinancialCategoryResponse>> QueryCategoriesAsync(QueryFinancialCategoriesRequest request, CancellationToken ct = default)
     {
         Require("cash.summary.view");

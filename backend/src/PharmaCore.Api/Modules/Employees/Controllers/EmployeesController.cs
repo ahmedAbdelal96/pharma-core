@@ -9,7 +9,7 @@ namespace PharmaCore.Api.Modules.Employees.Controllers;
 
 [ApiController]
 [Route("api/employees")]
-public sealed class EmployeesController(IEmployeeService service) : ControllerBase
+public sealed class EmployeesController(IEmployeeService service, IMonthlySalaryService salaryService) : ControllerBase
 {
     [HttpGet]
     [RequirePermission("employees.list.view")]
@@ -38,6 +38,23 @@ public sealed class EmployeesController(IEmployeeService service) : ControllerBa
     [HttpPut("{employeeId:guid}")]
     [RequirePermission("employees.edit")]
     public async Task<ActionResult<EmployeeResponse>> Update(Guid employeeId, UpdateEmployeeRequest request, CancellationToken cancellationToken) => Ok(await service.UpdateAsync(employeeId, request, cancellationToken));
+
+    [HttpPut("{employeeId:guid}/monthly-salary")]
+    [RequirePermission("employees.salary.manage")]
+    public async Task<ActionResult<EmployeeResponse>> SetMonthlySalary(Guid employeeId, SetMonthlySalaryRequest request, CancellationToken cancellationToken) => Ok(await service.SetMonthlySalaryAsync(employeeId, request, cancellationToken));
+
+    [HttpGet("salaries/monthly")]
+    [RequirePermission("employees.salary.view")]
+    public async Task<ActionResult<MonthlySalarySummaryResponse>> MonthlySalaries([FromQuery] int year, [FromQuery] int month, CancellationToken cancellationToken) => Ok(await salaryService.QueryAsync(year, month, cancellationToken));
+
+    [HttpPost("salaries/monthly/prepare")]
+    [RequirePermission("employees.salary.manage")]
+    public async Task<ActionResult<MonthlySalarySummaryResponse>> PrepareMonthlySalaries(PrepareMonthlySalariesRequest request, CancellationToken cancellationToken) => Ok(await salaryService.PrepareAsync(request.Year, request.Month, cancellationToken));
+
+    [HttpPost("salaries/payments")]
+    [RequirePermission("employees.salary.pay")]
+    [RequirePermission("cash.expense.post")]
+    public async Task<ActionResult<SalaryPaymentResponse>> PaySalary(CreateSalaryPaymentRequest request, CancellationToken cancellationToken) => Ok(await salaryService.PayAsync(request, cancellationToken));
 
     [HttpPost("{employeeId:guid}/status")]
     [RequirePermission("employees.retire")]

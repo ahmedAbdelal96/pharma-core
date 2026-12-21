@@ -1625,6 +1625,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("legacy_is_active");
 
+                    b.Property<decimal?>("MonthlySalary")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("monthly_salary");
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -1695,6 +1700,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                             t.HasCheckConstraint("ck_employees_employment_status_source_valid", "employment_status_source IN ('Unknown', 'Modern', 'VerifiedLegacy')");
 
                             t.HasCheckConstraint("ck_employees_employment_status_valid", "employment_status IN ('Active', 'Suspended', 'Retired', 'Deactivated')");
+
+                            t.HasCheckConstraint("ck_employees_monthly_salary_positive", "monthly_salary IS NULL OR monthly_salary > 0");
 
                             t.HasCheckConstraint("ck_employees_name_ar_non_empty", "btrim(name_ar) <> ''");
 
@@ -1767,6 +1774,105 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                             t.HasCheckConstraint("ck_employee_jobs_code_non_empty", "btrim(code) <> ''");
 
                             t.HasCheckConstraint("ck_employee_jobs_name_ar_non_empty", "name_ar IS NULL OR btrim(name_ar) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.MonthlySalaryObligation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AgreedAmount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("agreed_amount");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId", "Year", "Month")
+                        .IsUnique();
+
+                    b.ToTable("monthly_salary_obligations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_monthly_salary_obligations_amount", "agreed_amount > 0");
+
+                            t.HasCheckConstraint("ck_monthly_salary_obligations_month", "month BETWEEN 1 AND 12");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.SalaryPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("FinancialDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("financial_document_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("ObligationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("obligation_id");
+
+                    b.Property<DateOnly>("PaymentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("payment_date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FinancialDocumentId")
+                        .IsUnique();
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("ObligationId", "PaymentDate");
+
+                    b.ToTable("salary_payments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_salary_payments_amount", "amount > 0");
                         });
                 });
 
@@ -7514,6 +7620,30 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .WithMany()
                         .HasForeignKey("UserAccountId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.MonthlySalaryObligation", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Employees.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.SalaryPayment", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.CashFinancial.Entities.FinancialDocument", null)
+                        .WithMany()
+                        .HasForeignKey("FinancialDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Employees.Entities.MonthlySalaryObligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.Identity.Entities.LegacyIdentityStaging", b =>
