@@ -215,6 +215,21 @@ export function PaymentPanel({
     ])
   }
 
+  const handleSingleMethodSelect = (method: SaleTenderMethod) => {
+    setSingleMethod(method)
+    // Propagate the selected credit tender in the click event as well as the
+    // effect below. Cashier F9 can be pressed immediately after the selection;
+    // the checkout owner must not see the previous cash allocation during the
+    // effect scheduling gap.
+    if (method === 'Credit') {
+      onChange(
+        [{ method: 'Credit', amountText: totalText }],
+        Boolean(customerId && customerCreditEligible && totalText && totalText !== '0'),
+        null
+      )
+    }
+  }
+
   const handleRemoveMixedRow = (index: number) => {
     setMixedAllocations((prev) => prev.filter((_, i) => i !== index))
   }
@@ -275,7 +290,7 @@ export function PaymentPanel({
                   type="button"
                   variant={singleMethod === value ? 'default' : 'outline'}
                   className="h-10 text-xs font-bold gap-2"
-                  onClick={() => setSingleMethod(value)}
+                  onClick={() => handleSingleMethodSelect(value)}
                   disabled={disabled}
                 >
                   <Icon className="size-4" />

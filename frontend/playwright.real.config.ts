@@ -7,6 +7,7 @@ if (!process.env.PHARMACORE_DISPOSABLE_DATABASE) {
 const apiPort = process.env.PHARMACORE_E2E_API_PORT ?? '5080'
 const frontendPort = process.env.PHARMACORE_E2E_FRONTEND_PORT ?? '5173'
 const apiCommand = process.env.PHARMACORE_E2E_API_COMMAND ?? `dotnet run --no-launch-profile --project ../backend/src/PharmaCore.Api/PharmaCore.Api.csproj -- --urls http://localhost:${apiPort}`
+const frontendCommand = process.env.PHARMACORE_E2E_FRONTEND_COMMAND ?? 'node scripts/real-e2e-server.mjs'
 
 export default defineConfig({
   testDir: './e2e-real',
@@ -34,17 +35,22 @@ export default defineConfig({
           'Host=localhost;Port=5432;Database=pharmacore_test;Username=postgres;Password=PostgreSQL123',
         PHARMACORE_DISPOSABLE_DATABASE: 'true',
         ASPNETCORE_ENVIRONMENT: 'Testing',
+        // Only the fail-closed, verified pharmacore_test_* real-stack process
+        // runs in PreCutover so isolated LegacyImport acceptance can exercise
+        // its upload/refresh workflow. Application defaults stay PostCutover.
+        LegacyImport__Mode: process.env.LegacyImport__Mode ?? 'PreCutover',
         Frontend__Origin: `http://localhost:${frontendPort}`,
         Security__Csrf__AllowedOrigins__0: `http://localhost:${frontendPort}`,
       },
     },
     {
-      command: `npm run dev -- --host localhost --port ${frontendPort}`,
+      command: frontendCommand,
       url: `http://localhost:${frontendPort}`,
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
-        VITE_API_PROXY_TARGET: `http://localhost:${apiPort}`,
+        PHARMACORE_E2E_API_PORT: apiPort,
+        PHARMACORE_E2E_FRONTEND_PORT: frontendPort,
       },
     },
   ],

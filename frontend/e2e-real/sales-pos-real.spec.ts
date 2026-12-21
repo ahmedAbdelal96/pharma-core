@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { loginOwner } from './owner-auth'
 import { createCashierAsOwner, loginCashier } from './cashier-auth'
 import { assertDisposableDatabasePreflight } from './helpers/disposable-preflight'
+import { seedCashierSaleFixture } from './helpers/cashier-sale-fixture'
 
 async function ensurePosReady(page: Page) {
   await page.goto('/sales')
@@ -76,8 +77,6 @@ async function seedOwnerSaleForReturn(page: Page, suffix: number) {
     return { saleId: sale.id, productName: `صنف مرتجع قبول ${value}` }
   }, suffix)
 }
-
-let cashierSaleFixture: { barcode: string; productName: string; storeId: string } | undefined
 
 test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () => {
   test.beforeAll(async ({ request }) => {
@@ -251,8 +250,6 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
       return { barcode: `PAND_${suffix}`, productName: `بانادول كاشير ${suffix}`, storeId }
     }, { suffix })
 
-    cashierSaleFixture = seeded
-
     const cashier = await createCashierAsOwner(page, `cash_${suffix}`)
     await loginCashier(page, cashier)
 
@@ -425,9 +422,9 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
   })
 
   test('CASHIER completes a full eligible customer credit sale and shows the posted receivable route', async ({ page }) => {
-    expect(cashierSaleFixture).toBeDefined()
     await loginOwner(page)
     const suffix = Date.now()
+    const saleFixture = await seedCashierSaleFixture(page, `credit_${suffix}`)
     const customer = await page.evaluate(async (value) => {
       const response = await fetch('/api/customers', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
@@ -439,9 +436,9 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
     const cashier = await createCashierAsOwner(page, `credit_${suffix}`)
     await loginCashier(page, cashier)
     const scanner = await ensurePosReady(page)
-    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.fill(saleFixture.barcode)
     await scanner.press('Enter')
-    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(saleFixture.productName)).toBeVisible({ timeout: 10_000 })
 
     const customerCombobox = page.locator('button[role="combobox"]').filter({ hasText: 'ابحث واختر العميل' })
     await customerCombobox.click()
@@ -461,14 +458,15 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
   })
 
   test('CASHIER posts a wallet sale to the eligible wallet account', async ({ page }) => {
-    expect(cashierSaleFixture).toBeDefined()
     await loginOwner(page)
-    const cashier = await createCashierAsOwner(page, `wallet_${Date.now()}`)
+    const suffix = Date.now()
+    const saleFixture = await seedCashierSaleFixture(page, `wallet_${suffix}`)
+    const cashier = await createCashierAsOwner(page, `wallet_${suffix}`)
     await loginCashier(page, cashier)
     const scanner = await ensurePosReady(page)
-    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.fill(saleFixture.barcode)
     await scanner.press('Enter')
-    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(saleFixture.productName)).toBeVisible({ timeout: 10_000 })
 
     await page.getByRole('button', { name: 'محفظة', exact: true }).click()
     await expect(page.getByPlaceholder('رقم التحويل أو العملية')).toBeVisible()
@@ -480,14 +478,15 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
   })
 
   test('CASHIER blocks insufficient cash and shows exact change for an overpayment', async ({ page }) => {
-    expect(cashierSaleFixture).toBeDefined()
     await loginOwner(page)
-    const cashier = await createCashierAsOwner(page, `cash-validation_${Date.now()}`)
+    const suffix = Date.now()
+    const saleFixture = await seedCashierSaleFixture(page, `cash-validation_${suffix}`)
+    const cashier = await createCashierAsOwner(page, `cash-validation_${suffix}`)
     await loginCashier(page, cashier)
     const scanner = await ensurePosReady(page)
-    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.fill(saleFixture.barcode)
     await scanner.press('Enter')
-    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(saleFixture.productName)).toBeVisible({ timeout: 10_000 })
 
     const received = page.getByRole('textbox', { name: 'المبلغ المستلم (كاش)' })
     await received.fill('1')
@@ -500,14 +499,15 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
   })
 
   test('CASHIER repeated F9 creates one posted sale and one receipt', async ({ page }) => {
-    expect(cashierSaleFixture).toBeDefined()
     await loginOwner(page)
-    const cashier = await createCashierAsOwner(page, `double-f9_${Date.now()}`)
+    const suffix = Date.now()
+    const saleFixture = await seedCashierSaleFixture(page, `double-f9_${suffix}`)
+    const cashier = await createCashierAsOwner(page, `double-f9_${suffix}`)
     await loginCashier(page, cashier)
     const scanner = await ensurePosReady(page)
-    await scanner.fill(cashierSaleFixture!.barcode)
+    await scanner.fill(saleFixture.barcode)
     await scanner.press('Enter')
-    await expect(page.getByText(cashierSaleFixture!.productName)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(saleFixture.productName)).toBeVisible({ timeout: 10_000 })
 
     await page.keyboard.press('F9')
     await page.keyboard.press('F9')
@@ -517,13 +517,16 @@ test.describe.serial('Real Chromium Sales/POS & Cash Financial acceptance', () =
 
   test('CASHIER reprints the posted receipt snapshot without creating another sale', async ({ page }) => {
     await loginOwner(page)
-    const cashier = await createCashierAsOwner(page, `reprint_${Date.now()}`)
+    const suffix = Date.now()
+    const fixture = await seedCashierSaleFixture(page, `reprint_${suffix}`)
+    const sale = await page.evaluate(async (value) => {
+      const response = await fetch('/api/sales/checkout', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storeLocationId: value.storeId, idempotencyKey: `reprint-fixture-${value.suffix}`, lines: [{ productId: value.productId, unitDefinitionId: value.unitId, stockIdentityId: value.stockIdentityId, priceId: value.priceId, quantityText: '1' }], allocations: [] }) })
+      if (!response.ok) throw new Error(`reprint sale fixture failed: ${response.status} ${await response.text()}`)
+      return await response.json() as { id: string }
+    }, { ...fixture, suffix })
+    const cashier = await createCashierAsOwner(page, `reprint_${suffix}`)
     await loginCashier(page, cashier)
-    await page.goto('/sales/invoices')
-    await expect(page.getByRole('heading', { name: 'فواتير البيع' })).toBeVisible({ timeout: 15_000 })
-    const invoice = page.getByRole('link', { name: 'عرض الفاتورة' }).first()
-    await expect(invoice).toBeVisible({ timeout: 15_000 })
-    await invoice.click()
+    await page.goto(`/sales/invoices/${sale.id}`)
     await expect(page.getByRole('heading', { name: /فاتورة بيع/ })).toBeVisible({ timeout: 15_000 })
     await page.getByRole('button', { name: 'طباعة الإيصال' }).click()
     await expect(page.getByText('تم تسجيل محاولة الطباعة.')).toBeVisible({ timeout: 10_000 })

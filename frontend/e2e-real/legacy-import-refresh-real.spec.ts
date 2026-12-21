@@ -10,9 +10,12 @@ test('real Chromium uploads and refreshes a sanitized SQL Server backup into Pos
 
   await loginOwner(page)
   await page.goto('/legacy-import')
+  const uploadPromise = page.waitForResponse(response => response.url().includes('/api/legacy-import/upload') && response.request().method() === 'POST')
   await page.locator('input[type="file"]').setInputFiles(fixturePath)
-  await expect(page.getByRole('button', { name: 'تحديث كل البيانات' })).toBeEnabled()
+  const uploadResponse = await uploadPromise
+  expect(uploadResponse.ok(), `isolated source-copy upload failed: ${uploadResponse.status()} ${await uploadResponse.text()}`).toBeTruthy()
   await expect(page.locator('#legacy-backup')).toContainText('sanitized-')
+  await expect(page.getByRole('button', { name: 'تحديث كل البيانات' })).toBeEnabled()
   await page.getByRole('button', { name: 'تحديث كل البيانات' }).click()
 
   await expect(page.getByRole('heading', { name: 'حالة آخر تحديث موحّد' })).toBeVisible({ timeout: 120_000 })

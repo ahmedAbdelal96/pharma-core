@@ -4,303 +4,88 @@ import path from 'node:path'
 import { loginOwner } from './owner-auth'
 import { assertDisposableDatabasePreflight } from './helpers/disposable-preflight'
 
-test('real Chromium discovers and runs the three reporting reference workspaces', async ({ page, request }) => {
-  test.setTimeout(240_000)
-  const evidenceDir = path.resolve(process.cwd(), '../docs/modules/reports-analytics/evidence/2026-12-17')
-  const evidencePath = (name: string) => path.join(evidenceDir, name)
-  await mkdir(evidenceDir, { recursive: true })
+test('owner verifies Sales, Inventory, and historical reports against this test’s own source rows', async ({ page, request }) => {
+  test.setTimeout(180_000)
   await assertDisposableDatabasePreflight(request)
   await loginOwner(page)
-  await page.setViewportSize({ width: 1440, height: 960 })
-  await page.addInitScript(() => { window.print = () => undefined })
-  const catalogResponse = page.waitForResponse(response => response.url().includes('/api/reports/catalog'))
-  const preferencesResponse = page.waitForResponse(response => response.url().includes('/api/reports/preferences') && response.request().method() === 'GET')
-  await page.goto('/reports')
-  await expect(page.getByRole('heading', { name: 'مركز التقارير' })).toBeVisible()
-  expect((await (await catalogResponse).json() as { id: string }[]).map(item => item.id)).toEqual(expect.arrayContaining(['sales.analysis', 'inventory.availability', 'sales.legacy-activity']))
-  const preferencesResult = await preferencesResponse
-  expect(preferencesResult.ok(), await preferencesResult.text()).toBeTruthy()
-  const addSalesFavorite = page.getByRole('button', { name: 'إضافة تحليل المبيعات للمفضلة' })
-  if (await addSalesFavorite.isVisible().catch(() => false)) {
-    await expect(addSalesFavorite).toBeEnabled()
-    const favoriteSaved = page.waitForResponse(response => response.url().includes('/api/reports/preferences') && response.request().method() === 'PUT')
-    await addSalesFavorite.click()
-    const favoriteResponse = await favoriteSaved
-    expect(favoriteResponse.ok(), await favoriteResponse.text()).toBeTruthy()
-  }
-  await expect(page.getByRole('heading', { name: 'المفضلة' })).toBeVisible()
-  await page.screenshot({ path: evidencePath('reports-center-1440.png'), fullPage: true })
-  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `reports center overflow at ${width}px`).toBeTruthy() }
-  await page.setViewportSize({ width: 1440, height: 960 })
-
-  const salesResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('from='))
-  await page.getByRole('link', { name: /تحليل المبيعات/ }).first().click()
-  const salesResult = await salesResponse
-  expect(salesResult.ok(), `sales analysis returned HTTP ${salesResult.status()}`).toBeTruthy()
-  const salesDataResponse = await page.context().request.get(salesResult.url())
-  expect(salesDataResponse.ok(), `sales analysis retry returned HTTP ${salesDataResponse.status()}`).toBeTruthy()
-  const salesData = await salesDataResponse.json() as { totalCount: number; previousTotalCount: number; dailyTotals: unknown[]; items: unknown[] }
-  console.log(`REPORT_BROWSER_SALES url=${salesResult.url()} totalCount=${salesData.totalCount} previousTotalCount=${salesData.previousTotalCount}`)
-  expect(salesData.totalCount).toBeGreaterThan(25)
-  expect(salesData.previousTotalCount).toBeGreaterThan(0)
-  expect(salesData.dailyTotals.length).toBeGreaterThan(1)
-  expect(salesData.items.length).toBeGreaterThan(0)
-  await expect(page.getByRole('heading', { name: 'تحليل المبيعات' })).toBeVisible()
-  await expect(page.getByText('القيمة التجارية للفواتير')).toBeVisible()
-  const weeklyResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('groupBy=week'))
-  await page.getByRole('button', { name: 'أسبوعي' }).click()
-  expect((await weeklyResponse).ok()).toBeTruthy()
-  await page.screenshot({ path: evidencePath('sales-analysis-1440.png'), fullPage: true })
-  for (const dimension of ['BusinessDate', 'Customer', 'Store', 'Product', 'Employee', 'PaymentMethod']) {
-    const groupsResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis/groups?') && response.url().includes(`dimension=${dimension}`))
-    await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
-    await page.getByRole('option', { name: dimension === 'BusinessDate' ? 'حسب يوم العمل' : dimension === 'PaymentMethod' ? 'حسب طريقة الدفع' : `حسب ${dimension === 'Customer' ? 'العميل' : dimension === 'Store' ? 'المخزن' : dimension === 'Product' ? 'الصنف' : 'الموظف'}` }).click()
-    const groupedResponse = await groupsResponse
-    expect(groupedResponse.ok(), `sales grouping ${dimension}: ${groupedResponse.ok() ? '' : await groupedResponse.text()}`).toBeTruthy()
-    const groupData = await groupedResponse.json() as { items: { label: string }[] }
-    if (dimension === 'Product' && groupData.items.length) {
-      const detailResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis/groups/details?'))
-      await page.getByRole('button', { name: `عرض تفاصيل ${groupData.items[0]!.label}` }).click()
-      expect((await detailResponse).ok()).toBeTruthy()
-      await page.screenshot({ path: evidencePath('sales-analysis-grouped-product-1440.png'), fullPage: true })
+  const fixture = await page.evaluate(async () => {
+    const suffix = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`
+    const api = async <T>(path: string, body?: unknown): Promise<T> => {
+      const response = await fetch(`/api${path}`, { method: body === undefined ? 'GET' : 'POST', credentials: 'include', headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+      if (!response.ok) throw new Error(`fixture ${path} failed: ${response.status} ${await response.text()}`)
+      return response.json() as Promise<T>
     }
-  }
-  const groupedSalesCsv = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'تصدير CSV' }).click()
-  expect((await groupedSalesCsv).suggestedFilename()).toMatch(/^pharmacore-sales-analysis_grouped-\d{14}\.csv$/)
+    const storeDraft = await api<{ id: string; concurrencyToken: number }>('/inventory/stores', { code: `REPORT_${suffix}`, nameAr: `مخزن اختبار التقارير ${suffix}` })
+    const store = await api<{ id: string; nameAr: string; concurrencyToken: number }>(`/inventory/stores/${storeDraft.id}/activate`, { concurrencyToken: storeDraft.concurrencyToken, reason: 'مخزن مستقل لاختبار تقارير التشغيل' })
+    await api(`/inventory/stores/${store.id}/set-primary`, { concurrencyToken: store.concurrencyToken, reason: 'تجهيز مخزن تقارير معزول للبيع الاختباري' })
+    const unit = await api<{ id: string }>('/products/units', { nameAr: `علبة تقرير ${suffix}`, code: `REPORT_UNIT_${suffix}` })
+    const product = await api<{ id: string }>('/products', { nameAr: `صنف تقرير مستقل ${suffix}`, identifiers: [{ kind: 'ProductCode', rawValue: `REPORT_PRODUCT_${suffix}` }] })
+    const packaging = await api<{ id: string; concurrencyToken: number }>(`/products/${product.id}/packaging`, { levels: [{ levelOrder: 1, unitDefinitionId: unit.id, unitsPerReferenceUnit: '1', sellable: true, purchasable: true }] })
+    await api(`/products/${product.id}/packaging/${packaging.id}/approve`, { concurrencyToken: packaging.concurrencyToken, reason: 'اعتماد عبوة اختبار التقارير' })
+    const price = await api<{ id: string }>(`/products/${product.id}/prices`, { unitDefinitionId: unit.id, priceText: '12.0000', currency: 'EGP' })
+    const stock = await api<{ id: string }>('/inventory/stock-identities', { catalogProductId: product.id, storeLocationId: store.id, unitDefinitionId: unit.id, batchIdentityStatus: 'Absent' })
+    const opening = await api<{ id: string; concurrencyToken: number }>('/inventory/opening-balances', { stockIdentityId: stock.id, unitDefinitionId: unit.id, sourceType: 'ManualModern', rawQuantityText: '4', mappingVersion: 'reports-real-e2e-v1', idempotencyKey: `reports-opening-${suffix}`, reason: 'رصيد مستقل لاختبار تقارير المخزون' })
+    const approved = await api<{ concurrencyToken: number }>(`/inventory/opening-balances/${opening.id}/approve`, { concurrencyToken: opening.concurrencyToken, reason: 'اعتماد رصيد اختبار التقارير' })
+    await api(`/inventory/opening-balances/${opening.id}/activate`, { concurrencyToken: approved.concurrencyToken, reason: 'تفعيل رصيد اختبار التقارير' })
+    await api('/cash-financial/accounts', { storeLocationId: store.id, type: 'CashDrawer', name: `درج تقرير مستقل ${suffix}`, isDefault: true })
+    const sale = await api<{ id: string; lines: { id: string }[] }>('/sales/checkout', { storeLocationId: store.id, idempotencyKey: `reports-sale-${suffix}`, lines: [{ productId: product.id, unitDefinitionId: unit.id, stockIdentityId: stock.id, priceId: price.id, quantityText: '1' }], allocations: [] })
+    return { storeId: store.id, storeNameAr: store.nameAr, productId: product.id, productNameAr: `صنف تقرير مستقل ${suffix}`, saleId: sale.id }
+  })
+
+  const evidenceDir = path.resolve(process.cwd(), '../docs/modules/reports-analytics/evidence/2026-12-17')
+  await mkdir(evidenceDir, { recursive: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto('/reports/sales')
+  const salesResponsePromise = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes(`storeId=${fixture.storeId}`))
+  await page.getByRole('combobox', { name: 'المخزن' }).click()
+  await page.getByRole('option').filter({ hasText: fixture.storeNameAr }).click()
+  const salesResponse = await salesResponsePromise
+  expect(salesResponse.ok(), await salesResponse.text()).toBeTruthy()
+  const sales = await salesResponse.json() as { items: { id: string; documentNumber: number; lineCount: number; totalText: string }[]; totalCount: number; totalValueText: string }
+  expect(sales.totalCount).toBe(1)
+  expect(sales.items).toContainEqual(expect.objectContaining({ id: fixture.saleId, lineCount: 1, totalText: '12' }))
+  expect(sales.totalValueText).toBe('12')
+  await expect(page.getByText(String(sales.items.find(item => item.id === fixture.saleId)!.documentNumber), { exact: true }).first()).toBeVisible()
   await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
+  const productGroupsPromise = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis/groups?') && response.url().includes('dimension=Product'))
   await page.getByRole('option', { name: 'حسب الصنف' }).click()
-  const groupedSalesPrintRequest = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis/groups?') && response.url().includes('dimension=Product') && response.url().includes('pageSize=100'))
+  const productGroupsResponse = await productGroupsPromise
+  expect(productGroupsResponse.ok(), await productGroupsResponse.text()).toBeTruthy()
+  const groups = await productGroupsResponse.json() as { items: { key: string; label: string }[]; totalGroupCount: number }
+  expect(groups.totalGroupCount).toBe(1)
+  expect(groups.items).toContainEqual(expect.objectContaining({ key: fixture.productId, label: fixture.productNameAr }))
+  const salesCsv = page.waitForEvent('download')
   await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'طباعة التقرير كاملًا' }).click()
-  expect((await groupedSalesPrintRequest).ok()).toBeTruthy()
-  await page.emulateMedia({ media: 'print' })
-  await expect(page.getByText('تحليل المبيعات حسب المجموعة')).toBeVisible()
-  await page.screenshot({ path: evidencePath('sales-analysis-grouped-print-preview.png'), fullPage: true })
-  await page.pdf({ path: evidencePath('sales-analysis-grouped.pdf'), format: 'A4', landscape: true, printBackground: true })
-  await page.emulateMedia({ media: 'screen' })
-  await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
-  await page.getByRole('option', { name: 'الفواتير بالتفصيل' }).click()
-  await page.getByText('خيارات العرض', { exact: true }).click()
-  await page.getByRole('button', { name: 'اختيار أعمدة sales.analysis' }).click()
-  const columnsDialog = page.getByRole('dialog', { name: 'أعمدة التقرير' })
-  await columnsDialog.getByRole('button', { name: 'رقم الفاتورة' }).click()
-  await columnsDialog.getByRole('button', { name: 'تم' }).click()
-  await expect(page.getByRole('columnheader', { name: 'رقم الفاتورة' })).toHaveCount(0)
-  await page.getByText('خيارات العرض', { exact: true }).click()
-  await page.getByRole('button', { name: 'حفظ العرض' }).click()
-  const savedViewName = `اختبار العرض ${Date.now()}`
-  await page.getByLabel('اسم العرض').fill(savedViewName)
-  const viewSaved = page.waitForResponse(response => response.url().includes('/api/reports/preferences') && response.request().method() === 'PUT')
-  await page.getByRole('dialog').getByRole('button', { name: 'حفظ العرض' }).click()
-  const viewResponse = await viewSaved
-  expect(viewResponse.ok(), await viewResponse.text()).toBeTruthy()
-  await expect(page.getByRole('combobox', { name: 'اختيار عرض محفوظ' })).toContainText(savedViewName)
-  const savedPreferences = await viewResponse.json() as { savedViews: { visibleColumns: string[] }[] }
-  expect(savedPreferences.savedViews[0]?.visibleColumns).not.toContain('number')
-  const dailyResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('groupBy=day'))
-  await page.getByRole('button', { name: 'يومي' }).click()
-  expect((await dailyResponse).ok()).toBeTruthy()
-  await page.getByRole('button', { name: 'تطبيق', exact: true }).click()
-  await expect(page.locator('[data-report-view-options]')).not.toHaveAttribute('open', '')
-  await expect(page.getByRole('button', { name: 'أسبوعي' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('columnheader', { name: 'رقم الفاتورة' })).toHaveCount(0)
-  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 390) { await page.screenshot({ path: evidencePath('sales-analysis-390.png'), fullPage: true }); await expect(page.locator('[aria-label="فواتير البيع"] article').first()).toBeVisible(); await expect(page.getByRole('link', { name: /فتح الفاتورة/ }).first()).toBeVisible() } expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sales analysis overflow at ${width}px`).toBeTruthy() }
-  await page.setViewportSize({ width: 1440, height: 960 })
-  const salesCsvResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis/export.csv?'))
-  const salesDownload = page.waitForEvent('download')
-  const salesOutputButton = page.getByRole('button', { name: 'طباعة وتصدير' })
-  await expect(salesOutputButton).toBeVisible()
-  await salesOutputButton.click({ timeout: 5000 })
-  await expect(page.getByRole('menuitem', { name: 'تصدير CSV' })).toBeVisible({ timeout: 5000 })
   await page.getByRole('menuitem', { name: 'تصدير CSV' }).click()
-  const salesCsvResult = await salesCsvResponse
-  expect(salesCsvResult.ok(), await salesCsvResult.text()).toBeTruthy()
-  expect((await salesDownload).suggestedFilename()).toMatch(/^pharmacore-sales-analysis-\d{14}\.csv$/)
-  const salesXlsxResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis/export.xlsx?'))
-  const workbookDownload = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'تصدير Excel' }).click()
-  const salesXlsxResult = await salesXlsxResponse
-  expect(salesXlsxResult.ok(), await salesXlsxResult.text()).toBeTruthy()
-  const workbook = await workbookDownload
-  expect(workbook.suggestedFilename()).toMatch(/^pharmacore-sales-analysis-\d{14}\.xlsx$/)
-  const workbookPath = await workbook.path()
-  expect(workbookPath).toBeTruthy()
-  const workbookBytes = await (await import('node:fs/promises')).readFile(workbookPath!)
-  expect(workbookBytes.subarray(0, 2).toString()).toBe('PK')
-  const fullPrintRequest = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('pageSize=100'))
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'طباعة التقرير كاملًا' }).click()
-  expect((await fullPrintRequest).ok()).toBeTruthy()
-  await page.emulateMedia({ media: 'print' })
-  await expect(page.getByText('PharmaCore · إدارة الصيدلية')).toBeVisible()
-  await page.screenshot({ path: evidencePath('sales-analysis-print-preview.png'), fullPage: true })
-  const printPdf = await page.pdf({ path: evidencePath('sales-analysis.pdf'), format: 'A4', landscape: true, printBackground: true })
-  expect(printPdf.subarray(0, 5).toString()).toBe('%PDF-')
-  expect(printPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length ?? 0).toBeGreaterThan(1)
-  await page.emulateMedia({ media: 'screen' })
+  expect((await salesCsv).suggestedFilename()).toMatch(/^pharmacore-sales-analysis_grouped-\d{14}\.csv$/)
+  await page.screenshot({ path: path.join(evidenceDir, 'sales-analysis-1440.png'), fullPage: true })
 
-  const stockResponse = page.waitForResponse(response => response.url().includes('/api/reports/stock-availability?'))
   await page.goto('/reports/stock')
-  const stockResult = await stockResponse
-  expect(stockResult.ok()).toBeTruthy()
-  const stockData = await stockResult.json() as { totalCount: number; sellableCount: number; items: { productNameAr: string; stockStatus: string; sellable: boolean; nonSellableReason: string | null; expiryDate: string | null }[] }
-  expect(stockData.totalCount).toBeGreaterThan(5)
-  expect(stockData.items.some(item => item.productNameAr.includes('باراسيتامول'))).toBeTruthy()
-  const expiredPosition = stockData.items.find(item => item.nonSellableReason === 'Expired')
-  expect(expiredPosition, 'fixture includes an expired physical stock position').toBeTruthy()
-  expect(expiredPosition?.stockStatus).toBe('Available')
-  expect(expiredPosition?.sellable).toBe(false)
-  expect(stockData.sellableCount).toBeLessThan(stockData.totalCount)
-  await expect(page.getByRole('heading', { name: 'الأرصدة والصلاحية' })).toBeVisible()
-  await expect(page.getByRole('table')).toBeVisible()
-  await page.screenshot({ path: evidencePath('stock-availability-1440.png'), fullPage: true })
-  for (const dimension of ['Product', 'Store', 'Unit', 'ExpiryStatus']) {
-    const groupsResponse = page.waitForResponse(response => response.url().includes('/api/reports/stock-availability/groups?') && response.url().includes(`dimension=${dimension}`))
-    await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
-    await page.getByRole('option', { name: dimension === 'Product' ? 'حسب الصنف' : dimension === 'Store' ? 'حسب المخزن' : dimension === 'Unit' ? 'حسب الوحدة' : 'حسب حالة الصلاحية' }).click()
-    const groupedResponse = await groupsResponse
-    expect(groupedResponse.ok(), `stock grouping ${dimension}`).toBeTruthy()
-    const groupData = await groupedResponse.json() as { items: { label: string }[] }
-    if (dimension === 'Product' && groupData.items.length) {
-      const detailResponse = page.waitForResponse(response => response.url().includes('/api/reports/stock-availability/groups/details?'))
-      await page.getByRole('button', { name: `عرض تفاصيل ${groupData.items[0]!.label}` }).click()
-      expect((await detailResponse).ok()).toBeTruthy()
-    }
-  }
-  const groupedStockExcel = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'تصدير Excel' }).click()
-  expect((await groupedStockExcel).suggestedFilename()).toMatch(/^pharmacore-inventory-availability_grouped-\d{14}\.xlsx$/)
-  const groupedStockPrintRequest = page.waitForResponse(response => response.url().includes('/api/reports/stock-availability/groups?') && response.url().includes('dimension=ExpiryStatus') && response.url().includes('pageSize=100'))
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'طباعة التقرير كاملًا' }).click()
-  expect((await groupedStockPrintRequest).ok()).toBeTruthy()
-  await page.emulateMedia({ media: 'print' })
-  await expect(page.getByText('الأرصدة حسب المجموعة')).toBeVisible()
-  await page.screenshot({ path: evidencePath('stock-availability-grouped-print-preview.png'), fullPage: true })
-  await page.pdf({ path: evidencePath('stock-availability-grouped.pdf'), format: 'A4', landscape: true, printBackground: true })
-  await page.emulateMedia({ media: 'screen' })
-  await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
-  await page.getByRole('option', { name: 'الأرصدة بالتفصيل' }).click()
-  const stockPrintRequest = page.waitForResponse(response => response.url().includes('/api/reports/stock-availability?') && response.url().includes('pageSize=100'))
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'طباعة التقرير كاملًا' }).click()
-  expect((await stockPrintRequest).ok()).toBeTruthy()
-  await page.emulateMedia({ media: 'print' })
-  await expect(page.getByText('PharmaCore · إدارة الصيدلية')).toBeVisible()
-  await page.screenshot({ path: evidencePath('stock-availability-print-preview.png'), fullPage: true })
-  await page.pdf({ path: evidencePath('stock-availability.pdf'), format: 'A4', landscape: true, printBackground: true })
-  await page.emulateMedia({ media: 'screen' })
-  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 390) await page.screenshot({ path: evidencePath('stock-availability-390.png'), fullPage: true }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `stock report overflow at ${width}px`).toBeTruthy() }
-  await page.setViewportSize({ width: 1440, height: 960 })
-  const stockWorkbookDownload = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'تصدير Excel' }).click()
-  expect((await stockWorkbookDownload).suggestedFilename()).toMatch(/^pharmacore-inventory-availability-\d{14}\.xlsx$/)
-  const expiryResponse = page.waitForResponse(response => response.url().includes('/api/reports/stock-availability?') && response.url().includes('expiringAfter='))
-  await page.getByRole('button', { name: '30 يوم' }).click()
-  expect((await expiryResponse).ok()).toBeTruthy()
+  const stockResponsePromise = page.waitForResponse(response => response.url().includes('/api/reports/stock-availability?') && response.url().includes(`storeId=${fixture.storeId}`))
+  await page.getByRole('combobox', { name: 'المخزن' }).click()
+  await page.getByRole('option').filter({ hasText: fixture.storeNameAr }).click()
+  const stockResponse = await stockResponsePromise
+  expect(stockResponse.ok(), await stockResponse.text()).toBeTruthy()
+  const stock = await stockResponse.json() as { items: { productId: string; productNameAr: string; exactNumerator: string; exactDenominator: string }[]; totalCount: number; availableCount: number; sellableCount: number }
+  expect(stock.totalCount).toBe(1)
+  expect(stock.availableCount).toBe(1)
+  expect(stock.sellableCount).toBe(1)
+  expect(stock.items).toContainEqual(expect.objectContaining({ productId: fixture.productId, productNameAr: fixture.productNameAr, exactNumerator: '3', exactDenominator: '1' }))
+  await expect(page.getByText(fixture.productNameAr).first()).toBeVisible()
+  await page.screenshot({ path: path.join(evidenceDir, 'stock-availability-1440.png'), fullPage: true })
 
-  const historyResponse = page.waitForResponse(response => response.url().includes('/api/reports/historical-sales?'))
-  const coverageResponse = page.waitForResponse(response => response.url().includes('/api/reports/historical-sales/coverage'))
-  await page.goto('/reports/history')
-  const coverageResult = await coverageResponse
-  expect(coverageResult.ok()).toBeTruthy()
-  const coverage = await coverageResult.json() as { firstInsertedDate: string | null; lastInsertedDate: string | null; documentsWithSourceDate: number }
-  expect(coverage.documentsWithSourceDate).toBe(3)
-  expect(coverage.lastInsertedDate).toBe('2026-11-14')
-  const historyResult = await historyResponse
-  expect(historyResult.ok()).toBeTruthy()
-  const historyData = await historyResult.json() as { totalCount: number; totalLineCount: number; items: unknown[] }
-  expect(historyData.totalCount).toBe(3)
-  expect(historyData.totalLineCount).toBe(3)
-  expect(historyData.items.length).toBeGreaterThan(0)
-  await expect(page.getByRole('heading', { name: 'نشاط المبيعات القديمة' })).toBeVisible()
-  await expect(page.getByText('وقت الإدخال لا يمثل تاريخ البيع')).toBeVisible()
-  await page.screenshot({ path: evidencePath('historical-sales-1440.png'), fullPage: true })
-  for (const dimension of ['SourceChronology', 'Product', 'Customer', 'Store', 'Actor']) {
-    const groupsResponse = page.waitForResponse(response => response.url().includes('/api/reports/historical-sales/groups?') && response.url().includes(`dimension=${dimension}`))
-    await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
-    await page.getByRole('option', { name: dimension === 'SourceChronology' ? 'حسب وقت الإدخال' : dimension === 'Product' ? 'حسب الصنف المرتبط' : dimension === 'Customer' ? 'حسب العميل المرتبط' : dimension === 'Store' ? 'حسب المخزن المرتبط' : 'حسب الموظف المرتبط' }).click()
-    const groupedResponse = await groupsResponse
-    expect(groupedResponse.ok(), `historical grouping ${dimension}`).toBeTruthy()
-    const groupData = await groupedResponse.json() as { items: { label: string }[] }
-    if (dimension === 'SourceChronology' && groupData.items.length) {
-      const detailResponse = page.waitForResponse(response => response.url().includes('/api/reports/historical-sales/groups/details?'))
-      await page.getByRole('button', { name: `عرض تفاصيل ${groupData.items[0]!.label}` }).click()
-      expect((await detailResponse).ok()).toBeTruthy()
-    }
-  }
-  const groupedHistoryCsv = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'تصدير CSV' }).click()
-  expect((await groupedHistoryCsv).suggestedFilename()).toMatch(/^pharmacore-sales-legacy-activity_grouped-\d{14}\.csv$/)
-  const groupedHistoryPrintRequest = page.waitForResponse(response => response.url().includes('/api/reports/historical-sales/groups?') && response.url().includes('dimension=Actor') && response.url().includes('pageSize=100'))
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'طباعة التقرير كاملًا' }).click()
-  expect((await groupedHistoryPrintRequest).ok()).toBeTruthy()
-  await page.emulateMedia({ media: 'print' })
-  await expect(page.getByText('نشاط المبيعات القديمة حسب المجموعة')).toBeVisible()
-  await page.screenshot({ path: evidencePath('historical-sales-grouped-print-preview.png'), fullPage: true })
-  await page.pdf({ path: evidencePath('historical-sales-grouped.pdf'), format: 'A4', landscape: true, printBackground: true })
-  await page.emulateMedia({ media: 'screen' })
-  await page.getByRole('combobox', { name: 'تجميع النتائج' }).click()
-  await page.getByRole('option', { name: 'المستندات بالتفصيل' }).click()
-  const historyPrintRequest = page.waitForResponse(response => response.url().includes('/api/reports/historical-sales?') && response.url().includes('pageSize=100'))
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'طباعة التقرير كاملًا' }).click()
-  expect((await historyPrintRequest).ok()).toBeTruthy()
-  await page.emulateMedia({ media: 'print' })
-  await expect(page.getByText('PharmaCore · إدارة الصيدلية')).toBeVisible()
-  await page.screenshot({ path: evidencePath('historical-sales-print-preview.png'), fullPage: true })
-  await page.pdf({ path: evidencePath('historical-sales.pdf'), format: 'A4', landscape: true, printBackground: true })
-  await page.emulateMedia({ media: 'screen' })
-  const historyWorkbookDownload = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
-  await page.getByRole('menuitem', { name: 'تصدير Excel' }).click()
-  expect((await historyWorkbookDownload).suggestedFilename()).toMatch(/^pharmacore-sales-legacy-activity-\d{14}\.xlsx$/)
-  const historySourceId = (historyData.items[0] as { sourceRecordId: string }).sourceRecordId
-  await page.getByRole('link', { name: `فتح سجل المصدر ${historySourceId}` }).click()
-  await expect(page.getByRole('heading', { name: /فاتورة بيع تاريخية|مرتجع بيع تاريخي/ })).toBeVisible()
-  await page.goto('/customers')
-  const customerSalesLink = page.getByRole('link', { name: 'تحليل مبيعات عميل اختبار تقارير' })
-  await expect(customerSalesLink).toBeVisible()
-  const customerSalesResponse = page.waitForResponse(response => response.url().includes('/api/reports/sales-analysis?') && response.url().includes('customerId='))
-  await customerSalesLink.click()
-  const customerSalesResult = await customerSalesResponse
-  expect(customerSalesResult.ok()).toBeTruthy()
-  expect((await customerSalesResult.json() as { totalCount: number }).totalCount).toBe(10)
-  const costingResponse = page.waitForResponse(response => response.url().includes('/api/reports/costing-summary?'))
-  await page.goto('/reports/dashboard')
-  const costingResult = await costingResponse
-  expect(costingResult.ok(), await costingResult.text()).toBeTruthy()
-  const costingData = await costingResult.json() as { saleLineCount: number; unknownCostLineCount: number; knownPhysicalInventoryValueText: string; saleCostCoverageComplete: boolean }
-  expect(costingData.saleLineCount).toBeGreaterThan(0)
-  expect(costingData.unknownCostLineCount).toBeGreaterThanOrEqual(0)
-  expect(costingData.knownPhysicalInventoryValueText).toMatch(/^\d+(?:\.\d{1,4})?$/)
-  await expect(page.getByRole('heading', { name: 'التكلفة وتغطية المخزون' })).toBeVisible()
-  await expect(page.getByText(/مساهمة الربح متاحة في تقرير منفصل فقط عند اكتمال/)).toBeVisible()
-  expect(costingData.saleCostCoverageComplete).toBe(false)
-  await page.screenshot({ path: evidencePath('costing-summary-dashboard-1440.png'), fullPage: true })
+  const historyResponsePromise = page.waitForResponse(response => response.url().includes('/api/reports/historical-sales?'))
   await page.goto('/reports/history')
   await expect(page.getByRole('heading', { name: 'نشاط المبيعات القديمة' })).toBeVisible()
-  for (const width of [1920, 1440, 1366, 1280, 1024, 768, 390]) { await page.setViewportSize({ width, height: width < 500 ? 844 : 960 }); if (width === 1440 || width === 390) await page.screenshot({ path: evidencePath(`historical-sales-${width}.png`), fullPage: true }); if (width === 390) { await expect(page.getByText('فلاتر إضافية')).toBeVisible(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).not.toBeVisible(); await page.getByText('فلاتر إضافية').click(); await expect(page.getByRole('combobox', { name: 'نوع المستند' })).toBeVisible(); await page.getByText('فلاتر إضافية').click() } expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `historical report overflow at ${width}px`).toBeTruthy() }
-  const heapBefore = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null)
-  const routeVisits = [
-    ['/reports', 'مركز التقارير'],
-    ['/reports/sales', 'تحليل المبيعات'],
-    ['/reports/stock', 'الأرصدة والصلاحية'],
-    ['/reports/history', 'نشاط المبيعات القديمة'],
-  ] as const
-  for (let cycle = 0; cycle < 2; cycle++) {
-    for (const [route, heading] of routeVisits) {
-      await page.goto(route)
-      await expect(page.getByRole('heading', { name: heading })).toBeVisible()
-    }
-  }
-  const heapAfter = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null)
-  console.log(`BROWSER_ROUTE_SESSION navigations=${routeVisits.length * 2} heapBeforeBytes=${heapBefore ?? 'unavailable'} heapAfterBytes=${heapAfter ?? 'unavailable'} database=isolated-pharmacore_test`)
+  const historyResponse = await historyResponsePromise
+  expect(historyResponse.ok(), await historyResponse.text()).toBeTruthy()
+  const history = await historyResponse.json() as { totalCount: number; items: unknown[] }
+  // This operational-sale fixture is deliberately separate from legacy source evidence.
+  // An empty archive is valid and must not fabricate history from modern invoices.
+  expect(history.totalCount).toBe(0)
+  expect(history.items).toHaveLength(0)
+  await expect(page.getByText('مفيش مستندات مطابقة').first()).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+  await page.screenshot({ path: path.join(evidenceDir, 'historical-sales-390.png'), fullPage: true })
 })

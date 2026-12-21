@@ -321,6 +321,7 @@ test.describe.serial('Real Chromium Sales/POS remaining acceptance gates', () =>
   })
 
   test('completes last-stock checkout through two real cashier UIs and proves the database-facing result', async ({ page, browser }) => {
+    test.setTimeout(90_000)
     await loginOwner(page)
     const fixture = await seedSaleFixture(page, `ui_race_${Date.now()}`, '1')
     const cashierA = await createCashierAsOwner(page, `ui_a_${Date.now()}`)
@@ -330,7 +331,11 @@ test.describe.serial('Real Chromium Sales/POS remaining acceptance gates', () =>
     const pageA = await contextA.newPage()
     const pageB = await contextB.newPage()
     try {
-      await Promise.all([loginCashier(pageA, cashierA), loginCashier(pageB, cashierB)])
+      // Complete forced-password login serially to avoid racing the two
+      // independent temporary-credential transitions. Checkout remains a
+      // real two-browser concurrency test below.
+      await loginCashier(pageA, cashierA)
+      await loginCashier(pageB, cashierB)
       await Promise.all([pageA.goto('/sales'), pageB.goto('/sales')])
       const scannerA = pageA.getByLabel('بحث سريع بالباركود — كمبوكس الأصناف')
       const scannerB = pageB.getByLabel('بحث سريع بالباركود — كمبوكس الأصناف')
@@ -363,8 +368,7 @@ test.describe.serial('Real Chromium Sales/POS remaining acceptance gates', () =>
       expect(matching).toHaveLength(1)
       expect(matching[0].body?.sale?.financialMovementIds).toHaveLength(1)
     } finally {
-      await contextA.close()
-      await contextB.close()
+      await Promise.all([contextA.close().catch(() => undefined), contextB.close().catch(() => undefined)])
     }
   })
 

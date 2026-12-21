@@ -112,8 +112,9 @@ test('owner records other income and an account transfer through the financial o
     const accounts = await api<{ items: { id: string; isDefault: boolean; type: string; isActive: boolean; name: string }[] }>(`/cash-financial/accounts?storeLocationId=${store.id}&page=1&pageSize=100`)
     let cash = accounts.items.find((account) => account.type === 'CashDrawer' && account.isDefault && account.isActive)
     if (!cash) cash = await api<{ id: string; name: string }>('/cash-financial/accounts', { storeLocationId: store.id, type: 'CashDrawer', name: 'درج اختبار الحركات', isDefault: true })
-    const destination = await api<{ id: string }>('/cash-financial/accounts', { storeLocationId: store.id, type: 'Wallet', name: `محفظة اختبار ${Date.now()}` })
-    return { cashAccountId: cash.id, cashAccountName: cash.name, destinationAccountId: destination.id }
+    const destinationAccountName = `محفظة اختبار ${Date.now()}`
+    const destination = await api<{ id: string }>('/cash-financial/accounts', { storeLocationId: store.id, type: 'Wallet', name: destinationAccountName })
+    return { cashAccountId: cash.id, cashAccountName: cash.name, destinationAccountId: destination.id, destinationAccountName }
   })
 
   const incomeCategoryName = `إيراد اختبار ${Date.now()}`
@@ -158,7 +159,7 @@ test('owner records other income and an account transfer through the financial o
   await page.getByRole('combobox', { name: 'الحساب', exact: true }).click()
   await page.getByRole('option', { name: fixture.cashAccountName }).click()
   await page.getByRole('combobox', { name: 'حساب الوجهة' }).click()
-  await page.getByRole('option').first().click()
+  await page.getByRole('option').filter({ hasText: fixture.destinationAccountName }).click()
   await page.getByLabel('المبلغ بالجنيه').fill('5.40')
   await page.getByLabel('البيان / السبب').fill(transferReason)
   await page.getByRole('button', { name: 'تسجيل الحركة' }).click()
@@ -167,7 +168,7 @@ test('owner records other income and an account transfer through the financial o
   const movements = await page.evaluate(async (accountId) => {
     const response = await fetch(`/api/cash-financial/movements?accountId=${accountId}&page=1&pageSize=50`, { credentials: 'include' })
     if (!response.ok) throw new Error(`Movement reconciliation returned ${response.status}`)
-    return await response.json() as { items: { amountText: string; movementType: string; transferGroupId?: string | null }[] }
+    return await response.json() as { items: { amountText: string; movementType: string; reason?: string | null; transferGroupId?: string | null }[] }
   }, fixture.cashAccountId)
   expect(movements.items.some((item) => /^22\.4(?:0*)?$/.test(item.amountText) && item.movementType === 'OtherIncome' && item.reason === incomeDescription)).toBeTruthy()
   const transfer = movements.items.filter((item) => item.movementType === 'InternalTransfer' && item.reason === transferReason)

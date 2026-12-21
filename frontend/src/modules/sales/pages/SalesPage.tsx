@@ -489,6 +489,12 @@ export function SalesPage() {
     await executeCheckout(request)
   }
 
+  // The F9 listener is installed by a passive effect. Keep its checkout target
+  // current so a payment-mode change followed immediately by F9 cannot submit
+  // the preceding render's tender allocations.
+  const checkoutNowRef = useRef(checkoutNow)
+  checkoutNowRef.current = checkoutNow
+
   const handleRecover = async () => {
     if (checkoutState.stage !== 'UnknownNetworkResult') return
     const { request, recoveryKey } = checkoutState
@@ -556,17 +562,12 @@ export function SalesPage() {
       if (event.key === 'F9' || (event.ctrlKey && event.key === 'Enter')) {
         event.preventDefault()
         if (document.querySelector('[role="dialog"]')) return
-        if (
-          !isCheckoutLocked &&
-          cart.length > 0
-        ) {
-          void checkoutNow()
-        }
+        void checkoutNowRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cart, checkoutState, isCheckoutLocked, isAllocationsValid, notes, allocations, storeId, invoiceDiscountKind, invoiceDiscountValueText, invoiceDiscountReason, canDiscount])
+  }, [])
 
   const columns: ColumnDef<CartLine>[] = [
     {

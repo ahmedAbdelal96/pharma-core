@@ -770,6 +770,11 @@ test.describe.serial('Real Chromium Inventory Acceptance Suite', () => {
     await page.getByPlaceholder('اكتب اسم الدواء...').fill(medicineName)
     await page.getByRole('option').filter({ hasText: medicineName }).click()
 
+    // Wait for the selected product's approved packaging snapshot before
+    // completing the duplicate-identity check. The detail query is keyed by
+    // product and the unit selector stays disabled until it resolves.
+    await expect(dialog.getByRole('combobox').nth(2)).toBeEnabled()
+
     await dialog.getByRole('combobox').nth(1).click()
     await page.getByRole('option').filter({ hasText: storeAName }).click()
 
