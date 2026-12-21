@@ -1,5 +1,7 @@
 # Reports & Analytics
 
+The R5 slow-moving inventory report reads current sellable positions from Inventory and posted operational sale lines from Sales. It separates no verified operational sales history from products with prior sales but none during the selected 30/60/90-day period. Legacy sales evidence is not operational demand.
+
 **Architecture status:** R0 implementation specification approved.
 **Runtime status:** Initial dashboard/read-only endpoints exist; the complete catalog/workspaces are planned in R1–R7.
 

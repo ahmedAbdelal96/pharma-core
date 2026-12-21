@@ -41,7 +41,11 @@ public sealed class SuppliersPurchasesAcceptanceTests
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة شراء اختبارية" });
         Assert.Equal(HttpStatusCode.Created, unitResponse.StatusCode);
         var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var packaging = await client.PostAsJsonAsync($"/api/products/{productId}/packaging", new { levels = new[] { new { levelOrder = 1, unitDefinitionId = unitId, unitsPerReferenceUnit = "1", sellable = true, purchasable = true } } });
+        var tabletResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "قرص شراء اختباري" });
+        var tabletUnitId = (await tabletResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+          var stripResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "شريط شراء اختباري" });
+          var stripUnitId = (await stripResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+          var packaging = await client.PostAsJsonAsync($"/api/products/{productId}/packaging", new { levels = new[] { new { levelOrder = 1, unitDefinitionId = unitId, unitsPerReferenceUnit = "1", sellable = true, purchasable = true }, new { levelOrder = 2, unitDefinitionId = stripUnitId, unitsPerReferenceUnit = "3", sellable = true, purchasable = false }, new { levelOrder = 3, unitDefinitionId = tabletUnitId, unitsPerReferenceUnit = "30", sellable = true, purchasable = false } } });
         var packagingBody = await packaging.Content.ReadFromJsonAsync<JsonElement>();
         var approvePackaging = await client.PostAsJsonAsync($"/api/products/{productId}/packaging/{packagingBody.GetProperty("id").GetGuid()}/approve", new { concurrencyToken = packagingBody.GetProperty("concurrencyToken").GetUInt32(), reason = "تعريف عبوة شراء اختباري" });
         Assert.Equal(HttpStatusCode.OK, approvePackaging.StatusCode);
@@ -86,6 +90,26 @@ public sealed class SuppliersPurchasesAcceptanceTests
         var purchaseId = purchase.GetProperty("id").GetGuid();
         var purchaseLineId = purchase.GetProperty("lines")[0].GetProperty("id").GetGuid();
         var secondPurchaseLineId = purchase.GetProperty("lines")[1].GetProperty("id").GetGuid();
+          var shortageResponse = await client.PostAsJsonAsync("/api/inventory/shortages", new { productId, storeId, unitDefinitionId = tabletUnitId, requestedQuantityText = "165", preferredSupplierId = modernSupplierId, idempotencyKey = "purchase-workflow-shortage-1" });
+        Assert.Equal(HttpStatusCode.Created, shortageResponse.StatusCode);
+        var shortage = await shortageResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var shortageId = shortage.GetProperty("item").GetProperty("id").GetGuid();
+        var linkBody = new[] { new { shortageId, purchaseDocumentId = purchaseId, purchaseLineId, quantityText = "3" } };
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/inventory/shortages/purchase-draft-links", linkBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/inventory/shortages/purchase-draft-links", linkBody)).StatusCode);
+        var shortageList = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/shortages?storeId={storeId}&page=1&pageSize=25");
+        var linkedShortage = Assert.Single(shortageList.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == shortageId);
+        Assert.Equal(purchaseId, linkedShortage.GetProperty("purchaseDocumentId").GetGuid());
+          Assert.Equal("165", linkedShortage.GetProperty("requestedQuantityText").GetString());
+        await using (var draftEffectScope = factory.Services.CreateAsyncScope())
+        {
+            var draftEffectDb = draftEffectScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(0, await draftEffectDb.StockMovements.CountAsync());
+            Assert.Equal(0, await draftEffectDb.AccountMovements.CountAsync());
+            var quantityLink = await draftEffectDb.InventoryShortagePurchaseLinks.SingleAsync(link => link.ShortageId == shortageId);
+            Assert.Equal("90", quantityLink.PreparedQuantityNumerator);
+            Assert.Equal("1", quantityLink.PreparedQuantityDenominator);
+        }
         var purchaseToken = purchase.GetProperty("concurrencyToken").GetUInt32();
         Assert.True(purchaseToken > 0);
         var purchaseDetail = await client.GetFromJsonAsync<JsonElement>($"/api/purchases/{purchaseId}");

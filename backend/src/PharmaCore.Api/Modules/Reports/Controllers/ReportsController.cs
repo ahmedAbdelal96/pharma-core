@@ -10,6 +10,9 @@ namespace PharmaCore.Api.Modules.Reports.Controllers;
 [ApiController, Route("api/reports")]
 public sealed class ReportsController(IReportsService reports, IAuditService audit) : ControllerBase
 {
+    [HttpGet("inventory/slow-moving"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.SlowMovingResponse> SlowMoving([FromQuery] DTOs.SlowMovingRequest request, CancellationToken ct)
+        => reports.SlowMovingAsync(request, ct);
     [HttpGet("dashboard"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.ReportDashboardResponse> Dashboard([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? bucket, CancellationToken ct) => reports.DashboardAsync(from, to, bucket, ct);
 

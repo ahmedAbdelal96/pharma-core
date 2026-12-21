@@ -76,6 +76,10 @@ public sealed class LegacyImportAcceptanceTests
                     Assert.Equal(39_739, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Sales_details"));
                     Assert.Equal(1_182, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Back_sales_header"));
                     Assert.Equal(1_386, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Back_Sales_details"));
+                    // The 2026-11-14 backup used by this harness has 6,431 source rows.
+                    // The later 2026-11-18 aggregate profile has 6,433; these are different snapshots.
+                    Assert.Equal(6_431, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Shortcoming"));
+                    Assert.Equal(6_431, await db.LegacyImportChanges.CountAsync(row => row.RunId == olderRun.Id && row.Domain == "InventoryLegacyShortageEvidence"));
                     Assert.False(await db.ProductPackagingLevels.AsNoTracking().GroupBy(level => new { level.ProductPackagingDefinitionId, level.UnitDefinitionId }).AnyAsync(group => group.Count() > 1),
                         "Imported approved packaging must not duplicate a unit within one definition, because POS resolves the unit to one exact level.");
                 }
@@ -119,6 +123,9 @@ public sealed class LegacyImportAcceptanceTests
                 Assert.Equal(39_747, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Sales_details"));
                 Assert.Equal(1_183, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Back_sales_header"));
                 Assert.Equal(1_388, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Back_Sales_details"));
+                Assert.Equal(6_433, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Shortcoming"));
+                Assert.Equal(0, await finalDb.InventoryShortages.CountAsync());
+                Assert.Equal(0, await finalDb.ProductStoreMinimumStocks.CountAsync());
                 Assert.Equal(29_114, await finalDb.LegacyFinancialEvidenceLinks.CountAsync());
                 Assert.Equal(1, await finalDb.SaleDocuments.CountAsync());
                 Assert.Equal(1, await finalDb.SaleReturns.CountAsync());
@@ -159,6 +166,69 @@ public sealed class LegacyImportAcceptanceTests
                 await DropIsolatedLocalDbAnalysisDatabaseAsync(databaseName);
             }
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Legacy_refresh_preserves_modern_minimum_shortage_and_purchase_draft_link()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-r5-shortage-refresh-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupDirectory);
+        File.WriteAllText(Path.Combine(backupDirectory, "snapshot-old.bak"), "isolated fixture only");
+        File.WriteAllText(Path.Combine(backupDirectory, "snapshot-new.bak"), "isolated fixture only");
+        try
+        {
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+
+            var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "علبة اختبار حماية النقص" });
+            Assert.Equal(HttpStatusCode.Created, unitResponse.StatusCode);
+            var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف اختبار حماية النقص", identifiers = new[] { new { kind = "ProductCode", rawValue = "R5-KEEP-001" } } });
+            Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
+            var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var packagingResponse = await client.PostAsJsonAsync($"/api/products/{productId}/packaging", new { levels = new[] { new { levelOrder = 1, unitDefinitionId = unitId, unitsPerReferenceUnit = "1", sellable = true, purchasable = true } } });
+            var packaging = await packagingResponse.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(HttpStatusCode.Created, packagingResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/products/{productId}/packaging/{packaging.GetProperty("id").GetGuid()}/approve", new { concurrencyToken = packaging.GetProperty("concurrencyToken").GetUInt32(), reason = "وحدة اختبار حماية النقص" })).StatusCode);
+            var storeResponse = await client.PostAsJsonAsync("/api/inventory/stores", new { code = "R5-KEEP-STORE", nameAr = "مخزن اختبار حماية النقص" });
+            var store = await storeResponse.Content.ReadFromJsonAsync<JsonElement>();
+            var storeId = store.GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{storeId}/activate", new { concurrencyToken = store.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل اختبار حماية النقص" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/inventory/minimum-stock", new { productId, storeId, unitDefinitionId = unitId, minimumQuantityText = "2.5", targetQuantityText = "4" })).StatusCode);
+            var shortageResponse = await client.PostAsJsonAsync("/api/inventory/shortages", new { productId, storeId, unitDefinitionId = unitId, requestedQuantityText = "3.5", idempotencyKey = "r5-refresh-keep-shortage" });
+            Assert.Equal(HttpStatusCode.Created, shortageResponse.StatusCode);
+            var shortageId = (await shortageResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("item").GetProperty("id").GetGuid();
+            var supplierResponse = await client.PostAsJsonAsync("/api/suppliers", new { code = "R5-KEEP-SUP", nameAr = "مورد اختبار حماية النقص" });
+            Assert.Equal(HttpStatusCode.Created, supplierResponse.StatusCode);
+            var supplierId = (await supplierResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var purchaseResponse = await client.PostAsJsonAsync("/api/purchases", new { supplierId, storeLocationId = storeId, invoiceNumber = "R5-KEEP-DRAFT", invoiceDate = "2026-12-21", idempotencyKey = "r5-refresh-keep-draft", lines = new[] { new { catalogProductId = productId, unitDefinitionId = unitId, quantityText = "2", bonusQuantityText = "0", unitCost = 10m } } });
+            Assert.Equal(HttpStatusCode.Created, purchaseResponse.StatusCode);
+            var purchase = await purchaseResponse.Content.ReadFromJsonAsync<JsonElement>();
+            var purchaseId = purchase.GetProperty("id").GetGuid();
+            var purchaseLineId = purchase.GetProperty("lines")[0].GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/inventory/shortages/purchase-draft-links", new[] { new { shortageId, purchaseDocumentId = purchaseId, purchaseLineId, quantityText = "2" } })).StatusCode);
+
+            Assert.Equal("Completed", (await RefreshAsync(client, "snapshot-old.bak")).GetProperty("status").GetString());
+            Assert.Equal("Completed", (await RefreshAsync(client, "snapshot-new.bak")).GetProperty("status").GetString());
+            await using var verificationScope = factory.Services.CreateAsyncScope();
+            var db = verificationScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var preservedMinimum = await db.ProductStoreMinimumStocks.SingleAsync(row => row.ProductId == productId && row.StoreId == storeId);
+            Assert.Equal("5", preservedMinimum.MinimumNumerator);
+            Assert.Equal("2", preservedMinimum.MinimumDenominator);
+            Assert.Equal("4", preservedMinimum.TargetNumerator);
+            Assert.Equal("1", preservedMinimum.TargetDenominator);
+            Assert.Equal(1, await db.InventoryShortages.CountAsync(row => row.Id == shortageId));
+            Assert.Equal(1, await db.InventoryShortagePurchaseLinks.CountAsync(link => link.ShortageId == shortageId && link.PurchaseDocumentId == purchaseId && link.PurchaseLineId == purchaseLineId));
+            Assert.Equal(0, await db.StockMovements.CountAsync());
+            Assert.Equal(0, await db.AccountMovements.CountAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true);
         }
     }
 

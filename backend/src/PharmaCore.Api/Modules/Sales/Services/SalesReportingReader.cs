@@ -131,6 +131,18 @@ public sealed class SalesReportingReader(
             row.PharmacyPaymentFees, row.PharmacyFeeAllocationCount);
     }
 
+    public async Task<IReadOnlyList<SalesProductActivity>> ReadProductActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default)
+    {
+        if (fromUtc >= untilUtc) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة."] });
+        var query = db.SaleLines.AsNoTracking().Where(line => line.SaleDocument.Status == SaleDocumentStatus.Posted && line.SaleDocument.PostedAtUtc < untilUtc);
+        if (storeId.HasValue) query = query.Where(line => line.SaleDocument.StoreLocationId == storeId.Value);
+        return await query
+            .GroupBy(line => line.CatalogProductId)
+            .Select(group => new SalesProductActivity(group.Key,
+                group.Count(line => line.SaleDocument.PostedAtUtc >= fromUtc), group.Count(), group.Max(line => line.SaleDocument.PostedAtUtc)))
+            .ToListAsync(cancellationToken);
+    }
+
     private sealed class SalesDiscountOverrideSqlRow
     {
         public bool HasGroup { get; set; }

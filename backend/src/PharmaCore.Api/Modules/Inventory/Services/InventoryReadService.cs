@@ -101,6 +101,49 @@ public sealed class InventoryReadService(
         });
     }
 
+    public async Task<SellableStockQuantityResponse> GetSellableQuantityAsync(Guid productId, Guid storeLocationId, Guid unitDefinitionId, CancellationToken cancellationToken = default)
+    {
+        var positions = await LoadPositionsAsync([productId], storeLocationId, cancellationToken);
+        if (positions.Count == 0) return new(false, null, "Unknown");
+        var snapshot = await packagingReader.GetApprovedSnapshotAsync(productId, cancellationToken);
+        var targetLevel = snapshot?.Levels.SingleOrDefault(level => level.Unit.Id == unitDefinitionId && level.Sellable);
+        if (targetLevel is null || !ExactRational.TryParseDecimal(targetLevel.UnitsPerReferenceUnit, out var targetFactor))
+            return new(false, null, "Unknown");
+
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var total = ExactRational.Zero;
+        foreach (var position in positions)
+        {
+            if (position.StoreLocation.Lifecycle != StoreLocationLifecycle.Active
+                || position.ExpiryDate is DateOnly expired && expired < today) continue;
+
+            // A missing/unresolved baseline, legacy unit identity, or unresolved batch is not zero stock.
+            if (position.Provenance != "MODERN" || position.Balance is null
+                || position.Balance.Status is InventoryStockStatus.NotEstablished or InventoryStockStatus.UnresolvedStore
+                    or InventoryStockStatus.UnresolvedUnit or InventoryStockStatus.BlockedPendingApproval)
+                return new(false, null, "Unknown");
+
+            if (position.Balance.Status == InventoryStockStatus.EstablishedZero) continue;
+            var validBatch = position.BatchIdentityStatus switch
+            {
+                BatchIdentityStatus.Absent => position.ExpiryDate is null,
+                BatchIdentityStatus.Verified or BatchIdentityStatus.ExpiryOnly => position.ExpiryDate.HasValue,
+                _ => false,
+            };
+            if (!validBatch) return new(false, null, "Unknown");
+            if (position.Balance.Status != InventoryStockStatus.Available) return new(false, null, "Unknown");
+            if (!TryReadExact(position.Balance.ExactQuantityNumerator, position.Balance.ExactQuantityDenominator, position.Balance.Quantity, out var quantity))
+                return new(false, null, "Unknown");
+            var fromLevel = snapshot!.Levels.Where(level => level.Unit.Id == position.UnitDefinitionId).OrderBy(level => level.LevelOrder).FirstOrDefault();
+            if (fromLevel is null || !ExactRational.TryParseDecimal(fromLevel.UnitsPerReferenceUnit, out var fromFactor))
+                return new(false, null, "Unknown");
+            total = total.Add(PackagingQuantityConverter.Convert(quantity, fromFactor, targetFactor));
+        }
+
+        var text = ExactRational.FormatAuthoritative(total.Numerator.ToString(CultureInfo.InvariantCulture), total.Denominator.ToString(CultureInfo.InvariantCulture), null)!;
+        return new(true, text, total.IsZero ? "OutOfStock" : "Available");
+    }
+
     public async Task<StockIdentityResponse> ResolveSaleStockIdentityAsync(Guid productId, Guid storeLocationId, Guid unitDefinitionId, CancellationToken cancellationToken = default)
     {
         var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);

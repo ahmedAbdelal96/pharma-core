@@ -100,7 +100,8 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             ("Back_sales_header", ["back_sales_id"], ["bill_number"]),
             ("Back_Sales_details", ["back_sales_details_id"], []),
             ("Sale_classes", ["sale_class_id"], ["sale_class_name"]),
-            ("Employee", ["emp_id"], ["emp_name_ar", "emp_name_en"])
+            ("Employee", ["emp_id"], ["emp_name_ar", "emp_name_en"]),
+            ("Shortcoming", ["id"], [])
         };
         var businessColumns = new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in businessTables)

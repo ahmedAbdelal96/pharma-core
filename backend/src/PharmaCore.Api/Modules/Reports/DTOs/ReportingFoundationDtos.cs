@@ -64,6 +64,12 @@ public sealed record StockAvailabilityResponse(
     int AvailableCount, int SellableCount, int EstablishedZeroCount, int NotEstablishedCount,
     DateTimeOffset GeneratedAtUtc);
 
+public sealed record SlowMovingRequest(int PeriodDays = 30, Guid? StoreId = null, int Page = 1, int PageSize = 25);
+public sealed record SlowMovingItem(Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr, Guid UnitId,
+    string UnitNameAr, string? ExactQuantityNumerator, string? ExactQuantityDenominator, string? QuantityText,
+    int SelectedPeriodSaleLines, int VerifiedLifetimeSaleLines, DateTimeOffset? LastPostedSaleAtUtc, string ActivityStatus);
+public sealed record SlowMovingResponse(int PeriodDays, int TotalCount, IReadOnlyList<SlowMovingItem> Items, int Page, int PageSize, DateTimeOffset GeneratedAtUtc);
+
 public sealed record InventoryGroupedRequest(string? Search, Guid? StoreId, string? Status, DateOnly? ExpiringBefore,
     DateOnly? ExpiringAfter, string? Dimension, int Page = 1, int PageSize = 25);
 public sealed record InventoryGroupedItem(string Key, string Label, int PositionCount, int AvailablePositionCount,

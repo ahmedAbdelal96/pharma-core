@@ -689,6 +689,7 @@ public sealed class LegacyImportService(
         "Product_Vendor" => "ProductSuppliers",
         "Purchase_header" or "Purchase_details" or "Back_purchase_header" or "Back_purchase_details" or "Temp_Purchase_header" or "Temp_Purchase_details" => "Purchases",
         "Sales_header" or "Sales_details" or "Back_sales_header" or "Back_Sales_details" => "Sales",
+        "Shortcoming" => "InventoryLegacyShortageEvidence",
         _ => "LegacyBusiness"
     };
 

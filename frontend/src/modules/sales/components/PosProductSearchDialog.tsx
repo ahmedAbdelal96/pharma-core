@@ -25,6 +25,7 @@ interface PosProductSearchDialogProps {
   readonly storeId?: string
   readonly onOpenChange: (open: boolean) => void
   readonly onSelect: (item: PosProductSearchResponse) => void
+  readonly onRequestShortage?: (item: PosProductSearchResponse, requestedQuantityText: string) => void
 }
 
 export function PosProductSearchDialog({
@@ -32,10 +33,14 @@ export function PosProductSearchDialog({
   storeId,
   onOpenChange,
   onSelect,
+  onRequestShortage,
 }: PosProductSearchDialogProps) {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const [shortageItem, setShortageItem] = useState<PosProductSearchResponse | null>(null)
+  const [shortageQuantity, setShortageQuantity] = useState('1')
+  const [shortageError, setShortageError] = useState<string | null>(null)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -170,6 +175,7 @@ export function PosProductSearchDialog({
         const isAvailable = row.stock.item.stockStatus.toUpperCase() === 'AVAILABLE'
         const canAdd = row.prices.length > 0 && isAvailable
         return (
+          <div className="flex flex-col gap-1">
           <Button
             size="sm"
             onClick={() => {
@@ -182,6 +188,8 @@ export function PosProductSearchDialog({
             <Plus className="size-3.5" />
             <span>إضافة للسلة</span>
           </Button>
+          {!isAvailable && onRequestShortage && <Button type="button" size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => { setShortageItem(row); setShortageQuantity('1'); setShortageError(null) }}>تسجيل كنقص</Button>}
+          </div>
         )
       },
     },
@@ -190,6 +198,7 @@ export function PosProductSearchDialog({
   const totalCount = products.data?.totalCount ?? 0
 
   return (
+    <>
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
@@ -201,13 +210,13 @@ export function PosProductSearchDialog({
           <div className="space-y-0.5">
             <DialogTitle className="text-base font-extrabold flex items-center gap-2">
               <Package className="size-5 text-primary" />
-              <span>اختيار صنف للبيع من الدليل</span>
+              <span>{shortageItem ? 'تسجيل صنف ناقص' : 'اختيار صنف للبيع من الدليل'}</span>
             </DialogTitle>
             <DialogDescription>
-              البحث الشامل في كتالوج الأدوية والأصناف المعتمدة مع عرض أسعار البيع والوحدات والرصيد المتاح.
+              {shortageItem ? `${shortageItem.product.nameAr} — اكتب الكمية المطلوبة بوحدة البيع المعتمدة.` : 'البحث الشامل في كتالوج الأدوية والأصناف المعتمدة مع عرض أسعار البيع والوحدات والرصيد المتاح.'}
             </DialogDescription>
           </div>
-          {totalCount > 0 && (
+          {!shortageItem && totalCount > 0 && (
             <Badge variant="secondary" className="font-mono font-bold text-xs">
               {totalCount} صنف مطابق
             </Badge>
@@ -216,6 +225,10 @@ export function PosProductSearchDialog({
       </DialogHeader>
 
       <DialogContent className="space-y-4">
+        {shortageItem ? <div className="space-y-2">
+          <Input aria-label="الكمية المطلوبة من الصنف" inputMode="decimal" autoFocus value={shortageQuantity} onChange={event => { setShortageQuantity(event.target.value); setShortageError(null) }} />
+          {shortageError && <p role="alert" className="text-sm text-destructive">{shortageError}</p>}
+        </div> : <>
         {/* Search Bar */}
         <div className="flex items-center gap-2">
           <Input
@@ -262,16 +275,24 @@ export function PosProductSearchDialog({
             onPageChange={(next) => setPage(next + 1)}
           />
         )}
+        </>}
       </DialogContent>
 
       <DialogFooter className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-3">
-        <span className="text-xs text-muted-foreground font-medium">
+        {!shortageItem && <span className="text-xs text-muted-foreground font-medium">
           اضغط Esc أو زر الإلغاء للرجوع لشاشة البيع والماسح
-        </span>
-        <DialogCancelButton onClick={() => onOpenChange(false)}>
-          إلغاء
-        </DialogCancelButton>
+        </span>}
+        {shortageItem ? <>
+          <DialogCancelButton onClick={() => setShortageItem(null)}>رجوع</DialogCancelButton>
+          <Button type="button" onClick={() => {
+            const quantity = shortageQuantity.trim()
+            if (!/^\d+(?:\.\d+)?$/.test(quantity) || !/(?=.*[1-9])/.test(quantity)) { setShortageError('اكتب كمية موجبة بصيغة عشرية دقيقة.'); return }
+            onRequestShortage?.(shortageItem, quantity)
+            setShortageItem(null)
+          }}>تسجيل النقص</Button>
+        </> : <DialogCancelButton onClick={() => onOpenChange(false)}>إلغاء</DialogCancelButton>}
       </DialogFooter>
     </Dialog>
+    </>
   )
 }

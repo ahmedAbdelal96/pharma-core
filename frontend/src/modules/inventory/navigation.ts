@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   Boxes,
   CalendarClock,
+  AlertTriangle,
   Coins,
   ClipboardCheck,
   FileSpreadsheet,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react'
 
 export const INVENTORY_NAVIGATION = [
+  { id: 'inventory-shortages', title: 'النواقص', path: '/inventory/shortages', icon: AlertTriangle, permission: 'inventory.shortage.view' },
   {
     id: 'inventory-stock',
     title: 'الرصيد والمخزون',

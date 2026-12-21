@@ -18,6 +18,7 @@ const PaymentFeesPage = lazyRoutePage(() => import('./pages/PaymentFeesPage').th
 const SalesDiscountOverridesPage = lazyRoutePage(() => import('./pages/SalesDiscountOverridesPage').then((module) => ({ default: module.SalesDiscountOverridesPage })))
 const FinancialCategoriesPage = lazyRoutePage(() => import('./pages/FinancialCategoriesPage').then((module) => ({ default: module.FinancialCategoriesPage })))
 const CashierShiftReportPage = lazyRoutePage(() => import('./pages/CashierShiftReportPage').then((module) => ({ default: module.CashierShiftReportPage })))
+const SlowMovingPage = lazyRoutePage(() => import('./pages/SlowMovingPage').then((module) => ({ default: module.SlowMovingPage })))
 
 const op = (element: ReactNode) => <RequirePermission permission="reports.operational.view">{element}</RequirePermission>
 const migrationSales = <RequirePermission permission="employees.list.view"><RequirePermission permission="sales.receipt.reprint"><RequirePermission permission="reports.migration.view"><HistoricalSalesActivityPage /></RequirePermission></RequirePermission></RequirePermission>
@@ -27,6 +28,7 @@ export const reportsRoutes = [
   { path: '/reports/dashboard', element: op(<ReportsDashboardPage />) },
   { path: '/reports/sales', element: <RequirePermission permission="sales.receipt.reprint">{op(<SalesAnalysisPage />)}</RequirePermission> },
   { path: '/reports/stock', element: <RequirePermission permission="inventory.stock.view">{op(<StockAvailabilityPage />)}</RequirePermission> },
+  { path: '/reports/slow-moving', element: <RequirePermission permission="inventory.stock.view">{op(<SlowMovingPage />)}</RequirePermission> },
   { path: '/reports/history', element: migrationSales },
   { path: '/reports/inventory-losses', element: <RequirePermission permission="reports.cost.view"><RequirePermission permission="inventory.stock.view">{op(<InventoryLossesPage />)}</RequirePermission></RequirePermission> },
   { path: '/reports/inventory-valuation', element: <RequirePermission permission="reports.cost.view"><RequirePermission permission="inventory.stock.view">{op(<InventoryValuationPage />)}</RequirePermission></RequirePermission> },

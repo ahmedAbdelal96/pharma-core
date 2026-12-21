@@ -47,6 +47,8 @@ Available evidence is sufficient to establish table shape, row counts, primary k
 | Stores have only two rows | `Stores` row count 2; `store_name_en` null for both | VERIFIED; branch/multi-store meaning UNKNOWN |
 | Shortcoming product anomalies | 6,433 rows; 2,450 matched; 3,983 orphan candidates | VERIFIED candidate join; namespace/corruption status UNKNOWN |
 | Shortcoming vendor anomalies | 1,584 null vendor keys; 4,849 non-null candidates; 0 matched to `Vendor` | VERIFIED candidate join; alternate namespace/snapshot possibility UNKNOWN |
+
+Snapshot reconciliation: the read-only backup used by the isolated refresh harness contains 6,431 `Shortcoming` rows at backup-set position 1 and 6,433 at position 2. The newer set matches the 2026-11-18 aggregate profile; both counts are retained with their source chronology rather than treating snapshot drift as import loss.
 | Purchase/sales expiry nulls | Purchase details 644 null; sales details 2,479 null | VERIFIED source nulls; no default expiry allowed |
 | Product/line references | Purchase detail product 13,555/13,555 matched; Sales detail 39,747/39,747 matched | VERIFIED recorded joins; prior 39,768 metadata value is stale |
 | Source numeric storage is mixed | Inventory amounts use decimal(18,3) in `Product_Amount` but float in change/update and transaction lines | VERIFIED; target must use explicit decimal policy, not copy float |

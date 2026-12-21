@@ -631,6 +631,37 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             result.TotalCount, Fmt(result.KnownLossValue), result.KnownCostCount, result.UnknownCostCount);
     }
 
+    public async Task<SlowMovingResponse> SlowMovingAsync(SlowMovingRequest request, CancellationToken ct)
+    {
+        if (request.PeriodDays is not (30 or 60 or 90)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["periodDays"] = ["اختار فترة 30 أو 60 أو 90 يوم."] });
+        var page = new PageRequest(request.Page, request.PageSize);
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var from = pharmacyCalendar.GetStartOfBusinessDateUtc(today.AddDays(-request.PeriodDays));
+        var until = pharmacyCalendar.GetStartOfBusinessDateUtc(today.AddDays(1));
+        var first = await inventoryReportingReader.ReadAvailabilityAsync(new(null, request.StoreId, null, null, null, "product", "asc", 1, 100), ct);
+        if (first.TotalCount > 10_000) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["pageSize"] = ["عدد مواضع المخزون أكبر من الحد الآمن للتقرير (10,000). استخدم مخزنًا محددًا."] });
+        var positions = new List<PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportingPosition>(first.Items);
+        for (var current = 2; positions.Count < first.TotalCount; current++)
+        {
+            var part = await inventoryReportingReader.ReadAvailabilityAsync(new(null, request.StoreId, null, null, null, "product", "asc", current, 100), ct);
+            positions.AddRange(part.Items);
+        }
+        var sellable = positions.Where(position => position.Sellable).ToArray();
+        var sales = await salesReportingReader.ReadProductActivityAsync(from, until, request.StoreId, ct);
+        var activity = sales.ToDictionary(row => row.ProductId);
+        var all = sellable.Select(position =>
+        {
+            var evidence = activity.GetValueOrDefault(position.ProductId);
+            var lifetime = evidence?.VerifiedLifetimeLineCount ?? 0;
+            var period = evidence?.SelectedPeriodLineCount ?? 0;
+            var status = lifetime == 0 ? "NoVerifiedSalesHistory" : period == 0 ? "SlowMoving" : "Moving";
+            return new SlowMovingItem(position.ProductId, position.ProductNameAr, position.StoreId, position.StoreNameAr,
+                position.UnitId, position.UnitNameAr, position.ExactNumerator, position.ExactDenominator, position.QuantityText,
+                period, lifetime, evidence?.LastPostedSaleAtUtc, status);
+        }).Where(item => item.ActivityStatus != "Moving").OrderBy(item => item.ActivityStatus).ThenBy(item => item.ProductNameAr, StringComparer.Ordinal).ToList();
+        return new(request.PeriodDays, all.Count, all.Skip(page.Skip).Take(page.PageSize).ToArray(), page.Page, page.PageSize, clock.UtcNow);
+    }
+
     public async Task<string> ExportInventoryLossesCsvAsync(InventoryLossesRequest request, CancellationToken ct)
     {
         var first = await InventoryLossesAsync(request with { Page = 1, PageSize = 100 }, ct);

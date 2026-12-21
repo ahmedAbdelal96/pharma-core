@@ -380,6 +380,13 @@ For explicitly authorized feature work, resolve routine implementation and envir
 - Payment-mode selection must reach checkout with the latest tender state when a cashier immediately uses F9. Keep exact monetary snapshots and existing discount/fee/return rules unchanged while testing this keyboard path.
 - Employee salary screens keep salary data behind `employees.salary.view` and distinguish the current agreed amount from month-specific obligation snapshots and actual CashFinancial payouts. Keep money as exact backend text, unknown salary visibly unknown, and show payment date/history plus remaining amount. Salary retry keys may persist in session storage only to recover the same in-flight request; clear them after confirmed success, never store credentials, and never create a fresh key for a retry with identical payment details.
 
+## R5 shortages and replenishment UI
+
+- Keep `النواقص` as the central Inventory workflow. Show automatic low-stock suggestions separately from manual requested quantities. Never show an unresolved balance as zero or create automatic rows for products without minimum settings. Preserve backend exact quantity strings; no frontend unit conversion.
+- Minimum settings are permission-gated (`inventory.minimum-stock.manage`) and select only approved sellable packaging units. Cashier POS may record an unavailable product as a shortage without creating a sale or mutating stock; ask for a quantity, retain the POS source, and show a clear success/error result.
+- Purchase preparation starts from an explicit shortage action, carries source identity and requested quantity into the existing purchase form, and leaves supplier and unit price for the operator. Keep purchase price blank until entered. Link only the resulting saved draft line through Inventory's public contract; draft creation does not imply receipt, payment, or debt.
+- Expiry screens use server-side business-date filters for expired, 30/60/90-day and unresolved expiry evidence. Slow-moving views use modern posted sales facts only and visibly distinguish no verified sales history from prior sales with no movement during the selected window. Never recommend a substitution or write off stock from a report.
+
 ## R4 operating result UI
 
 - The monthly operating result uses the shared Reports workspace and API exact money strings. Show sales, recorded discounts, commercial returns, net sales, net COGS, gross profit/margin, classified expenses, monthly salary obligation, pharmacy-borne fees, posted loss cost, other operating income and final operating result as distinct lines.

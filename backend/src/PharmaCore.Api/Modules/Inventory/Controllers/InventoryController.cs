@@ -28,6 +28,49 @@ public sealed class InventoryController(IInventoryReadService service) : Control
 
 [ApiController]
 [Route("api/inventory")]
+public sealed class InventoryShortagesController(IInventoryShortageService service) : ControllerBase
+{
+    [HttpGet("minimum-stock")]
+    [RequirePermission("inventory.shortage.view")]
+    public async Task<ActionResult<MinimumStockResponse?>> GetMinimumStock([FromQuery] Guid productId, [FromQuery] Guid storeId, CancellationToken cancellationToken)
+        => Ok(await service.GetMinimumStockAsync(productId, storeId, cancellationToken));
+
+    [HttpPut("minimum-stock")]
+    [RequirePermission("inventory.minimum-stock.manage")]
+    public async Task<ActionResult<MinimumStockResponse>> SetMinimumStock(SetMinimumStockRequest request, CancellationToken cancellationToken)
+        => Ok(await service.SetMinimumStockAsync(request, cancellationToken));
+
+    [HttpGet("shortages")]
+    [RequirePermission("inventory.shortage.view")]
+    public async Task<ActionResult<InventoryShortagesPage>> QueryShortages([FromQuery] QueryInventoryShortagesRequest request, CancellationToken cancellationToken)
+        => Ok(await service.QueryShortagesAsync(request, cancellationToken));
+
+    [HttpPost("shortages")]
+    [RequirePermission("inventory.shortage.create")]
+    public async Task<ActionResult<InventoryShortageMutationResponse>> CreateShortage(CreateInventoryShortageRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreateShortageAsync(request, cancellationToken));
+
+    [HttpPost("shortages/pos")]
+    [RequirePermission("inventory.shortage.create")]
+    public async Task<ActionResult<InventoryShortageMutationResponse>> CreatePosShortage(CreateInventoryShortageRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreatePosShortageAsync(request, cancellationToken));
+
+    [HttpPost("shortages/{shortageId:guid}/resolve")]
+    [RequirePermission("inventory.shortage.manage")]
+    public async Task<ActionResult<InventoryShortageItem>> ResolveShortage(Guid shortageId, ResolveInventoryShortageRequest request, CancellationToken cancellationToken)
+        => Ok(await service.ResolveShortageAsync(shortageId, request.Reason, cancellationToken));
+
+    [HttpPost("shortages/purchase-draft-links")]
+    [RequirePermission("purchases.create")]
+    public async Task<IActionResult> LinkPurchaseDraft([FromBody] IReadOnlyList<InventoryShortagePurchaseLinkRequest> request, CancellationToken cancellationToken)
+    {
+        await service.LinkPurchaseDraftAsync(request, cancellationToken);
+        return NoContent();
+    }
+}
+
+[ApiController]
+[Route("api/inventory")]
 public sealed class InventoryCoreController(IInventoryCoreService service, ICurrentUserContext currentUser) : ControllerBase
 {
     [HttpGet("stores")]

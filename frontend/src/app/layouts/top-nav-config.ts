@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   Activity,
+  AlertTriangle,
   ArrowLeftRight,
   Boxes,
   CalendarClock,
@@ -121,6 +122,14 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
         id: 'inventory-ops',
         title: 'حركات يومية',
         items: [
+          {
+            id: 'inventory-shortages',
+            title: 'النواقص',
+            path: '/inventory/shortages',
+            description: 'مراجعة الأصناف تحت الحد وتجهيز مسودة شراء بدون ترحيل مخزون',
+            icon: AlertTriangle,
+            permission: 'inventory.shortage.view',
+          },
           {
             id: 'inventory-stock',
             title: 'الأرصدة والمخزون',

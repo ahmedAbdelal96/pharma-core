@@ -20,10 +20,14 @@ import type {
   QueryStoreLocationsParams,
   ReverseStockMovementRequest,
   InventoryCostReviewRow,
+  CreateInventoryShortageRequest,
+  InventoryShortageMutationResponse,
+  SetMinimumStockRequest,
 } from '../types/inventory.types'
 
 export const INVENTORY_QUERY_KEYS = {
   all: ['inventory'] as const,
+  shortages: (params: { page?: number; pageSize?: number; storeId?: string; search?: string; status?: string }) => ['inventory', 'shortages', params] as const,
   stock: (params: QueryInventoryStockParams) => ['inventory', 'stock', params] as const,
   stockDetail: (productId: string) => ['inventory', 'stock-detail', productId] as const,
   stores: (params?: QueryStoreLocationsParams) => ['inventory', 'stores', params] as const,
@@ -35,6 +39,20 @@ export const INVENTORY_QUERY_KEYS = {
   reconciliation: () => ['inventory', 'reconciliation'] as const,
   openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string; expiryFrom?: string; expiryTo?: string }) => ['inventory', 'opening-cost-review', params] as const,
 }
+
+export function useInventoryShortages(params: { page?: number; pageSize?: number; storeId?: string; search?: string; status?: string }) {
+  return useQuery({ queryKey: INVENTORY_QUERY_KEYS.shortages(params), queryFn: () => inventoryApi.shortages(params) })
+}
+function useShortageMutation<T>(mutationFn: (request: T) => Promise<unknown>) {
+  const client = useQueryClient()
+  return useMutation({ mutationFn, onSuccess: () => { void client.invalidateQueries({ queryKey: ['inventory', 'shortages'] }); void client.invalidateQueries({ queryKey: ['inventory', 'stock'] }) } })
+}
+export function useSetMinimumStock() { return useShortageMutation((request: SetMinimumStockRequest) => inventoryApi.setMinimumStock(request)) }
+export function useCreateInventoryShortage() {
+  const client = useQueryClient()
+  return useMutation<InventoryShortageMutationResponse, Error, CreateInventoryShortageRequest>({ mutationFn: request => inventoryApi.createShortage(request), onSuccess: () => { void client.invalidateQueries({ queryKey: ['inventory', 'shortages'] }) } })
+}
+export function useResolveInventoryShortage() { return useShortageMutation((request: { id: string; reason: string }) => inventoryApi.resolveShortage(request.id, request.reason)) }
 
 // Queries
 export function useInventoryStock(params: QueryInventoryStockParams) {

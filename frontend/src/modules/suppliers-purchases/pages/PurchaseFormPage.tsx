@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useNavigate, useParams, Link, useLocation } from 'react-router-dom'
 import { Plus, Trash2, ArrowRight, Save, Package, AlertCircle, AlertTriangle } from 'lucide-react'
 import { Button } from '@/common/components/ui/button'
 import { Input } from '@/common/components/ui/input'
 import { FormField } from '@/common/components/forms/form-field'
 import { Combobox, type ComboboxOption } from '@/common/components/primitives/combobox'
 import { useSuppliers, usePurchase, useCreatePurchase, useUpdatePurchase } from '../hooks/usePurchases'
-import { useInventoryStores } from '@/modules/inventory'
+import { inventoryApi, useInventoryStores, type InventoryShortageItem } from '@/modules/inventory'
 import { productsApi, usePackagingDefinition } from '@/modules/products-catalog'
 import type { CreatePurchaseLineRequest } from '../types/purchases.types'
 import { ApiError } from '@/common/api/api-error'
@@ -28,6 +28,8 @@ interface EditableLine extends CreatePurchaseLineRequest {
 export function PurchaseFormPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
+  const shortagePreset = (location.state as { shortage?: InventoryShortageItem } | null)?.shortage
   const isEditing = Boolean(id)
 
   // Stable session idempotency key initialized once per form session, reused across retries
@@ -109,6 +111,18 @@ export function PurchaseFormPage() {
   // Known product options cache to preserve selection label across searches
   const [knownOptions, setKnownOptions] = useState<ComboboxOption[]>([])
 
+  useEffect(() => {
+    if (!shortagePreset || isEditing) return
+    setSelectedProductId(shortagePreset.productId)
+    setSelectedUnitId(shortagePreset.unitDefinitionId)
+    setQuantityText(shortagePreset.suggestedQuantityText || shortagePreset.remainingQuantityText || shortagePreset.requestedQuantityText || '1')
+    setSupplierId(shortagePreset.preferredSupplierId ?? '')
+    setStoreLocationId(shortagePreset.storeId)
+    setInvoiceNumber(`SHORT-${Date.now()}`)
+    setNotes(`مسودة محضرة من النواقص: ${shortagePreset.productNameAr}`)
+    setKnownOptions([{ value: shortagePreset.productId, label: shortagePreset.productNameAr }])
+  }, [shortagePreset, isEditing])
+
   // Server-side searchable product fetcher for Combobox
   const handleAsyncProductSearch = useCallback(async (query: string): Promise<readonly ComboboxOption[]> => {
     try {
@@ -168,6 +182,12 @@ export function PurchaseFormPage() {
       setSelectedUnitId('')
     }
   }, [availableUnits, selectedUnitId])
+
+  const shortageUnitNeedsReview = Boolean(shortagePreset && packagingDef?.status === 'Approved'
+    && !packagingDef.levels.some(level => level.unit.id === shortagePreset.unitDefinitionId && level.purchasable))
+  useEffect(() => {
+    if (shortageUnitNeedsReview) setQuantityText('')
+  }, [shortageUnitNeedsReview])
 
   const handleAddLine = () => {
     setErrorMessage(null)
@@ -319,6 +339,11 @@ export function PurchaseFormPage() {
           notes: notes.trim() || null,
           lines: cleanLines,
         })
+        if (shortagePreset) {
+          const matched = created.lines.find(line => line.catalogProductId === shortagePreset.productId && line.unitDefinitionId === shortagePreset.unitDefinitionId)
+          if (!matched) throw new Error('تم حفظ المسودة لكن تعذر تحديد سطر النقص لربطه.')
+          await inventoryApi.linkShortagesToPurchaseDraft([{ shortageId: shortagePreset.id, purchaseDocumentId: created.id, purchaseLineId: matched.id, quantityText: matched.quantityText }])
+        }
         navigate(`/purchases/${created.id}`)
       }
     } catch (err) {
@@ -437,6 +462,7 @@ export function PurchaseFormPage() {
             </span>
           </div>
 
+          {shortageUnitNeedsReview && <p role="status" className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">وحدة النقص مختلفة عن وحدات الشراء المعتمدة. اختار وحدة الشراء واكتب كميتها؛ ماحوّلناش الكمية تلقائيًا عشان ما نقرّبش الرصيد.</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end">
             <div className="lg:col-span-2">
               <label className="text-[11px] font-bold text-foreground block mb-1">الصنف الدوائي *</label>

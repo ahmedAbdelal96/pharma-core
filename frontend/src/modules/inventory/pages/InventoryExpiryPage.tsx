@@ -33,6 +33,8 @@ export function InventoryExpiryPage() {
 
   const [storeLocationId, setStoreLocationId] = useState('')
   const [batchStatus, setBatchStatus] = useState<BatchIdentityStatus | ''>('')
+  const [expiryFilter, setExpiryFilter] = useState('')
+  const [expiringWithinDays, setExpiringWithinDays] = useState<number | undefined>()
   const [page, setPage] = useState(1)
 
   const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
@@ -41,6 +43,8 @@ export function InventoryExpiryPage() {
     pageSize: 25,
     storeLocationId: storeLocationId || undefined,
     batchIdentityStatus: batchStatus ? (batchStatus as BatchIdentityStatus) : undefined,
+    expiryFilter: expiryFilter || undefined,
+    expiringWithinDays,
   })
 
   const storeMap = useMemo(() => {
@@ -62,6 +66,8 @@ export function InventoryExpiryPage() {
   const resetFilters = () => {
     setStoreLocationId('')
     setBatchStatus('')
+    setExpiryFilter('')
+    setExpiringWithinDays(undefined)
     setPage(1)
   }
 
@@ -148,7 +154,7 @@ export function InventoryExpiryPage() {
     },
   ]
 
-  const activeFilterCount = (storeLocationId ? 1 : 0) + (batchStatus ? 1 : 0)
+  const activeFilterCount = (storeLocationId ? 1 : 0) + (batchStatus ? 1 : 0) + (expiryFilter ? 1 : 0) + (expiringWithinDays ? 1 : 0)
   const parsedError = identitiesQuery.error ? parseInventoryError(identitiesQuery.error) : null
 
   return (
@@ -183,6 +189,8 @@ export function InventoryExpiryPage() {
                 placeholder="حالة التشغيلة..."
               />
             </div>
+            <div className="w-48"><Combobox options={[{value:'',label:'كل تواريخ الصلاحية'},{value:'Expired',label:'منتهي الصلاحية'},{value:'Unresolved',label:'صلاحية غير محسومة'}]} value={expiryFilter} onChange={value => { setExpiryFilter(value); setExpiringWithinDays(undefined); setPage(1) }} placeholder="حالة الصلاحية" /></div>
+            <div className="w-44"><Combobox options={[{value:'',label:'أي موعد'},{value:'30',label:'خلال 30 يوم'},{value:'60',label:'خلال 60 يوم'},{value:'90',label:'خلال 90 يوم'}]} value={expiringWithinDays ? String(expiringWithinDays) : ''} onChange={value => { setExpiringWithinDays(value ? Number(value) : undefined); setExpiryFilter(''); setPage(1) }} placeholder="قرب الصلاحية" /></div>
           </div>
         </FilterBar>
       </Card>

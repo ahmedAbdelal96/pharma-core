@@ -1,5 +1,9 @@
 # Legacy Import Module Brief
 
+R5 source compatibility stages `Shortcoming` rows as `InventoryLegacyShortageEvidence` only. The verified schema has 6,433 rows, 2,450 product-ID matches, 3,983 orphan product IDs, 4,849 non-null vendor IDs unmatched to `Vendor`, and 6,422 zero amounts. Its `class`, `general`, and floating amount semantics are not verified as modern requirements; no row is promoted. Refresh never touches PharmaCore-owned minimum-stock settings, manual shortages, draft links, stock balances, or financial history.
+
+The actual `stock_backup_2026_11_14_160000.bak` read-only refresh fixture contains 6,431 `Shortcoming` rows in backup-set position 1 and 6,433 in position 2. This matches the dated source chronology and later 2026-11-18 aggregate profile; the two additional rows are new evidence in the newer snapshot, not a dropped-row discrepancy. Each snapshot is staged and compared independently; the source is never modified.
+
 **Status:** `PRODUCT, OPENING STOCK, PURCHASE AND SALES HISTORY AVAILABLE`
 **Evidence date:** 2026-12-16
 **Owner:** LegacyImport / Migration Operations

@@ -4,6 +4,8 @@ Only safe aggregates are recorded here. Password, token, identity, customer, sup
 
 Exact aggregate profilers supersede stale SQL Server metadata row counts. The 2026-11-18 Inventory profiler verified `Sales_header=24,656`, `Sales_details=39,747`, `Shortcoming=6,433`, and `Gedo_Financial=25,866`; earlier metadata values are retained only as historical analyzer observations, not migration totals.
 
+The isolated R5 refresh harness reads the backup's two dated sets with `Shortcoming=6,431` at position 1 and `Shortcoming=6,433` at position 2. The later set matches the 2026-11-18 aggregate profile. Preserve both populations; the two-row change is snapshot chronology, not a parser or target omission.
+
 ## Profiled tables
 
 | table_name | row_count | columns_with_nulls | candidate_columns_with_duplicate_excess |

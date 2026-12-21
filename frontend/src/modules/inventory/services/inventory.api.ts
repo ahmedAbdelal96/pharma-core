@@ -34,6 +34,12 @@ import type {
   StockMovementPage,
   StoreLocation,
   StoreLocationPage,
+  InventoryShortagesPage,
+  InventoryShortageItem,
+  SetMinimumStockRequest,
+  CreateInventoryShortageRequest,
+  MinimumStock,
+  InventoryShortageMutationResponse,
 } from '../types/inventory.types'
 
 const queryString = (params: Record<string, string | number | undefined | null>) =>
@@ -44,6 +50,13 @@ const queryString = (params: Record<string, string | number | undefined | null>)
   ).toString()
 
 export const inventoryApi = {
+  shortages: (params: { page?: number; pageSize?: number; storeId?: string; search?: string; status?: string }) =>
+    apiClient.get<InventoryShortagesPage>(`/inventory/shortages?${queryString(params)}`, { activity: 'background' }),
+  setMinimumStock: (request: SetMinimumStockRequest) => apiClient.put<MinimumStock>('/inventory/minimum-stock', request),
+  createShortage: (request: CreateInventoryShortageRequest) => apiClient.post<InventoryShortageMutationResponse>('/inventory/shortages', request),
+    createPosShortage: (request: CreateInventoryShortageRequest) => apiClient.post<InventoryShortageMutationResponse>('/inventory/shortages/pos', request),
+  resolveShortage: (id: string, reason: string) => apiClient.post<InventoryShortageItem>(`/inventory/shortages/${id}/resolve`, { reason }),
+  linkShortagesToPurchaseDraft: (request: { shortageId: string; purchaseDocumentId: string; purchaseLineId: string; quantityText: string }[]) => apiClient.post<void>('/inventory/shortages/purchase-draft-links', request),
   // Stock overview & details
   stock: (params: QueryInventoryStockParams) =>
     apiClient.get<InventoryStockPage>(`/inventory/stock?${queryString(params as Record<string, string | number | undefined>)}`, {

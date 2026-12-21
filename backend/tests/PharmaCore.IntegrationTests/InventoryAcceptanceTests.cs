@@ -16,6 +16,121 @@ namespace PharmaCore.IntegrationTests;
 public sealed class InventoryAcceptanceTests
 {
     [Fact]
+    public async Task Shortages_preserve_exact_quantities_deduplicate_pending_and_require_reasoned_resolution()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف نواقص اختبار", identifiers = new[] { new { kind = "ProductCode", rawValue = "SHORT-001" } } });
+        Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "علبة اختبار النواقص" });
+        var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+        var storeId = await CreateAndActivateStoreAsync(client, "SHORT-STORE", "مخزن النواقص");
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var nearExpiry = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "ExpiryOnly", expiryDate = today.AddDays(60) });
+        Assert.Equal(HttpStatusCode.Created, nearExpiry.StatusCode);
+        var expired = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "ExpiryOnly", expiryDate = today.AddDays(-1) });
+        Assert.Equal(HttpStatusCode.Created, expired.StatusCode);
+        var expiringRows = await client.GetFromJsonAsync<JsonElement>("/api/inventory/stock-identities?expiringWithinDays=90&page=1&pageSize=25");
+        Assert.Contains(expiringRows.GetProperty("items").EnumerateArray(), row => DateOnly.Parse(row.GetProperty("expiryDate").GetString()!) == today.AddDays(60));
+        var expiredRows = await client.GetFromJsonAsync<JsonElement>("/api/inventory/stock-identities?expiryFilter=Expired&page=1&pageSize=25");
+        Assert.Contains(expiredRows.GetProperty("items").EnumerateArray(), row => DateOnly.Parse(row.GetProperty("expiryDate").GetString()!) == today.AddDays(-1));
+
+        var minimum = await client.PutAsJsonAsync("/api/inventory/minimum-stock", new { productId, storeId, unitDefinitionId = unitId, minimumQuantityText = "2.5", targetQuantityText = "4" });
+        Assert.Equal(HttpStatusCode.OK, minimum.StatusCode);
+        var automatic = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/shortages?storeId={storeId}&page=1&pageSize=25");
+        var automaticRow = Assert.Single(automatic.GetProperty("items").EnumerateArray());
+        Assert.Equal("Unknown", automaticRow.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, automaticRow.GetProperty("sellableQuantityText").ValueKind);
+
+        var request = new { productId, storeId, unitDefinitionId = unitId, requestedQuantityText = "1.125", idempotencyKey = "shortage-exact-1", notes = "نفد عند البيع" };
+        var created = await client.PostAsJsonAsync("/api/inventory/shortages", request);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("9/8", body.GetProperty("item").GetProperty("requestedQuantityText").GetString());
+        var duplicate = await client.PostAsJsonAsync("/api/inventory/shortages", request with { idempotencyKey = "shortage-exact-2" });
+        Assert.Equal(HttpStatusCode.Created, duplicate.StatusCode);
+        Assert.True((await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("alreadyPending").GetBoolean());
+        var resolved = await client.PostAsJsonAsync($"/api/inventory/shortages/{body.GetProperty("item").GetProperty("id").GetGuid()}/resolve", new { reason = "تمت مراجعة الصنف" });
+        Assert.Equal(HttpStatusCode.OK, resolved.StatusCode);
+        Assert.Equal("Resolved", (await resolved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        var posCreated = await client.PostAsJsonAsync("/api/inventory/shortages/pos", request with { idempotencyKey = "shortage-pos-1" });
+        Assert.Equal(HttpStatusCode.Created, posCreated.StatusCode);
+        Assert.Equal("Pos", (await posCreated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("item").GetProperty("source").GetString());
+        await using (var denyScope = factory.Services.CreateAsyncScope())
+        {
+            var db = denyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var ownerId = await db.UserAccounts.Select(row => row.Id).SingleAsync();
+            var permissionId = await db.Permissions.Where(row => row.Code == "inventory.shortage.view").Select(row => row.Id).SingleAsync();
+            db.UserPermissionOverrides.Add(new UserPermissionOverride { Id = Guid.NewGuid(), UserAccountId = ownerId, PermissionId = permissionId, IsGranted = false, Reason = "اختبار صلاحية النواقص", GrantedAtUtc = DateTimeOffset.UtcNow, GrantedByUserId = ownerId });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/inventory/shortages?storeId={storeId}&page=1&pageSize=25")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Purchase_receipts_reduce_shortage_remaining_only_as_sellable_stock_is_posted()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف اختبار توريد النقص", identifiers = new[] { new { kind = "ProductCode", rawValue = "SHORT-RECEIPT-001" } } });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "علبة توريد النقص" });
+        var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await ApproveSingleLevelPackagingAsync(client, productId, unitId);
+        var storeId = await CreateAndActivateStoreAsync(client, "SHORT-RECEIPT-STORE", "مخزن توريد النقص");
+        var supplierResponse = await client.PostAsJsonAsync("/api/suppliers", new { code = $"SHORT-{suffix}", nameAr = $"مورد توريد النقص {suffix}" });
+        Assert.Equal(HttpStatusCode.Created, supplierResponse.StatusCode);
+        var supplierId = (await supplierResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/suppliers/{supplierId}/products", new { catalogProductId = productId, lastBuyPrice = 10m })).StatusCode);
+
+        var shortageResponse = await client.PostAsJsonAsync("/api/inventory/shortages", new { productId, storeId, unitDefinitionId = unitId, requestedQuantityText = "5", idempotencyKey = "shortage-receipt-1" });
+        var shortageId = (await shortageResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("item").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, shortageResponse.StatusCode);
+        var purchaseResponse = await client.PostAsJsonAsync("/api/purchases", new { supplierId, storeLocationId = storeId, invoiceNumber = $"SHORT-RECEIPT-{suffix}", invoiceDate = "2026-12-21", idempotencyKey = $"shortage-purchase-{suffix}", lines = new[] { new { catalogProductId = productId, unitDefinitionId = unitId, quantityText = "5", bonusQuantityText = "0", unitCost = 10m } } });
+        Assert.Equal(HttpStatusCode.Created, purchaseResponse.StatusCode);
+        var purchase = await purchaseResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var purchaseId = purchase.GetProperty("id").GetGuid();
+        var purchaseLineId = purchase.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/api/inventory/shortages/purchase-draft-links", new[] { new { shortageId, purchaseDocumentId = purchaseId, purchaseLineId, quantityText = "5" } })).StatusCode);
+        await using (var draftScope = factory.Services.CreateAsyncScope())
+        {
+            var draftDb = draftScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(0, await draftDb.StockMovements.CountAsync());
+            Assert.Equal(0, await draftDb.AccountMovements.CountAsync());
+        }
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/purchases/{purchaseId}/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/purchases/{purchaseId}/approve", null)).StatusCode);
+        var stockIdentityResponse = await client.PostAsJsonAsync("/api/inventory/stock-identities", new { catalogProductId = productId, storeLocationId = storeId, unitDefinitionId = unitId, batchIdentityStatus = "Absent" });
+        var stockIdentityId = (await stockIdentityResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, stockIdentityResponse.StatusCode);
+
+        var firstReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "shortage-receipt-partial", lines = new[] { new { purchaseLineId, stockIdentityId, unitDefinitionId = unitId, quantityText = "2", bonusQuantityText = "0" } } });
+        Assert.True(firstReceipt.StatusCode == HttpStatusCode.OK, await firstReceipt.Content.ReadAsStringAsync());
+        var partialPage = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/shortages?storeId={storeId}&page=1&pageSize=25");
+        var partial = Assert.Single(partialPage.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == shortageId);
+        Assert.Equal("PartiallyFulfilled", partial.GetProperty("status").GetString());
+        Assert.Equal("3", partial.GetProperty("remainingQuantityText").GetString());
+
+        var finalReceipt = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/receipts", new { idempotencyKey = "shortage-receipt-final", lines = new[] { new { purchaseLineId, stockIdentityId, unitDefinitionId = unitId, quantityText = "3", bonusQuantityText = "0" } } });
+        Assert.True(finalReceipt.StatusCode == HttpStatusCode.OK, await finalReceipt.Content.ReadAsStringAsync());
+        var completedPage = await client.GetFromJsonAsync<JsonElement>($"/api/inventory/shortages?storeId={storeId}&page=1&pageSize=25");
+        var completed = Assert.Single(completedPage.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == shortageId);
+        Assert.Equal("ResolvedByStock", completed.GetProperty("status").GetString());
+        Assert.Equal("0", completed.GetProperty("remainingQuantityText").GetString());
+        var slowMoving = await client.GetFromJsonAsync<JsonElement>($"/api/reports/inventory/slow-moving?periodDays=30&storeId={storeId}&page=1&pageSize=25");
+        var noSalesHistory = Assert.Single(slowMoving.GetProperty("items").EnumerateArray(), item => item.GetProperty("productId").GetGuid() == productId);
+        Assert.Equal("NoVerifiedSalesHistory", noSalesHistory.GetProperty("activityStatus").GetString());
+        Assert.Equal(0, noSalesHistory.GetProperty("verifiedLifetimeSaleLines").GetInt32());
+        Assert.Equal(5m, decimal.Parse(noSalesHistory.GetProperty("quantityText").GetString()!, CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public async Task Historical_inventory_valuation_is_unavailable_before_tracking_and_queries_snapshots_after_it()
     {
         await using var factory = await CreateFactoryWithOwnerAsync(DateTimeOffset.UtcNow.AddDays(3));

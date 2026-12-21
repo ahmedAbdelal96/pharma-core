@@ -56,6 +56,7 @@ import { PosProductSearchDialog } from '../components/PosProductSearchDialog'
 import { SalesProductCombobox } from '../components/SalesProductCombobox'
 import { ReceiptModal } from '../components/ReceiptModal'
 import { SaleLineAdjustmentDialog } from '../components/SaleLineAdjustmentDialog'
+import { inventoryApi } from '@/modules/inventory'
 
 interface CartLine {
   key: string
@@ -1132,6 +1133,13 @@ export function SalesPage() {
         storeId={storeId}
         onOpenChange={setSearchOpen}
         onSelect={addProduct}
+        onRequestShortage={(item, quantityText) => {
+          const unit = item.prices.find(price => item.approvedPackaging?.levels.some(level => level.unit.id === price.unitDefinitionId && level.sellable))
+          if (!storeId || !unit) { window.alert('الصنف محتاج وحدة بيع معتمدة قبل تسجيل النقص.'); return }
+            void inventoryApi.createPosShortage({ productId: item.product.id, storeId, unitDefinitionId: unit.unitDefinitionId, requestedQuantityText: quantityText, idempotencyKey: crypto.randomUUID(), notes: 'تسجيل سريع من شاشة البيع' })
+            .then(() => window.alert('اتسجل الصنف في النواقص، من غير إنشاء فاتورة أو تغيير المخزون.'))
+            .catch(() => window.alert('ماقدرناش نسجل النقص. راجع الصلاحية والاتصال وحاول تاني.'))
+        }}
       />
 
       <ReceiptModal

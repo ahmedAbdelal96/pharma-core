@@ -1,5 +1,7 @@
 # Products and Catalog Module
 
+Inventory minimums reference the product's approved packaging definition and may select only a sellable approved unit. ProductsCatalog remains the owner of packaging factors; Inventory consumes its public snapshot contract and does not maintain a second conversion dictionary.
+
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led discovery and future ownership boundary for pharmacy الأصناف and catalog identity |

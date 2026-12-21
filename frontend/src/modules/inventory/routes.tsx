@@ -13,6 +13,7 @@ const InventoryOpeningCostReviewPage = lazyRoutePage(() => import('./pages/Inven
 const InventoryReconciliationPage = lazyRoutePage(() => import('./pages/InventoryReconciliationPage').then((module) => ({ default: module.InventoryReconciliationPage })))
 const InventoryStockDetailPage = lazyRoutePage(() => import('./pages/InventoryStockDetailPage').then((module) => ({ default: module.InventoryStockDetailPage })))
 const InventoryStockPage = lazyRoutePage(() => import('./pages/InventoryStockPage').then((module) => ({ default: module.InventoryStockPage })))
+const InventoryShortagesPage = lazyRoutePage(() => import('./pages/InventoryShortagesPage').then((module) => ({ default: module.InventoryShortagesPage })))
 const InventoryStoresPage = lazyRoutePage(() => import('./pages/InventoryStoresPage').then((module) => ({ default: module.InventoryStoresPage })))
 const InventoryTransfersPage = lazyRoutePage(() => import('./pages/InventoryTransfersPage').then((module) => ({ default: module.InventoryTransfersPage })))
 
@@ -21,6 +22,7 @@ const protect = (permission: string, element: ReactNode) => (
 )
 
 export const inventoryRoutes: RouteObject[] = [
+  { path: '/inventory/shortages', element: protect('inventory.shortage.view', <InventoryShortagesPage />) },
   {
     path: '/inventory/stock',
     element: protect('inventory.stock.view', <InventoryStockPage />),

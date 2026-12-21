@@ -203,6 +203,7 @@ public sealed record SalesDiscountOverrideResult(DateOnly From, DateOnly To, Gui
 public sealed record SalesOperatingActivity(DateOnly From, DateOnly To, int InvoiceCount, int SaleLineCount,
     decimal GrossSales, decimal Discounts, decimal CommercialReturns, int UnresolvedReturnCount,
     decimal PharmacyPaymentFees, int PharmacyFeeAllocationCount);
+public sealed record SalesProductActivity(Guid ProductId, int SelectedPeriodLineCount, int VerifiedLifetimeLineCount, DateTimeOffset? LastPostedSaleAtUtc);
 
 public interface ISalesReportingReader
 {
@@ -218,4 +219,5 @@ public interface ISalesReportingReader
     Task<SalesPaymentFeeResult> ReadPaymentFeesAsync(SalesPaymentFeeQuery query, CancellationToken cancellationToken = default);
     Task<SalesDiscountOverrideResult> ReadDiscountOverridesAsync(SalesDiscountOverrideQuery query, CancellationToken cancellationToken = default);
     Task<SalesOperatingActivity> ReadOperatingActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SalesProductActivity>> ReadProductActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
 }

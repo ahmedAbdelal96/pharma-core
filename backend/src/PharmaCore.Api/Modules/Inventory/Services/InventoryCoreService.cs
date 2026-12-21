@@ -446,6 +446,15 @@ public sealed class InventoryCoreService(
         if (request.ProductId.HasValue) query = query.Where(item => item.CatalogProductId == request.ProductId.Value);
         if (request.StoreLocationId.HasValue) query = query.Where(item => item.StoreLocationId == request.StoreLocationId.Value);
         if (request.BatchIdentityStatus.HasValue) query = query.Where(item => item.BatchIdentityStatus == request.BatchIdentityStatus.Value);
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        if (request.ExpiryFilter == "Expired") query = query.Where(item => item.ExpiryDate.HasValue && item.ExpiryDate.Value < today);
+        else if (request.ExpiryFilter == "Unresolved") query = query.Where(item => !item.ExpiryDate.HasValue && item.BatchIdentityStatus != BatchIdentityStatus.Absent);
+        if (request.ExpiringWithinDays.HasValue)
+        {
+            if (request.ExpiringWithinDays.Value is not (30 or 60 or 90)) throw Validation("expiringWithinDays", "اختار 30 أو 60 أو 90 يوم.");
+            var until = today.AddDays(request.ExpiringWithinDays.Value);
+            query = query.Where(item => item.ExpiryDate.HasValue && item.ExpiryDate.Value >= today && item.ExpiryDate.Value <= until);
+        }
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(item => item.StoreLocationId).ThenBy(item => item.CatalogProductId).ThenBy(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
         var tokens = await dbContext.StockIdentities.AsNoTracking().Where(item => items.Select(identity => identity.Id).Contains(item.Id)).Select(item => new { item.Id, Token = EF.Property<uint>(item, "xmin") }).ToDictionaryAsync(item => item.Id, item => item.Token, cancellationToken);

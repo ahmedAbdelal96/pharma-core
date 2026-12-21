@@ -1,5 +1,9 @@
 # Inventory and Stock Management Module
 
+## R5 shortages
+
+The central `/inventory/shortages` workflow supports optional product/store minimums, exact sellable-unit quantities, manual requests from POS, reasoned resolution, and a draft-purchase link. Missing or unresolved opening stock is not treated as zero. Automatic suggestions are not purchase requirements until the operator explicitly accepts one. Purchase links convert a draft line only with the product's approved packaging snapshot and never post a receipt or finance effect. The expiry page filters expired, near, and unresolved evidence by the configured pharmacy calendar.
+
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led design for pharmacy stock, quantities, expiry, movements, shortages, and reconciliation |

@@ -1,5 +1,7 @@
 # Suppliers and Purchases Module
 
+Shortage preparation opens the existing purchase draft form, keeps supplier price blank for operator entry, and links the saved draft line back to Inventory by stable shortage/document/line IDs. Drafts do not affect stock or supplier balances until the normal receipt workflow is posted.
+
 | Field | Value |
 |---|---|
 | Purpose | Evidence-led discovery for الموردين وشركات التوزيع وفواتير المشتريات ومرتجع المشتريات |

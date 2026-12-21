@@ -296,6 +296,13 @@ For explicitly authorized bounded work, own routine environment setup, investiga
 - Back up an identified PostgreSQL database with restricted ACLs and custom format, verify matching-major `pg_restore --list`, and rehearse restore only to a newly created isolated database. Never reset or restore over an active database.
 - Use the release scripts in `scripts/release/` with secret-injected configuration. Keep application startup PostCutover, validate health, and use `pharmacore_test_*` or `pharmacore_restore_*` for synthetic writes and restore drills.
 
+## Shortage and expiry rules
+
+- Minimum stock is an optional product/store setting expressed in an approved sellable unit. Do not alert on products with no setting. Treat missing opening evidence and unresolved identities as unknown, while an explicitly established zero is out of stock. Derive sellable stock through Inventory's authoritative store, batch, expiry, provenance, and unit eligibility; skip expired/inactive positions before checking current sellability.
+- Automatic shortage suggestions are not purchase commitments. Promotion to a manual request requires an explicit action; pending requests use idempotency plus a unique product/store/unit constraint. Purchase draft links validate the same product/store and convert only through the current approved packaging factors. Links and draft creation never post stock, payables, or cash.
+- Legacy `Shortcoming` records are staged as immutable source evidence only. Never promote their opaque amount/class/store/vendor fields to modern requirements without verified semantics. Legacy refresh cannot write to modern minimums, shortages, purchase links, balances, or financial history.
+- Expiry filters use `IPharmacyCalendar` business dates in PostgreSQL and keep expired, near-expiry, and unresolved evidence separate. Slow-moving metrics count only posted operational Sales lines; distinguish products with no verified operational sales history from products with prior activity but none in the selected period. Do not use legacy sales evidence as modern demand.
+
 ## Inventory costing and reporting
 
 - Inventory owns receipt cost layers, exact quantity depletion, value residuals, and immutable cost movement evidence. Use FIFO inside one complete stock identity, ordered by effective source movement and stable IDs. Keep EGP monetary amounts at four decimal places and unit cost at scale 12; final layer depletion absorbs the residual.

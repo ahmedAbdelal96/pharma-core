@@ -82,6 +82,10 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
 
     public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
 
+    public DbSet<ProductStoreMinimumStock> ProductStoreMinimumStocks => Set<ProductStoreMinimumStock>();
+    public DbSet<InventoryShortage> InventoryShortages => Set<InventoryShortage>();
+    public DbSet<InventoryShortagePurchaseLink> InventoryShortagePurchaseLinks => Set<InventoryShortagePurchaseLink>();
+
     public DbSet<LegacyStockSnapshot> LegacyStockSnapshots => Set<LegacyStockSnapshot>();
 
     public DbSet<Supplier> Suppliers => Set<Supplier>();

@@ -2,6 +2,12 @@ import type { BackendPagedResult } from '@/common/types/grid.types'
 import type { PackagingSnapshot } from '@/modules/products-catalog'
 
 export type ProductLifecycle = 'Draft' | 'Active' | 'Retired'
+export interface InventoryShortageItem { id: string; kind: 'Automatic' | 'Manual'; productId: string; productNameAr: string; storeId: string; storeNameAr: string; unitDefinitionId: string; unitNameAr: string; status: string; stockStatus: string; sellableQuantityText?: string | null; minimumQuantityText?: string | null; targetQuantityText?: string | null; suggestedQuantityText?: string | null; requestedQuantityText?: string | null; remainingQuantityText?: string | null; preferredSupplierId?: string | null; preferredSupplierName?: string | null; notes?: string | null; source?: 'Manual' | 'Pos' | null; createdAtUtc?: string | null; purchaseDocumentId?: string | null }
+export interface InventoryShortagesPage { items: InventoryShortageItem[]; page: number; pageSize: number; totalCount: number; automaticCount: number; manualCount: number; asOfUtc: string }
+export interface SetMinimumStockRequest { productId: string; storeId: string; unitDefinitionId: string; minimumQuantityText: string; targetQuantityText?: string | null }
+export interface CreateInventoryShortageRequest { productId: string; storeId: string; unitDefinitionId: string; requestedQuantityText: string; preferredSupplierId?: string | null; notes?: string | null; idempotencyKey: string }
+export interface MinimumStock { id: string; productId: string; productNameAr: string; storeId: string; storeNameAr: string; unitDefinitionId: string; unitNameAr: string; minimumQuantityText: string; targetQuantityText?: string | null; updatedAtUtc: string }
+export interface InventoryShortageMutationResponse { item: InventoryShortageItem; alreadyPending: boolean }
 export type UnitEvidenceStatus = 'Unresolved' | 'Approved'
 
 export type StoreLocationLifecycle = 'Draft' | 'Active' | 'Inactive' | 'Unknown'
@@ -85,6 +91,8 @@ export interface QueryStockIdentitiesParams {
   productId?: string
   storeLocationId?: string
   batchIdentityStatus?: BatchIdentityStatus
+  expiryFilter?: string
+  expiringWithinDays?: number
 }
 
 export interface CreateStockIdentityRequest {

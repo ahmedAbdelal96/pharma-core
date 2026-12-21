@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.AddScoped<IInventoryReadService, InventoryReadService>();
         services.AddScoped<IInventoryReportingReader, InventoryReportingReader>();
         services.AddScoped<IInventoryCoreService, InventoryCoreService>();
+        services.AddScoped<IInventoryShortageService, InventoryShortageService>();
         services.AddScoped<ILegacyOpeningStockImportService, LegacyOpeningStockImportService>();
         return services;
     }

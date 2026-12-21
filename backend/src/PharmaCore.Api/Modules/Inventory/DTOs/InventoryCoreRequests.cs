@@ -45,6 +45,8 @@ public sealed class QueryStockIdentitiesRequest
     public Guid? ProductId { get; set; }
     public Guid? StoreLocationId { get; set; }
     public BatchIdentityStatus? BatchIdentityStatus { get; set; }
+    public string? ExpiryFilter { get; set; }
+    public int? ExpiringWithinDays { get; set; }
 
     public PageRequest ToPageRequest() => new(Page, PageSize);
 }
