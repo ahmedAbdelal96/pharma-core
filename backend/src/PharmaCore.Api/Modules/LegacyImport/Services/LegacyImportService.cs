@@ -108,7 +108,7 @@ public sealed class LegacyImportService(
         // their baselines concurrently or allow an older backup to overwrite a newer one.
         var lockKey = source.SourceLineageId;
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0));", cancellationToken);
-        var existing = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(item => item.Run).SingleOrDefaultAsync(item => item.SourceLineageId == source.SourceLineageId && item.BackupFingerprint == source.BackupFingerprint && item.MappingVersion == mappingVersion, cancellationToken);
+        var existing = await db.LegacyImportSourceSnapshots.AsNoTracking().Include(item => item.Run).SingleOrDefaultAsync(item => item.SourceLineageId == source.SourceLineageId && item.BackupFingerprint == source.BackupFingerprint && item.BackupSetPosition == source.BackupSetPosition && item.MappingVersion == mappingVersion, cancellationToken);
         if (existing is not null)
         {
             var backfilled = false;
@@ -143,7 +143,7 @@ public sealed class LegacyImportService(
                 .OrderByDescending(item => item.BackupStartedAtUtc.HasValue).ThenByDescending(item => item.BackupStartedAtUtc).ThenByDescending(item => item.CapturedAtUtc).FirstOrDefaultAsync(cancellationToken);
         if (comparisonBaseline?.BackupStartedAtUtc is not null && source.BackupStartedAtUtc is not null && source.BackupStartedAtUtc == comparisonBaseline.BackupStartedAtUtc && !string.Equals(source.BackupFingerprint, comparisonBaseline.BackupFingerprint, StringComparison.Ordinal))
             throw new ApplicationConflictException("النسخة لها نفس وقت إنشاء النسخة الحالية لكن fingerprint مختلف؛ تم إيقافها للمراجعة بدل تغيير baseline بشكل ملتبس.");
-        var isCurrentBaseline = comparisonBaseline is null || string.Equals(comparisonBaseline.BackupFingerprint, source.BackupFingerprint, StringComparison.Ordinal) || ShouldBecomeBaseline(true, source.BackupStartedAtUtc, comparisonBaseline.BackupStartedAtUtc);
+        var isCurrentBaseline = comparisonBaseline is null || ShouldBecomeBaseline(true, source.BackupStartedAtUtc, comparisonBaseline.BackupStartedAtUtc);
         if (isCurrentBaseline && currentBaseline is not null) currentBaseline.IsCurrentBaseline = false;
         var previousProducts = comparisonBaseline is null ? new Dictionary<string, LegacyProductObservation>() : await db.LegacyProductObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
         var previousInventory = comparisonBaseline is null ? new Dictionary<string, LegacyInventoryObservation>() : await db.LegacyInventoryObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);

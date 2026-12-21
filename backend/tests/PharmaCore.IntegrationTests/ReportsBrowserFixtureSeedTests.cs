@@ -1,14 +1,17 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Customers.Entities;
 using PharmaCore.Api.Modules.Identity.Entities;
+using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Identity.Services;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.Inventory.Services;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
+using PharmaCore.Api.Modules.Platform.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
 using PharmaCore.Api.Modules.Sales.Interfaces;
 using PharmaCore.Api.Modules.Sales.Services;
@@ -23,6 +26,7 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
     {
         var connectionString = Environment.GetEnvironmentVariable("PHARMACORE_REPORTS_FIXTURE_CONNECTION_STRING");
         Assert.False(string.IsNullOrWhiteSpace(connectionString));
+        await Seed_representative_report_rows_only_in_a_named_disposable_database();
         var options = new DbContextOptionsBuilder<PharmaCoreDbContext>().UseNpgsql(connectionString).Options;
         await using var db = new PharmaCoreDbContext(options);
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
@@ -62,8 +66,38 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
 
         await using var db = new PharmaCoreDbContext(new DbContextOptionsBuilder<PharmaCoreDbContext>().UseNpgsql(connectionString).Options);
         await db.Database.MigrateAsync();
+        // This fixture is disposable and intentionally rebuilt for each scenario.
+        // Keeping only migration history makes repeated runs independent of leftovers.
+        await db.Database.ExecuteSqlRawAsync("""
+            DO $$
+            DECLARE table_names text;
+            BEGIN
+                SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
+                INTO table_names
+                FROM pg_tables
+                WHERE schemaname = 'public' AND tablename <> '__EFMigrationsHistory';
+                IF table_names IS NOT NULL THEN
+                    EXECUTE 'TRUNCATE TABLE ' || table_names || ' RESTART IDENTITY CASCADE';
+                END IF;
+            END $$;
+            """);
         await new IdentityCatalogSeeder(db).SeedAsync();
+        db.PlatformInstallations.Add(new PlatformInstallation
+        {
+            Id = Guid.Parse("7bc503d5-85c7-4f3f-b7a4-2d8159b37e4d"),
+            ProductName = "PharmaCore",
+            EnvironmentName = "Development",
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
+        var browserOwner = await db.UserAccounts.SingleOrDefaultAsync(item => item.Username == "reports-browser-owner");
+        if (browserOwner is not null)
+        {
+            var browserCredential = await db.UserCredentials.SingleAsync(item => item.UserAccountId == browserOwner.Id);
+            browserCredential.MustChangeOnNextLogin = false;
+            await db.SaveChangesAsync();
+        }
         if (await db.SaleDocuments.AnyAsync(item => item.IdempotencyKey.StartsWith("browser-report-fixture:v1:")))
         {
             var existingFixtureBusinessDate = calendar.GetBusinessDate(DateTimeOffset.UtcNow);
@@ -75,6 +109,13 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
             {
                 existingSales[index].CreatedAtUtc = firstFixtureInstant.AddDays(index);
                 existingSales[index].PostedAtUtc = firstFixtureInstant.AddDays(index);
+            }
+            var existingFixtureSaleIds = existingSales.Select(item => item.Id).ToArray();
+            var existingFixtureLines = await db.SaleLines.Where(item => existingFixtureSaleIds.Contains(item.SaleDocumentId)).ToListAsync();
+            foreach (var line in existingFixtureLines)
+            {
+                line.GrossAmount = line.LineTotal;
+                line.GrossAmountText = line.LineTotalText;
             }
             await db.StockIdentities.Where(item => item.StockIdentityKey.StartsWith("reports-browser-fixture:"))
                 .ExecuteUpdateAsync(update => update.SetProperty(item => item.BatchIdentityStatus, BatchIdentityStatus.ExpiryOnly));
@@ -96,8 +137,30 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
             return;
         }
 
-        var owner = await db.UserAccounts.OrderBy(item => item.CreatedAtUtc).FirstOrDefaultAsync()
-            ?? throw new InvalidOperationException("Bootstrap an owner in the isolated report-browser database before seeding.");
+        var owner = await db.UserAccounts.OrderBy(item => item.CreatedAtUtc).FirstOrDefaultAsync();
+        if (owner is null)
+        {
+            var previousTestConnection = Environment.GetEnvironmentVariable("PHARMACORE_TEST_CONNECTION_STRING");
+            try
+            {
+                Environment.SetEnvironmentVariable("PHARMACORE_TEST_CONNECTION_STRING", connectionString);
+                await using var factory = new PharmaCoreWebApplicationFactory();
+                await using var bootstrapScope = factory.Services.CreateAsyncScope();
+                await bootstrapScope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("reports-browser-owner", "مالك اختبار تقارير المتصفح", "ReportsBrowser123!"));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("PHARMACORE_TEST_CONNECTION_STRING", previousTestConnection);
+            }
+            owner = await db.UserAccounts.OrderBy(item => item.CreatedAtUtc).FirstOrDefaultAsync();
+        }
+        Assert.NotNull(owner);
+        if (owner.Username == "reports-browser-owner")
+        {
+            var credential = await db.UserCredentials.SingleAsync(item => item.UserAccountId == owner.Id);
+            credential.MustChangeOnNextLogin = false;
+            await db.SaveChangesAsync();
+        }
         var now = DateTimeOffset.UtcNow;
         var primaryStore = new StoreLocation { Id = Guid.NewGuid(), Code = "RPT-DEMO-MAIN", NameAr = "مخزن اختبار التقارير الرئيسي", Lifecycle = StoreLocationLifecycle.Active, IsPrimary = true, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var secondStore = new StoreLocation { Id = Guid.NewGuid(), Code = "RPT-DEMO-BRANCH", NameAr = "مخزن اختبار التقارير الفرعي", Lifecycle = StoreLocationLifecycle.Active, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
@@ -145,7 +208,7 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
             var posted = firstOperationalDate.AddDays(index);
             var totalText = price.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
             sales.Add(new SaleDocument { Id = saleId, DocumentNumber = 800000 + index, StoreLocationId = index % 4 == 0 ? secondStore.Id : primaryStore.Id, CustomerId = index % 3 == 0 ? customer.Id : null, Status = SaleDocumentStatus.Posted, Currency = "EGP", Total = price, TotalText = totalText, IdempotencyKey = $"browser-report-fixture:v1:{index:D3}", RequestFingerprint = $"reports-browser:{index:D3}", ActorUserId = owner.Id, CreatedAtUtc = posted, PostedAtUtc = posted, CashReceivedText = index % 2 == 0 ? totalText : null, CashChangeText = "0", ReceiptSnapshotJson = "{}" });
-            saleLines.Add(new SaleLine { Id = lineId, SaleDocumentId = saleId, LineNumber = 1, CatalogProductId = products[productIndex].Id, UnitDefinitionId = unit.Id, StockIdentityId = stockIdentities[index % products.Length].Id, PriceId = prices[productIndex].Id, ProductNameArSnapshot = products[productIndex].NameAr, UnitNameArSnapshot = unit.NameAr, QuantityText = index % 9 == 0 ? "0.5" : "1", ExactQuantityNumerator = index % 9 == 0 ? "1" : "1", ExactQuantityDenominator = index % 9 == 0 ? "2" : "1", UnitPrice = price, UnitPriceText = totalText, LineTotal = price, LineTotalText = totalText, PackagingDefinitionId = packagings[productIndex].Id, PackagingVersionNumber = 1 });
+            saleLines.Add(new SaleLine { Id = lineId, SaleDocumentId = saleId, LineNumber = 1, CatalogProductId = products[productIndex].Id, UnitDefinitionId = unit.Id, StockIdentityId = stockIdentities[index % products.Length].Id, PriceId = prices[productIndex].Id, ProductNameArSnapshot = products[productIndex].NameAr, UnitNameArSnapshot = unit.NameAr, QuantityText = index % 9 == 0 ? "0.5" : "1", ExactQuantityNumerator = index % 9 == 0 ? "1" : "1", ExactQuantityDenominator = index % 9 == 0 ? "2" : "1", UnitPrice = price, UnitPriceText = totalText, GrossAmount = price, GrossAmountText = totalText, LineTotal = price, LineTotalText = totalText, PackagingDefinitionId = packagings[productIndex].Id, PackagingVersionNumber = 1 });
             if (index % 2 == 0) payments.Add(new SalePaymentAllocation { Id = Guid.NewGuid(), SaleDocumentId = saleId, Method = "CashDrawer", Amount = price, AmountText = totalText });
         }
         var originalSale = sales[3];

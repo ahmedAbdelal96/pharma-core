@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addExact, compareExact, multiplyExact, subtractExact, sumExact } from './exact-money'
+import { addExact, compareExact, multiplyExact, percentageExact, subtractExact, sumExact } from './exact-money'
 
 describe('POS exact display arithmetic', () => {
   it('keeps decimal additions and multiplication out of binary floating point', () => {
@@ -18,5 +18,11 @@ describe('POS exact display arithmetic', () => {
 
   it('preserves large valid decimal text without rounding', () => {
     expect(multiplyExact('100000000000000000000.125', '3')).toBe('300000000000000000000.375')
+  })
+
+  it('calculates percentage discounts with an explicit four-place half-up policy', () => {
+    expect(percentageExact('100', '7.5')).toBe('7.5')
+    expect(percentageExact('0.0001', '50')).toBe('0.0001')
+    expect(percentageExact('999999999999.99', '12.5')).toBe('124999999999.9988')
   })
 })

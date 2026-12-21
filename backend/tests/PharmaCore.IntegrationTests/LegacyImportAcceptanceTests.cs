@@ -3,13 +3,16 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.DTOs;
 using PharmaCore.Api.Modules.CashFinancial.Entities;
@@ -28,6 +31,297 @@ public sealed class LegacyImportAcceptanceTests
     private readonly ITestOutputHelper output;
 
     public LegacyImportAcceptanceTests(ITestOutputHelper output) => this.output = output;
+
+    [LegacyReadOnlyBackupFact]
+    public async Task Real_backup_sets_refresh_older_to_newer_idempotently_and_persist_across_application_restart()
+    {
+        var sourcePath = Environment.GetEnvironmentVariable("PHARMACORE_LEGACY_BACKUP_PATH");
+        Assert.False(string.IsNullOrWhiteSpace(sourcePath));
+        var originalHash = await FingerprintAsync(sourcePath!);
+        var root = Path.Combine(Path.GetTempPath(), $"pharmacore-r2-real-refresh-{Guid.NewGuid():N}");
+        var backupDirectory = Path.Combine(root, "backups");
+        var analysisDirectory = Path.Combine(root, "analysis");
+        Directory.CreateDirectory(backupDirectory);
+        Directory.CreateDirectory(analysisDirectory);
+        var olderFile = Path.Combine(backupDirectory, "legacy-position-1.bak");
+        var newerFile = Path.Combine(backupDirectory, "legacy-position-2.bak");
+        File.Copy(sourcePath!, olderFile);
+        File.Copy(sourcePath!, newerFile);
+        var lineage = $"r2-real-backup-sets-{Guid.NewGuid():N}";
+        try
+        {
+            await using (var factory = new LegacyImportFixtureFactory(backupDirectory, readRealBackupSets: true, analysisDirectory: analysisDirectory, sourceLineageId: lineage))
+            {
+                await ResetAsync(factory);
+                using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+                client.Timeout = TimeSpan.FromMinutes(20);
+                client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+                await LoginAsync(client);
+
+                using var olderResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "legacy-position-1.bak" });
+                Assert.Equal(HttpStatusCode.OK, olderResponse.StatusCode);
+                var older = await olderResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("Completed", older.GetProperty("status").GetString());
+                var olderRunId = older.GetProperty("legacyImportRunId").GetGuid();
+                await using (var scope = factory.Services.CreateAsyncScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+                    var olderRun = await db.LegacyImportRuns.Include(run => run.Snapshot).SingleAsync(run => run.Id == olderRunId);
+                    Assert.Equal(1, olderRun.Snapshot.BackupSetPosition);
+                    Assert.True(olderRun.Snapshot.IsReadOnlyVerified);
+                    Assert.True(olderRun.Snapshot.IsCurrentBaseline);
+                    Assert.Equal(25_857, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Gedo_Financial"));
+                    Assert.Equal(24_648, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Sales_header"));
+                    Assert.Equal(39_739, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Sales_details"));
+                    Assert.Equal(1_182, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Back_sales_header"));
+                    Assert.Equal(1_386, await db.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == olderRun.Snapshot.Id && row.SourceTable == "Back_Sales_details"));
+                    Assert.False(await db.ProductPackagingLevels.AsNoTracking().GroupBy(level => new { level.ProductPackagingDefinitionId, level.UnitDefinitionId }).AnyAsync(group => group.Count() > 1),
+                        "Imported approved packaging must not duplicate a unit within one definition, because POS resolves the unit to one exact level.");
+                }
+
+                using var olderReplayResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "legacy-position-1.bak" });
+                Assert.Equal(HttpStatusCode.OK, olderReplayResponse.StatusCode);
+                var olderReplay = await olderReplayResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(older.GetProperty("id").GetGuid(), olderReplay.GetProperty("id").GetGuid());
+                Assert.Equal(olderRunId, olderReplay.GetProperty("legacyImportRunId").GetGuid());
+
+                // Post modern financial activity through the application API between snapshots.
+                // Legacy archive links remain historical evidence and must not become movements.
+                var modernFinancialFingerprint = await EstablishModernFinancialActivityAsync(factory, client);
+
+                using var newerResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "legacy-position-2.bak" });
+                Assert.Equal(HttpStatusCode.OK, newerResponse.StatusCode);
+                var newer = await newerResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("Completed", newer.GetProperty("status").GetString());
+                var newerRunId = newer.GetProperty("legacyImportRunId").GetGuid();
+                Assert.NotEqual(olderRunId, newerRunId);
+
+                Assert.True(File.Exists(newerFile), $"The newer source file disappeared during refresh: {newerFile}");
+                using var newerReplayResponse = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "legacy-position-2.bak" });
+                Assert.True(newerReplayResponse.StatusCode == HttpStatusCode.OK, $"Newer snapshot replay returned {(int)newerReplayResponse.StatusCode}: {await newerReplayResponse.Content.ReadAsStringAsync()}");
+                var newerReplay = await newerReplayResponse.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(newer.GetProperty("id").GetGuid(), newerReplay.GetProperty("id").GetGuid());
+                Assert.Equal(newerRunId, newerReplay.GetProperty("legacyImportRunId").GetGuid());
+
+                using var conflict = await client.PostAsJsonAsync("/api/legacy-import/refresh", new { backupFileName = "legacy-position-2.bak", expectedSourceLineageId = "incompatible-lineage" });
+                Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+                await using var finalScope = factory.Services.CreateAsyncScope();
+                var finalDb = finalScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+                var snapshots = await finalDb.LegacyImportSourceSnapshots.AsNoTracking().Where(item => item.SourceLineageId == lineage).OrderBy(item => item.BackupSetPosition).ToListAsync();
+                Assert.Equal(2, snapshots.Count);
+                Assert.Equal(new[] { 1, 2 }, snapshots.Select(item => item.BackupSetPosition).ToArray());
+                Assert.False(snapshots[0].IsCurrentBaseline);
+                Assert.True(snapshots[1].IsCurrentBaseline);
+                Assert.Equal(25_866, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Gedo_Financial"));
+                Assert.Equal(24_656, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Sales_header"));
+                Assert.Equal(39_747, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Sales_details"));
+                Assert.Equal(1_183, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Back_sales_header"));
+                Assert.Equal(1_388, await finalDb.LegacyBusinessObservations.CountAsync(row => row.SourceSnapshotId == snapshots[1].Id && row.SourceTable == "Back_Sales_details"));
+                Assert.Equal(29_114, await finalDb.LegacyFinancialEvidenceLinks.CountAsync());
+                Assert.Equal(1, await finalDb.SaleDocuments.CountAsync());
+                Assert.Equal(1, await finalDb.SaleReturns.CountAsync());
+                Assert.Equal(2, await finalDb.FinancialDocuments.CountAsync());
+                Assert.Equal(9, await finalDb.AccountMovements.CountAsync());
+                Assert.Equal(1, await finalDb.CashierShifts.CountAsync(shift => shift.Status == CashierShiftStatus.Reviewed));
+                Assert.Equal(1, await finalDb.CashBalanceReconciliations.CountAsync());
+                var modernStockIds = await finalDb.StockMovements.AsNoTracking().Where(movement => movement.State == StockMovementState.Posted).Select(movement => movement.StockIdentityId).Distinct().ToArrayAsync();
+                Assert.NotEmpty(modernStockIds);
+                Assert.All(await finalDb.OpeningStockBaselines.AsNoTracking().Where(baseline => modernStockIds.Contains(baseline.StockIdentityId)).ToListAsync(),
+                    baseline => Assert.Equal(ReconciliationStatus.Discrepant, baseline.ReconciliationStatus));
+                Assert.Equal(modernFinancialFingerprint, await CaptureModernFinancialFingerprintAsync(finalDb));
+            }
+
+            await using (var restarted = new LegacyImportFixtureFactory(backupDirectory, readRealBackupSets: true, analysisDirectory: analysisDirectory, sourceLineageId: lineage))
+            {
+                using var restartedClient = restarted.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+                restartedClient.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+                Assert.Equal(HttpStatusCode.OK, (await restartedClient.PostAsJsonAsync("/api/auth/login", new LoginRequest("owner", "Owner1234!New"))).StatusCode);
+                using var latest = await restartedClient.GetAsync("/api/legacy-import/workflows/latest");
+                Assert.Equal(HttpStatusCode.OK, latest.StatusCode);
+                var latestExecution = await latest.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("Completed", latestExecution.GetProperty("status").GetString());
+                await using var scope = restarted.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+                var persistedBaseline = await db.LegacyImportSourceSnapshots.AsNoTracking().SingleAsync(item => item.SourceLineageId == lineage && item.IsCurrentBaseline);
+                Assert.Equal(2, persistedBaseline.BackupSetPosition);
+            }
+
+            Assert.Equal(originalHash, await FingerprintAsync(sourcePath!));
+        }
+        finally
+        {
+            var sourceFingerprint = Convert.ToHexString(originalHash).ToLowerInvariant();
+            foreach (var position in new[] { 1, 2 })
+            {
+                var databaseName = $"PharmaCoreR2FinalCompatibility_{sourceFingerprint[..16]}_s{position}";
+                await DropIsolatedLocalDbAnalysisDatabaseAsync(databaseName);
+            }
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static async Task<string> EstablishModernFinancialActivityAsync(LegacyImportFixtureFactory factory, HttpClient client)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+        var store = await db.StoreLocations.AsNoTracking().SingleAsync(item => item.LegacySourceId == "1");
+        var accountResponse = await client.PostAsJsonAsync("/api/cash-financial/accounts", new
+        {
+            storeLocationId = store.Id, type = "CashDrawer", name = $"درج تحقق التحديث {Guid.NewGuid():N}"[..24],
+            paymentFeeMode = "Fixed", paymentFeeValueText = "1.25", paymentFeeBearer = "Pharmacy", allowCustomerFee = false,
+            requireCashierShift = true,
+        });
+        Assert.True(accountResponse.StatusCode == HttpStatusCode.OK, await accountResponse.Content.ReadAsStringAsync());
+        var accountId = (await accountResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var shiftResponse = await client.PostAsJsonAsync("/api/cash-financial/shifts", new { accountId, openingCountText = "10" });
+        Assert.Equal(HttpStatusCode.OK, shiftResponse.StatusCode);
+        var shiftId = (await shiftResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var walletResponse = await client.PostAsJsonAsync("/api/cash-financial/accounts", new
+        {
+            storeLocationId = store.Id, type = "Wallet", name = $"محفظة رسوم تحديث {Guid.NewGuid():N}"[..24],
+            paymentFeeMode = "Percentage", paymentFeeValueText = "2", paymentFeeBearer = "Customer", allowCustomerFee = true,
+        });
+        Assert.Equal(HttpStatusCode.OK, walletResponse.StatusCode);
+        var walletId = (await walletResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var expenseCategories = await client.GetFromJsonAsync<JsonElement>("/api/cash-financial/categories?kind=Expense&search=OTHER&page=1&pageSize=20");
+        var expenseCategoryId = expenseCategories.GetProperty("items").EnumerateArray().First().GetProperty("id").GetGuid();
+        var businessTime = await client.GetFromJsonAsync<JsonElement>("/api/platform/business-time");
+        var businessDate = DateOnly.Parse(businessTime.GetProperty("businessDate").GetString()!);
+        var expenseResponse = await client.PostAsJsonAsync("/api/cash-financial/documents", new
+        {
+            kind = "Expense", categoryId = expenseCategoryId, accountId, businessDate, amountText = "12.75",
+            description = "مصروف حديث لا يستبدله التحديث", idempotencyKey = $"r2-refresh-modern-expense-{Guid.NewGuid():N}",
+        });
+        Assert.True(expenseResponse.StatusCode == HttpStatusCode.OK, await expenseResponse.Content.ReadAsStringAsync());
+        var expenseId = (await expenseResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var posted = await client.PostAsync($"/api/cash-financial/documents/{expenseId}/post", null);
+        Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
+        var reversed = await client.PostAsJsonAsync($"/api/cash-financial/documents/{expenseId}/reverse", new { reason = "عكس اختباري موثق", idempotencyKey = $"r2-refresh-modern-reversal-{Guid.NewGuid():N}" });
+        Assert.Equal(HttpStatusCode.OK, reversed.StatusCode);
+
+        var incomeCategories = await client.GetFromJsonAsync<JsonElement>("/api/cash-financial/categories?kind=OtherIncome&search=OPERATING_OTHER&page=1&pageSize=20");
+        var incomeCategory = incomeCategories.GetProperty("items").EnumerateArray().First();
+        var incomeResponse = await client.PostAsJsonAsync("/api/cash-financial/documents", new
+        {
+            kind = "OtherIncome", categoryId = incomeCategory.GetProperty("id").GetGuid(), accountId, businessDate,
+            amountText = "4.25", description = "دخل تشغيلي حديث", idempotencyKey = $"r2-refresh-modern-income-{Guid.NewGuid():N}",
+        });
+        Assert.Equal(HttpStatusCode.OK, incomeResponse.StatusCode);
+        var incomeId = (await incomeResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/cash-financial/documents/{incomeId}/post", null)).StatusCode);
+
+        var saleCandidate = await (from product in db.CatalogProducts.AsNoTracking()
+                                   join price in db.ProductSalePrices.AsNoTracking() on product.Id equals price.CatalogProductId
+                                   join package in db.ProductPackagingDefinitions.AsNoTracking() on product.Id equals package.CatalogProductId
+                                   join level in db.ProductPackagingLevels.AsNoTracking() on new { DefinitionId = package.Id, UnitId = price.UnitDefinitionId } equals new { DefinitionId = level.ProductPackagingDefinitionId, UnitId = level.UnitDefinitionId }
+                                   join stock in db.StockIdentities.AsNoTracking() on product.Id equals stock.CatalogProductId
+                                   join storageLevel in db.ProductPackagingLevels.AsNoTracking() on new { DefinitionId = package.Id, UnitId = stock.UnitDefinitionId } equals new { DefinitionId = storageLevel.ProductPackagingDefinitionId, UnitId = storageLevel.UnitDefinitionId }
+                                   join balance in db.StockBalances.AsNoTracking() on stock.Id equals balance.StockIdentityId
+                                   where product.Lifecycle == PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductLifecycle.Active
+                                         && product.UnitEvidenceStatus == PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitEvidenceStatus.Approved
+                                         && product.LegacyOperationalStatus == "READY"
+                                         && package.Status == PharmaCore.Api.Modules.ProductsCatalog.Entities.PackagingDefinitionStatus.Approved
+                                         && price.Status == PharmaCore.Api.Modules.ProductsCatalog.Entities.SalePriceStatus.Active
+                                         && price.EffectiveFromUtc <= DateTimeOffset.UtcNow
+                                         && (price.EffectiveToUtc == null || price.EffectiveToUtc > DateTimeOffset.UtcNow)
+                                         && stock.StoreLocationId == store.Id && balance.Quantity > 0
+                                         && (stock.ExpiryDate == null || stock.ExpiryDate > businessDate)
+                                         && stock.BatchIdentityStatus != BatchIdentityStatus.Unknown
+                                   orderby product.Id
+                                   select new { ProductId = product.Id, PriceId = price.Id, UnitDefinitionId = price.UnitDefinitionId, StockIdentityId = stock.Id, Price = price.Price }).FirstOrDefaultAsync();
+        Assert.NotNull(saleCandidate);
+        var saleTotalText = (saleCandidate.Price * 0.81m).ToString("0.####", CultureInfo.InvariantCulture);
+        var saleResponse = await client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = store.Id,
+            lines = new[] { new { productId = saleCandidate.ProductId, priceId = saleCandidate.PriceId, unitDefinitionId = saleCandidate.UnitDefinitionId, stockIdentityId = saleCandidate.StockIdentityId, quantityText = "1", discountKind = "Percentage", discountValueText = "10", discountReason = "خصم اختبار تحديث النسخة" } },
+            invoiceDiscountKind = "Percentage", invoiceDiscountValueText = "10", invoiceDiscountReason = "خصم فاتورة اختبار تحديث النسخة",
+            allocations = new[] { new { method = "Wallet", amountText = saleTotalText, accountId = walletId, acceptCustomerFee = true } },
+            idempotencyKey = $"r2-refresh-discounted-sale-{Guid.NewGuid():N}",
+        });
+        Assert.True(saleResponse.StatusCode == HttpStatusCode.OK, await saleResponse.Content.ReadAsStringAsync());
+        var postedSale = await saleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(decimal.Parse(postedSale.GetProperty("allocations")[0].GetProperty("customerFeeAmountText").GetString()!, CultureInfo.InvariantCulture) > 0m);
+        var saleId = postedSale.GetProperty("id").GetGuid();
+        var saleLineId = postedSale.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var saleReturn = await client.PostAsJsonAsync("/api/sales/returns", new
+        {
+            originalSaleId = saleId, reason = "رد كامل يعتمد على صافي البيع بعد الخصم", idempotencyKey = $"r2-refresh-return-{Guid.NewGuid():N}",
+            refundMethod = "Wallet", refundAccountId = walletId,
+            lines = new[] { new { originalSaleLineId = saleLineId, quantityText = "1", disposition = "Available", refundAmountText = saleTotalText, noRefund = false } },
+        });
+        Assert.Equal(HttpStatusCode.OK, saleReturn.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/cash-financial/movements", new { accountId, operation = "OwnerContribution", amountText = "100", reason = "رأس مال اختبار تحديث", idempotencyKey = $"r2-refresh-modern-capital-{Guid.NewGuid():N}" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/cash-financial/movements", new { accountId, operation = "OwnerWithdrawal", amountText = "5", reason = "سحب اختبار تحديث", idempotencyKey = $"r2-refresh-modern-withdrawal-{Guid.NewGuid():N}" })).StatusCode);
+        var transferResponse = await client.PostAsJsonAsync("/api/cash-financial/movements", new { accountId, destinationAccountId = walletId, operation = "Transfer", amountText = "3", reason = "تحويل بين حسابين لاختبار التحديث", idempotencyKey = $"r2-refresh-modern-transfer-{Guid.NewGuid():N}" });
+        Assert.True(transferResponse.StatusCode == HttpStatusCode.OK, await transferResponse.Content.ReadAsStringAsync());
+
+        var closedShiftResponse = await client.PostAsJsonAsync($"/api/cash-financial/shifts/{shiftId}/close", new { countedClosingText = "8", reason = "فرق نقدية موثق للاختبار" });
+        Assert.Equal(HttpStatusCode.OK, closedShiftResponse.StatusCode);
+        Assert.Equal("NeedsReview", (await closedShiftResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        var reviewedShiftResponse = await client.PostAsJsonAsync($"/api/cash-financial/shifts/{shiftId}/review", new { reviewNote = "تمت مراجعة الفرق دون تعديل الرصيد" });
+        Assert.Equal(HttpStatusCode.OK, reviewedShiftResponse.StatusCode);
+        Assert.Equal("Reviewed", (await reviewedShiftResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+        var reconciliation = await client.PostAsJsonAsync("/api/cash-financial/reconciliations", new { accountId, businessDate, countedBalanceText = "8", reason = "مطابقة درج بعد جرد اختبار" });
+        Assert.Equal(HttpStatusCode.OK, reconciliation.StatusCode);
+
+        var recurring = await client.PostAsJsonAsync("/api/cash-financial/recurring-expenses", new
+        {
+            name = "تعريف مصروف دوري للتحديث", categoryId = expenseCategoryId, suggestedAccountId = accountId,
+            expectedAmountText = "80", cadence = "Monthly", dueDay = businessDate.Day, startsOn = businessDate,
+        });
+        Assert.Equal(HttpStatusCode.OK, recurring.StatusCode);
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        return await CaptureModernFinancialFingerprintAsync(verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>());
+    }
+
+    private static async Task<string> CaptureModernFinancialFingerprintAsync(PharmaCoreDbContext db)
+    {
+        var accounts = await db.FinancialAccounts.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.StoreLocationId, row.Name, row.PaymentFeeMode, row.PaymentFeeValue, row.PaymentFeeBearer, row.IsActive, row.IsDefault }).ToListAsync();
+        var documents = await db.FinancialDocuments.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.Kind, row.Status, row.Amount, row.MovementId, row.ReversalMovementId, row.IdempotencyKey }).ToListAsync();
+        var movements = await db.AccountMovements.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.AccountId, row.MovementType, row.Amount, row.AmountText, row.IdempotencyKey, row.ReversesMovementId }).ToListAsync();
+        var sales = await db.SaleDocuments.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.Total, row.Subtotal, row.InvoiceDiscountAmount, row.Status }).ToListAsync();
+        var saleLines = await db.SaleLines.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.SaleDocumentId, row.QuantityText, row.ExactQuantityNumerator, row.ExactQuantityDenominator, row.GrossAmount, row.LineDiscountAmount, row.AllocatedInvoiceDiscountAmount, row.LineTotal, row.OriginalUnitPrice, row.UnitPrice }).ToListAsync();
+        var allocations = await db.SalePaymentAllocations.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.SaleDocumentId, row.AccountId, row.Amount, row.CustomerFeeAmount, row.PharmacyFeeAmount, row.FeePolicySnapshot }).ToListAsync();
+        var returns = await db.SaleReturns.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.OriginalSaleId, row.Status }).ToListAsync();
+        // A newer legacy snapshot may legitimately refresh an untouched legacy-only opening position.
+        // Fingerprint every stock balance that has modern posted movements, plus its opening baseline,
+        // so the compatibility assertion protects live effects without rejecting source-owned changes.
+        var modernStockIdentityIds = await db.StockMovements.AsNoTracking()
+            .Where(row => row.State == StockMovementState.Posted)
+            .Select(row => row.StockIdentityId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToListAsync();
+        var stockBalances = await db.StockBalances.AsNoTracking().Where(row => modernStockIdentityIds.Contains(row.StockIdentityId)).OrderBy(row => row.Id).Select(row => new { row.Id, row.StockIdentityId, row.Quantity, row.ExactQuantityNumerator, row.ExactQuantityDenominator }).ToListAsync();
+        var stockMovements = await db.StockMovements.AsNoTracking().Where(row => modernStockIdentityIds.Contains(row.StockIdentityId)).OrderBy(row => row.Id).Select(row => new { row.Id, row.StockIdentityId, row.MovementType, row.Quantity, row.ExactQuantityNumerator, row.ExactQuantityDenominator, row.SourceDocumentId }).ToListAsync();
+        var protectedOpeningBaselines = await db.OpeningStockBaselines.AsNoTracking().Where(row => modernStockIdentityIds.Contains(row.StockIdentityId)).OrderBy(row => row.Id).Select(row => new { row.Id, row.StockIdentityId, row.RawQuantityText, row.NormalizedQuantity, row.ExactQuantityNumerator, row.ExactQuantityDenominator, row.SourceSnapshotReference }).ToListAsync();
+        var recurring = await db.RecurringExpenseDefinitions.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.Name, row.ExpectedAmount, row.IsActive }).ToListAsync();
+        var shifts = await db.CashierShifts.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.AccountId, row.Status, row.OpeningCount, row.ExpectedClosing, row.CountedClosing, row.Variance, row.ReviewNote }).ToListAsync();
+        var reconciliations = await db.CashBalanceReconciliations.AsNoTracking().OrderBy(row => row.Id).Select(row => new { row.Id, row.AccountId, row.BusinessDate, row.BookBalance, row.CountedBalance, row.Variance, row.Reason }).ToListAsync();
+        return JsonSerializer.Serialize(new { accounts, documents, movements, sales, saleLines, allocations, returns, stockBalances, stockMovements, protectedOpeningBaselines, recurring, shifts, reconciliations });
+    }
+
+    private static async Task<byte[]> FingerprintAsync(string path)
+    {
+        await using var stream = File.OpenRead(path);
+        return await SHA256.HashDataAsync(stream);
+    }
+
+    private static async Task DropIsolatedLocalDbAnalysisDatabaseAsync(string databaseName)
+    {
+        await using var connection = new SqlConnection("Server=(localdb)\\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true;Initial Catalog=master;Connect Timeout=15");
+        await connection.OpenAsync();
+        var quotedName = "[" + databaseName.Replace("]", "]]", StringComparison.Ordinal) + "]";
+        await using var command = new SqlCommand($"IF DB_ID(N'{databaseName.Replace("'", "''", StringComparison.Ordinal)}') IS NOT NULL BEGIN ALTER DATABASE {quotedName} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {quotedName}; END", connection) { CommandTimeout = 120 };
+        await command.ExecuteNonQueryAsync();
+        SqlConnection.ClearAllPools();
+    }
 
     [Fact]
     public async Task Unified_refresh_runs_all_domains_and_reuses_completed_snapshot_without_duplicates()
@@ -258,6 +552,27 @@ public sealed class LegacyImportAcceptanceTests
             Assert.True(changed.GetProperty("changedCount").GetInt32() >= 1);
             Assert.True(changed.GetProperty("missingCount").GetInt32() >= 1);
 
+            Guid modernFinancialDocumentId;
+            Guid modernMovementId;
+            decimal modernMovementAmount;
+            await using (var preservationScope = factory.Services.CreateAsyncScope())
+            {
+                var preservationDb = preservationScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+                var owner = await preservationDb.UserAccounts.SingleAsync(row => row.Username == "owner");
+                var now = DateTimeOffset.UtcNow;
+                var fixtureKey = Guid.NewGuid().ToString("N");
+                var store = new StoreLocation { Id = Guid.NewGuid(), Code = $"R2-REFRESH-{fixtureKey}", NameAr = "مخزن اختبار تحديث النسخة", Lifecycle = StoreLocationLifecycle.Active, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+                var account = new FinancialAccount { Id = Guid.NewGuid(), StoreLocationId = store.Id, Type = FinancialAccountType.CashDrawer, Name = "درج اختبار حماية التحديث", Currency = "EGP", IsActive = true, CreatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+                var category = new FinancialCategory { Id = Guid.NewGuid(), Kind = FinancialCategoryKind.Expense, Code = $"R2_REFRESH_TEST_{fixtureKey}", NameAr = "مصروف اختبار التحديث", IsActive = true, IsOperatingResult = true, CreatedAtUtc = now, UpdatedAtUtc = now };
+                modernFinancialDocumentId = Guid.NewGuid();
+                modernMovementId = Guid.NewGuid();
+                modernMovementAmount = -12.75m;
+                var document = new FinancialDocument { Id = modernFinancialDocumentId, DocumentNumber = $"R2R-{fixtureKey[..8]}", Kind = FinancialDocumentKind.Expense, CategoryId = category.Id, AccountId = account.Id, BusinessDate = DateOnly.FromDateTime(now.UtcDateTime), Amount = 12.75m, AmountText = "12.75", Description = "اختبار حفظ مستند مالي حديث", Status = FinancialDocumentStatus.Posted, MovementId = modernMovementId, IdempotencyKey = $"r2-refresh-expense-preservation-{fixtureKey}", CreatedByUserId = owner.Id, PostedByUserId = owner.Id, CreatedAtUtc = now, PostedAtUtc = now };
+                var movement = new AccountMovement { Id = modernMovementId, AccountId = account.Id, MovementType = FinancialMovementType.Expense, Amount = modernMovementAmount, AmountText = "-12.75", SourceModule = "CashFinancial", SourceDocumentId = modernFinancialDocumentId.ToString(), IdempotencyKey = $"r2-refresh-expense-movement-{fixtureKey}", BusinessDate = document.BusinessDate, ClassificationCode = "OPERATING_EXPENSE", ActorUserId = owner.Id, CreatedAtUtc = now };
+                preservationDb.AddRange(store, account, category, document, movement);
+                await preservationDb.SaveChangesAsync();
+            }
+
             var concurrent = await Task.WhenAll(
                 RefreshAsync(client, "snapshot-concurrent.bak"),
                 RefreshAsync(client, "snapshot-concurrent.bak"));
@@ -272,6 +587,11 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(0, await db.CatalogProducts.CountAsync());
             Assert.Equal(0, await db.StockBalances.CountAsync());
             Assert.Equal(0, await db.StockMovements.CountAsync());
+            var preservedDocument = await db.FinancialDocuments.AsNoTracking().SingleAsync(row => row.Id == modernFinancialDocumentId);
+            var preservedMovement = await db.AccountMovements.AsNoTracking().SingleAsync(row => row.Id == modernMovementId);
+            Assert.Equal(FinancialDocumentStatus.Posted, preservedDocument.Status);
+            Assert.Equal(modernMovementAmount, preservedMovement.Amount);
+            Assert.Equal("-12.75", preservedMovement.AmountText);
             Assert.Equal(3, await db.LegacyImportSourceSnapshots.Select(item => item.BackupFingerprint).Distinct().CountAsync());
         }
         finally
@@ -775,26 +1095,41 @@ public sealed class LegacyImportAcceptanceTests
 
 public sealed class LegacyImportFixtureFactory : PharmaCoreWebApplicationFactory
 {
-    public LegacyImportFixtureFactory(string backupDirectory, bool failBusinessImportOnce = false, string mode = "PreCutover")
+    public LegacyImportFixtureFactory(string backupDirectory, bool failBusinessImportOnce = false, string mode = "PreCutover", bool readRealBackupSets = false, string? analysisDirectory = null, string? sourceLineageId = null)
     {
         BackupDirectory = backupDirectory;
         FailBusinessImportOnce = failBusinessImportOnce;
         Mode = mode;
+        ReadRealBackupSets = readRealBackupSets;
+        AnalysisDirectory = analysisDirectory;
+        SourceLineageId = sourceLineageId;
     }
 
     public string BackupDirectory { get; }
     public bool FailBusinessImportOnce { get; }
     public string Mode { get; }
+    public bool ReadRealBackupSets { get; }
+    public string? AnalysisDirectory { get; }
+    public string? SourceLineageId { get; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("LegacyImport:BackupDirectory", BackupDirectory);
         builder.UseSetting("LegacyImport:Mode", Mode);
+        if (ReadRealBackupSets)
+        {
+            builder.UseSetting("LegacyImport:AnalysisDirectory", AnalysisDirectory ?? throw new InvalidOperationException("Real backup-set verification requires an isolated analysis directory."));
+            builder.UseSetting("LegacyImport:SqlServerConnectionString", "Server=(localdb)\\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true;Initial Catalog=master;Connect Timeout=15");
+            builder.UseSetting("LegacyImport:SourceLineageId", SourceLineageId ?? throw new InvalidOperationException("Real backup-set verification requires an explicit source lineage."));
+            builder.UseSetting("LegacyImport:AnalysisDatabasePrefix", "PharmaCoreR2FinalCompatibility");
+        }
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ILegacySourceReader>();
-            services.AddSingleton<ILegacySourceReader, DeterministicLegacySourceReader>();
+            services.AddSingleton<ILegacySourceReader>(ReadRealBackupSets
+                ? provider => new PositionSelectingSqlServerLegacySourceReader(provider.GetRequiredService<IOptions<LegacyImportOptions>>())
+                : _ => new DeterministicLegacySourceReader());
             if (FailBusinessImportOnce)
             {
                 services.RemoveAll<ILegacyBusinessImportService>();
@@ -887,4 +1222,21 @@ public sealed class DeterministicLegacySourceReader : ILegacySourceReader
     }
 
     private static LegacyProductSourceRow Product(string id, string? name, string internalCode, string fingerprint) => new(id, $"{{\"product_id\":{id}}}", fingerprint, name, null, null, $"P-{id}", null, internalCode, "1", null, null, null, null, "1", "2", "3", "3", "30", null, "15.00", "10.00", null, "1", "1", "1");
+}
+
+/// <summary>Test-only selector for the two real sets in the protected backup; production DI always uses newest-set selection.</summary>
+public sealed class PositionSelectingSqlServerLegacySourceReader(IOptions<LegacyImportOptions> options) : ILegacySourceReader
+{
+    private readonly SqlServerLegacySourceReader inner = new(options);
+
+    public Task<LegacySourceSnapshotData> ReadBackupAsync(string backupFilePath, CancellationToken cancellationToken = default)
+    {
+        var position = Path.GetFileName(backupFilePath) switch
+        {
+            "legacy-position-1.bak" => 1,
+            "legacy-position-2.bak" => 2,
+            _ => throw new InvalidOperationException("The isolated real-backup test only permits its two named backup-set inputs.")
+        };
+        return inner.ReadBackupSetForVerificationAsync(backupFilePath, position, cancellationToken);
+    }
 }

@@ -35,10 +35,11 @@ export function openPrintDocument({ title, content, direction = 'rtl', pageSize 
   iframe.dataset.printDocument = 'true'
   iframe.style.position = 'fixed'
   iframe.style.inset = '0'
-  iframe.style.width = '1px'
-  iframe.style.height = '1px'
+  iframe.style.width = '100vw'
+  iframe.style.height = '100vh'
   iframe.style.border = '0'
   iframe.style.opacity = '0'
+  iframe.style.zIndex = '-1'
   iframe.style.pointerEvents = 'none'
   document.body.appendChild(iframe)
 

@@ -8,6 +8,16 @@ public interface IReportsService
     Task<ReportDashboardResponse> DashboardAsync(DateOnly? from, DateOnly? to, string? bucket, CancellationToken ct);
     Task<IReadOnlyList<ReportEmployeePerformance>> EmployeePerformanceAsync(DateOnly? from, DateOnly? to, CancellationToken ct);
     Task<ReportFinancialSummary> FinancialSummaryAsync(CancellationToken ct);
+    Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.CashFinancialActivityResult> FinancialActivityAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, string? movementType, int page, int pageSize, CancellationToken ct, bool includeOwnerCapital = false);
+    Task<string> ExportFinancialActivityCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, string? movementType, CancellationToken ct, bool includeOwnerCapital = false);
+    Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.FinancialCategoryActivityResult> FinancialCategoriesAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? kind, string? search, int page, int pageSize, CancellationToken ct);
+    Task<string> ExportFinancialCategoriesCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? kind, string? search, CancellationToken ct);
+    Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.CashierShiftReportResult> CashierShiftReportAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? status, bool discrepanciesOnly, string? search, int page, int pageSize, CancellationToken ct);
+    Task<string> ExportCashierShiftReportCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? status, bool discrepanciesOnly, string? search, CancellationToken ct);
+    Task<PharmaCore.Api.Modules.Sales.Interfaces.SalesPaymentFeeResult> PaymentFeesAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, int page, int pageSize, CancellationToken ct);
+    Task<string> ExportPaymentFeesCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, CancellationToken ct);
+    Task<PharmaCore.Api.Modules.Sales.Interfaces.SalesDiscountOverrideResult> SalesDiscountOverridesAsync(DateOnly from, DateOnly to, Guid? storeId, string? search, int page, int pageSize, CancellationToken ct);
+    Task<string> ExportSalesDiscountOverridesCsvAsync(DateOnly from, DateOnly to, Guid? storeId, string? search, CancellationToken ct);
     Task<ReportMigrationSummary> MigrationSummaryAsync(CancellationToken ct);
     Task<IReadOnlyList<ReportStockRow>> StockAsync(Guid? storeId, string? search, int limit, CancellationToken ct);
     Task<IReadOnlyList<ReportAccountRow>> AccountsAsync(CancellationToken ct);

@@ -42,6 +42,18 @@ export function multiplyExact(left: string, right: string): string {
   return format(a.negative !== b.negative, digits, a.scale + b.scale)
 }
 
+export function percentageExact(amount: string, percentage: string): string {
+  const base = split(amount)
+  const rate = split(percentage)
+  if (base.negative || rate.negative) throw new Error('Percentage calculation requires non-negative values.')
+  const numerator = base.digits * rate.digits * 10_000n
+  const denominator = 100n * 10n ** BigInt(base.scale + rate.scale)
+  let result = numerator / denominator
+  const remainder = numerator % denominator
+  if (remainder * 2n >= denominator) result += 1n
+  return format(false, result, 4)
+}
+
 export function sumExact(values: readonly string[]): string {
   return values.reduce(addExact, '0')
 }

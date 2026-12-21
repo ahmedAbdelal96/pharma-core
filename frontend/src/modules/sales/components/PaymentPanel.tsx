@@ -3,8 +3,9 @@ import { AlertCircle, Banknote, CheckCircle2, CreditCard, Plus, Split, Trash2, W
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Combobox, Input, MoneyDisplay } from '@/common/components'
 import { useQuery } from '@tanstack/react-query'
 import { salesApi } from '../services/sales.api'
+import { useCurrentUser } from '@/modules/identity'
 import type { SaleSettlementAllocation, SaleTenderMethod } from '../types/sales.types'
-import { compareExact, subtractExact, sumExact } from '../utils/exact-money'
+import { compareExact, percentageExact, subtractExact, sumExact } from '../utils/exact-money'
 
 interface PaymentPanelProps {
   readonly storeId: string
@@ -37,6 +38,9 @@ export function PaymentPanel({
   const [tenderedCash, setTenderedCash] = useState('')
   const [singleAccountId, setSingleAccountId] = useState<string | null>(null)
   const [singleReference, setSingleReference] = useState('')
+  const [singleCustomerFeeAccepted, setSingleCustomerFeeAccepted] = useState(false)
+  const [singleFeeOverrideText, setSingleFeeOverrideText] = useState('')
+  const [singleFeeOverrideReason, setSingleFeeOverrideReason] = useState('')
 
   // Mixed mode state
   const [mixedAllocations, setMixedAllocations] = useState<SaleSettlementAllocation[]>([])
@@ -46,6 +50,7 @@ export function PaymentPanel({
     queryFn: () => salesApi.checkoutContext(storeId),
     enabled: Boolean(storeId),
   })
+  const canOverrideFee = useCurrentUser().data?.permissions.includes('cash.payment-fee.override') ?? false
 
   // Filter accounts strictly by method type
   const filterAccountsByMethod = (targetMethod: SaleTenderMethod) => {
@@ -64,6 +69,21 @@ export function PaymentPanel({
     return filterAccountsByMethod(singleMethod)
   }, [context.data?.accounts, singleMethod])
 
+  const selectedAccount = context.data?.accounts.find((account) => account.id === singleAccountId)
+    ?? context.data?.accounts.find((account) => account.type === singleMethod && account.isDefault)
+  const feeFor = (account: NonNullable<typeof selectedAccount> | undefined, amountText: string) => {
+    if (!account || account.paymentFeeMode === 'None' || !account.paymentFeeMode) return '0'
+    try {
+      let fee = account.paymentFeeMode === 'Fixed' ? (account.paymentFeeValueText || '0') : percentageExact(amountText, account.paymentFeeValueText || '0')
+      if (compareExact(fee, '0') > 0 && account.paymentFeeMinimumText && compareExact(fee, account.paymentFeeMinimumText) < 0) fee = account.paymentFeeMinimumText
+      if (account.paymentFeeMaximumText && compareExact(fee, account.paymentFeeMaximumText) > 0) fee = account.paymentFeeMaximumText
+      return fee
+    } catch { return '0' }
+  }
+  const singleFeeText = singleFeeOverrideText.trim() || feeFor(selectedAccount, totalText)
+  const singleCustomerFee = Boolean(selectedAccount?.paymentFeeBearer === 'Customer' && selectedAccount.allowCustomerFee && singleMethod !== 'Credit')
+  const cashRequiredText = singleCustomerFee ? sumExact([totalText, singleFeeText]) : totalText
+
   // Select default account when switching methods
   useEffect(() => {
     if (!context.data?.accounts) return
@@ -73,20 +93,22 @@ export function PaymentPanel({
     setSingleAccountId(defaultAcc?.id ?? null)
   }, [singleMethod, context.data?.accounts])
 
+  useEffect(() => { setSingleCustomerFeeAccepted(false) }, [singleMethod, singleAccountId])
+
   // Calculate change for cash
   const cashValidation = useMemo(() => {
     if (singleMethod !== 'CashDrawer' || !tenderedCash.trim()) return { valid: true, insufficient: false }
     try {
-      return { valid: true, insufficient: compareExact(tenderedCash, totalText) < 0 }
+      return { valid: true, insufficient: compareExact(tenderedCash, cashRequiredText) < 0 }
     } catch {
       return { valid: false, insufficient: false }
     }
-  }, [singleMethod, tenderedCash, totalText])
+  }, [singleMethod, tenderedCash, cashRequiredText])
 
   const changeDue = useMemo(() => {
     if (singleMethod !== 'CashDrawer' || !tenderedCash.trim() || !cashValidation.valid || cashValidation.insufficient) return null
-    return subtractExact(tenderedCash, totalText)
-  }, [singleMethod, tenderedCash, totalText, cashValidation])
+    return subtractExact(tenderedCash, cashRequiredText)
+  }, [singleMethod, tenderedCash, cashRequiredText, cashValidation])
 
   // Mixed mode calculations
   const mixedSum = useMemo(() => {
@@ -111,13 +133,14 @@ export function PaymentPanel({
     if (!isMixed) {
       if (singleMethod === 'CashDrawer') {
         // Empty allocations array in backend signals full cash to default drawer
-        onChange([], cashValidation.valid && !cashValidation.insufficient, tenderedCash.trim() || null)
+        if (singleCustomerFee || singleFeeOverrideText.trim()) onChange([{ method: 'CashDrawer', amountText: totalText, acceptCustomerFee: singleCustomerFeeAccepted, feeOverrideText: singleFeeOverrideText.trim() || null, feeOverrideReason: singleFeeOverrideText.trim() ? singleFeeOverrideReason.trim() || null : null }], cashValidation.valid && !cashValidation.insufficient && (!singleCustomerFee || singleCustomerFeeAccepted) && (!singleFeeOverrideText.trim() || Boolean(singleFeeOverrideReason.trim())), tenderedCash.trim() || null)
+        else onChange([], cashValidation.valid && !cashValidation.insufficient, tenderedCash.trim() || null)
       } else if (singleMethod === 'Credit') {
         const isValid = Boolean(customerId && customerCreditEligible)
         onChange([{ method: 'Credit', amountText: totalText }], isValid, null)
       } else {
         // Digital method: requires accountId
-        const isValid = Boolean(singleAccountId)
+        const isValid = Boolean(singleAccountId) && (!singleCustomerFee || singleCustomerFeeAccepted) && (!singleFeeOverrideText.trim() || Boolean(singleFeeOverrideReason.trim()))
         onChange(
           [
             {
@@ -125,6 +148,9 @@ export function PaymentPanel({
               amountText: totalText,
               accountId: singleAccountId,
               operatorReference: singleReference.trim() || null,
+              acceptCustomerFee: singleCustomerFeeAccepted,
+              feeOverrideText: singleFeeOverrideText.trim() || null,
+              feeOverrideReason: singleFeeOverrideText.trim() ? singleFeeOverrideReason.trim() || null : null,
             },
           ],
           isValid,
@@ -137,6 +163,9 @@ export function PaymentPanel({
         if (!row.amountText || row.amountText === '0' || row.amountText.startsWith('-')) return true
         if (row.method === 'Credit' && (!customerId || !customerCreditEligible)) return true
         if ((row.method === 'InstaPay' || row.method === 'Wallet') && !row.accountId) return true
+        const account = context.data?.accounts.find((candidate) => candidate.id === row.accountId) ?? context.data?.accounts.find((candidate) => candidate.type === row.method && candidate.isDefault)
+        if (account?.paymentFeeBearer === 'Customer' && account.allowCustomerFee && !row.acceptCustomerFee) return true
+        if (row.feeOverrideText?.trim() && !row.feeOverrideReason?.trim()) return true
         return false
       })
       const isValid = isMixedBalanced && !hasInvalidRows && mixedAllocations.length > 0
@@ -151,12 +180,17 @@ export function PaymentPanel({
     singleMethod,
     singleAccountId,
     singleReference,
+    singleCustomerFeeAccepted,
+    singleFeeOverrideText,
+    singleFeeOverrideReason,
     totalText,
     customerId,
     customerCreditEligible,
     mixedAllocations,
+    context.data?.accounts,
     isMixedBalanced,
     cashValidation,
+    singleCustomerFee,
     tenderedCash,
     disabled,
     onChange,
@@ -176,6 +210,7 @@ export function PaymentPanel({
         amountText: remainingToAllocate,
         accountId: targetMethod === 'CashDrawer' || targetMethod === 'Credit' ? null : (defaultAcc?.id ?? null),
         operatorReference: null,
+        acceptCustomerFee: false,
       },
     ])
   }
@@ -212,6 +247,9 @@ export function PaymentPanel({
                     amountText: totalText,
                     accountId: singleMethod === 'CashDrawer' || singleMethod === 'Credit' ? null : singleAccountId,
                     operatorReference: singleReference.trim() || null,
+                    acceptCustomerFee: singleCustomerFeeAccepted,
+                    feeOverrideText: singleFeeOverrideText.trim() || null,
+                    feeOverrideReason: singleFeeOverrideText.trim() ? singleFeeOverrideReason.trim() || null : null,
                   },
                 ])
                 setIsMixed(true)
@@ -261,7 +299,7 @@ export function PaymentPanel({
                     <Input
                       value={tenderedCash}
                       onChange={(e) => setTenderedCash(e.target.value)}
-                      placeholder={totalText}
+                      placeholder={cashRequiredText}
                       inputMode="decimal"
                       className="bg-white dark:bg-slate-900 font-mono font-bold text-sm"
                     />
@@ -280,6 +318,12 @@ export function PaymentPanel({
                   </div>
                 </div>
 
+                {singleCustomerFee && <div className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs">
+                  <p>رسوم التحصيل على العميل: <MoneyDisplay value={singleFeeText} currency="EGP" size="sm" /> · المطلوب نقدًا <MoneyDisplay value={cashRequiredText} currency="EGP" size="sm" /></p>
+                  <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={singleCustomerFeeAccepted} onChange={(event) => setSingleCustomerFeeAccepted(event.target.checked)} disabled={disabled} />تم إبلاغ العميل ووافق على الرسوم</label>
+                </div>}
+                {canOverrideFee && selectedAccount && <div className="grid gap-2 sm:grid-cols-2"><Input aria-label="تجاوز رسوم الدفع" inputMode="decimal" value={singleFeeOverrideText} onChange={(event) => setSingleFeeOverrideText(event.target.value)} placeholder="رسوم مختلفة (اختياري)" disabled={disabled} /><Input aria-label="سبب تجاوز رسوم الدفع" value={singleFeeOverrideReason} onChange={(event) => setSingleFeeOverrideReason(event.target.value)} placeholder="سبب التجاوز" disabled={disabled || !singleFeeOverrideText.trim()} /></div>}
+
                 {/* Quick Cash Denominations */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[11px] text-muted-foreground font-medium">سريع:</span>
@@ -288,12 +332,12 @@ export function PaymentPanel({
                     variant="outline"
                     size="sm"
                     className="h-6 px-2 text-[11px] font-mono font-bold"
-                    onClick={() => setTenderedCash(totalText)}
+                    onClick={() => setTenderedCash(cashRequiredText)}
                   >
                     بالضبط
                   </Button>
                   {['50', '100', '200', '500'].map((amt) => {
-                    if (compareExact(amt, totalText) < 0) return null
+                    if (compareExact(amt, cashRequiredText) < 0) return null
                     return (
                       <Button
                         key={amt}
@@ -346,6 +390,11 @@ export function PaymentPanel({
                     يجب إضافة حساب نشط من هذا النوع من شاشة الحسابات المالية أولاً.
                   </p>
                 )}
+                {singleCustomerFee && <div className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs">
+                  <p>رسوم التحصيل على العميل: <MoneyDisplay value={singleFeeText} currency="EGP" size="sm" /></p>
+                  <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={singleCustomerFeeAccepted} onChange={(event) => setSingleCustomerFeeAccepted(event.target.checked)} disabled={disabled} />تم إبلاغ العميل ووافق على الرسوم</label>
+                </div>}
+                {canOverrideFee && selectedAccount && <div className="grid gap-2 sm:grid-cols-2"><Input aria-label="تجاوز رسوم الدفع" inputMode="decimal" value={singleFeeOverrideText} onChange={(event) => setSingleFeeOverrideText(event.target.value)} placeholder="رسوم مختلفة (اختياري)" disabled={disabled} /><Input aria-label="سبب تجاوز رسوم الدفع" value={singleFeeOverrideReason} onChange={(event) => setSingleFeeOverrideReason(event.target.value)} placeholder="سبب التجاوز" disabled={disabled || !singleFeeOverrideText.trim()} /></div>}
               </div>
             )}
 
@@ -402,6 +451,9 @@ export function PaymentPanel({
               <div className="space-y-2.5">
                 {mixedAllocations.map((row, index) => {
                   const rowAccounts = filterAccountsByMethod(row.method)
+                  const rowAccount = context.data?.accounts.find((account) => account.id === row.accountId) ?? context.data?.accounts.find((account) => account.type === row.method && account.isDefault)
+                  const rowCustomerFee = rowAccount?.paymentFeeBearer === 'Customer' && rowAccount.allowCustomerFee && row.method !== 'Credit'
+                  const rowFeeText = feeFor(rowAccount, row.amountText || '0')
                   return (
                     <div
                       key={index}
@@ -442,9 +494,12 @@ export function PaymentPanel({
 
                       {row.method === 'CashDrawer' && (
                         <div className="flex-1 text-xs text-muted-foreground px-2">
-                          درج النقدية
+                          درج النقدية {rowCustomerFee && <span className="text-amber-700">· رسوم العميل {rowFeeText}</span>}
                         </div>
                       )}
+
+                      {rowCustomerFee && <label className="flex items-center gap-2 text-[11px] text-amber-800"><input type="checkbox" checked={row.acceptCustomerFee ?? false} onChange={(event) => handleUpdateMixedRow(index, { acceptCustomerFee: event.target.checked })} disabled={disabled} />موافقة العميل</label>}
+                      {canOverrideFee && rowAccount && <div className="grid w-full gap-1 sm:w-48"><Input aria-label={`تجاوز الرسوم ${index + 1}`} inputMode="decimal" value={row.feeOverrideText ?? ''} onChange={(event) => handleUpdateMixedRow(index, { feeOverrideText: event.target.value || null })} placeholder="رسوم مختلفة" disabled={disabled} /><Input aria-label={`سبب تجاوز الرسوم ${index + 1}`} value={row.feeOverrideReason ?? ''} onChange={(event) => handleUpdateMixedRow(index, { feeOverrideReason: event.target.value || null })} placeholder="سبب التجاوز" disabled={disabled || !row.feeOverrideText?.trim()} /></div>}
 
                       <Button
                         type="button"

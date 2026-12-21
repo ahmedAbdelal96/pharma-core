@@ -15,7 +15,7 @@ namespace PharmaCore.IntegrationTests;
 
 public sealed class ReportsGroupedHttpPerformanceTests
 {
-    [Fact]
+    [ReportsGroupedHttpPerformanceFact]
     public async Task Grouped_report_endpoints_run_through_authenticated_http_with_read_only_dev_database()
     {
         var process = System.Diagnostics.Process.GetCurrentProcess();
@@ -32,6 +32,10 @@ public sealed class ReportsGroupedHttpPerformanceTests
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { HandleCookies = true });
         client.DefaultRequestHeaders.Add("X-Reporting-Test-Role", "owner");
         client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        using (var ownerCapitalDenied = await client.GetAsync("/api/reports/financial-activity?from=2026-11-18&to=2026-12-17&movementType=OwnerCapital"))
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, ownerCapitalDenied.StatusCode);
+        using (var ownerCapitalExportDenied = await client.GetAsync("/api/reports/financial-activity/export.csv?from=2026-11-18&to=2026-12-17&movementType=OwnerCapital"))
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, ownerCapitalExportDenied.StatusCode);
         using (var check = new NpgsqlConnection(connection.ConnectionString))
         {
             await check.OpenAsync();
@@ -85,7 +89,8 @@ public sealed class ReportsGroupedHttpPerformanceTests
             Assert.True(profitabilityDocument.RootElement.TryGetProperty("profitabilityComplete", out _));
             Assert.True(profitabilityDocument.RootElement.TryGetProperty("discountEvidenceStatus", out _));
             Assert.True(profitabilityDocument.RootElement.TryGetProperty("recordedDiscountText", out var discount));
-            Assert.Equal(System.Text.Json.JsonValueKind.Null, discount.ValueKind);
+            Assert.Equal("0", discount.GetString());
+            Assert.Equal("VERIFIED_MODERN_SALE_LINE_SNAPSHOTS", profitabilityDocument.RootElement.GetProperty("discountEvidenceStatus").GetString());
         }
         foreach (var concurrency in new[] { 1, 2, 4, 8 })
         {
@@ -146,6 +151,7 @@ public sealed class ReportsGroupedHttpPerformanceTests
             "/api/reports/historical-sales/groups/export.xlsx?insertedFrom=2025-01-15&insertedTo=2025-01-15&dimension=Customer",
             "/api/reports/financial-summary",
             "/api/reports/accounts",
+            "/api/reports/payment-fees?from=2026-11-18&to=2026-12-17",
             "/api/reports/customers/outstanding"
         };
         var fixtureConfigured = Environment.GetEnvironmentVariable("PHARMACORE_REPORTS_FIXTURE_CONNECTION_STRING");
@@ -167,6 +173,16 @@ public sealed class ReportsGroupedHttpPerformanceTests
         var cpu = process.TotalProcessorTime - cpuStart;
         var cpuPercent = cpu.TotalMilliseconds / requestProfile.Elapsed.TotalMilliseconds / Environment.ProcessorCount * 100;
         Console.WriteLine($"PROCESS_METRICS workload=authenticated-readonly-report-http durationMs={requestProfile.Elapsed.TotalMilliseconds:F1} logicalCpus={Environment.ProcessorCount} averageCpuPercent={cpuPercent:F1} workingSetStartMb={memoryStart / 1024d / 1024:F1} workingSetEndMb={process.WorkingSet64 / 1024d / 1024:F1} maxPoolSize={connection.MaxPoolSize} poolTimeoutErrors=0");
+    }
+}
+
+public sealed class ReportsGroupedHttpPerformanceFactAttribute : FactAttribute
+{
+    public ReportsGroupedHttpPerformanceFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PHARMACORE_REPORTS_HTTP_READONLY_CONNECTION_STRING")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PHARMACORE_REPORTS_FIXTURE_CONNECTION_STRING")))
+            Skip = "Set read-only pharmacore_dev and isolated pharmacore_test_* reporting connections to run authenticated grouped HTTP performance verification.";
     }
 }
 
@@ -208,7 +224,7 @@ internal sealed class ReportsReadOnlyTestAuthenticationHandler(
         {
             "reports.operational.view", "sales.receipt.reprint", "inventory.stores.view", "inventory.stock.view"
         };
-        if (role == "owner") permissionCodes = [.. permissionCodes, "reports.migration.view", "customers.view", "employees.list.view", "reports.financial.view", "reports.cost.view", "cash.summary.view"];
+        if (role == "owner") permissionCodes = [.. permissionCodes, "reports.migration.view", "customers.view", "employees.list.view", "reports.financial.view", "reports.cost.view", "cash.summary.view", "cash.balances.view"];
         var claims = permissionCodes.Select(code => new Claim("permission", code));
         if (role == "owner") claims = claims.Append(new Claim(ClaimTypes.NameIdentifier, Guid.Empty.ToString("D")));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name));

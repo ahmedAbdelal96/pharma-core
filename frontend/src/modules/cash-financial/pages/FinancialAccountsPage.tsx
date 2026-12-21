@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Banknote, CreditCard, History, Plus, Settings, WalletCards } from 'lucide-react'
+import { Banknote, CreditCard, History, Landmark, Plus, Settings, WalletCards } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -12,6 +12,7 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
+import { useInventoryStores } from '@/modules/inventory'
 import { useFinancialAccounts } from '../hooks/use-cash-financial'
 import { CreateAccountDialog } from '../components/CreateAccountDialog'
 import { EditAccountDialog } from '../components/EditAccountDialog'
@@ -22,6 +23,9 @@ const typeBadges = {
   CashDrawer: { label: 'درج نقدية', icon: Banknote, variant: 'default' as const },
   InstaPay: { label: 'إنستا باي', icon: CreditCard, variant: 'info' as const },
   Wallet: { label: 'محفظة ذكية', icon: WalletCards, variant: 'secondary' as const },
+  BankAccount: { label: 'حساب بنكي', icon: Landmark, variant: 'info' as const },
+  CardSettlement: { label: 'تسوية بطاقات', icon: CreditCard, variant: 'secondary' as const },
+  Other: { label: 'حساب آخر', icon: WalletCards, variant: 'default' as const },
 }
 
 export function FinancialAccountsPage() {
@@ -32,10 +36,12 @@ export function FinancialAccountsPage() {
 
   const user = useCurrentUser()
   const permissions = new Set(user.data?.permissions ?? [])
-  const canManage = permissions.has('cash.movement.record')
+  const canManage = permissions.has('cash.account.manage')
   const canViewMovements = permissions.has('cash.summary.view')
+  const canExportStatements = permissions.has('reports.export.standard')
 
   const accounts = useFinancialAccounts({ page, pageSize: 20 })
+  const stores = useInventoryStores({ page: 1, pageSize: 100, lifecycle: 'Active' })
 
   const columns: ColumnDef<FinancialAccount>[] = [
     {
@@ -123,7 +129,7 @@ export function FinancialAccountsPage() {
     },
   ]
 
-  const firstStoreId = accounts.data?.items[0]?.storeLocationId ?? ''
+  const firstStoreId = accounts.data?.items[0]?.storeLocationId ?? stores.data?.items.find((store) => store.isPrimary)?.id ?? ''
 
   return (
     <div className="space-y-5" dir="rtl">
@@ -150,7 +156,7 @@ export function FinancialAccountsPage() {
             error={accounts.isError ? 'تعذر تحميل الحسابات المالية.' : null}
             onRetry={() => void accounts.refetch()}
             emptyTitle="لا توجد حسابات مالية معرفة"
-            emptyDescription="يمكنك إضافة درج نقدية أو حساب إنستا باي للفرع."
+        emptyDescription="أضف درج نقدية أو حساب دفع يدوي متاح للمراجعة."
           />
         </CardContent>
       </Card>
@@ -177,6 +183,7 @@ export function FinancialAccountsPage() {
 
       <AccountMovementsDialog
         account={movementsAccount}
+        canExport={canExportStatements}
         onOpenChange={(open) => !open && setMovementsAccount(null)}
       />
     </div>

@@ -11,6 +11,13 @@ public sealed class CreateFinancialAccountRequest
     [Required, StringLength(160)] public string Name { get; set; } = string.Empty;
     [StringLength(120)] public string? ExternalReferenceMasked { get; set; }
     public bool IsDefault { get; set; }
+    public bool RequireCashierShift { get; set; }
+    public PaymentFeeMode PaymentFeeMode { get; set; }
+    public string PaymentFeeValueText { get; set; } = "0";
+    public string? PaymentFeeMinimumText { get; set; }
+    public string? PaymentFeeMaximumText { get; set; }
+    public PaymentFeeBearer PaymentFeeBearer { get; set; }
+    public bool AllowCustomerFee { get; set; }
     public Guid? AssignedUserId { get; set; }
 }
 
@@ -19,16 +26,39 @@ public sealed class UpdateFinancialAccountRequest
     [Required, StringLength(160)] public string Name { get; set; } = string.Empty;
     public bool? IsActive { get; set; }
     public bool? IsDefault { get; set; }
+    public bool? RequireCashierShift { get; set; }
+    public PaymentFeeMode? PaymentFeeMode { get; set; }
+    public string? PaymentFeeValueText { get; set; }
+    public string? PaymentFeeMinimumText { get; set; }
+    public string? PaymentFeeMaximumText { get; set; }
+    public PaymentFeeBearer? PaymentFeeBearer { get; set; }
+    public bool? AllowCustomerFee { get; set; }
     public Guid? AssignedUserId { get; set; }
     [Range(1, uint.MaxValue)] public uint ConcurrencyToken { get; set; }
 }
 
 public sealed class QueryAccountMovementsRequest { public Guid? AccountId { get; set; } public int Page { get; set; } = 1; public int PageSize { get; set; } = 25; public PageRequest ToPageRequest() => new(Page, PageSize); }
 
-public sealed record FinancialAccountResponse(Guid Id, Guid StoreLocationId, FinancialAccountType Type, string Name, string? ExternalReferenceMasked, string Currency, bool IsActive, bool IsDefault, Guid? AssignedUserId, string BalanceText, DateTimeOffset UpdatedAtUtc, uint ConcurrencyToken);
-public sealed record CheckoutAccountOption(Guid Id, FinancialAccountType Type, string Name, string? ExternalReferenceMasked, bool IsDefault);
+public sealed record FinancialAccountResponse(Guid Id, Guid StoreLocationId, FinancialAccountType Type, string Name, string? ExternalReferenceMasked, string Currency, bool IsActive, bool IsDefault, Guid? AssignedUserId, string BalanceText, DateTimeOffset UpdatedAtUtc, uint ConcurrencyToken, bool RequireCashierShift = false, PaymentFeeMode PaymentFeeMode = PaymentFeeMode.None, string PaymentFeeValueText = "0", string? PaymentFeeMinimumText = null, string? PaymentFeeMaximumText = null, PaymentFeeBearer PaymentFeeBearer = PaymentFeeBearer.Pharmacy, bool AllowCustomerFee = false);
+public sealed record CheckoutAccountOption(Guid Id, FinancialAccountType Type, string Name, string? ExternalReferenceMasked, bool IsDefault, PaymentFeeMode PaymentFeeMode = PaymentFeeMode.None, string PaymentFeeValueText = "0", string? PaymentFeeMinimumText = null, string? PaymentFeeMaximumText = null, PaymentFeeBearer PaymentFeeBearer = PaymentFeeBearer.Pharmacy, bool AllowCustomerFee = false);
 public sealed record CheckoutFinancialContext(IReadOnlyList<CheckoutAccountOption> Accounts, string Currency, string Policy);
-public sealed record AccountMovementResponse(Guid Id, Guid AccountId, FinancialMovementType MovementType, string AmountText, string SourceModule, string SourceDocumentId, string? SourceLineId, ExternalReconciliationStatus ExternalReconciliationStatus, DateTimeOffset CreatedAtUtc, string? Reason = null, Guid? ReversesMovementId = null, Guid? TransferGroupId = null);
+public sealed record AccountMovementResponse(Guid Id, Guid AccountId, FinancialMovementType MovementType, string AmountText, string SourceModule, string SourceDocumentId, string? SourceLineId, ExternalReconciliationStatus ExternalReconciliationStatus, DateTimeOffset CreatedAtUtc, string? Reason = null, Guid? ReversesMovementId = null, Guid? TransferGroupId = null, DateOnly? BusinessDate = null, string? ClassificationCode = null, string? ActorDisplayName = null);
+public sealed class QueryFinancialAccountStatementRequest
+{
+    [Required] public DateOnly From { get; set; }
+    [Required] public DateOnly To { get; set; }
+    public string? Search { get; set; }
+    public FinancialMovementType? MovementType { get; set; }
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 25;
+}
+public sealed record FinancialAccountStatementResponse(Guid AccountId, string AccountName, DateOnly From, DateOnly To, string OpeningBalanceText, string IncomingText, string OutgoingText, string ClosingBalanceText, long MovementCount, IReadOnlyList<AccountMovementResponse> Items, int Page, int PageSize, int TotalCount, int TotalPages);
+public sealed record CashierShiftResponse(Guid Id, Guid AccountId, string AccountName, Guid CashierUserId, string CashierDisplayName, DateOnly BusinessDate, string OpeningCountText, string? ExpectedClosingText, string? CountedClosingText, string? VarianceText, string Status, string? CloseReason, string? ReviewNote, Guid? HandedOverToUserId, DateTimeOffset OpenedAtUtc, DateTimeOffset? ClosedAtUtc);
+public sealed record ShiftCashierOption(Guid UserId, string DisplayName);
+public sealed class OpenCashierShiftRequest { [Required] public Guid AccountId { get; set; } [Required, StringLength(40)] public string OpeningCountText { get; set; } = string.Empty; }
+public sealed class CloseCashierShiftRequest { [Required, StringLength(40)] public string CountedClosingText { get; set; } = string.Empty; [StringLength(500)] public string? Reason { get; set; } }
+public sealed class ReviewCashierShiftRequest { [Required, StringLength(500)] public string ReviewNote { get; set; } = string.Empty; }
+public sealed record CashierShiftPolicyRequest(bool Required);
 public sealed record CustomerReceivableResponse(Guid Id, Guid CustomerId, string SourceDocumentId, string OriginalAmountText, string OutstandingAmountText, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, IReadOnlyList<CustomerCollectionAllocationResponse> Allocations);
 public sealed record CustomerCollectionAllocationResponse(Guid Id, Guid AccountMovementId, Guid CustomerReceivableId, string AmountText, DateTimeOffset CreatedAtUtc);
 
@@ -41,9 +71,9 @@ public enum SaleTenderMethod
     Credit
 }
 
-public sealed record SaleSettlementAllocation(SaleTenderMethod Method, string AmountText, Guid? AccountId = null, string? OperatorReference = null);
+public sealed record SaleSettlementAllocation(SaleTenderMethod Method, string AmountText, Guid? AccountId = null, string? OperatorReference = null, string? FeeOverrideText = null, string? FeeOverrideReason = null, bool AcceptCustomerFee = false, string FeeAmountText = "0", string CustomerFeeAmountText = "0", string PharmacyFeeAmountText = "0", string FeePolicySnapshot = "None");
 public sealed record SaleSettlementRequest(Guid SaleId, Guid StoreLocationId, Guid? CustomerId, string TotalText, IReadOnlyList<SaleSettlementAllocation> Allocations, string IdempotencyKey, string? CashReceivedText = null);
-public sealed record SaleSettlementResult(IReadOnlyList<Guid> MovementIds, Guid? ReceivableId, string CollectedText, string CreditText, string ChangeText, string ExternalReconciliationStatus, string FinancialStatus = "POSTED", IReadOnlyList<CustomerCollectionAllocationResponse>? Allocations = null);
+public sealed record SaleSettlementResult(IReadOnlyList<Guid> MovementIds, Guid? ReceivableId, string CollectedText, string CreditText, string ChangeText, string ExternalReconciliationStatus, string FinancialStatus = "POSTED", IReadOnlyList<CustomerCollectionAllocationResponse>? Allocations = null, IReadOnlyList<SaleSettlementAllocation>? FeeAllocations = null);
 public sealed record SaleRefundRequest(Guid ReturnId, Guid SaleId, Guid StoreLocationId, Guid? CustomerId, SaleTenderMethod Method, string AmountText, string MaximumEligibleAmountText, Guid? AccountId, string IdempotencyKey);
 
 public sealed class CustomerCollectionRequest
@@ -61,7 +91,7 @@ public sealed class CustomerCollectionRequest
 public sealed record CustomerCollectionAllocationRequest(Guid CustomerReceivableId, string AmountText);
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
-public enum CashMovementOperation { Deposit, Withdrawal, Expense, OtherIncome, Transfer }
+public enum CashMovementOperation { Deposit, Withdrawal, Expense, OtherIncome, Transfer, OwnerContribution, OwnerWithdrawal }
 public sealed record CashMovementRequest(Guid AccountId, Guid? DestinationAccountId, CashMovementOperation Operation, string AmountText, string Reason, string IdempotencyKey, string? OperatorReference = null);
 public sealed record CashMovementResult(IReadOnlyList<Guid> MovementIds, string AmountText, string Operation);
 public sealed record ReverseCashMovementRequest(string Reason, string IdempotencyKey);

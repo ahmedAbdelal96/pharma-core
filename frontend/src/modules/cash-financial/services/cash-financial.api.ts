@@ -15,9 +15,19 @@ import type {
   CreateOpeningBalanceRequest,
   CashReconciliationRequest,
   CashReconciliationResponse,
+  FinancialAccountStatement,
+  FinancialCategory,
+  FinancialCategoryKind,
+  FinancialDocument,
+  FinancialDocumentKind,
+  FinancialDocumentStatus,
+  RecurringExpense,
+  RecurringExpenseOccurrence,
+  CashierShift,
+  ShiftCashierOption,
 } from '../types/cash-financial.types'
 
-const qs = (params: Record<string, string | number | undefined>) =>
+const qs = (params: Record<string, string | number | boolean | undefined>) =>
   new URLSearchParams(
     Object.entries(params)
       .filter(([, value]) => value !== undefined && value !== '')
@@ -32,6 +42,18 @@ export const cashFinancialApi = {
 
   movements: (params?: { accountId?: string; page?: number; pageSize?: number }) =>
     apiClient.get<BackendPagedResult<AccountMovement>>(`/cash-financial/movements?${qs(params ?? {})}`),
+  accountStatement: (accountId: string, params: { from: string; to: string; search?: string; movementType?: string; page?: number; pageSize?: number }) =>
+    apiClient.get<FinancialAccountStatement>(`/cash-financial/accounts/${accountId}/statement?${qs(params)}`),
+  exportAccountStatement: (accountId: string, params: { from: string; to: string; search?: string; movementType?: string }, format: 'csv' | 'xlsx') =>
+    apiClient.download(`/cash-financial/accounts/${accountId}/statement/export.${format}?${qs(params)}`, { activity: 'user' }),
+  printAccountStatement: (accountId: string, params: { from: string; to: string; search?: string; movementType?: string }) =>
+    apiClient.get<FinancialAccountStatement>(`/cash-financial/accounts/${accountId}/statement/print?${qs(params)}`),
+  shifts: (params?: { accountId?: string; openOnly?: boolean }) => apiClient.get<CashierShift[]>(`/cash-financial/shifts?${qs(params ?? {})}`),
+  shiftCashiers: (accountId: string) => apiClient.get<ShiftCashierOption[]>(`/cash-financial/shifts/cashiers?${qs({ accountId })}`),
+  openShift: (request: { accountId: string; openingCountText: string }) => apiClient.post<CashierShift>('/cash-financial/shifts', request),
+  closeShift: (id: string, request: { countedClosingText: string; reason?: string }) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/close`, request),
+  handoverShift: (id: string, newCashierUserId: string, request: { countedClosingText: string; reason?: string }) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/handover?${qs({ newCashierUserId })}`, request),
+  reviewShift: (id: string, reviewNote: string) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/review`, { reviewNote }),
 
   createAccount: (request: CreateFinancialAccountRequest) =>
     apiClient.post<FinancialAccount>('/cash-financial/accounts', request),
@@ -52,4 +74,24 @@ export const cashFinancialApi = {
   reconcileCash: (request: CashReconciliationRequest) => apiClient.post<CashReconciliationResponse>('/cash-financial/reconciliations', request),
   reconciliations: (accountId?: string) => apiClient.get<CashReconciliationResponse[]>(`/cash-financial/reconciliations?${qs({ accountId })}`),
   refundSupplier: (id: string, request: { storeLocationId: string; method: 'CashDrawer' | 'InstaPay' | 'Wallet'; accountId?: string; amountText: string; idempotencyKey: string }) => apiClient.post(`/cash-financial/suppliers/${id}/refunds`, request),
+  categories: (params?: { kind?: FinancialCategoryKind; isActive?: boolean; search?: string; page?: number; pageSize?: number }) =>
+    apiClient.get<BackendPagedResult<FinancialCategory>>(`/cash-financial/categories?${qs(params ?? {})}`),
+  createCategory: (request: { kind: FinancialCategoryKind; code: string; nameAr: string; isOperatingResult: boolean; sortOrder: number }) =>
+    apiClient.post<FinancialCategory>('/cash-financial/categories', request),
+  updateCategory: (id: string, request: { nameAr: string; isActive: boolean; isOperatingResult: boolean; sortOrder: number }) =>
+    apiClient.put<FinancialCategory>(`/cash-financial/categories/${id}`, request),
+  deleteCategory: (id: string) => apiClient.delete<void>(`/cash-financial/categories/${id}`),
+  documents: (params?: { kind?: FinancialDocumentKind; status?: FinancialDocumentStatus; categoryId?: string; accountId?: string; from?: string; to?: string; search?: string; page?: number; pageSize?: number }) =>
+    apiClient.get<BackendPagedResult<FinancialDocument>>(`/cash-financial/documents?${qs(params ?? {})}`),
+  createDocument: (request: { kind: FinancialDocumentKind; categoryId: string; accountId: string; businessDate: string; amountText: string; description: string; beneficiary?: string | null; employeeId?: string | null; supportingDocumentReference?: string | null; idempotencyKey: string }) =>
+    apiClient.post<FinancialDocument>('/cash-financial/documents', request),
+  updateDocument: (id: string, request: { categoryId: string; accountId: string; businessDate: string; amountText: string; description: string; beneficiary?: string | null; employeeId?: string | null; supportingDocumentReference?: string | null }) =>
+    apiClient.put<FinancialDocument>(`/cash-financial/documents/${id}`, request),
+  postDocument: (id: string) => apiClient.post<FinancialDocument>(`/cash-financial/documents/${id}/post`, {}),
+  reverseDocument: (id: string, request: { reason: string; idempotencyKey: string }) => apiClient.post<FinancialDocument>(`/cash-financial/documents/${id}/reverse`, request),
+  recurringExpenses: () => apiClient.get<RecurringExpense[]>('/cash-financial/recurring-expenses'),
+  createRecurringExpense: (request: { name: string; categoryId: string; suggestedAccountId?: string | null; expectedAmountText?: string | null; cadence: 'Monthly' | 'Weekly'; dueDay: number; startsOn: string; endsOn?: string | null }) => apiClient.post<RecurringExpense>('/cash-financial/recurring-expenses', request),
+  setRecurringExpenseActive: (id: string, isActive: boolean) => apiClient.put<RecurringExpense>(`/cash-financial/recurring-expenses/${id}/status`, isActive),
+  generateRecurringReminders: (throughDate: string) => apiClient.post<RecurringExpenseOccurrence[]>(`/cash-financial/recurring-expenses/reminders?${qs({ throughDate })}`, {}),
+  createDraftFromReminder: (id: string, request: { accountId: string; amountText?: string | null }) => apiClient.post<FinancialDocument>(`/cash-financial/recurring-expenses/reminders/${id}/draft`, request),
 }

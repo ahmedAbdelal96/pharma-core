@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   ShoppingCart,
+  Settings2,
   Trash2,
 } from 'lucide-react'
 import { ApiError } from '@/common/api/api-error'
@@ -49,11 +50,12 @@ import type {
   SaleCheckoutResponse,
   SaleSettlementAllocation,
 } from '../types/sales.types'
-import { addExact, compareExact, multiplyExact, sumExact } from '../utils/exact-money'
+import { addExact, compareExact, multiplyExact, percentageExact, subtractExact, sumExact } from '../utils/exact-money'
 import { PaymentPanel } from '../components/PaymentPanel'
 import { PosProductSearchDialog } from '../components/PosProductSearchDialog'
 import { SalesProductCombobox } from '../components/SalesProductCombobox'
 import { ReceiptModal } from '../components/ReceiptModal'
+import { SaleLineAdjustmentDialog } from '../components/SaleLineAdjustmentDialog'
 
 interface CartLine {
   key: string
@@ -62,9 +64,24 @@ interface CartLine {
   priceId: string | null
   unitDefinitionId: string | null
   stockIdentityId: string | null
+  discountKind?: 'Fixed' | 'Percentage'
+  discountValueText?: string
+  discountReason?: string
+  priceOverrideText?: string
+  priceOverrideReason?: string
 }
 
 const STORAGE_IN_FLIGHT_KEY = 'pharmacore_pos_checkout_in_flight'
+const cartLineGrossText = (line: CartLine) => {
+  const price = line.item.prices.find((candidate) => candidate.id === line.priceId)
+  const unitPrice = line.priceOverrideText?.trim() || price?.priceText
+  if (!unitPrice) return '0'
+  try { return multiplyExact(line.quantityText, unitPrice) } catch { return '0' }
+}
+const cartLineDiscountAmount = (line: CartLine) => {
+  if (!line.discountKind || !line.discountValueText?.trim()) return '0'
+  try { return line.discountKind === 'Fixed' ? line.discountValueText.trim() : percentageExact(cartLineGrossText(line), line.discountValueText.trim()) } catch { return '0' }
+}
 type PosCheckoutStage =
   | { stage: 'EditableCart' }
   | { stage: 'CheckoutInProgress'; request: CheckoutRequest }
@@ -87,8 +104,12 @@ export function SalesPage() {
   const [cashReceivedText, setCashReceivedText] = useState<string | null>(null)
   const [isAllocationsValid, setIsAllocationsValid] = useState(true)
   const [notes, setNotes] = useState('')
+  const [invoiceDiscountKind, setInvoiceDiscountKind] = useState<'Fixed' | 'Percentage' | ''>('')
+  const [invoiceDiscountValueText, setInvoiceDiscountValueText] = useState('')
+  const [invoiceDiscountReason, setInvoiceDiscountReason] = useState('')
   const [receiptOpen, setReceiptOpen] = useState(false)
   const [lastSale, setLastSale] = useState<SaleCheckoutResponse | null>(null)
+  const [adjustingLine, setAdjustingLine] = useState<CartLine | null>(null)
 
   // Customer search and receivables state
   const [customerQueryText] = useState('')
@@ -237,14 +258,19 @@ export function SalesPage() {
   const storeId = context.data?.storeLocationId ?? ''
   const canResolveRecovery = user.data?.permissions.includes('sales.recovery.resolve') ?? false
 
-  const totalText = useMemo(() => {
-    return sumExact(
-      cart.map((line) => {
-        const price = line.item.prices.find((c) => c.id === line.priceId)
-        return price ? multiplyExact(line.quantityText, price.priceText) : '0'
-      })
-    )
-  }, [cart])
+  const subtotalText = useMemo(() => sumExact(cart.map(cartLineGrossText)), [cart])
+  const lineDiscountTotalText = useMemo(() => sumExact(cart.map(cartLineDiscountAmount)), [cart])
+  const invoiceBaseText = useMemo(() => subtractExact(subtotalText, lineDiscountTotalText), [subtotalText, lineDiscountTotalText])
+  const canDiscount = user.data?.permissions.includes('sales.discount.standard') ?? false
+  const invoiceDiscountAmountText = useMemo(() => {
+    if (!invoiceDiscountKind || !invoiceDiscountValueText.trim()) return '0'
+    try {
+      return invoiceDiscountKind === 'Fixed' ? invoiceDiscountValueText.trim() : percentageExact(invoiceBaseText, invoiceDiscountValueText.trim())
+    } catch {
+      return '0'
+    }
+  }, [invoiceDiscountKind, invoiceDiscountValueText, invoiceBaseText])
+  const totalText = useMemo(() => subtractExact(invoiceBaseText, invoiceDiscountAmountText), [invoiceBaseText, invoiceDiscountAmountText])
 
   const totalPiecesCount = useMemo(() => {
     return sumExact(cart.map((line) => line.quantityText || '0'))
@@ -350,6 +376,9 @@ export function SalesPage() {
     setCart([])
     setCustomer(undefined)
     setNotes('')
+    setInvoiceDiscountKind('')
+    setInvoiceDiscountValueText('')
+    setInvoiceDiscountReason('')
     setAllocations([])
     setScannerError(undefined)
     resetIdempotencyKey()
@@ -422,6 +451,10 @@ export function SalesPage() {
       setScannerError('توزيع السداد غير متطابق مع إجمالي الفاتورة أو تنقصه بيانات الحساب.')
       return
     }
+    if (invoiceDiscountKind && (!canDiscount || !invoiceDiscountValueText.trim() || !invoiceDiscountReason.trim())) {
+      setScannerError('لازم تدخل قيمة الخصم وسببه قبل تأكيد الفاتورة.')
+      return
+    }
 
     const request: CheckoutRequest = {
       storeLocationId: storeId,
@@ -429,12 +462,20 @@ export function SalesPage() {
       idempotencyKey: idempotencyKey.current,
       notes: notes.trim() || null,
       cashReceivedText,
+      invoiceDiscountKind: invoiceDiscountKind || null,
+      invoiceDiscountValueText: invoiceDiscountKind ? invoiceDiscountValueText.trim() : null,
+      invoiceDiscountReason: invoiceDiscountKind ? invoiceDiscountReason.trim() : null,
       lines: cart.map((line) => ({
         productId: line.item.product.id,
         unitDefinitionId: line.unitDefinitionId!,
         quantityText: line.quantityText,
         stockIdentityId: line.stockIdentityId,
         priceId: line.priceId,
+        discountKind: line.discountKind ?? null,
+        discountValueText: line.discountKind ? line.discountValueText?.trim() || null : null,
+        discountReason: line.discountKind ? line.discountReason?.trim() || null : null,
+        priceOverrideText: line.priceOverrideText?.trim() || null,
+        priceOverrideReason: line.priceOverrideText?.trim() ? line.priceOverrideReason?.trim() || null : null,
       })),
       allocations:
         allocations.length > 0
@@ -525,7 +566,7 @@ export function SalesPage() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cart, checkoutState, isCheckoutLocked, isAllocationsValid, notes, allocations, storeId])
+  }, [cart, checkoutState, isCheckoutLocked, isAllocationsValid, notes, allocations, storeId, invoiceDiscountKind, invoiceDiscountValueText, invoiceDiscountReason, canDiscount])
 
   const columns: ColumnDef<CartLine>[] = [
     {
@@ -683,6 +724,10 @@ export function SalesPage() {
       header: '',
       align: 'end',
       cell: ({ row }) => (
+        <div className="flex justify-end gap-1">
+        <Button type="button" variant="outline" size="sm" className="size-8 p-0" onClick={() => setAdjustingLine(row)} disabled={isCheckoutLocked} aria-label="خصم أو سعر خاص للصنف">
+          <Settings2 className="size-3.5" />
+        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -694,6 +739,7 @@ export function SalesPage() {
         >
           <Trash2 className="size-4" />
         </Button>
+        </div>
       ),
     },
   ]
@@ -1021,6 +1067,22 @@ export function SalesPage() {
           {/* Summary & Final Confirm Card */}
           <Card className="shadow-sm border-primary/30">
             <CardContent className="space-y-4 p-5">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>إجمالي الأصناف قبل الخصم</span>
+                <MoneyDisplay value={subtotalText} currency="EGP" size="sm" />
+              </div>
+              {canDiscount && <div className="grid gap-2 rounded-lg border border-dashed p-3">
+                <label className="grid gap-1 text-xs font-semibold">
+                  <span>خصم الفاتورة</span>
+                  <Combobox value={invoiceDiscountKind || null} onChange={(value) => { setInvoiceDiscountKind((value as 'Fixed' | 'Percentage') ?? ''); setInvoiceDiscountValueText(''); setInvoiceDiscountReason(''); resetIdempotencyKey() }} options={[{ value: 'Fixed', label: 'خصم مبلغ ثابت' }, { value: 'Percentage', label: 'خصم بالنسبة المئوية' }]} placeholder="بدون خصم" clearable />
+                </label>
+                {invoiceDiscountKind && <>
+                  <Input aria-label="قيمة خصم الفاتورة" inputMode="decimal" value={invoiceDiscountValueText} onChange={(event) => { setInvoiceDiscountValueText(event.target.value); resetIdempotencyKey() }} placeholder={invoiceDiscountKind === 'Percentage' ? 'النسبة %' : 'قيمة الخصم بالجنيه'} disabled={isCheckoutLocked} />
+                  <Input aria-label="سبب خصم الفاتورة" value={invoiceDiscountReason} onChange={(event) => { setInvoiceDiscountReason(event.target.value); resetIdempotencyKey() }} placeholder="سبب الخصم" disabled={isCheckoutLocked} />
+                  <div className="flex items-center justify-between text-xs"><span>قيمة الخصم المحسوبة</span><MoneyDisplay value={invoiceDiscountAmountText} currency="EGP" size="sm" /></div>
+                </>}
+              </div>}
+              {compareExact(invoiceDiscountAmountText, '0') > 0 && <div className="flex items-center justify-between text-xs font-semibold text-emerald-700"><span>خصم الفاتورة</span><MoneyDisplay value={invoiceDiscountAmountText} currency="EGP" size="sm" /> </div>}
               <div className="flex items-center justify-between border-b pb-3">
                 <span className="text-sm font-bold text-slate-700 dark:text-slate-300">الإجمالي النهائي</span>
                 <MoneyDisplay value={totalText} currency="EGP" size="xl" />
@@ -1076,6 +1138,24 @@ export function SalesPage() {
         sale={lastSale}
         onOpenChange={setReceiptOpen}
         onNewSale={handleNewSale}
+      />
+      <SaleLineAdjustmentDialog
+        open={Boolean(adjustingLine)}
+        lineName={adjustingLine?.item.product.nameAr ?? ''}
+        discountKind={adjustingLine?.discountKind ?? ''}
+        discountValueText={adjustingLine?.discountValueText ?? ''}
+        discountReason={adjustingLine?.discountReason ?? ''}
+        priceOverrideText={adjustingLine?.priceOverrideText ?? ''}
+        priceOverrideReason={adjustingLine?.priceOverrideReason ?? ''}
+        canEditDiscount={canDiscount}
+        canOverridePrice={user.data?.permissions.includes('sales.price.override') ?? false}
+        onOpenChange={(open) => !open && setAdjustingLine(null)}
+        onSave={(values) => {
+          if (!adjustingLine) return
+          updateCart((lines) => lines.map((line) => line.key === adjustingLine.key ? { ...line, ...values } : line))
+          resetIdempotencyKey()
+          setAdjustingLine(null)
+        }}
       />
     </div>
   )

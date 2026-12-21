@@ -22,7 +22,17 @@ The restore contains 113 user tables. The source declares 0 foreign keys. Primar
 
 ### Reconciliation check (2026-12-15)
 
-The current exact restore of backup SHA-256 `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` contains 113 non-system tables (`sys.tables`, `is_ms_shipped = 0`). The reported 114-table count was not reproducible. `Account_Tree` is one table with 114 rows; that row count is not a table count. The coverage checker still confirms all 113 source tables occur exactly once in the matrix.
+The 2026-12-15 exact restore of backup SHA-256 `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` contained 113 non-system tables (`sys.tables`, `is_ms_shipped = 0`). `Account_Tree` is one table with 114 rows; that row count is not a table count. The coverage checker still confirms all 113 source tables occur exactly once in the matrix.
+
+### Latest backup-set verification — 2026-12-21
+
+The same immutable backup file contains two backup sets. `RESTORE HEADERONLY` identifies position 1 at source-server time 2026-11-14 16:00 and position 2 at source-server time 2026-11-14 18:58:51 (SQL Server records these as timezone-naive values). Both sets were restored to separately named LocalDB databases and marked `READ_ONLY`; position 2 is the latest source snapshot. SHA-256 before and after the reads remained `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358`.
+
+The 114 value is the unfiltered `sys.tables` object count. It consists of 113 non-system pharmacy tables and one Microsoft-shipped `dbo.dtproperties` database-diagram metadata table with zero rows. `dtproperties` is not a pharmacy source table and does not belong in the migration coverage matrix, so the 113-table checker remains correct.
+
+Exact `COUNT_BIG(*)` queries against backup set position 2 confirm the covered source counts: `Gedo_Financial=25,866`, `Sales_header=24,656`, `Sales_details=39,747`, `Back_sales_header=1,183`, `Back_Sales_details=1,388`, `Purchase_header=811`, `Purchase_details=13,555`, `Product_Amount=9,692`, `Gedo_customers=78`, and `Gedo_Vendors=833`. These match the earlier domain evidence. A first inspection of `sys.partitions.rows` appeared higher for some sales/financial tables; direct counts showed those metadata row estimates were stale, not newer source changes. Use direct counts for reconciliation.
+
+Backup set position 1 is an earlier snapshot and has different exact counts (including `Gedo_Financial=25,857`, `Sales_header=24,648`, `Sales_details=39,739`, `Back_sales_header=1,182`, and `Back_Sales_details=1,386`). The latest-source count differences are therefore explained by selecting position 2, not by the 114-table diagram object.
 
 ## Tables
 

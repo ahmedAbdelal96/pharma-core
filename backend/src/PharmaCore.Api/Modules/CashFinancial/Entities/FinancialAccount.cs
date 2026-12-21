@@ -10,6 +10,13 @@ public sealed class FinancialAccount
     public string Currency { get; set; } = "EGP";
     public bool IsActive { get; set; } = true;
     public bool IsDefault { get; set; }
+    public bool RequireCashierShift { get; set; }
+    public PaymentFeeMode PaymentFeeMode { get; set; }
+    public decimal PaymentFeeValue { get; set; }
+    public decimal? PaymentFeeMinimum { get; set; }
+    public decimal? PaymentFeeMaximum { get; set; }
+    public PaymentFeeBearer PaymentFeeBearer { get; set; }
+    public bool AllowCustomerFee { get; set; }
     public Guid? AssignedUserId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
@@ -21,13 +28,23 @@ public enum FinancialAccountType
 {
     CashDrawer,
     InstaPay,
-    Wallet
+    Wallet,
+    BankAccount,
+    CardSettlement,
+    Other
 }
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum PaymentFeeMode { None, Fixed, Percentage }
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum PaymentFeeBearer { Pharmacy, Customer }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
 public enum FinancialMovementType
 {
     SaleTender,
+    PaymentProcessingFee,
     CustomerCollection,
     SaleRefund,
     SupplierPurchase,
@@ -36,6 +53,8 @@ public enum FinancialMovementType
     SupplierRefund,
     CashDeposit,
     CashWithdrawal,
+    OwnerContribution,
+    OwnerWithdrawal,
     Expense,
     OtherIncome,
     InternalTransfer,

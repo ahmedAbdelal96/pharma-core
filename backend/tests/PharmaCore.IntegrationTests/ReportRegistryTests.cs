@@ -40,5 +40,13 @@ public sealed class ReportRegistryTests
         Assert.True(ReportRegistry.CanUseFilter("sales.legacy-activity", "customerId", permissions));
         Assert.False(ReportRegistry.CanUseFilter("sales.legacy-activity", "customerId", new HashSet<string>(["reports.migration.view", "sales.receipt.reprint", "employees.list.view", "inventory.stores.view"], StringComparer.Ordinal)));
         Assert.False(ReportRegistry.CanUseColumn("sales.legacy-activity", "customer", new HashSet<string>(["reports.migration.view", "sales.receipt.reprint", "employees.list.view", "inventory.stores.view"], StringComparer.Ordinal)));
+
+        var discountPermissions = new HashSet<string>(["reports.financial.view", "reports.operational.view", "reports.employee.view", "sales.receipt.reprint", "inventory.stores.view"], StringComparer.Ordinal);
+        Assert.True(ReportRegistry.CanAccess("sales.discounts-overrides", 1, discountPermissions));
+        Assert.False(ReportRegistry.CanAccess("sales.discounts-overrides", 1, new HashSet<string>(discountPermissions.Where(x => x != "reports.employee.view"), StringComparer.Ordinal)));
+        Assert.True(ReportRegistry.IsValidFilter("sales.discounts-overrides", "storeId"));
+        Assert.False(ReportRegistry.IsValidFilter("sales.discounts-overrides", "actorUserId"));
+        Assert.True(ReportRegistry.IsValidColumn("sales.discounts-overrides", "overrideDelta"));
+        Assert.False(ReportRegistry.IsValidColumn("sales.discounts-overrides", "customerBalance"));
     }
 }

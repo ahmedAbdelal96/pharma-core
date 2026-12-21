@@ -5,12 +5,16 @@ import { customersApi } from '@/modules/customers/public'
 import { suppliersApi } from '@/modules/suppliers-purchases/public'
 import { usePharmacyTime } from '@/modules/platform'
 import { cashFinancialApi } from '../services/cash-financial.api'
-import type { CashOperation, OpeningTarget } from '../types/cash-financial.types'
+import { useCurrentUser } from '@/modules/identity'
+import type { CashOperation, FinancialAccountType, OpeningTarget } from '../types/cash-financial.types'
 
 const idempotency = () => crypto.randomUUID()
+const isTenderType = (type: FinancialAccountType): type is 'CashDrawer' | 'InstaPay' | 'Wallet' => ['CashDrawer', 'InstaPay', 'Wallet'].includes(type)
 
 export function FinancialOperationsPage() {
   const cache = useQueryClient()
+  const currentUser = useCurrentUser()
+  const canManageOwnerCapital = new Set(currentUser.data?.permissions ?? []).has('cash.owner-capital.manage')
   const pharmacyTime = usePharmacyTime()
   const accountsQuery = useQuery({ queryKey: ['cash-financial', 'accounts', 'operations'], queryFn: () => cashFinancialApi.accounts({ page: 1, pageSize: 100 }) })
   const suppliersQuery = useQuery({ queryKey: ['suppliers', 'finance-picker'], queryFn: () => suppliersApi.query({ page: 1, pageSize: 100 }) })
@@ -42,17 +46,17 @@ export function FinancialOperationsPage() {
     catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر تسجيل الحركة') }
   }
   async function submitSupplierPayment() {
-    if (!selectedAccount || !supplierId) return
+    if (!selectedAccount || !supplierId || !isTenderType(selectedAccount.type)) return
     try { await cashFinancialApi.paySupplier(supplierId, { storeLocationId: selectedAccount.storeLocationId, method: selectedAccount.type, accountId: selectedAccount.id, amountText: amount, idempotencyKey: idempotency() }); setMessage('تم تسجيل دفعة المورد'); setAmount(''); await cache.invalidateQueries({ queryKey: ['cash-financial'] }) }
     catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر تسجيل الدفعة') }
   }
   async function refundSupplier() {
-    if (!selectedAccount || !supplierId) return
+    if (!selectedAccount || !supplierId || !isTenderType(selectedAccount.type)) return
     try { await cashFinancialApi.refundSupplier(supplierId, { storeLocationId: selectedAccount.storeLocationId, method: selectedAccount.type, accountId: selectedAccount.id, amountText: amount, idempotencyKey: idempotency() }); setMessage('تم تسجيل رد المورد'); setAmount(''); await cache.invalidateQueries({ queryKey: ['cash-financial'] }) }
     catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر تسجيل الرد') }
   }
   async function submitCollection() {
-    if (!selectedAccount || !customerId) return
+    if (!selectedAccount || !customerId || !isTenderType(selectedAccount.type)) return
     const due = await customersApi.receivables(customerId, 1, 100)
     const open = due.items.filter((x) => !/^0+(?:\.0+)?$/.test(x.outstandingAmountText))
     if (open.length !== 1) { setMessage('راجع فواتير العميل وحدد توزيع التحصيل من شاشة العميل؛ لازم فاتورة واحدة مفتوحة لاستخدام التحصيل السريع.'); return }
@@ -85,7 +89,7 @@ export function FinancialOperationsPage() {
       </> : <>
         {tab === 'customer' && <FormField label="العميل"><Combobox value={customerId} onChange={(v) => setCustomerId(v ?? '')} options={customers.map((x) => ({ value: x.id, label: x.nameAr, description: x.code }))} placeholder="ابحث عن العميل" /></FormField>}
         {tab === 'supplier' && <FormField label="المورد"><Combobox value={supplierId} onChange={(v) => setSupplierId(v ?? '')} options={suppliers.map((x) => ({ value: x.id, label: x.nameAr, description: x.code }))} placeholder="ابحث عن المورد" /></FormField>}
-        <FormField label={tab === 'cash' ? 'نوع الحركة' : 'حساب الاستلام / الصرف'}>{tab === 'cash' ? <Combobox value={operation} onChange={(v) => setOperation((v ?? 'Expense') as CashOperation)} options={[{ value: 'Deposit', label: 'إيداع' }, { value: 'Withdrawal', label: 'سحب' }, { value: 'Expense', label: 'مصروف' }, { value: 'OtherIncome', label: 'إيراد آخر' }, { value: 'Transfer', label: 'تحويل بين الحسابات' }]} /> : <Combobox value={accountId} onChange={(v) => setAccountId(v ?? '')} options={accountOptions} placeholder="اختر الحساب" />}</FormField>
+        <FormField label={tab === 'cash' ? 'نوع الحركة' : 'حساب الاستلام / الصرف'}>{tab === 'cash' ? <Combobox value={operation} onChange={(v) => setOperation((v ?? 'Expense') as CashOperation)} options={[{ value: 'Deposit', label: 'إيداع' }, { value: 'Withdrawal', label: 'سحب' }, ...(canManageOwnerCapital ? [{ value: 'OwnerContribution', label: 'مساهمة من المالك' }, { value: 'OwnerWithdrawal', label: 'سحب للمالك' }] : []), { value: 'Expense', label: 'مصروف' }, { value: 'OtherIncome', label: 'إيراد آخر' }, { value: 'Transfer', label: 'تحويل بين الحسابات' }]} /> : <Combobox value={accountId} onChange={(v) => setAccountId(v ?? '')} options={accountOptions} placeholder="اختر الحساب" />}</FormField>
         {tab === 'cash' && <FormField label="الحساب"><Combobox value={accountId} onChange={(v) => setAccountId(v ?? '')} options={accountOptions} placeholder="اختر الحساب" /></FormField>}
         {tab === 'cash' && operation === 'Transfer' && <FormField label="حساب الوجهة"><Combobox value={destinationId} onChange={(v) => setDestinationId(v ?? '')} options={accountOptions.filter((x) => x.value !== accountId)} /></FormField>}
         <FormField label="المبلغ بالجنيه"><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></FormField>

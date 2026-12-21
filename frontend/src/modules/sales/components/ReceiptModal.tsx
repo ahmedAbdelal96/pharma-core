@@ -14,6 +14,7 @@ import {
 } from '@/common/components'
 import { escapeHtml, escapeHtmlWithBreaks, openPrintDocument } from '@/common/printing/print-document'
 import { salesApi } from '../services/sales.api'
+import { compareExact } from '../utils/exact-money'
 import type { SaleCheckoutResponse } from '../types/sales.types'
 
 function readReceiptSnapshot(value: string): { receiptPharmacyName?: string; receiptPharmacyPhone?: string; headerText?: string; footerText?: string } {
@@ -132,6 +133,7 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
                 <tr key={line.id} className="hover:bg-slate-50/50">
                   <td className="py-2 px-3 font-semibold text-slate-900 dark:text-slate-100">
                     {line.productNameAr}
+                    {line.isPriceOverride && <div className="text-[10px] text-amber-700">سعر بتجاوز معتمد</div>}
                   </td>
                   <td className="py-2 px-3 text-center text-slate-700 dark:text-slate-300">
                     {line.quantityText} {line.unitNameAr}
@@ -139,6 +141,7 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
                   <td className="py-2 px-3 font-mono">{line.unitPriceText} ج.م</td>
                   <td className="py-2 px-3 font-bold font-mono text-primary">
                     {line.lineTotalText} ج.م
+                    {(compareExact(line.lineDiscountAmountText ?? '0', '0') > 0 || compareExact(line.invoiceDiscountAmountText ?? '0', '0') > 0) && <div className="text-[10px] font-normal text-muted-foreground">خصم السطر {line.lineDiscountAmountText ?? '0'} · خصم الفاتورة {line.invoiceDiscountAmountText ?? '0'}</div>}
                   </td>
                 </tr>
               ))}
@@ -150,6 +153,9 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
         <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 p-3.5 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="space-y-1">
             <span className="text-xs text-muted-foreground font-semibold">إجمالي الفاتورة:</span>
+            {sale.subtotalText && sale.subtotalText !== sale.totalText && <div className="text-[11px] text-muted-foreground">قبل الخصم: {sale.subtotalText} ج.م</div>}
+            {sale.lineDiscountTotalText && sale.lineDiscountTotalText !== '0' && <div className="text-[11px] text-emerald-700">خصم السطور: {sale.lineDiscountTotalText} ج.م</div>}
+            {sale.invoiceDiscountAmountText && sale.invoiceDiscountAmountText !== '0' && <div className="text-[11px] text-emerald-700">خصم الفاتورة: {sale.invoiceDiscountAmountText} ج.م</div>}
             <div className="flex flex-wrap gap-1.5 pt-1">
               {sale.allocations && sale.allocations.length > 0 ? (
                 sale.allocations.map((alloc, idx) => (
@@ -162,6 +168,8 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
                       ? 'محفظة'
                       : 'آجل'}{' '}
                     · {alloc.amountText} ج.م
+                    {compareExact(alloc.customerFeeAmountText ?? '0', '0') > 0 && <span> · رسوم العميل {alloc.customerFeeAmountText} ج.م</span>}
+                    {compareExact(alloc.pharmacyFeeAmountText ?? '0', '0') > 0 && <span> · رسوم على الصيدلية {alloc.pharmacyFeeAmountText} ج.م</span>}
                   </Badge>
                 ))
               ) : (

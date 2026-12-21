@@ -18,7 +18,7 @@ public sealed record ReportStockRow(Guid ProductId, string ProductNameAr, Guid S
 public sealed record ReportAccountRow(Guid AccountId, string Name, string Type, string Currency, string BalanceText);
 public sealed record ReportSupplierPayableRow(Guid SupplierId, string SupplierNameAr, string BalanceText);
 public sealed record ReportCustomerReceivableRow(Guid CustomerId, string CustomerNameAr, string BalanceText);
-public sealed record ReportFinancialSummary(int ActiveCashAccounts, string ConfirmedCashBalanceText, string CustomerReceivableText, string SupplierPayableText, int PendingOpeningBalances, int ReconciliationExceptions);
+public sealed record ReportFinancialSummary(int ActiveCashAccounts, int InactiveAccountsWithBalance, string ConfirmedCashBalanceText, string CustomerReceivableText, string SupplierPayableText, int PendingOpeningBalances, int ReconciliationExceptions);
 public sealed record ReportMigrationSummary(int LegacyFinancialEvidenceRows, int LegacyFinancialReviewRows, int SourceSalesRows, int SourcePurchaseRows, DateTimeOffset? LastSuccessfulLegacyRefreshUtc);
 public sealed record ReportEmployeePerformance(Guid? UserId, string Name, int SalesCount, string SalesValueText, int ReturnsCount);
 public sealed record InventoryLossesRequest(DateOnly? From, DateOnly? To, Guid? StoreId, string? Reason, int Page = 1, int PageSize = 25);

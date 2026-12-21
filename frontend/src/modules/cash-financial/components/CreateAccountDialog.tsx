@@ -14,6 +14,7 @@ import {
 } from '@/common/components'
 import { useCreateFinancialAccount } from '../hooks/use-cash-financial'
 import type { FinancialAccountType } from '../types/cash-financial.types'
+import { useCurrentUser } from '@/modules/identity'
 
 interface CreateAccountDialogProps {
   readonly open: boolean
@@ -25,6 +26,9 @@ const typeOptions = [
   { value: 'CashDrawer', label: 'درج نقدية (كاشير)' },
   { value: 'InstaPay', label: 'حساب إنستا باي (InstaPay)' },
   { value: 'Wallet', label: 'محفظة إلكترونية (Smart Wallet)' },
+  { value: 'BankAccount', label: 'حساب بنكي' },
+  { value: 'CardSettlement', label: 'حساب تسوية بطاقات' },
+  { value: 'Other', label: 'حساب مالي آخر' },
 ]
 
 export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: CreateAccountDialogProps) {
@@ -32,9 +36,17 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
   const [name, setName] = useState('')
   const [reference, setReference] = useState('')
   const [isDefault, setIsDefault] = useState(false)
+  const [requireCashierShift, setRequireCashierShift] = useState(false)
+  const [feeMode, setFeeMode] = useState<'None' | 'Fixed' | 'Percentage'>('None')
+  const [feeValue, setFeeValue] = useState('0')
+  const [feeMinimum, setFeeMinimum] = useState('')
+  const [feeMaximum, setFeeMaximum] = useState('')
+  const [feeBearer, setFeeBearer] = useState<'Pharmacy' | 'Customer'>('Pharmacy')
+  const [allowCustomerFee, setAllowCustomerFee] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const create = useCreateFinancialAccount()
+  const canManageFees = useCurrentUser().data?.permissions.includes('cash.payment-fee.manage') ?? false
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -52,11 +64,14 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
         name: name.trim(),
         externalReferenceMasked: reference.trim() || null,
         isDefault,
+        requireCashierShift: type === 'CashDrawer' && requireCashierShift,
+        ...(canManageFees ? { paymentFeeMode: feeMode, paymentFeeValueText: feeMode === 'None' ? '0' : feeValue, paymentFeeMinimumText: feeMinimum.trim() || null, paymentFeeMaximumText: feeMaximum.trim() || null, paymentFeeBearer: feeBearer, allowCustomerFee: allowCustomerFee && feeBearer === 'Customer' } : {}),
       })
       onOpenChange(false)
       setName('')
       setReference('')
       setIsDefault(false)
+      setRequireCashierShift(false)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'تعذر إنشاء الحساب المالي.')
     }
@@ -106,7 +121,7 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
                 id="account-ref"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
-                placeholder="مثال: 010****1234 أو user@instapay"
+              placeholder="مرجع مقنع فقط، بدون رقم حساب كامل"
               />
             </div>
           )}
@@ -120,6 +135,20 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
             />
             <span>تعيين كحساب افتراضي لنوع الدفع ده في الفرع</span>
           </label>
+          {type === 'CashDrawer' && <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input type="checkbox" checked={requireCashierShift} onChange={(e) => setRequireCashierShift(e.target.checked)} className="rounded border-slate-300 text-primary focus:ring-primary size-4" />
+            <span>اشترط فتح وردية قبل استخدام الدرج</span>
+          </label>}
+          {canManageFees && type !== 'CashDrawer' && <section className="space-y-3 rounded-lg border p-3">
+            <h3 className="text-sm font-bold">رسوم التحصيل</h3>
+            <Combobox value={feeMode} onChange={(value) => setFeeMode((value as 'None' | 'Fixed' | 'Percentage') ?? 'None')} options={[{ value: 'None', label: 'بدون رسوم' }, { value: 'Fixed', label: 'مبلغ ثابت' }, { value: 'Percentage', label: 'نسبة مئوية' }]} clearable={false} />
+            {feeMode !== 'None' && <>
+              <Input aria-label="قيمة رسوم التحصيل" inputMode="decimal" value={feeValue} onChange={(event) => setFeeValue(event.target.value)} placeholder={feeMode === 'Percentage' ? 'النسبة %' : 'المبلغ بالجنيه'} />
+              <div className="grid grid-cols-2 gap-2"><Input aria-label="أقل رسوم" inputMode="decimal" value={feeMinimum} onChange={(event) => setFeeMinimum(event.target.value)} placeholder="أقل رسوم (اختياري)" /><Input aria-label="أقصى رسوم" inputMode="decimal" value={feeMaximum} onChange={(event) => setFeeMaximum(event.target.value)} placeholder="أقصى رسوم (اختياري)" /></div>
+              <Combobox value={feeBearer} onChange={(value) => setFeeBearer((value as 'Pharmacy' | 'Customer') ?? 'Pharmacy')} options={[{ value: 'Pharmacy', label: 'على الصيدلية' }, { value: 'Customer', label: 'على العميل' }]} clearable={false} />
+              {feeBearer === 'Customer' && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allowCustomerFee} onChange={(event) => setAllowCustomerFee(event.target.checked)} />تفعيل الرسوم على العميل بعد موافقته في البيع</label>}
+            </>}
+          </section>}
         </DialogContent>
         <DialogFooter className="gap-2">
           <DialogCancelButton onClick={() => onOpenChange(false)}>

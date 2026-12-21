@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PharmaCore.Api.Common.Auditing;
@@ -17,11 +19,11 @@ using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 
 namespace PharmaCore.Api.Modules.CashFinancial.Services;
 
-public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserContext user, IAuditService audit, IClock clock) : ICashFinancialService
+public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserContext user, IAuditService audit, IClock clock, IPharmacyCalendar calendar) : ICashFinancialService
 {
     public async Task<CheckoutFinancialContext> GetCheckoutContextAsync(Guid storeLocationId, CancellationToken cancellationToken = default)
     {
-        var accounts = await db.FinancialAccounts.AsNoTracking().Where(x => x.StoreLocationId == storeLocationId && x.IsActive && (x.AssignedUserId == null || x.AssignedUserId == user.UserId) && (x.Type != FinancialAccountType.CashDrawer || x.IsDefault)).OrderBy(x => x.Type).ThenBy(x => x.Name).Select(x => new CheckoutAccountOption(x.Id, x.Type, x.Name, x.ExternalReferenceMasked, x.IsDefault)).ToListAsync(cancellationToken);
+        var accounts = await db.FinancialAccounts.AsNoTracking().Where(x => x.StoreLocationId == storeLocationId && x.IsActive && (x.AssignedUserId == null || x.AssignedUserId == user.UserId) && (x.Type != FinancialAccountType.CashDrawer || x.IsDefault)).OrderBy(x => x.Type).ThenBy(x => x.Name).Select(x => new CheckoutAccountOption(x.Id, x.Type, x.Name, x.ExternalReferenceMasked, x.IsDefault, x.PaymentFeeMode, x.PaymentFeeValue.ToString("0.####", CultureInfo.InvariantCulture), x.PaymentFeeMinimum.HasValue ? x.PaymentFeeMinimum.Value.ToString("0.####", CultureInfo.InvariantCulture) : null, x.PaymentFeeMaximum.HasValue ? x.PaymentFeeMaximum.Value.ToString("0.####", CultureInfo.InvariantCulture) : null, x.PaymentFeeBearer, x.AllowCustomerFee)).ToListAsync(cancellationToken);
         return new CheckoutFinancialContext(accounts, "EGP", "المبالغ المالية تقبل حتى 4 منازل عشرية، ولا يتم التقريب تلقائيًا.");
     }
 
@@ -32,12 +34,16 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
 
     public async Task<FinancialAccountResponse> CreateAccountAsync(CreateFinancialAccountRequest request, CancellationToken cancellationToken = default)
     {
-        Require("cash.movement.record"); _ = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود."); var name = Clean(request.Name) ?? throw Validation("name", "اسم الحساب مطلوب."); if (await db.FinancialAccounts.AnyAsync(x => x.StoreLocationId == request.StoreLocationId && x.Type == request.Type && x.Name == name, cancellationToken)) throw new ApplicationConflictException("اسم الحساب مستخدم في نفس النوع والمخزن."); await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken); if (request.IsDefault) { var old = await db.FinancialAccounts.Where(x => x.StoreLocationId == request.StoreLocationId && x.Type == request.Type && x.IsDefault).ToListAsync(cancellationToken); foreach (var x in old) x.IsDefault = false; } var now = clock.UtcNow; var entity = new FinancialAccount { Id = Guid.NewGuid(), StoreLocationId = request.StoreLocationId, Type = request.Type, Name = name, ExternalReferenceMasked = Clean(request.ExternalReferenceMasked), IsDefault = request.IsDefault, AssignedUserId = request.AssignedUserId, CreatedAtUtc = now, UpdatedAtUtc = now, CreatedByUserId = user.UserId }; db.FinancialAccounts.Add(entity); audit.Record(new AuditEventData("CASH_ACCOUNT_CREATED", "cash-financial", "account_create", "SUCCESS", ResourceType: "financial_account", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("storeLocationId", entity.StoreLocationId), ("type", entity.Type.ToString()), ("name", entity.Name), ("isDefault", entity.IsDefault), ("externalReferenceMasked", entity.ExternalReferenceMasked)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return Map(entity, 0m, db.Entry(entity).Property<uint>("xmin").CurrentValue);
+        Require("cash.account.manage"); _ = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.StoreLocationId, cancellationToken) ?? throw new ApplicationNotFoundException("المخزن غير موجود."); var name = Clean(request.Name) ?? throw Validation("name", "اسم الحساب مطلوب."); if (request.RequireCashierShift && request.Type != FinancialAccountType.CashDrawer) throw Validation("requireCashierShift", "شرط الوردية متاح لأدراج النقدية فقط."); var fee = ParseAccountFee(request.PaymentFeeMode, request.PaymentFeeValueText, request.PaymentFeeMinimumText, request.PaymentFeeMaximumText, request.PaymentFeeBearer, request.AllowCustomerFee); if (fee.Mode != PaymentFeeMode.None) Require("cash.payment-fee.manage"); if (await db.FinancialAccounts.AnyAsync(x => x.StoreLocationId == request.StoreLocationId && x.Type == request.Type && x.Name == name, cancellationToken)) throw new ApplicationConflictException("اسم الحساب مستخدم في نفس النوع والمخزن."); await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken); if (request.IsDefault) { var old = await db.FinancialAccounts.Where(x => x.StoreLocationId == request.StoreLocationId && x.Type == request.Type && x.IsDefault).ToListAsync(cancellationToken); foreach (var x in old) x.IsDefault = false; } var now = clock.UtcNow; var entity = new FinancialAccount { Id = Guid.NewGuid(), StoreLocationId = request.StoreLocationId, Type = request.Type, Name = name, ExternalReferenceMasked = Clean(request.ExternalReferenceMasked), IsDefault = request.IsDefault, RequireCashierShift = request.RequireCashierShift, PaymentFeeMode = fee.Mode, PaymentFeeValue = fee.Value, PaymentFeeMinimum = fee.Minimum, PaymentFeeMaximum = fee.Maximum, PaymentFeeBearer = fee.Bearer, AllowCustomerFee = fee.AllowCustomerFee, AssignedUserId = request.AssignedUserId, CreatedAtUtc = now, UpdatedAtUtc = now, CreatedByUserId = user.UserId }; db.FinancialAccounts.Add(entity); audit.Record(new AuditEventData("CASH_ACCOUNT_CREATED", "cash-financial", "account_create", "SUCCESS", ResourceType: "financial_account", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("storeLocationId", entity.StoreLocationId), ("type", entity.Type.ToString()), ("name", entity.Name), ("isDefault", entity.IsDefault), ("requireCashierShift", entity.RequireCashierShift), ("paymentFeeMode", fee.Mode.ToString()), ("paymentFeeBearer", fee.Bearer.ToString()), ("allowCustomerFee", fee.AllowCustomerFee), ("externalReferenceMasked", entity.ExternalReferenceMasked)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return Map(entity, 0m, db.Entry(entity).Property<uint>("xmin").CurrentValue);
     }
 
     public async Task<FinancialAccountResponse> UpdateAccountAsync(Guid accountId, UpdateFinancialAccountRequest request, CancellationToken cancellationToken = default)
     {
-        Require("cash.movement.record"); var entity = await db.FinancialAccounts.SingleOrDefaultAsync(x => x.Id == accountId, cancellationToken) ?? throw new ApplicationNotFoundException("الحساب المالي غير موجود."); db.Entry(entity).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken; if (request.IsDefault == true) { var old = await db.FinancialAccounts.Where(x => x.StoreLocationId == entity.StoreLocationId && x.Type == entity.Type && x.IsDefault && x.Id != entity.Id).ToListAsync(cancellationToken); foreach (var x in old) x.IsDefault = false; } entity.Name = Clean(request.Name) ?? throw Validation("name", "اسم الحساب مطلوب."); entity.IsActive = request.IsActive ?? entity.IsActive; entity.IsDefault = request.IsDefault ?? entity.IsDefault; entity.AssignedUserId = request.AssignedUserId; entity.UpdatedAtUtc = clock.UtcNow; try { await db.SaveChangesAsync(cancellationToken); } catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("الحساب اتعدل من مستخدم آخر. أعد تحميله."); } return Map(entity, await db.AccountMovements.Where(x => x.AccountId == entity.Id).SumAsync(x => x.Amount, cancellationToken), db.Entry(entity).Property<uint>("xmin").CurrentValue);
+        Require("cash.account.manage"); var entity = await db.FinancialAccounts.SingleOrDefaultAsync(x => x.Id == accountId, cancellationToken) ?? throw new ApplicationNotFoundException("الحساب المالي غير موجود.");
+        var before = new { entity.Name, entity.IsActive, entity.IsDefault, entity.RequireCashierShift, PaymentFeeMode = entity.PaymentFeeMode.ToString(), PaymentFeeValueText = Format(entity.PaymentFeeValue), PaymentFeeMinimumText = entity.PaymentFeeMinimum.HasValue ? Format(entity.PaymentFeeMinimum.Value) : null, PaymentFeeMaximumText = entity.PaymentFeeMaximum.HasValue ? Format(entity.PaymentFeeMaximum.Value) : null, PaymentFeeBearer = entity.PaymentFeeBearer.ToString(), entity.AllowCustomerFee, entity.AssignedUserId };
+        db.Entry(entity).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken; if (request.IsDefault == true) { var old = await db.FinancialAccounts.Where(x => x.StoreLocationId == entity.StoreLocationId && x.Type == entity.Type && x.IsDefault && x.Id != entity.Id).ToListAsync(cancellationToken); foreach (var x in old) x.IsDefault = false; } entity.Name = Clean(request.Name) ?? throw Validation("name", "اسم الحساب مطلوب."); entity.IsActive = request.IsActive ?? entity.IsActive; entity.IsDefault = request.IsDefault ?? entity.IsDefault; entity.AssignedUserId = request.AssignedUserId; if (request.RequireCashierShift.HasValue) { if (request.RequireCashierShift.Value && entity.Type != FinancialAccountType.CashDrawer) throw Validation("requireCashierShift", "شرط الوردية متاح لأدراج النقدية فقط."); if (!request.RequireCashierShift.Value && await db.CashierShifts.AnyAsync(x => x.AccountId == entity.Id && x.Status == CashierShiftStatus.Open, cancellationToken)) throw new ApplicationConflictException("أغلق الوردية المفتوحة قبل تغيير سياسة الحساب."); entity.RequireCashierShift = request.RequireCashierShift.Value; } if (request.PaymentFeeMode.HasValue || request.PaymentFeeValueText is not null || request.PaymentFeeMinimumText is not null || request.PaymentFeeMaximumText is not null || request.PaymentFeeBearer.HasValue || request.AllowCustomerFee.HasValue) { Require("cash.payment-fee.manage"); var fee = ParseAccountFee(request.PaymentFeeMode ?? entity.PaymentFeeMode, request.PaymentFeeValueText ?? entity.PaymentFeeValue.ToString("0.####", CultureInfo.InvariantCulture), request.PaymentFeeMinimumText ?? entity.PaymentFeeMinimum?.ToString("0.####", CultureInfo.InvariantCulture), request.PaymentFeeMaximumText ?? entity.PaymentFeeMaximum?.ToString("0.####", CultureInfo.InvariantCulture), request.PaymentFeeBearer ?? entity.PaymentFeeBearer, request.AllowCustomerFee ?? entity.AllowCustomerFee); entity.PaymentFeeMode = fee.Mode; entity.PaymentFeeValue = fee.Value; entity.PaymentFeeMinimum = fee.Minimum; entity.PaymentFeeMaximum = fee.Maximum; entity.PaymentFeeBearer = fee.Bearer; entity.AllowCustomerFee = fee.AllowCustomerFee; } entity.UpdatedAtUtc = clock.UtcNow;
+        audit.Record(new AuditEventData("CASH_ACCOUNT_UPDATED", "cash-financial", "account_update", "SUCCESS", ResourceType: "financial_account", ResourceId: entity.Id.ToString(), Before: AuditEvidence.Fields(("name", before.Name), ("isActive", before.IsActive), ("isDefault", before.IsDefault), ("requireCashierShift", before.RequireCashierShift), ("paymentFeeMode", before.PaymentFeeMode), ("paymentFeeValueText", before.PaymentFeeValueText), ("paymentFeeMinimumText", before.PaymentFeeMinimumText), ("paymentFeeMaximumText", before.PaymentFeeMaximumText), ("paymentFeeBearer", before.PaymentFeeBearer), ("allowCustomerFee", before.AllowCustomerFee), ("assignedUserId", before.AssignedUserId)), After: AuditEvidence.Fields(("name", entity.Name), ("isActive", entity.IsActive), ("isDefault", entity.IsDefault), ("requireCashierShift", entity.RequireCashierShift), ("paymentFeeMode", entity.PaymentFeeMode.ToString()), ("paymentFeeValueText", Format(entity.PaymentFeeValue)), ("paymentFeeMinimumText", entity.PaymentFeeMinimum.HasValue ? Format(entity.PaymentFeeMinimum.Value) : null), ("paymentFeeMaximumText", entity.PaymentFeeMaximum.HasValue ? Format(entity.PaymentFeeMaximum.Value) : null), ("paymentFeeBearer", entity.PaymentFeeBearer.ToString()), ("allowCustomerFee", entity.AllowCustomerFee), ("assignedUserId", entity.AssignedUserId))));
+        try { await db.SaveChangesAsync(cancellationToken); } catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("الحساب اتعدل من مستخدم آخر. أعد تحميله."); } return Map(entity, await db.AccountMovements.Where(x => x.AccountId == entity.Id).SumAsync(x => x.Amount, cancellationToken), db.Entry(entity).Property<uint>("xmin").CurrentValue);
     }
 
     public async Task<PagedResult<AccountMovementResponse>> QueryMovementsAsync(Guid? accountId, int page, int pageSize, CancellationToken cancellationToken = default)
@@ -47,9 +53,137 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         var query = db.AccountMovements.AsNoTracking().AsQueryable();
         if (accountId.HasValue) query = query.Where(x => x.AccountId == accountId.Value);
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id).Skip(request.Skip).Take(request.PageSize).Select(x => new AccountMovementResponse(x.Id, x.AccountId, x.MovementType, x.AmountText, x.SourceModule, x.SourceDocumentId, x.SourceLineId, x.ExternalReconciliationStatus, x.CreatedAtUtc, x.Reason, x.ReversesMovementId, x.TransferGroupId)).ToListAsync(cancellationToken);
+        var rows = await query.OrderByDescending(x => x.BusinessDate).ThenByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id).Skip(request.Skip).Take(request.PageSize).ToListAsync(cancellationToken);
+        var actorNames = await ActorNamesAsync(rows, cancellationToken);
+        var items = rows.Select(x => MapMovement(x, x.ActorUserId is Guid id && actorNames.TryGetValue(id, out var name) ? name : null)).ToList();
         return new PagedResult<AccountMovementResponse>(items, request.Page, request.PageSize, total);
     }
+
+    public async Task<FinancialAccountStatementResponse> GetAccountStatementAsync(Guid accountId, QueryFinancialAccountStatementRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("cash.balances.view");
+        if (request.From > request.To) throw Validation("from", "بداية الفترة يجب أن تسبق نهايتها.");
+        var account = await db.FinancialAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == accountId, cancellationToken) ?? throw new ApplicationNotFoundException("الحساب المالي غير موجود.");
+        var startUtc = calendar.GetStartOfBusinessDateUtc(request.From);
+        var endUtc = calendar.GetStartOfBusinessDateUtc(request.To.AddDays(1));
+        var all = db.AccountMovements.AsNoTracking().Where(x => x.AccountId == accountId);
+        var opening = await all.Where(x => x.BusinessDate.HasValue ? x.BusinessDate.Value < request.From : x.CreatedAtUtc < startUtc).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+        var range = all.Where(x => x.BusinessDate.HasValue
+            ? x.BusinessDate.Value >= request.From && x.BusinessDate.Value <= request.To
+            : x.CreatedAtUtc >= startUtc && x.CreatedAtUtc < endUtc);
+        var incoming = await range.Where(x => x.Amount > 0).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+        var outgoing = await range.Where(x => x.Amount < 0).SumAsync(x => (decimal?)-x.Amount, cancellationToken) ?? 0m;
+        var movementCount = await range.LongCountAsync(cancellationToken);
+        var filtered = range.AsQueryable();
+        if (request.MovementType.HasValue) filtered = filtered.Where(x => x.MovementType == request.MovementType.Value);
+        var search = Clean(request.Search);
+        if (search is not null) filtered = filtered.Where(x => x.SourceDocumentId.Contains(search) || x.SourceModule.Contains(search) || (x.Reason != null && x.Reason.Contains(search)) || (x.OperatorReference != null && x.OperatorReference.Contains(search)) || (x.ClassificationCode != null && x.ClassificationCode.Contains(search)));
+        var total = await filtered.CountAsync(cancellationToken);
+        var page = new PageRequest(request.Page, request.PageSize);
+        var rows = await filtered.OrderBy(x => x.BusinessDate).ThenBy(x => x.CreatedAtUtc).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        var actorNames = await ActorNamesAsync(rows, cancellationToken);
+        return new(accountId, account.Name, request.From, request.To, Format(opening), Format(incoming), Format(outgoing), Format(opening + incoming - outgoing), movementCount, rows.Select(x => MapMovement(x, x.ActorUserId is Guid id && actorNames.TryGetValue(id, out var name) ? name : null)).ToList(), page.Page, page.PageSize, total, (int)Math.Ceiling(total / (double)page.PageSize));
+    }
+
+    public async Task<byte[]> ExportAccountStatementCsvAsync(Guid accountId, QueryFinancialAccountStatementRequest request, CancellationToken cancellationToken = default)
+    {
+        var statement = await GetCompleteAccountStatementForExportAsync(accountId, request, cancellationToken);
+        var csv = new StringBuilder();
+        csv.AppendLine(Csv("الحساب", statement.AccountName));
+        csv.AppendLine(Csv("الفترة", $"{statement.From:yyyy-MM-dd} - {statement.To:yyyy-MM-dd}"));
+        csv.AppendLine(Csv("رصيد أول المدة", statement.OpeningBalanceText));
+        csv.AppendLine(Csv("الوارد", statement.IncomingText));
+        csv.AppendLine(Csv("المنصرف", statement.OutgoingText));
+        csv.AppendLine(Csv("رصيد آخر المدة", statement.ClosingBalanceText));
+        csv.AppendLine(Csv("عدد الحركات المطابقة", statement.TotalCount.ToString(CultureInfo.InvariantCulture)));
+        csv.AppendLine(Csv("تاريخ العمل", "نوع الحركة", "التصنيف", "المستند المصدري", "المبلغ", "البيان", "بواسطة", "حالة العكس"));
+        foreach (var item in statement.Items)
+        {
+            csv.AppendLine(Csv(item.BusinessDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? item.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
+                ArabicMovement(item.MovementType), item.ClassificationCode ?? string.Empty, item.SourceDocumentId, item.AmountText,
+                item.Reason ?? string.Empty, item.ActorDisplayName ?? string.Empty, item.ReversesMovementId.HasValue ? "حركة عكس" : "أصل"));
+        }
+        await AuditStatementExportAsync(accountId, statement.TotalCount, "csv", cancellationToken);
+        return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
+    }
+
+    public async Task<FinancialAccountStatementResponse> GetAccountStatementForPrintAsync(Guid accountId, QueryFinancialAccountStatementRequest request, CancellationToken cancellationToken = default)
+    {
+        Require("cash.balances.view");
+        var statement = await GetCompleteAccountStatementForExportAsync(accountId, request, cancellationToken);
+        await AuditStatementExportAsync(accountId, statement.TotalCount, "print", cancellationToken);
+        return statement;
+    }
+
+    public async Task<byte[]> ExportAccountStatementXlsxAsync(Guid accountId, QueryFinancialAccountStatementRequest request, CancellationToken cancellationToken = default)
+    {
+        var statement = await GetCompleteAccountStatementForExportAsync(accountId, request, cancellationToken);
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("كشف الحساب");
+        sheet.Cell(1, 1).Value = "كشف حساب مالي";
+        sheet.Cell(2, 1).Value = "الحساب"; sheet.Cell(2, 2).Value = statement.AccountName;
+        sheet.Cell(3, 1).Value = "الفترة"; sheet.Cell(3, 2).Value = $"{statement.From:yyyy-MM-dd} - {statement.To:yyyy-MM-dd}";
+        sheet.Cell(4, 1).Value = "رصيد أول المدة"; sheet.Cell(4, 2).Value = statement.OpeningBalanceText;
+        sheet.Cell(5, 1).Value = "الوارد"; sheet.Cell(5, 2).Value = statement.IncomingText;
+        sheet.Cell(6, 1).Value = "المنصرف"; sheet.Cell(6, 2).Value = statement.OutgoingText;
+        sheet.Cell(7, 1).Value = "رصيد آخر المدة"; sheet.Cell(7, 2).Value = statement.ClosingBalanceText;
+        sheet.Cell(8, 1).Value = "عدد الحركات المطابقة"; sheet.Cell(8, 2).Value = statement.TotalCount;
+        var headers = new[] { "تاريخ العمل", "نوع الحركة", "التصنيف", "المستند المصدري", "المبلغ", "البيان", "بواسطة", "حالة العكس" };
+        for (var i = 0; i < headers.Length; i++) sheet.Cell(10, i + 1).Value = headers[i];
+        var rowIndex = 11;
+        foreach (var item in statement.Items)
+        {
+            var values = new object?[] { item.BusinessDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? item.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture), ArabicMovement(item.MovementType), item.ClassificationCode ?? string.Empty, item.SourceDocumentId, item.AmountText, item.Reason ?? string.Empty, item.ActorDisplayName ?? string.Empty, item.ReversesMovementId.HasValue ? "حركة عكس" : "أصل" };
+            for (var i = 0; i < values.Length; i++) sheet.Cell(rowIndex, i + 1).Value = XLCellValue.FromObject(values[i]);
+            rowIndex++;
+        }
+        sheet.Range(10, 1, 10, headers.Length).Style.Font.Bold = true;
+        sheet.RightToLeft = true;
+        sheet.SheetView.FreezeRows(10);
+        sheet.Columns().AdjustToContents(8, 48);
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        await AuditStatementExportAsync(accountId, statement.TotalCount, "xlsx", cancellationToken);
+        return stream.ToArray();
+    }
+
+    private async Task<FinancialAccountStatementResponse> GetCompleteAccountStatementForExportAsync(Guid accountId, QueryFinancialAccountStatementRequest request, CancellationToken cancellationToken)
+    {
+        const int exportLimit = 10_000;
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken);
+        var first = await GetAccountStatementAsync(accountId, new QueryFinancialAccountStatementRequest { From = request.From, To = request.To, Search = request.Search, MovementType = request.MovementType, Page = 1, PageSize = 100 }, cancellationToken);
+        if (first.TotalCount > exportLimit) throw Validation("export", $"التصدير محدود بـ {exportLimit:N0} حركة. ضيّق الفترة أو الفلاتر.");
+
+        var startUtc = calendar.GetStartOfBusinessDateUtc(request.From);
+        var endUtc = calendar.GetStartOfBusinessDateUtc(request.To.AddDays(1));
+        var query = db.AccountMovements.AsNoTracking().Where(x => x.AccountId == accountId && (x.BusinessDate.HasValue
+            ? x.BusinessDate.Value >= request.From && x.BusinessDate.Value <= request.To
+            : x.CreatedAtUtc >= startUtc && x.CreatedAtUtc < endUtc));
+        if (request.MovementType.HasValue) query = query.Where(x => x.MovementType == request.MovementType.Value);
+        var search = Clean(request.Search);
+        if (search is not null) query = query.Where(x => x.SourceDocumentId.Contains(search) || x.SourceModule.Contains(search) || (x.Reason != null && x.Reason.Contains(search)) || (x.OperatorReference != null && x.OperatorReference.Contains(search)) || (x.ClassificationCode != null && x.ClassificationCode.Contains(search)));
+        var rows = await query.OrderBy(x => x.BusinessDate).ThenBy(x => x.CreatedAtUtc).ThenBy(x => x.Id).Take(exportLimit + 1).ToListAsync(cancellationToken);
+        if (rows.Count != first.TotalCount) throw new ApplicationConflictException("تغير سجل الحركات أثناء تجهيز الكشف. أعد المحاولة.");
+
+        var actorNames = await ActorNamesAsync(rows, cancellationToken);
+        var items = rows.Select(x => MapMovement(x, x.ActorUserId is Guid id && actorNames.TryGetValue(id, out var name) ? name : null)).ToArray();
+        await transaction.CommitAsync(cancellationToken);
+        return first with { Items = items, Page = 1, PageSize = Math.Max(items.Length, 1), TotalPages = 1 };
+    }
+
+    private async Task AuditStatementExportAsync(Guid accountId, int rowCount, string format, CancellationToken cancellationToken)
+        => await audit.RecordAndSaveAsync(new AuditEventData("FINANCIAL_ACCOUNT_STATEMENT_EXPORTED", "cash-financial", "account_statement_export", "SUCCESS", ResourceType: "financial_account", ResourceId: accountId.ToString(), After: AuditEvidence.Fields(("format", format), ("rowCount", rowCount))), cancellationToken);
+
+    private static string Csv(params string[] values) => string.Join(',', values.Select(value => $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\""));
+
+    private static string ArabicMovement(FinancialMovementType movementType) => movementType switch
+    {
+        FinancialMovementType.SaleTender => "تحصيل مبيعات", FinancialMovementType.SaleRefund => "رد مبيعات", FinancialMovementType.CustomerCollection => "تحصيل عميل",
+        FinancialMovementType.SupplierPayment => "سداد مورد", FinancialMovementType.SupplierRefund => "رد مورد", FinancialMovementType.CashDeposit => "إيداع",
+        FinancialMovementType.CashWithdrawal => "سحب", FinancialMovementType.Expense => "مصروف", FinancialMovementType.OtherIncome => "إيراد آخر",
+        FinancialMovementType.InternalTransfer => "تحويل بين الحسابات", FinancialMovementType.OpeningBalance => "رصيد افتتاحي", FinancialMovementType.Reversal => "عكس حركة",
+        FinancialMovementType.PaymentProcessingFee => "رسوم تحصيل", FinancialMovementType.OwnerContribution => "مساهمة من المالك", FinancialMovementType.OwnerWithdrawal => "سحب للمالك", _ => movementType.ToString()
+    };
 
     public async Task<PagedResult<CustomerReceivableResponse>> QueryReceivablesAsync(Guid customerId, int page, int pageSize, CancellationToken cancellationToken = default)
     {
@@ -72,13 +206,6 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         var parsed = allocations.Select((x, i) => (Allocation: x, Index: i, Amount: ParsePositiveMoney(x.AmountText, $"allocations[{i}].amountText"))).ToList(); if (parsed.Sum(x => x.Amount) != total) throw new ApplicationConflictException("مجموع طرق الدفع يجب أن يساوي إجمالي الفاتورة بدقة.");
         var cashRows = parsed.Where(x => x.Allocation.Method == SaleTenderMethod.CashDrawer).ToList();
         decimal change = 0m;
-        if (request.CashReceivedText is not null)
-        {
-            if (cashRows.Count != 1) throw new ApplicationConflictException("المبلغ المستلم يُستخدم فقط مع تحصيل نقدي واحد.");
-            var received = ParseNonNegativeMoney(request.CashReceivedText, "cashReceivedText");
-            if (received < cashRows[0].Amount) throw new ApplicationConflictException("المبلغ المستلم أقل من قيمة التحصيل النقدي؛ لم تتحول العملية إلى آجل.");
-            change = received - cashRows[0].Amount;
-        }
         IDbContextTransaction? owned = null; if (db.Database.CurrentTransaction is null) owned = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
         try
         {
@@ -86,17 +213,30 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
             var existingReceivable = await db.CustomerReceivables.SingleOrDefaultAsync(x => x.SourceDocumentId == request.SaleId.ToString(), cancellationToken);
             if (existing.Count > 0 || existingReceivable is not null)
             {
-                if (existing.Count + (existingReceivable is null ? 0 : 1) != parsed.Count) throw new ApplicationConflictException("نتيجة التسوية موجودة بمحتوى مختلف.");
+                if (existing.Count(x => x.MovementType == FinancialMovementType.SaleTender) != parsed.Count(x => x.Allocation.Method != SaleTenderMethod.Credit)) throw new ApplicationConflictException("نتيجة التسوية موجودة بمحتوى مختلف.");
                 await (owned?.CommitAsync(cancellationToken) ?? Task.CompletedTask); return BuildResult(existing, existingReceivable);
             }
-            var movementIds = new List<Guid>(); decimal credit = 0m; decimal collected = 0m; var accountRows = new List<(FinancialAccount Account, SaleSettlementAllocation Allocation, decimal Amount, int Index)>();
+            var movementIds = new List<Guid>(); decimal credit = 0m; decimal collected = 0m; var accountRows = new List<(FinancialAccount Account, SaleSettlementAllocation Allocation, decimal Amount, int Index, decimal TotalFee, decimal CustomerFee, decimal PharmacyFee)>();
             foreach (var item in parsed)
             {
                 FinancialAccount? account = null;
                 if (item.Allocation.Method == SaleTenderMethod.CashDrawer && item.Allocation.AccountId.HasValue) throw new ApplicationBlockedException("البيع النقدي يستخدم درج النقدية الافتراضي فقط.", ["CASH-DEFAULT-ONLY"]);
                 if (item.Allocation.Method != SaleTenderMethod.Credit) account = await ResolveAccountAsync(request.StoreLocationId, ToAccountType(item.Allocation.Method), item.Allocation.Method == SaleTenderMethod.CashDrawer ? null : item.Allocation.AccountId, cancellationToken);
-                if (account is not null) accountRows.Add((account, item.Allocation, item.Amount, item.Index));
+                if (account is not null)
+                {
+                    var fee = CalculatePaymentFee(account, item.Amount, item.Allocation, item.Index);
+                    accountRows.Add((account, item.Allocation with { FeeAmountText = Format(fee.Total), CustomerFeeAmountText = Format(fee.Customer), PharmacyFeeAmountText = Format(fee.Pharmacy), FeePolicySnapshot = fee.Policy }, item.Amount, item.Index, fee.Total, fee.Customer, fee.Pharmacy));
+                }
                 if (item.Allocation.Method == SaleTenderMethod.Credit) credit += item.Amount; else collected += item.Amount;
+            }
+            if (request.CashReceivedText is not null)
+            {
+                if (cashRows.Count != 1) throw new ApplicationConflictException("المبلغ المستلم يُستخدم فقط مع تحصيل نقدي واحد.");
+                var cashRow = accountRows.Single(x => x.Index == cashRows[0].Index);
+                var required = cashRow.Amount + cashRow.CustomerFee;
+                var received = ParseNonNegativeMoney(request.CashReceivedText, "cashReceivedText");
+                if (received < required) throw new ApplicationConflictException("المبلغ المستلم أقل من قيمة البيع والرسوم المعلنة؛ لم تتحول العملية إلى آجل.");
+                change = received - required;
             }
             if (credit > 0m)
             {
@@ -104,10 +244,21 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM customers WHERE id = {request.CustomerId.Value} FOR UPDATE", cancellationToken);
                 var customer = await db.Customers.SingleOrDefaultAsync(x => x.Id == request.CustomerId.Value, cancellationToken) ?? throw new ApplicationNotFoundException("العميل غير موجود."); if (!customer.IsActive || !customer.CreditEligible || !customer.CreditLimit.HasValue) throw new ApplicationBlockedException("العميل غير مؤهل للبيع الآجل أو لا يملك حد ائتمان معتمدًا.", ["CUSTOMER-CREDIT-BLOCKED"]); var prior = await db.CustomerReceivables.Where(x => x.CustomerId == customer.Id).SumAsync(x => x.OutstandingAmount, cancellationToken); if (prior + credit > customer.CreditLimit.Value) throw new ApplicationBlockedException("البيع سيتجاوز حد ائتمان العميل.", ["CUSTOMER-CREDIT-LIMIT"]);
             }
-            var now = clock.UtcNow; foreach (var row in accountRows) { var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = row.Account.Id, MovementType = FinancialMovementType.SaleTender, Amount = row.Amount, AmountText = row.Amount.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "Sales", SourceDocumentId = request.SaleId.ToString(), SourceLineId = row.Index.ToString(CultureInfo.InvariantCulture), IdempotencyKey = $"{request.IdempotencyKey.Trim()}:{row.Index}", OperatorReference = Clean(row.Allocation.OperatorReference), ExternalReconciliationStatus = row.Allocation.Method == SaleTenderMethod.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = now, Account = row.Account }; db.AccountMovements.Add(movement); movementIds.Add(movement.Id); }
+            var now = clock.UtcNow;
+            foreach (var row in accountRows)
+            {
+                var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = row.Account.Id, MovementType = FinancialMovementType.SaleTender, Amount = row.Amount + row.CustomerFee, AmountText = Format(row.Amount + row.CustomerFee), SourceModule = "Sales", SourceDocumentId = request.SaleId.ToString(), SourceLineId = row.Index.ToString(CultureInfo.InvariantCulture), IdempotencyKey = $"{request.IdempotencyKey.Trim()}:{row.Index}", OperatorReference = Clean(row.Allocation.OperatorReference), ExternalReconciliationStatus = row.Allocation.Method == SaleTenderMethod.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = now, BusinessDate = calendar.GetBusinessDate(now), ClassificationCode = row.CustomerFee > 0m ? "SALE_TENDER_WITH_CUSTOMER_FEE" : "SALE_TENDER", Account = row.Account };
+                movement.CashierShiftId = await ResolveCashierShiftAsync(row.Account, cancellationToken); db.AccountMovements.Add(movement); movementIds.Add(movement.Id);
+                if (row.PharmacyFee > 0m)
+                {
+                    var feeMovement = new AccountMovement { Id = Guid.NewGuid(), AccountId = row.Account.Id, MovementType = FinancialMovementType.PaymentProcessingFee, Amount = -row.PharmacyFee, AmountText = Format(-row.PharmacyFee), SourceModule = "Sales", SourceDocumentId = request.SaleId.ToString(), SourceLineId = row.Index.ToString(CultureInfo.InvariantCulture), IdempotencyKey = $"{request.IdempotencyKey.Trim()}:{row.Index}:fee", OperatorReference = Clean(row.Allocation.OperatorReference), ExternalReconciliationStatus = row.Allocation.Method == SaleTenderMethod.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = now, BusinessDate = calendar.GetBusinessDate(now), ClassificationCode = "PAYMENT_PROCESSING_FEE", Reason = row.Allocation.FeeOverrideReason ?? "رسوم معالجة الدفع حسب إعداد الحساب", Account = row.Account };
+                    feeMovement.CashierShiftId = await ResolveCashierShiftAsync(row.Account, cancellationToken); db.AccountMovements.Add(feeMovement); movementIds.Add(feeMovement.Id);
+                }
+            }
             Guid? receivableId = null; if (credit > 0m) { var receivable = new CustomerReceivable { Id = Guid.NewGuid(), CustomerId = request.CustomerId!.Value, SourceDocumentId = request.SaleId.ToString(), OriginalAmount = credit, OutstandingAmount = credit, OriginalAmountText = credit.ToString("0.####", CultureInfo.InvariantCulture), OutstandingAmountText = credit.ToString("0.####", CultureInfo.InvariantCulture), IdempotencyKey = $"{request.IdempotencyKey.Trim()}:credit", CreatedAtUtc = now, UpdatedAtUtc = now }; db.CustomerReceivables.Add(receivable); receivableId = receivable.Id; }
-            audit.Record(new AuditEventData("CASH_SALE_SETTLEMENT_POSTED", "cash-financial", "sale_settlement_post", "SUCCESS", ResourceType: "sale", ResourceId: request.SaleId.ToString(), SourceReference: $"Sales:{request.SaleId}", After: AuditEvidence.Fields(("movementCount", movementIds.Count), ("collectedText", collected.ToString("0.####", CultureInfo.InvariantCulture)), ("creditText", credit.ToString("0.####", CultureInfo.InvariantCulture)), ("manualDigitalTransfer", parsed.Any(x => x.Allocation.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet)))));
-            await db.SaveChangesAsync(cancellationToken); if (owned is not null) await owned.CommitAsync(cancellationToken); return new SaleSettlementResult(movementIds, receivableId, collected.ToString("0.####", CultureInfo.InvariantCulture), credit.ToString("0.####", CultureInfo.InvariantCulture), change.ToString("0.####", CultureInfo.InvariantCulture), parsed.Any(x => x.Allocation.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet) ? "OPERATOR_ATTESTED" : "NOT_APPLICABLE");
+            audit.Record(new AuditEventData("CASH_SALE_SETTLEMENT_POSTED", "cash-financial", "sale_settlement_post", "SUCCESS", ResourceType: "sale", ResourceId: request.SaleId.ToString(), SourceReference: $"Sales:{request.SaleId}", After: AuditEvidence.Fields(("movementCount", movementIds.Count), ("collectedText", collected.ToString("0.####", CultureInfo.InvariantCulture)), ("creditText", credit.ToString("0.####", CultureInfo.InvariantCulture)), ("pharmacyFeeCount", accountRows.Count(x => x.PharmacyFee > 0m)), ("customerFeeCount", accountRows.Count(x => x.CustomerFee > 0m)), ("manualDigitalTransfer", parsed.Any(x => x.Allocation.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet)))));
+            var feeAllocations = allocations.ToArray(); foreach (var row in accountRows) feeAllocations[row.Index] = row.Allocation;
+            await db.SaveChangesAsync(cancellationToken); if (owned is not null) await owned.CommitAsync(cancellationToken); return new SaleSettlementResult(movementIds, receivableId, collected.ToString("0.####", CultureInfo.InvariantCulture), credit.ToString("0.####", CultureInfo.InvariantCulture), change.ToString("0.####", CultureInfo.InvariantCulture), parsed.Any(x => x.Allocation.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet) ? "OPERATOR_ATTESTED" : "NOT_APPLICABLE", FeeAllocations: feeAllocations);
         }
         catch { if (owned is not null) await owned.RollbackAsync(cancellationToken); throw; }
         finally { if (owned is not null) await owned.DisposeAsync(); }
@@ -155,7 +306,8 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
                 receivableId = receivable.Id;
             }
             else account = await ResolveAccountAsync(request.StoreLocationId, ToAccountType(request.Method), request.AccountId, cancellationToken);
-            var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account?.Id ?? Guid.Empty, MovementType = FinancialMovementType.SaleRefund, Amount = -amount, AmountText = (-amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "Sales", SourceDocumentId = request.SaleId.ToString(), SourceLineId = request.ReturnId.ToString(), IdempotencyKey = key, ExternalReconciliationStatus = request.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet ? ExternalReconciliationStatus.OperatorAttested : ExternalReconciliationStatus.NotApplicable, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, Account = account! };
+            var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account?.Id ?? Guid.Empty, MovementType = FinancialMovementType.SaleRefund, Amount = -amount, AmountText = (-amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "Sales", SourceDocumentId = request.SaleId.ToString(), SourceLineId = request.ReturnId.ToString(), IdempotencyKey = key, ExternalReconciliationStatus = request.Method is SaleTenderMethod.InstaPay or SaleTenderMethod.Wallet ? ExternalReconciliationStatus.OperatorAttested : ExternalReconciliationStatus.NotApplicable, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, BusinessDate = calendar.GetBusinessDate(clock.UtcNow), ClassificationCode = "SALE_REFUND", Account = account! };
+            if (account is not null) movement.CashierShiftId = await ResolveCashierShiftAsync(account, cancellationToken);
             if (account is not null) db.AccountMovements.Add(movement);
             await db.SaveChangesAsync(cancellationToken);
             if (owned is not null) await owned.CommitAsync(cancellationToken);
@@ -210,7 +362,8 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         }
         if (allocations.Sum(x => x.Amount) != amount || allocations.Any(x => x.Amount > x.Receivable.OutstandingAmount)) throw new ApplicationConflictException("توزيع التحصيل غير صالح.");
         var account = await ResolveAccountAsync(request.StoreLocationId, request.Method, request.AccountId, cancellationToken);
-        var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, MovementType = FinancialMovementType.CustomerCollection, Amount = amount, AmountText = amount.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = "CUSTOMER:" + request.CustomerId, SourceLineId = null, IdempotencyKey = key, OperatorReference = Clean(request.OperatorReference), ExternalReconciliationStatus = request.Method == FinancialAccountType.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, Account = account };
+        var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, MovementType = FinancialMovementType.CustomerCollection, Amount = amount, AmountText = amount.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = "CUSTOMER:" + request.CustomerId, SourceLineId = null, IdempotencyKey = key, OperatorReference = Clean(request.OperatorReference), ExternalReconciliationStatus = request.Method == FinancialAccountType.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, BusinessDate = calendar.GetBusinessDate(clock.UtcNow), ClassificationCode = "CUSTOMER_COLLECTION", Account = account };
+        movement.CashierShiftId = await ResolveCashierShiftAsync(account, cancellationToken);
         db.AccountMovements.Add(movement);
         var allocationResponses = new List<CustomerCollectionAllocationResponse>();
         foreach (var allocation in allocations)
@@ -227,17 +380,21 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
     public async Task<CashMovementResult> PostCashMovementAsync(CashMovementRequest request, CancellationToken cancellationToken = default)
     {
         Require("cash.movement.record");
+        if (request.Operation is CashMovementOperation.OwnerContribution or CashMovementOperation.OwnerWithdrawal)
+            Require("cash.owner-capital.manage");
+        if (request.Operation is CashMovementOperation.Expense or CashMovementOperation.OtherIncome)
+            throw new ApplicationBlockedException("سجل المصروف أو الإيراد من مستند مصنف حتى يظهر التصنيف والمستند مع الحركة المالية.", ["FINANCIAL_DOCUMENT_REQUIRED"]);
         var amount = ParsePositiveMoney(request.AmountText, "amountText");
         var reason = Clean(request.Reason) ?? throw Validation("reason", "سبب الحركة مطلوب.");
         var key = Clean(request.IdempotencyKey) ?? throw Validation("idempotencyKey", "مفتاح الحركة مطلوب.");
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
         var prior = await db.AccountMovements.Where(x => x.IdempotencyKey == key || x.IdempotencyKey.StartsWith(key + ":")).OrderBy(x => x.Id).ToListAsync(cancellationToken);
-        if (prior.Count > 0) { var expected = request.Operation == CashMovementOperation.Transfer ? 2 : 1; var wrongAccounts = request.Operation == CashMovementOperation.Transfer ? !request.DestinationAccountId.HasValue || !prior.Select(x => x.AccountId).ToHashSet().SetEquals([request.AccountId, request.DestinationAccountId.Value]) : prior.Any(x => x.AccountId != request.AccountId); var expectedType = request.Operation switch { CashMovementOperation.Deposit => FinancialMovementType.CashDeposit, CashMovementOperation.Withdrawal => FinancialMovementType.CashWithdrawal, CashMovementOperation.Expense => FinancialMovementType.Expense, CashMovementOperation.OtherIncome => FinancialMovementType.OtherIncome, _ => FinancialMovementType.InternalTransfer }; var wrongType = prior.Any(x => x.MovementType != expectedType); if (prior.Count != expected || wrongAccounts || wrongType || prior.Any(x => Math.Abs(x.Amount) != amount || x.Reason != reason)) throw new ApplicationConflictException("مفتاح الحركة مستخدم بطلب مختلف."); await tx.CommitAsync(cancellationToken); return new(prior.Select(x => x.Id).ToList(), amount.ToString("0.####", CultureInfo.InvariantCulture), request.Operation.ToString()); }
+        if (prior.Count > 0) { var expected = request.Operation == CashMovementOperation.Transfer ? 2 : 1; var wrongAccounts = request.Operation == CashMovementOperation.Transfer ? !request.DestinationAccountId.HasValue || !prior.Select(x => x.AccountId).ToHashSet().SetEquals([request.AccountId, request.DestinationAccountId.Value]) : prior.Any(x => x.AccountId != request.AccountId); var expectedType = request.Operation switch { CashMovementOperation.Deposit => FinancialMovementType.CashDeposit, CashMovementOperation.Withdrawal => FinancialMovementType.CashWithdrawal, CashMovementOperation.OwnerContribution => FinancialMovementType.OwnerContribution, CashMovementOperation.OwnerWithdrawal => FinancialMovementType.OwnerWithdrawal, CashMovementOperation.Expense => FinancialMovementType.Expense, CashMovementOperation.OtherIncome => FinancialMovementType.OtherIncome, _ => FinancialMovementType.InternalTransfer }; var wrongType = prior.Any(x => x.MovementType != expectedType); if (prior.Count != expected || wrongAccounts || wrongType || prior.Any(x => Math.Abs(x.Amount) != amount || x.Reason != reason)) throw new ApplicationConflictException("مفتاح الحركة مستخدم بطلب مختلف."); await tx.CommitAsync(cancellationToken); return new(prior.Select(x => x.Id).ToList(), amount.ToString("0.####", CultureInfo.InvariantCulture), request.Operation.ToString()); }
         var account = await db.FinancialAccounts.SingleOrDefaultAsync(x => x.Id == request.AccountId && x.IsActive && (x.AssignedUserId == null || x.AssignedUserId == user.UserId), cancellationToken) ?? throw new ApplicationNotFoundException("الحساب المالي غير موجود أو غير نشط.");
         var now = clock.UtcNow; var group = request.Operation == CashMovementOperation.Transfer ? Guid.NewGuid() : (Guid?)null;
         var ids = new List<Guid>();
-        AccountMovement NewMove(FinancialAccount a, decimal signed, FinancialMovementType type, string suffix) => new() { Id = Guid.NewGuid(), AccountId = a.Id, Account = a, MovementType = type, Amount = signed, AmountText = signed.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = key, IdempotencyKey = key + suffix, Reason = reason, OperatorReference = Clean(request.OperatorReference), TransferGroupId = group, ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = now };
+        AccountMovement NewMove(FinancialAccount a, decimal signed, FinancialMovementType type, string suffix) => new() { Id = Guid.NewGuid(), AccountId = a.Id, Account = a, MovementType = type, Amount = signed, AmountText = signed.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = key, IdempotencyKey = key + suffix, Reason = reason, OperatorReference = Clean(request.OperatorReference), TransferGroupId = group, ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = now, BusinessDate = calendar.GetBusinessDate(now), ClassificationCode = type == FinancialMovementType.InternalTransfer ? "INTERNAL_TRANSFER" : type.ToString().ToUpperInvariant() };
         switch (request.Operation)
         {
             case CashMovementOperation.Transfer:
@@ -247,11 +404,15 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
                 var outMove = NewMove(account, -amount, FinancialMovementType.InternalTransfer, ":out"); var inMove = NewMove(destination, amount, FinancialMovementType.InternalTransfer, ":in"); db.AccountMovements.AddRange(outMove, inMove); ids.AddRange([outMove.Id, inMove.Id]); break;
             case CashMovementOperation.Deposit: Add(account, amount, FinancialMovementType.CashDeposit); break;
             case CashMovementOperation.Withdrawal: Add(account, -amount, FinancialMovementType.CashWithdrawal); break;
+            case CashMovementOperation.OwnerContribution: Add(account, amount, FinancialMovementType.OwnerContribution); break;
+            case CashMovementOperation.OwnerWithdrawal: Add(account, -amount, FinancialMovementType.OwnerWithdrawal); break;
             case CashMovementOperation.Expense: Add(account, -amount, FinancialMovementType.Expense); break;
             case CashMovementOperation.OtherIncome: Add(account, amount, FinancialMovementType.OtherIncome); break;
             default: throw Validation("operation", "نوع الحركة غير مدعوم.");
         }
         void Add(FinancialAccount a, decimal signed, FinancialMovementType type) { var m = NewMove(a, signed, type, ""); db.AccountMovements.Add(m); ids.Add(m.Id); }
+        foreach (var entry in db.ChangeTracker.Entries<AccountMovement>().Where(x => x.State == EntityState.Added && x.Entity.ActorUserId == user.UserId && (x.Entity.IdempotencyKey == key || x.Entity.IdempotencyKey.StartsWith(key + ":"))))
+            entry.Entity.CashierShiftId = await ResolveCashierShiftAsync(entry.Entity.Account, cancellationToken);
         audit.Record(new AuditEventData("CASH_MANUAL_MOVEMENT_POSTED", "cash-financial", "cash_movement", "SUCCESS", ResourceType: "financial_account", ResourceId: account.Id.ToString(), Reason: reason, After: AuditEvidence.Fields(("operation", request.Operation.ToString()), ("amountText", request.AmountText), ("movementCount", ids.Count))));
         await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken);
         return new(ids, amount.ToString("0.####", CultureInfo.InvariantCulture), request.Operation.ToString());
@@ -282,7 +443,8 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         else { var remaining = amount; foreach (var row in payableRows) { var take = Math.Min(remaining, row.OutstandingAmount); if (take > 0) allocations.Add((row, take)); remaining -= take; if (remaining == 0) break; } }
         if (allocations.Sum(x => x.Amount) != amount) throw new ApplicationConflictException("لا يوجد رصيد مورد كافٍ لتوزيع الدفعة بالكامل.");
         var account = await ResolveAccountAsync(request.StoreLocationId, request.Method, request.AccountId, cancellationToken);
-        var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, Account = account, MovementType = FinancialMovementType.SupplierPayment, Amount = -amount, AmountText = (-amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = "SUPPLIER:" + supplierId, IdempotencyKey = key, OperatorReference = Clean(request.OperatorReference), ExternalReconciliationStatus = request.Method == FinancialAccountType.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow };
+        var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, Account = account, MovementType = FinancialMovementType.SupplierPayment, Amount = -amount, AmountText = (-amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = "SUPPLIER:" + supplierId, IdempotencyKey = key, OperatorReference = Clean(request.OperatorReference), ExternalReconciliationStatus = request.Method == FinancialAccountType.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, BusinessDate = calendar.GetBusinessDate(clock.UtcNow), ClassificationCode = "SUPPLIER_PAYMENT" };
+        movement.CashierShiftId = await ResolveCashierShiftAsync(account, cancellationToken);
         db.AccountMovements.Add(movement); var result = new List<SupplierPaymentAllocationResponse>(); foreach (var (row, paid) in allocations) { row.OutstandingAmount -= paid; row.OutstandingAmountText = row.OutstandingAmount.ToString("0.####", CultureInfo.InvariantCulture); row.UpdatedAtUtc = clock.UtcNow; db.SupplierPaymentAllocations.Add(new SupplierPaymentAllocation { Id = Guid.NewGuid(), AccountMovementId = movement.Id, SupplierPayableId = row.Id, Amount = paid, AmountText = paid.ToString("0.####", CultureInfo.InvariantCulture), CreatedAtUtc = clock.UtcNow }); result.Add(new(row.Id, paid.ToString("0.####", CultureInfo.InvariantCulture), row.SourceDocumentId, null, row.BusinessDate)); }
         audit.Record(new AuditEventData("SUPPLIER_PAYMENT_POSTED", "cash-financial", "supplier_payment", "SUCCESS", ResourceType: "supplier", ResourceId: supplierId.ToString(), After: AuditEvidence.Fields(("amountText", amount.ToString("0.####", CultureInfo.InvariantCulture)), ("allocationCount", result.Count)))); await db.SaveChangesAsync(cancellationToken); if (tx is not null) await tx.CommitAsync(cancellationToken); return new(movement.Id, amount.ToString("0.####", CultureInfo.InvariantCulture), "POSTED", result);
     }
@@ -317,7 +479,9 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         var reversal = new AccountMovement { Id = Guid.NewGuid(), AccountId = original.AccountId, MovementType = FinancialMovementType.Reversal,
             Amount = -original.Amount, AmountText = (-original.Amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial",
             SourceDocumentId = original.Id.ToString(), IdempotencyKey = key, ReversesMovementId = original.Id, Reason = reason,
-            ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = now };
+            ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = now,
+            BusinessDate = calendar.GetBusinessDate(now), ClassificationCode = "REVERSAL" };
+        reversal.CashierShiftId = await ResolveCashierShiftAsync(await db.FinancialAccounts.SingleAsync(x => x.Id == original.AccountId, cancellationToken), cancellationToken);
         db.AccountMovements.Add(reversal);
         audit.Record(new AuditEventData("SUPPLIER_PAYMENT_REVERSED", "cash-financial", "supplier_payment_reverse", "SUCCESS", ResourceType: "account_movement", ResourceId: original.Id.ToString(), Reason: reason,
             After: AuditEvidence.Fields(("reversalMovementId", reversal.Id), ("restoredAllocationCount", allocations.Count))));
@@ -345,7 +509,7 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
     public async Task<FinancialOpeningBalanceResponse> ReviewOpeningBalanceAsync(Guid id, ReviewFinancialOpeningBalanceRequest request, CancellationToken cancellationToken = default)
     {
         Require("cash.adjustment.approve"); var row = await db.FinancialOpeningBalances.SingleOrDefaultAsync(x => x.Id == id, cancellationToken) ?? throw new ApplicationNotFoundException("طلب الرصيد الافتتاحي غير موجود."); if (row.Status != FinancialOpeningBalanceStatus.PendingApproval) throw new ApplicationConflictException("تمت مراجعة هذا الرصيد مسبقًا."); var decision = request.Decision.Trim().ToLowerInvariant();
-        if (decision == "approve") { if (row.CreatedByUserId == user.UserId) throw new ApplicationForbiddenException("يلزم اعتماد الرصيد بواسطة مستخدم آخر."); await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken); var hasActivity = row.TargetType switch { FinancialOpeningBalanceTargetType.CashAccount => await db.AccountMovements.AnyAsync(x => x.AccountId == row.TargetId, cancellationToken), FinancialOpeningBalanceTargetType.Customer => await db.CustomerReceivables.AnyAsync(x => x.CustomerId == row.TargetId, cancellationToken), FinancialOpeningBalanceTargetType.Supplier => await db.SupplierPayables.AnyAsync(x => x.SupplierId == row.TargetId, cancellationToken), _ => true }; if (hasActivity) throw new ApplicationConflictException("ظهرت حركات تشغيلية بعد تسجيل الطلب؛ لا يمكن اعتماد رصيد افتتاحي فوقها."); row.Status = FinancialOpeningBalanceStatus.Approved; row.ApprovedByUserId = user.UserId; row.ApprovedAtUtc = clock.UtcNow; row.ReviewNote = Clean(request.ReviewNote); if (row.Amount > 0) { if (row.TargetType == FinancialOpeningBalanceTargetType.CashAccount) { var account = await db.FinancialAccounts.SingleAsync(x => x.Id == row.TargetId, cancellationToken); var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, Account = account, MovementType = FinancialMovementType.OpeningBalance, Amount = row.Amount, AmountText = row.AmountText, SourceModule = "CashFinancial", SourceDocumentId = "OPENING:" + row.Id, IdempotencyKey = "opening:" + row.Id, Reason = row.Reason, ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = clock.UtcNow }; db.AccountMovements.Add(movement); row.PostedMovementId = movement.Id; } else if (row.TargetType == FinancialOpeningBalanceTargetType.Customer) { var r = new CustomerReceivable { Id = Guid.NewGuid(), CustomerId = row.TargetId, SourceDocumentId = "OPENING:" + row.Id, OriginalAmount = row.Amount, OutstandingAmount = row.Amount, OriginalAmountText = row.AmountText, OutstandingAmountText = row.AmountText, IdempotencyKey = "opening:" + row.Id, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow }; db.CustomerReceivables.Add(r); } else { var p = new SupplierPayable { Id = Guid.NewGuid(), SupplierId = row.TargetId, SourceDocumentId = "OPENING:" + row.Id, OriginalAmount = row.Amount, OutstandingAmount = row.Amount, OriginalAmountText = row.AmountText, OutstandingAmountText = row.AmountText, IdempotencyKey = "opening:" + row.Id, BusinessDate = row.EffectiveDate, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow }; db.SupplierPayables.Add(p); } } audit.Record(new AuditEventData("FINANCIAL_OPENING_BALANCE_APPROVED", "cash-financial", "opening_balance_approve", "SUCCESS", ResourceType: "financial_opening_balance", ResourceId: row.Id.ToString(), Reason: row.Reason, After: AuditEvidence.Fields(("targetType", row.TargetType.ToString()), ("targetId", row.TargetId), ("amountText", row.AmountText), ("effectiveDate", row.EffectiveDate)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); }
+        if (decision == "approve") { if (row.CreatedByUserId == user.UserId) throw new ApplicationForbiddenException("يلزم اعتماد الرصيد بواسطة مستخدم آخر."); await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken); var hasActivity = row.TargetType switch { FinancialOpeningBalanceTargetType.CashAccount => await db.AccountMovements.AnyAsync(x => x.AccountId == row.TargetId, cancellationToken), FinancialOpeningBalanceTargetType.Customer => await db.CustomerReceivables.AnyAsync(x => x.CustomerId == row.TargetId, cancellationToken), FinancialOpeningBalanceTargetType.Supplier => await db.SupplierPayables.AnyAsync(x => x.SupplierId == row.TargetId, cancellationToken), _ => true }; if (hasActivity) throw new ApplicationConflictException("ظهرت حركات تشغيلية بعد تسجيل الطلب؛ لا يمكن اعتماد رصيد افتتاحي فوقها."); row.Status = FinancialOpeningBalanceStatus.Approved; row.ApprovedByUserId = user.UserId; row.ApprovedAtUtc = clock.UtcNow; row.ReviewNote = Clean(request.ReviewNote); if (row.Amount > 0) { if (row.TargetType == FinancialOpeningBalanceTargetType.CashAccount) { var account = await db.FinancialAccounts.SingleAsync(x => x.Id == row.TargetId, cancellationToken); var movement = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, Account = account, MovementType = FinancialMovementType.OpeningBalance, Amount = row.Amount, AmountText = row.AmountText, SourceModule = "CashFinancial", SourceDocumentId = "OPENING:" + row.Id, IdempotencyKey = "opening:" + row.Id, Reason = row.Reason, ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = clock.UtcNow, BusinessDate = row.EffectiveDate, ClassificationCode = "OPENING_BALANCE" }; db.AccountMovements.Add(movement); row.PostedMovementId = movement.Id; } else if (row.TargetType == FinancialOpeningBalanceTargetType.Customer) { var r = new CustomerReceivable { Id = Guid.NewGuid(), CustomerId = row.TargetId, SourceDocumentId = "OPENING:" + row.Id, OriginalAmount = row.Amount, OutstandingAmount = row.Amount, OriginalAmountText = row.AmountText, OutstandingAmountText = row.AmountText, IdempotencyKey = "opening:" + row.Id, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow }; db.CustomerReceivables.Add(r); } else { var p = new SupplierPayable { Id = Guid.NewGuid(), SupplierId = row.TargetId, SourceDocumentId = "OPENING:" + row.Id, OriginalAmount = row.Amount, OutstandingAmount = row.Amount, OriginalAmountText = row.AmountText, OutstandingAmountText = row.AmountText, IdempotencyKey = "opening:" + row.Id, BusinessDate = row.EffectiveDate, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow }; db.SupplierPayables.Add(p); } } audit.Record(new AuditEventData("FINANCIAL_OPENING_BALANCE_APPROVED", "cash-financial", "opening_balance_approve", "SUCCESS", ResourceType: "financial_opening_balance", ResourceId: row.Id.ToString(), Reason: row.Reason, After: AuditEvidence.Fields(("targetType", row.TargetType.ToString()), ("targetId", row.TargetId), ("amountText", row.AmountText), ("effectiveDate", row.EffectiveDate)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); }
         else if (decision == "reject") { row.Status = FinancialOpeningBalanceStatus.Rejected; row.ReviewNote = Clean(request.ReviewNote) ?? throw Validation("reviewNote", "سبب الرفض مطلوب."); await db.SaveChangesAsync(cancellationToken); } else throw Validation("decision", "الاختيار approve أو reject فقط."); return MapOpening(row);
     }
 
@@ -381,7 +545,7 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         if (targets.Count == 0 || targets.Any(x => x.MovementType != FinancialMovementType.InternalTransfer && x.Id != original.Id)) throw new ApplicationConflictException("مجموعة التحويل غير مكتملة.");
         foreach (var item in targets) { await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM account_movements WHERE id = {item.Id} FOR UPDATE", cancellationToken); if (await db.AccountMovements.AnyAsync(x => x.ReversesMovementId == item.Id, cancellationToken)) throw new ApplicationConflictException("تم عكس الحركة مسبقًا."); }
         var now = clock.UtcNow; var reversed = new List<AccountMovement>(); var index = 0;
-        foreach (var item in targets) { var move = new AccountMovement { Id = Guid.NewGuid(), AccountId = item.AccountId, MovementType = FinancialMovementType.Reversal, Amount = -item.Amount, AmountText = (-item.Amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = item.Id.ToString(), IdempotencyKey = key + ":reverse:" + index++, ReversesMovementId = item.Id, TransferGroupId = item.TransferGroupId, Reason = reason, ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = now }; db.AccountMovements.Add(move); reversed.Add(move); }
+        foreach (var item in targets) { var account = await db.FinancialAccounts.SingleAsync(x => x.Id == item.AccountId, cancellationToken); var move = new AccountMovement { Id = Guid.NewGuid(), AccountId = item.AccountId, MovementType = FinancialMovementType.Reversal, Amount = -item.Amount, AmountText = (-item.Amount).ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = item.Id.ToString(), IdempotencyKey = key + ":reverse:" + index++, ReversesMovementId = item.Id, TransferGroupId = item.TransferGroupId, Reason = reason, ActorUserId = user.UserId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = now, BusinessDate = calendar.GetBusinessDate(now), ClassificationCode = "REVERSAL", CashierShiftId = await ResolveCashierShiftAsync(account, cancellationToken) }; db.AccountMovements.Add(move); reversed.Add(move); }
         audit.Record(new AuditEventData("CASH_MOVEMENT_REVERSED", "cash-financial", "cash_movement_reverse", "SUCCESS", ResourceType: "account_movement", ResourceId: movementId.ToString(), Reason: reason, After: AuditEvidence.Fields(("reversalCount", reversed.Count)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return new(reversed.Select(x => x.Id).ToList(), reversed.Sum(x => Math.Abs(x.Amount)).ToString("0.####", CultureInfo.InvariantCulture), "Reversal");
     }
 
@@ -391,9 +555,24 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         var prior = await db.AccountMovements.SingleOrDefaultAsync(x => x.IdempotencyKey == key && x.MovementType == FinancialMovementType.SupplierRefund, cancellationToken); if (prior is not null) { await tx.CommitAsync(cancellationToken); return new(prior.Id, Math.Abs(prior.Amount).ToString("0.####", CultureInfo.InvariantCulture), "POSTED", []); }
         var credits = await db.SupplierPayables.Where(x => x.SupplierId == supplierId && x.OutstandingAmount < 0).OrderBy(x => x.BusinessDate).ThenBy(x => x.CreatedAtUtc).ToListAsync(cancellationToken); foreach (var row in credits) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM supplier_payables WHERE id = {row.Id} FOR UPDATE", cancellationToken); credits = await db.SupplierPayables.Where(x => x.SupplierId == supplierId && x.OutstandingAmount < 0).OrderBy(x => x.BusinessDate).ThenBy(x => x.CreatedAtUtc).ToListAsync(cancellationToken);
         var allocations = new List<(SupplierPayable Row, decimal Amount)>(); if (request.Allocations is { Count: > 0 }) foreach (var requested in request.Allocations) { var row = credits.SingleOrDefault(x => x.Id == requested.SupplierPayableId) ?? throw new ApplicationConflictException("المستند لا يحتوي رصيد رد مستحق للمورد."); var part = ParsePositiveMoney(requested.AmountText, "allocations.amountText"); if (part > -row.OutstandingAmount) throw new ApplicationConflictException("قيمة الرد تتجاوز رصيد المورد الدائن."); allocations.Add((row, part)); } else { var left = amount; foreach (var row in credits) { var part = Math.Min(left, -row.OutstandingAmount); if (part > 0) allocations.Add((row, part)); left -= part; if (left == 0) break; } }
-        if (allocations.Sum(x => x.Amount) != amount) throw new ApplicationConflictException("رصيد الرد المتاح لا يكفي للمبلغ المطلوب."); var account = await ResolveAccountAsync(request.StoreLocationId, request.Method, request.AccountId, cancellationToken); var move = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, Account = account, MovementType = FinancialMovementType.SupplierRefund, Amount = amount, AmountText = amount.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = "SUPPLIER:" + supplierId, IdempotencyKey = key, OperatorReference = Clean(request.OperatorReference), ExternalReconciliationStatus = request.Method == FinancialAccountType.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow }; db.AccountMovements.Add(move); var result = new List<SupplierPaymentAllocationResponse>(); foreach (var (row, part) in allocations) { row.OutstandingAmount += part; row.OutstandingAmountText = row.OutstandingAmount.ToString("0.####", CultureInfo.InvariantCulture); row.UpdatedAtUtc = clock.UtcNow; db.SupplierPaymentAllocations.Add(new SupplierPaymentAllocation { Id = Guid.NewGuid(), AccountMovementId = move.Id, SupplierPayableId = row.Id, Amount = part, AmountText = part.ToString("0.####", CultureInfo.InvariantCulture), CreatedAtUtc = clock.UtcNow }); result.Add(new(row.Id, part.ToString("0.####", CultureInfo.InvariantCulture), row.SourceDocumentId, null, row.BusinessDate)); } audit.Record(new AuditEventData("SUPPLIER_REFUND_POSTED", "cash-financial", "supplier_refund", "SUCCESS", ResourceType: "supplier", ResourceId: supplierId.ToString(), After: AuditEvidence.Fields(("amountText", amount.ToString("0.####", CultureInfo.InvariantCulture)), ("allocationCount", result.Count)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return new(move.Id, amount.ToString("0.####", CultureInfo.InvariantCulture), "POSTED", result);
+        if (allocations.Sum(x => x.Amount) != amount) throw new ApplicationConflictException("رصيد الرد المتاح لا يكفي للمبلغ المطلوب."); var account = await ResolveAccountAsync(request.StoreLocationId, request.Method, request.AccountId, cancellationToken); var now = clock.UtcNow; var move = new AccountMovement { Id = Guid.NewGuid(), AccountId = account.Id, Account = account, MovementType = FinancialMovementType.SupplierRefund, Amount = amount, AmountText = amount.ToString("0.####", CultureInfo.InvariantCulture), SourceModule = "CashFinancial", SourceDocumentId = "SUPPLIER:" + supplierId, IdempotencyKey = key, OperatorReference = Clean(request.OperatorReference), ExternalReconciliationStatus = request.Method == FinancialAccountType.CashDrawer ? ExternalReconciliationStatus.NotApplicable : ExternalReconciliationStatus.OperatorAttested, ActorUserId = user.UserId, CreatedAtUtc = now, BusinessDate = calendar.GetBusinessDate(now), ClassificationCode = "SUPPLIER_REFUND", CashierShiftId = await ResolveCashierShiftAsync(account, cancellationToken) }; db.AccountMovements.Add(move); var result = new List<SupplierPaymentAllocationResponse>(); foreach (var (row, part) in allocations) { row.OutstandingAmount += part; row.OutstandingAmountText = row.OutstandingAmount.ToString("0.####", CultureInfo.InvariantCulture); row.UpdatedAtUtc = now; db.SupplierPaymentAllocations.Add(new SupplierPaymentAllocation { Id = Guid.NewGuid(), AccountMovementId = move.Id, SupplierPayableId = row.Id, Amount = part, AmountText = part.ToString("0.####", CultureInfo.InvariantCulture), CreatedAtUtc = now }); result.Add(new(row.Id, part.ToString("0.####", CultureInfo.InvariantCulture), row.SourceDocumentId, null, row.BusinessDate)); } audit.Record(new AuditEventData("SUPPLIER_REFUND_POSTED", "cash-financial", "supplier_refund", "SUCCESS", ResourceType: "supplier", ResourceId: supplierId.ToString(), After: AuditEvidence.Fields(("amountText", amount.ToString("0.####", CultureInfo.InvariantCulture)), ("allocationCount", result.Count)))); await db.SaveChangesAsync(cancellationToken); await tx.CommitAsync(cancellationToken); return new(move.Id, amount.ToString("0.####", CultureInfo.InvariantCulture), "POSTED", result);
     }
 
+    private async Task<Dictionary<Guid, string>> ActorNamesAsync(IReadOnlyCollection<AccountMovement> rows, CancellationToken ct)
+    {
+        var ids = rows.Select(x => x.ActorUserId).Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
+        return ids.Length == 0 ? [] : await db.UserAccounts.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.DisplayName, ct);
+    }
+
+    private AccountMovementResponse MapMovement(AccountMovement x, string? actorName = null) => new(x.Id, x.AccountId, x.MovementType, x.AmountText, x.SourceModule, x.SourceDocumentId, x.SourceLineId, x.ExternalReconciliationStatus, x.CreatedAtUtc, x.Reason, x.ReversesMovementId, x.TransferGroupId, x.BusinessDate ?? calendar.GetBusinessDate(x.CreatedAtUtc), x.ClassificationCode, actorName);
+    private static string Format(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+    private async Task<Guid?> ResolveCashierShiftAsync(FinancialAccount account, CancellationToken ct)
+    {
+        if (account.Type != FinancialAccountType.CashDrawer) return null;
+        var active = await db.CashierShifts.Where(x => x.AccountId == account.Id && x.CashierUserId == user.UserId && x.Status == CashierShiftStatus.Open).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
+        if (active is null && account.RequireCashierShift) throw new ApplicationBlockedException("يلزم فتح وردية على درج النقدية قبل تسجيل الحركة.", ["CASHIER-SHIFT-REQUIRED"]);
+        return active;
+    }
     private static FinancialOpeningBalanceResponse MapOpening(FinancialOpeningBalance x) => new(x.Id,x.TargetType,x.TargetId,x.AmountText,x.EffectiveDate,x.Reason,System.Text.Json.JsonSerializer.Deserialize<IReadOnlyList<Guid>>(x.SourceEvidenceIdsJson) ?? [],x.Status,x.CreatedByUserId,x.ApprovedByUserId,x.CreatedAtUtc,x.ApprovedAtUtc,x.ReviewNote);
 
     private async Task<FinancialAccount> ResolveAccountAsync(Guid storeId, FinancialAccountType type, Guid? accountId, CancellationToken cancellationToken, bool allowStoreFromAccount = false)
@@ -403,7 +582,49 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
 
     private static FinancialAccountType ToAccountType(SaleTenderMethod method) => method switch { SaleTenderMethod.CashDrawer => FinancialAccountType.CashDrawer, SaleTenderMethod.InstaPay => FinancialAccountType.InstaPay, SaleTenderMethod.Wallet => FinancialAccountType.Wallet, _ => throw new ApplicationValidationException(new Dictionary<string, string[]> { ["allocations"] = ["طريقة الائتمان لا تحتاج حساب تحصيل."] }) };
     private static SaleSettlementResult BuildResult(IReadOnlyList<AccountMovement> movements, CustomerReceivable? receivable) => new(movements.Select(x => x.Id).ToList(), receivable?.Id, movements.Where(x => x.ExternalReconciliationStatus == ExternalReconciliationStatus.NotApplicable).Sum(x => x.Amount).ToString("0.####", CultureInfo.InvariantCulture), receivable?.OriginalAmountText ?? "0", "0", movements.Any(x => x.ExternalReconciliationStatus == ExternalReconciliationStatus.OperatorAttested) ? "OPERATOR_ATTESTED" : "NOT_APPLICABLE", receivable is not null || movements.Count > 0 ? "POSTED" : "PENDING");
-    private static FinancialAccountResponse Map(FinancialAccount x, decimal balance, uint token) => new(x.Id, x.StoreLocationId, x.Type, x.Name, x.ExternalReferenceMasked, x.Currency, x.IsActive, x.IsDefault, x.AssignedUserId, balance.ToString("0.####", CultureInfo.InvariantCulture), x.UpdatedAtUtc, token);
+    private static FinancialAccountResponse Map(FinancialAccount x, decimal balance, uint token) => new(x.Id, x.StoreLocationId, x.Type, x.Name, x.ExternalReferenceMasked, x.Currency, x.IsActive, x.IsDefault, x.AssignedUserId, balance.ToString("0.####", CultureInfo.InvariantCulture), x.UpdatedAtUtc, token, x.RequireCashierShift, x.PaymentFeeMode, Format(x.PaymentFeeValue), x.PaymentFeeMinimum.HasValue ? Format(x.PaymentFeeMinimum.Value) : null, x.PaymentFeeMaximum.HasValue ? Format(x.PaymentFeeMaximum.Value) : null, x.PaymentFeeBearer, x.AllowCustomerFee);
+    private (decimal Total, decimal Customer, decimal Pharmacy, string Policy) CalculatePaymentFee(FinancialAccount account, decimal amount, SaleSettlementAllocation allocation, int index)
+    {
+        decimal fee;
+        if (allocation.FeeOverrideText is not null)
+        {
+            Require("cash.payment-fee.override");
+            if (Clean(allocation.FeeOverrideReason) is null) throw Validation($"allocations[{index}].feeOverrideReason", "سبب تجاوز الرسوم مطلوب.");
+            fee = ParseNonNegativeMoney(allocation.FeeOverrideText, $"allocations[{index}].feeOverrideText");
+        }
+        else
+        {
+            fee = account.PaymentFeeMode switch
+            {
+                PaymentFeeMode.None => 0m,
+                PaymentFeeMode.Fixed => account.PaymentFeeValue,
+                PaymentFeeMode.Percentage => decimal.Round(amount * account.PaymentFeeValue / 100m, 4, MidpointRounding.AwayFromZero),
+                _ => throw new ApplicationDataIntegrityException("سياسة رسوم الحساب غير معروفة.")
+            };
+            if (fee > 0m && account.PaymentFeeMinimum.HasValue) fee = Math.Max(fee, account.PaymentFeeMinimum.Value);
+            if (account.PaymentFeeMaximum.HasValue) fee = Math.Min(fee, account.PaymentFeeMaximum.Value);
+        }
+        if (fee == 0m) return (0m, 0m, 0m, allocation.FeeOverrideText is null ? "None" : "Override:Zero");
+        if (account.PaymentFeeBearer == PaymentFeeBearer.Customer)
+        {
+            if (!account.AllowCustomerFee) throw new ApplicationBlockedException("الحساب غير مفعّل لتحميل رسوم الدفع على العميل.", ["CUSTOMER_FEE_DISABLED"]);
+            if (!allocation.AcceptCustomerFee) throw new ApplicationConflictException("رسوم الدفع على العميل تحتاج موافقة واضحة قبل تسجيل البيع.");
+            return (fee, fee, 0m, $"{account.PaymentFeeMode}:{Format(account.PaymentFeeValue)}:Customer");
+        }
+        return (fee, 0m, fee, $"{account.PaymentFeeMode}:{Format(account.PaymentFeeValue)}:Pharmacy");
+    }
+    private static (PaymentFeeMode Mode, decimal Value, decimal? Minimum, decimal? Maximum, PaymentFeeBearer Bearer, bool AllowCustomerFee) ParseAccountFee(PaymentFeeMode mode, string? valueText, string? minimumText, string? maximumText, PaymentFeeBearer bearer, bool allowCustomerFee)
+    {
+        var value = ParseNonNegativeMoney(valueText ?? "0", "paymentFeeValueText");
+        decimal? minimum = string.IsNullOrWhiteSpace(minimumText) ? null : ParseNonNegativeMoney(minimumText, "paymentFeeMinimumText");
+        decimal? maximum = string.IsNullOrWhiteSpace(maximumText) ? null : ParseNonNegativeMoney(maximumText, "paymentFeeMaximumText");
+        if (mode == PaymentFeeMode.None && (value != 0m || minimum.HasValue || maximum.HasValue)) throw Validation("paymentFeeMode", "امسح قيمة الرسوم والحدود عند اختيار بدون رسوم.");
+        if (mode == PaymentFeeMode.Percentage && value > 100m) throw Validation("paymentFeeValueText", "نسبة الرسوم لا يمكن أن تزيد عن 100%.");
+        if (minimum.HasValue && maximum.HasValue && minimum.Value > maximum.Value) throw Validation("paymentFeeMinimumText", "الحد الأدنى للرسوم يجب ألا يزيد عن الحد الأقصى.");
+        if (allowCustomerFee && bearer != PaymentFeeBearer.Customer) throw Validation("allowCustomerFee", "تفعيل رسوم على العميل يتطلب اختيار العميل كجهة تحمل الرسوم.");
+        if (mode != PaymentFeeMode.None && value <= 0m) throw Validation("paymentFeeValueText", "قيمة الرسوم يجب أن تكون أكبر من صفر.");
+        return (mode, value, minimum, maximum, bearer, allowCustomerFee);
+    }
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
     private static string? Clean(string? x) => string.IsNullOrWhiteSpace(x) ? null : x.Trim();
     private static bool TryMoney(string? value, out decimal result) { result = 0m; return decimal.TryParse(value?.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result) && result >= 0m && decimal.GetBits(result)[3] >> 16 <= 4; }

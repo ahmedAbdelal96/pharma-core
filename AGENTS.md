@@ -190,3 +190,18 @@ backend/src/PharmaCore.Api/Modules/<ModuleName>/
 - Before a PostgreSQL upgrade, take and verify an ACL-restricted `Backup-Postgres.ps1` archive. Restore drills must use a new `pharmacore_restore_*` or `pharmacore_test_*` database; never restore over an existing or active database.
 - Measure query performance on representative imported data with `scripts/profile-pharmacore-dev-reads.ps1` and inspect PostgreSQL plans before changing indexes. Clearly label cache state, workload, sample size, and whether timings are SQL-only or end-to-end. Synthetic write load belongs only in verified `pharmacore_test_*` databases.
 - Lazy-load route pages through the shared `LazyRoutePage` helper. Keep common navigation and cashier-critical POS interaction responsive; inspect production chunk sizes after route changes.
+
+## R2 financial operations
+
+- CashFinancial owns immutable account movements and balances. Expenses and other income post from classified documents; owner contributions/withdrawals and internal transfers have explicit non-operating classifications. Reversals are compensating movements and reports must net them against their originals.
+- Snapshot payment fee policy and agreed fee per tender allocation. A fee configuration change never changes posted history; customer-paid fees require explicit account policy and sale acceptance. Do not assume processor fees are refunded.
+- Sales owns exact line/invoice discounts and approved price overrides. Returns use the original sale's saved net amounts and discount allocation; unknown historical discount evidence stays unknown.
+- Cashier shifts are optional by drawer policy. Counts and variances are observations; review does not post an adjustment. Handover closes one shift and opens the next under the same drawer lock.
+- Financial reports must use authorized CashFinancial/Sales domain reads, consistent business-date filters and full-filter totals. Separate cash flow, operating income/expense, owner capital and transfers; never label cash movement as sales revenue or operating profit.
+- Daily financial-flow summaries group only movements with a persisted pharmacy business date. Preserve movements lacking that evidence in an explicitly undated subtotal; do not bucket them by UTC, insertion time, or workstation-local date.
+- Financial-entry dialog state must receive the resolved pharmacy business date when the dialog opens. R2 backup compatibility tests identify source sets by backup position, retain archive evidence separately from operational movements, and verify modern effect fingerprints on an isolated PostgreSQL test database.
+- The owner capital report is a permissioned shared-report view over owner contribution/withdrawal movements; preserve actor/reason/reversal details and keep these movements outside operating income and expense.
+- Unprivileged Financial Activity reads exclude owner capital movements from both rows and all aggregate totals; a frontend hide/show rule is not sufficient authorization.
+- Payment-fee reports use Sales-owned tender snapshots at one row per payment allocation, preserve the accepted policy snapshot, separate customer-paid fees from pharmacy-borne expense, and never repeat invoice totals across split tenders.
+- Price-override delta uses the saved original and accepted price snapshots with exact rational line quantity and approved four-place rounding. Keep its signed result distinct from the commercial discount metric and never calculate it with browser floating-point arithmetic.
+- Continue R2 regression only against a verified `pharmacore_test_*` PostgreSQL database. Keep `pharmacore_dev` and imported records intact; use additive forward migrations and never change legacy backups.

@@ -19,6 +19,78 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     [HttpGet("financial-summary"), RequirePermission("reports.financial.view"), RequirePermission("cash.balances.view"), RequirePermission("customers.financial.view"), RequirePermission("purchases.financial.view")]
     public Task<DTOs.ReportFinancialSummary> FinancialSummary(CancellationToken ct) => reports.FinancialSummaryAsync(ct);
 
+    [HttpGet("financial-categories"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.balances.view"), RequirePermission("inventory.stores.view")]
+    public Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.FinancialCategoryActivityResult> FinancialCategories([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? kind, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+        => reports.FinancialCategoriesAsync(from, to, storeId, accountId, kind, search, page, pageSize, ct);
+
+    [HttpGet("financial-categories/export.csv"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.balances.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportFinancialCategories([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? kind, [FromQuery] string? search, CancellationToken ct)
+        => ExportAsync("financial.categories", reports.ExportFinancialCategoriesCsvAsync(from, to, storeId, accountId, kind, search, ct), ct);
+
+    [HttpGet("financial-categories/export.xlsx"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.balances.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportFinancialCategoriesXlsx([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? kind, [FromQuery] string? search, CancellationToken ct)
+        => ExportExcelAsync("financial.categories", "المصروفات والإيرادات حسب التصنيف", reports.ExportFinancialCategoriesCsvAsync(from, to, storeId, accountId, kind, search, ct), ct);
+
+    [HttpGet("financial-shifts"), RequirePermission("reports.financial.view"), RequirePermission("cash.balances.view"), RequirePermission("cash.shift.review"), RequirePermission("inventory.stores.view")]
+    public Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.CashierShiftReportResult> CashierShifts([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? status, [FromQuery] bool discrepanciesOnly, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+        => reports.CashierShiftReportAsync(from, to, storeId, accountId, status, discrepanciesOnly, search, page, pageSize, ct);
+
+    [HttpGet("financial-shifts/export.csv"), RequirePermission("reports.financial.view"), RequirePermission("cash.balances.view"), RequirePermission("cash.shift.review"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportCashierShifts([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? status, [FromQuery] bool discrepanciesOnly, [FromQuery] string? search, CancellationToken ct)
+        => ExportAsync("financial.cashier-shifts", reports.ExportCashierShiftReportCsvAsync(from, to, storeId, accountId, status, discrepanciesOnly, search, ct), ct);
+
+    [HttpGet("financial-shifts/export.xlsx"), RequirePermission("reports.financial.view"), RequirePermission("cash.balances.view"), RequirePermission("cash.shift.review"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportCashierShiftsXlsx([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? status, [FromQuery] bool discrepanciesOnly, [FromQuery] string? search, CancellationToken ct)
+        => ExportExcelAsync("financial.cashier-shifts", "ورديات الكاشير وفروق الدرج", reports.ExportCashierShiftReportCsvAsync(from, to, storeId, accountId, status, discrepanciesOnly, search, ct), ct);
+
+    [HttpGet("payment-fees"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.payment-fee.manage"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view")]
+    public Task<PharmaCore.Api.Modules.Sales.Interfaces.SalesPaymentFeeResult> PaymentFees([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+        => reports.PaymentFeesAsync(from, to, storeId, accountId, search, page, pageSize, ct);
+
+    [HttpGet("payment-fees/export.csv"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.payment-fee.manage"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportPaymentFees([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? search, CancellationToken ct)
+        => ExportAsync("financial.payment-fees", reports.ExportPaymentFeesCsvAsync(from, to, storeId, accountId, search, ct), ct);
+
+    [HttpGet("payment-fees/export.xlsx"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.payment-fee.manage"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportPaymentFeesXlsx([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? search, CancellationToken ct)
+        => ExportExcelAsync("financial.payment-fees", "رسوم الدفع المحفوظة على المبيعات", reports.ExportPaymentFeesCsvAsync(from, to, storeId, accountId, search, ct), ct);
+
+    [HttpGet("sales-discounts-overrides"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("reports.employee.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view")]
+    public Task<PharmaCore.Api.Modules.Sales.Interfaces.SalesDiscountOverrideResult> SalesDiscountOverrides([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+        => reports.SalesDiscountOverridesAsync(from, to, storeId, search, page, pageSize, ct);
+
+    [HttpGet("sales-discounts-overrides/export.csv"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("reports.employee.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportSalesDiscountOverrides([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] string? search, CancellationToken ct)
+        => ExportAsync("sales.discounts-overrides", reports.ExportSalesDiscountOverridesCsvAsync(from, to, storeId, search, ct), ct);
+
+    [HttpGet("sales-discounts-overrides/export.xlsx"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("reports.employee.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportSalesDiscountOverridesXlsx([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] string? search, CancellationToken ct)
+        => ExportExcelAsync("sales.discounts-overrides", "الخصومات وتجاوزات سعر البيع حسب المستخدم", reports.ExportSalesDiscountOverridesCsvAsync(from, to, storeId, search, ct), ct);
+
+    [HttpGet("financial-activity"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.balances.view"), RequirePermission("inventory.stores.view")]
+    public async Task<IActionResult> FinancialActivity([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? search, [FromQuery] string? movementType, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+    {
+        var includeOwnerCapital = await HasPermission("cash.owner-capital.manage", ct);
+        if (IsOwnerCapitalFilter(movementType) && !includeOwnerCapital) return Forbid();
+        return Ok(await reports.FinancialActivityAsync(from, to, storeId, accountId, search, movementType, page, pageSize, ct, includeOwnerCapital));
+    }
+
+    [HttpGet("financial-activity/export.csv"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.balances.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public async Task<IActionResult> ExportFinancialActivity([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? search, [FromQuery] string? movementType, CancellationToken ct)
+    {
+        var includeOwnerCapital = await HasPermission("cash.owner-capital.manage", ct);
+        if (IsOwnerCapitalFilter(movementType) && !includeOwnerCapital) return Forbid();
+        return await ExportAsync("financial.activity", reports.ExportFinancialActivityCsvAsync(from, to, storeId, accountId, search, movementType, ct, includeOwnerCapital), ct);
+    }
+
+    [HttpGet("financial-activity/export.xlsx"), RequirePermission("reports.financial.view"), RequirePermission("cash.summary.view"), RequirePermission("cash.balances.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public async Task<IActionResult> ExportFinancialActivityXlsx([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] Guid? storeId, [FromQuery] Guid? accountId, [FromQuery] string? search, [FromQuery] string? movementType, CancellationToken ct)
+    {
+        var includeOwnerCapital = await HasPermission("cash.owner-capital.manage", ct);
+        if (IsOwnerCapitalFilter(movementType) && !includeOwnerCapital) return Forbid();
+        return await ExportExcelAsync("financial.activity", "حركة الحسابات المالية", reports.ExportFinancialActivityCsvAsync(from, to, storeId, accountId, search, movementType, ct, includeOwnerCapital), ct);
+    }
+
     [HttpGet("costing-summary"), RequirePermission("reports.cost.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.CostingSummaryResponse> CostingSummary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] Guid? storeId, CancellationToken ct)
         => reports.CostingSummaryAsync(from, to, storeId, ct);
@@ -269,6 +341,11 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
         var result = await auth.AuthorizeAsync(User, resource: null, PharmaCore.Api.Common.Authorization.PermissionPolicyProvider.Prefix + permission);
         return result.Succeeded && !ct.IsCancellationRequested;
     }
+
+    private static bool IsOwnerCapitalFilter(string? movementType) => movementType is not null
+        && (string.Equals(movementType, "OwnerCapital", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(movementType, "OwnerContribution", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(movementType, "OwnerWithdrawal", StringComparison.OrdinalIgnoreCase));
 
     private Guid AuthenticatedUserId() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
         ? userId

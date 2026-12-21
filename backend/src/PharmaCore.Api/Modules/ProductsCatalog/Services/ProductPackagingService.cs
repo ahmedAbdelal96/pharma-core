@@ -113,7 +113,8 @@ public sealed class ProductPackagingService(
             var slot3Present = HasUnitSlot(candidate.Unit3SourceId);
             if (slot2Present)
             {
-                if (TrySecondary(2, candidate.Unit2SourceId, candidate.Factor2Raw, candidate.Price2Raw, sourceUnits, existingUnits, out var level2))
+                if (TrySecondary(2, candidate.Unit2SourceId, candidate.Factor2Raw, candidate.Price2Raw, sourceUnits, existingUnits, out var level2)
+                    && !previousUnits.Contains(level2.Unit.Id))
                 {
                     desiredLevels.Add(level2);
                     previousUnits.Add(level2.Unit.Id);

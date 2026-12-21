@@ -47,7 +47,9 @@ The implementation accepts a file in the configured folder or a bounded browser 
 
 ## Legacy evidence
 
-The inventory contains exactly 113 user tables, with zero declared foreign keys. Candidate joins, row counts, data quality, and uncertain semantics are documented separately. Every table has exactly one row in the coverage matrix.
+The latest measured source has exactly 113 non-system pharmacy tables and zero declared foreign keys. Unfiltered SQL Server `sys.tables` returns 114 because the backup also contains empty Microsoft-shipped `dbo.dtproperties` diagram metadata; it is not a pharmacy source table. Candidate joins, exact row counts, data quality, and uncertain semantics are documented separately. Every source table has exactly one row in the coverage matrix.
+
+On 2026-12-21 the existing `SqlServerLegacySourceReader` was exercised against the verified local backup path using LocalDB. It selected backup-set position 2 by source chronology, verified/restored that set to a separately named analysis database, marked the analysis database read-only, and returned the expected exact source counts (33,551 products, 9,692 stock rows, 24,656 sales headers, 39,747 sales lines, 1,183 sales-return headers, 1,388 return lines, 25,866 `Gedo_Financial` rows, 811 purchase headers, and 13,555 purchase lines). The test compared the backup SHA-256 before and after and observed no change. It did not stage or promote records to PostgreSQL.
 
 ## Actors and workflows
 
@@ -95,3 +97,11 @@ Customer ID 0 remains anonymous cash-sale attribution; 40 registered-customer sa
 **Readiness:** Product readiness, opening-stock snapshot import, source-backed customers/suppliers/associations, and read-only historical purchase and sales archives are implemented and repeatable. Customer activity remains unresolved where source evidence is ambiguous; eligible suppliers follow explicit source lifecycle flags, and missing names remain blocked. `Companys` stays separate from `Vendor`; source commercial prices and deferred financial references remain evidence. The historical purchase archive contains 811 purchases/13,555 lines and 3 returns/61 lines; the sales archive contains 24,656 sales/39,747 lines and 1,183 returns/1,388 lines. Neither archive posts stock or financial effects. Inventory refresh rejects old baselines, locks the same stock identities as posting, and protects positions with modern movements.
 
 Customer and supplier import counts, exceptions, field ownership, and reconciliation contract are documented in [`11_CUSTOMER_SUPPLIER_IMPORT.md`](11_CUSTOMER_SUPPLIER_IMPORT.md).
+
+## Backup-set chronology and R2 preservation — 2026-12-21
+
+The source-reader and full refresh pipeline preserve the selected SQL Server backup-set position and its source creation time as part of snapshot identity. The original backup contains two valid sets. Position 1 is older and position 2 is newer. An isolated LocalDB/PostgreSQL acceptance test executed the actual pipeline in that order, replayed each set to confirm idempotency, exercised conflict handling and recovery, and verified persistence after API restart. The original file hash was `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` both before and after.
+
+The refresh applies source-owned updates under the established mapping and ownership rules. It does not require legacy-only values to remain unchanged when the newer source legitimately changes them. Modern posted sales, returns, expenses, account movements, account fee settings, cashier shifts and reconciliations were fingerprinted and retained. Opening-stock identities with modern movements were protected and marked for reconciliation when source snapshots changed. No historical invoice or financial evidence was replayed into operational stock or cash. The regression ran only against a verified disposable `pharmacore_test_*` database. The read-only source restores were separate LocalDB databases. `pharmacore_dev` was not used for the write-based acceptance.
+
+The migration review and exact source counts are recorded in [R2 Financial Management — Final Closure](../cash-financial/R2_IMPLEMENTATION_STATUS.md).

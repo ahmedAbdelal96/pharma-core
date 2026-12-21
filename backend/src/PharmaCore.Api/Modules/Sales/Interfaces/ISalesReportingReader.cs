@@ -168,23 +168,36 @@ public enum SalesCostReportGrouping { Invoice, Product }
 public sealed record SalesCostReportReadQuery(DateTimeOffset FromUtc, DateTimeOffset UntilUtc, Guid? StoreId,
     SalesCostReportGrouping Grouping, string? Search, int Page, int PageSize);
 public sealed record SalesCostGroupedReadRow(string Key, string Label, int InvoiceCount, int SaleLineCount,
-    decimal CommercialLineValue, decimal ReturnedCommercialValue, decimal KnownCogs, decimal ReturnedCogs,
+    decimal CommercialLineValue, decimal RecordedDiscount, int PriceOverrideCount, decimal PriceOverrideDelta, decimal ReturnedCommercialValue, decimal KnownCogs, decimal ReturnedCogs,
     int UnresolvedReturnCommercialCount, int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount,
     int UnknownLineCount, int UnresolvedReturnCostCount);
 public sealed record SalesCostGroupedReadResult(SalesCostReportGrouping Grouping,
     IReadOnlyList<SalesCostGroupedReadRow> Items, int Page, int PageSize, int TotalGroupCount,
-    int InvoiceCount, int SaleLineCount, decimal CommercialLineValue, decimal ReturnedCommercialValue,
+    int InvoiceCount, int SaleLineCount, decimal CommercialLineValue, decimal RecordedDiscount, int PriceOverrideCount, decimal PriceOverrideDelta, decimal ReturnedCommercialValue,
     decimal KnownCogs, decimal ReturnedCogs, int UnresolvedReturnCommercialCount, int VerifiedLineCount,
     int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount, int UnresolvedReturnCostCount);
 public sealed record SalesCostLineReadRow(Guid SaleId, long InvoiceNumber, DateTimeOffset PostedAtUtc,
     Guid ProductId, string ProductNameAr, Guid UnitId, string UnitNameAr, string QuantityNumerator,
-    string QuantityDenominator, string QuantityText, decimal CommercialLineValue, decimal ReturnedCommercialValue,
+    string QuantityDenominator, string QuantityText, decimal CommercialLineValue, decimal RecordedDiscount, bool IsPriceOverride, string? PriceOverrideReason, decimal PriceOverrideDelta, decimal ReturnedCommercialValue,
     int UnresolvedReturnCommercialCount, string CostStatus, decimal? KnownCogs, decimal ReturnedCogs,
     int ReturnLineCount, int UnresolvedReturnCostCount);
 public sealed record SalesCostGroupDetailsReadResult(IReadOnlyList<SalesCostLineReadRow> Items,
     int Page, int PageSize, int TotalCount, decimal CommercialLineValue, decimal ReturnedCommercialValue,
     int UnresolvedReturnCommercialCount, decimal KnownCogs, decimal ReturnedCogs, int VerifiedLineCount,
     int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount, int UnresolvedReturnCostCount);
+public sealed record SalesPaymentFeeQuery(DateTimeOffset FromUtc, DateTimeOffset UntilUtc, Guid? StoreId, Guid? AccountId, string? Search, int Page, int PageSize);
+public sealed record SalesPaymentFeeItem(Guid PaymentAllocationId, Guid SaleId, long InvoiceNumber, DateTimeOffset PostedAtUtc, Guid StoreId,
+    Guid? AccountId, string? AccountName, string Method, string AmountText, string FeeAmountText, string CustomerFeeAmountText,
+    string PharmacyFeeAmountText, string FeePolicySnapshot, string? FeeOverrideReason, Guid? ActorUserId, string? ActorDisplayName);
+public sealed record SalesPaymentFeeResult(DateOnly From, DateOnly To, Guid? StoreId, Guid? AccountId, int TotalCount,
+    string FeeAmountText, string CustomerFeeAmountText, string PharmacyFeeAmountText, IReadOnlyList<SalesPaymentFeeItem> Items,
+    int Page, int PageSize, int TotalPages);
+public sealed record SalesDiscountOverrideQuery(DateTimeOffset FromUtc, DateTimeOffset UntilUtc, Guid? StoreId, string? Search, int Page, int PageSize);
+public sealed record SalesDiscountOverrideItem(Guid? ActorUserId, string ActorDisplayName, int InvoiceCount, int SaleLineCount,
+    string DiscountAmountText, int PriceOverrideCount, string PriceOverrideDeltaText);
+public sealed record SalesDiscountOverrideResult(DateOnly From, DateOnly To, Guid? StoreId, int InvoiceCount, int SaleLineCount,
+    string DiscountAmountText, int PriceOverrideCount, string PriceOverrideDeltaText, int TotalActorCount,
+    IReadOnlyList<SalesDiscountOverrideItem> Items, int Page, int PageSize, int TotalPages);
 
 public interface ISalesReportingReader
 {
@@ -197,4 +210,6 @@ public interface ISalesReportingReader
     Task<SalesCostCoverage> ReadCostCoverageAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
     Task<SalesCostGroupedReadResult> ReadCostGroupsAsync(SalesCostReportReadQuery query, CancellationToken cancellationToken = default);
     Task<SalesCostGroupDetailsReadResult> ReadCostGroupDetailsAsync(SalesCostReportReadQuery query, string groupKey, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<SalesPaymentFeeResult> ReadPaymentFeesAsync(SalesPaymentFeeQuery query, CancellationToken cancellationToken = default);
+    Task<SalesDiscountOverrideResult> ReadDiscountOverridesAsync(SalesDiscountOverrideQuery query, CancellationToken cancellationToken = default);
 }

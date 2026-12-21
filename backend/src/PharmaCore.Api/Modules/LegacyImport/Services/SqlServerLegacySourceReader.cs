@@ -27,6 +27,20 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
     private readonly LegacyImportOptions settings = options.Value;
 
     public async Task<LegacySourceSnapshotData> ReadBackupAsync(string backupFilePath, CancellationToken cancellationToken = default)
+        => await ReadBackupCoreAsync(backupFilePath, null, cancellationToken);
+
+    /// <summary>
+    /// Reads one explicitly selected backup set for isolated source-compatibility verification.
+    /// The application importer uses <see cref="ReadBackupAsync"/>, which always selects the newest full set.
+    /// This method is not exposed through an application endpoint.
+    /// </summary>
+    public async Task<LegacySourceSnapshotData> ReadBackupSetForVerificationAsync(string backupFilePath, int backupSetPosition, CancellationToken cancellationToken = default)
+    {
+        if (backupSetPosition < 1) throw new ArgumentOutOfRangeException(nameof(backupSetPosition));
+        return await ReadBackupCoreAsync(backupFilePath, backupSetPosition, cancellationToken);
+    }
+
+    private async Task<LegacySourceSnapshotData> ReadBackupCoreAsync(string backupFilePath, int? requestedPosition, CancellationToken cancellationToken)
     {
         var file = new FileInfo(backupFilePath);
         if (!file.Exists || !string.Equals(file.Extension, ".bak", StringComparison.OrdinalIgnoreCase))
@@ -34,14 +48,13 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
 
         EnsureLocalSqlServer();
         var fingerprint = await ComputeFingerprintAsync(file.FullName, cancellationToken);
-        var databaseName = BuildDatabaseName(fingerprint);
         var masterBuilder = new SqlConnectionStringBuilder(settings.SqlServerConnectionString) { InitialCatalog = "master" };
         await using var master = new SqlConnection(masterBuilder.ConnectionString);
         await master.OpenAsync(cancellationToken);
 
+        var header = await ReadBackupHeaderAsync(master, file.FullName, requestedPosition, cancellationToken);
+        var databaseName = BuildDatabaseName(fingerprint, header.Position);
         await CleanupExpiredAnalysisDatabasesAsync(master, databaseName, cancellationToken);
-
-        var header = await ReadBackupHeaderAsync(master, file.FullName, cancellationToken);
         if (!await DatabaseExistsAsync(master, databaseName, cancellationToken))
             await RestoreDatabaseAsync(master, file.FullName, databaseName, header, cancellationToken);
         await MarkDatabaseReadOnlyAsync(master, databaseName, cancellationToken);
@@ -369,7 +382,7 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         return rows;
     }
 
-    private async Task<BackupHeader> ReadBackupHeaderAsync(SqlConnection connection, string backupPath, CancellationToken cancellationToken)
+    private async Task<BackupHeader> ReadBackupHeaderAsync(SqlConnection connection, string backupPath, int? requestedPosition, CancellationToken cancellationToken)
     {
         await using var command = new SqlCommand("RESTORE HEADERONLY FROM DISK = @path", connection);
         command.Parameters.AddWithValue("path", backupPath);
@@ -388,6 +401,9 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         var identities = sets.Select(item => item.DatabaseName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (identities.Count != 1) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["النسخة تحتوي على قواعد مصدر مختلفة؛ تم إيقافها بدل اختيار نسخة غير مؤكدة."] });
         if (sets.Any(item => item.BackupStartedAtUtc is null)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["وقت إنشاء backup set غير موجود؛ لا يمكن اعتماد baseline يومي آمن."] });
+        if (requestedPosition is not null)
+            return sets.SingleOrDefault(item => item.Position == requestedPosition.Value)
+                ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["رقم backup set المطلوب غير موجود داخل النسخة."] });
         var latest = sets.OrderByDescending(item => item.BackupFinishedAtUtc).ThenByDescending(item => item.Position).ToList();
         if (latest.Count > 1 && latest[0].BackupFinishedAtUtc == latest[1].BackupFinishedAtUtc) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = ["فيه أكثر من backup set كامل بنفس التوقيت؛ اختار نسخة غير ملتبسة."] });
         return latest[0];
@@ -489,7 +505,7 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
     private static string ComputeSchemaFingerprint(params IReadOnlySet<string>[] sets) => Hash(string.Join("|", sets.SelectMany(item => item).OrderBy(item => item, StringComparer.OrdinalIgnoreCase)));
     private static string QuoteIdentifier(string value) => $"[{value.Replace("]", "]]", StringComparison.Ordinal)}]";
     private static string SqlLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
-    private string BuildDatabaseName(string fingerprint) => $"{Sanitize(settings.AnalysisDatabasePrefix)}_{fingerprint[..16]}";
+    private string BuildDatabaseName(string fingerprint, int backupSetPosition) => $"{Sanitize(settings.AnalysisDatabasePrefix)}_{fingerprint[..16]}_s{backupSetPosition}";
     private static string Sanitize(string value) => new(value.Where(ch => char.IsLetterOrDigit(ch) || ch == '_').ToArray());
     private static void EnsureRequiredColumn(IReadOnlySet<string> columns, string column, string table) { if (!columns.Contains(column)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["backupFileName"] = [$"النسخة لا تحتوي على العمود المتوقع {table}.{column}."] }); }
 

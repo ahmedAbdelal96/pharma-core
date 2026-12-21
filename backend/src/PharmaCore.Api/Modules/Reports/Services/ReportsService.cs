@@ -17,7 +17,7 @@ using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
 namespace PharmaCore.Api.Modules.Reports.Services;
 
 /// <summary>Read-only PostgreSQL projection over owning-module facts. Never posts or mutates business records.</summary>
-public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader) : IReportsService
+public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader, PharmaCore.Api.Modules.CashFinancial.Interfaces.ICashFinancialReportingReader cashFinancialReportingReader) : IReportsService
 {
     private static readonly JsonSerializerOptions PreferenceJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -528,7 +528,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             var grossProfit = completeProfit ? netSales - netCogs : (decimal?)null;
             var grossMargin = grossProfit.HasValue && netSales > 0m ? Fmt(grossProfit.Value * 100m / netSales) : null;
             return new CostOfSalesGroupItem(row.Key, row.Label, row.InvoiceCount, row.SaleLineCount,
-                Fmt(row.CommercialLineValue), Fmt(row.ReturnedCommercialValue), Fmt(netSales),
+                Fmt(row.CommercialLineValue), Fmt(row.RecordedDiscount), row.PriceOverrideCount, Fmt(row.PriceOverrideDelta), Fmt(row.ReturnedCommercialValue), Fmt(netSales),
                 Fmt(row.KnownCogs), Fmt(row.ReturnedCogs), Fmt(netCogs), row.UnresolvedReturnCommercialCount,
                 grossProfit.HasValue ? Fmt(grossProfit.Value) : null, grossMargin, completeProfit,
                 row.VerifiedLineCount, row.VerifiedZeroLineCount, row.PartialLineCount, row.UnknownLineCount,
@@ -541,9 +541,9 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var grossMarginTotal = grossProfitTotal.HasValue && netSalesTotal > 0m
             ? Fmt(grossProfitTotal.Value * 100m / netSalesTotal) : null;
         return new(start, end, request.StoreId, query.Grouping.ToString(), groups, result.Page, result.PageSize, result.TotalGroupCount,
-            result.InvoiceCount, result.SaleLineCount, Fmt(result.CommercialLineValue), Fmt(result.ReturnedCommercialValue),
-            Fmt(netSalesTotal), null, Fmt(result.KnownCogs), Fmt(result.ReturnedCogs), Fmt(netCogsTotal),
-            result.UnresolvedReturnCommercialCount, "NoSeparateDiscountField",
+            result.InvoiceCount, result.SaleLineCount, Fmt(result.CommercialLineValue), Fmt(result.RecordedDiscount), result.PriceOverrideCount, Fmt(result.PriceOverrideDelta),
+            Fmt(result.ReturnedCommercialValue), Fmt(netSalesTotal), Fmt(result.KnownCogs), Fmt(result.ReturnedCogs), Fmt(netCogsTotal),
+            result.UnresolvedReturnCommercialCount, "VERIFIED_MODERN_SALE_LINE_SNAPSHOTS",
             grossProfitTotal.HasValue ? Fmt(grossProfitTotal.Value) : null, grossMarginTotal, profitabilityComplete, result.VerifiedLineCount,
             result.VerifiedZeroLineCount, result.PartialLineCount, result.UnknownLineCount,
             result.UnresolvedReturnCostCount, complete);
@@ -556,7 +556,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var result = await salesReportingReader.ReadCostGroupDetailsAsync(query, request.GroupKey, query.Page, query.PageSize, ct);
         return new(start, end, request.StoreId, result.Items.Select(row => new CostOfSalesLineItem(row.SaleId,
                 row.InvoiceNumber, row.PostedAtUtc, row.ProductId, row.ProductNameAr, row.UnitId, row.UnitNameAr,
-                row.QuantityNumerator, row.QuantityDenominator, row.QuantityText, Fmt(row.CommercialLineValue),
+                row.QuantityNumerator, row.QuantityDenominator, row.QuantityText, Fmt(row.CommercialLineValue), Fmt(row.RecordedDiscount), row.IsPriceOverride, row.PriceOverrideReason, Fmt(row.PriceOverrideDelta),
                 Fmt(row.ReturnedCommercialValue), row.UnresolvedReturnCommercialCount, row.CostStatus,
                 row.KnownCogs.HasValue ? Fmt(row.KnownCogs.Value) : null, Fmt(row.ReturnedCogs),
                 row.ReturnLineCount, row.UnresolvedReturnCostCount)).ToArray(), result.Page, result.PageSize,
@@ -575,14 +575,14 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         if (first.TotalGroupCount > 10_000)
             throw new ApplicationValidationException(new Dictionary<string, string[]> { ["export"] = ["النتائج أكبر من حد التصدير 10,000 مجموعة. ضيّق البحث أو اختر مخزنًا."] });
         static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-        var output = new System.Text.StringBuilder("نوع المجموعة,المجموعة,الفواتير,سطور البيع,قيمة البيع التجاري,قيمة المرتجعات التجارية,صافي قيمة البيع,تكلفة البيع المعروفة,عكس تكلفة المرتجعات,صافي التكلفة المعروف,مساهمة الربح المعروفة,هامش الربح %,سطور غير محسومة,عكس تجاري غير محسوم\r\n");
+        var output = new System.Text.StringBuilder("نوع المجموعة,المجموعة,الفواتير,سطور البيع,قيمة البيع التجاري,الخصومات المسجلة,تجاوزات السعر,فرق سعر التجاوز عن السعر الأصلي,قيمة المرتجعات التجارية,صافي قيمة البيع,تكلفة البيع المعروفة,عكس تكلفة المرتجعات,صافي التكلفة المعروف,مساهمة الربح المعروفة,هامش الربح %,سطور غير محسومة,عكس تجاري غير محسوم\r\n");
         var pages = new List<CostOfSalesResponse> { first };
         for (var page = 2; (page - 1) * 100 < first.TotalGroupCount; page++)
             pages.Add(await CostOfSalesAsync(request with { Page = page, PageSize = 100 }, ct));
         foreach (var row in pages.SelectMany(page => page.Items))
             output.AppendJoin(',', Cell(first.Dimension == "Product" ? "الصنف" : "الفاتورة"), Cell(row.Label),
                 Cell(row.InvoiceCount.ToString(CultureInfo.InvariantCulture)), Cell(row.SaleLineCount.ToString(CultureInfo.InvariantCulture)),
-                Cell(row.CommercialLineValueText), Cell(row.ReturnedCommercialValueText), Cell(row.NetCommercialSalesText),
+                Cell(row.CommercialLineValueText), Cell(row.RecordedDiscountText ?? "غير متاح"), Cell(row.PriceOverrideCount.ToString(CultureInfo.InvariantCulture)), Cell(row.PriceOverrideDeltaText), Cell(row.ReturnedCommercialValueText), Cell(row.NetCommercialSalesText),
                 Cell(row.KnownCogsText), Cell(row.ReturnedCogsText), Cell(row.KnownNetCogsText),
                 Cell(row.GrossProfitText ?? "غير مكتمل"), Cell(row.GrossMarginPercentText ?? "غير مكتمل"),
                 Cell((row.PartialLineCount + row.UnknownLineCount).ToString(CultureInfo.InvariantCulture)),
@@ -728,13 +728,125 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
 
     public async Task<ReportFinancialSummary> FinancialSummaryAsync(CancellationToken ct)
     {
-        var cash = await db.FinancialAccounts.AsNoTracking().Where(x => x.IsActive).Select(a => (decimal?)db.AccountMovements.Where(m => m.AccountId == a.Id).Sum(m => (decimal?)m.Amount)).SumAsync(ct) ?? 0m;
-        var accountCount = await db.FinancialAccounts.AsNoTracking().CountAsync(x => x.IsActive, ct);
+        var accountBalances = await db.FinancialAccounts.AsNoTracking()
+            .Select(account => new
+            {
+                account.IsActive,
+                Balance = db.AccountMovements.Where(movement => movement.AccountId == account.Id).Sum(movement => (decimal?)movement.Amount) ?? 0m,
+            }).ToListAsync(ct);
+        var cash = accountBalances.Sum(account => account.Balance);
+        var accountCount = accountBalances.Count(account => account.IsActive);
+        var inactiveWithBalance = accountBalances.Count(account => !account.IsActive && account.Balance != 0m);
         var receivable = await db.CustomerReceivables.AsNoTracking().SumAsync(x => (decimal?)x.OutstandingAmount, ct) ?? 0m;
         var payable = await db.SupplierPayables.AsNoTracking().SumAsync(x => (decimal?)x.OutstandingAmount, ct) ?? 0m;
         var openings = await db.FinancialOpeningBalances.AsNoTracking().CountAsync(x => x.Status == FinancialOpeningBalanceStatus.PendingApproval, ct);
         var variances = await db.CashBalanceReconciliations.AsNoTracking().CountAsync(x => x.Variance != 0, ct);
-        return new(accountCount, Fmt(cash), Fmt(receivable), Fmt(payable), openings, variances);
+        return new(accountCount, inactiveWithBalance, Fmt(cash), Fmt(receivable), Fmt(payable), openings, variances);
+    }
+
+    public Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.CashFinancialActivityResult> FinancialActivityAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, string? movementType, int page, int pageSize, CancellationToken ct, bool includeOwnerCapital = false)
+        => cashFinancialReportingReader.ReadActivityAsync(new(from, to, storeId, accountId, search, movementType, page, pageSize, includeOwnerCapital), ct);
+
+    public Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.FinancialCategoryActivityResult> FinancialCategoriesAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? kind, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        if (to < from || to.DayNumber - from.DayNumber > 366) throw InvalidField("period", "الفترة لازم تكون صحيحة وبحد أقصى سنة.");
+        if (!string.IsNullOrWhiteSpace(kind) && !Enum.TryParse<FinancialDocumentKind>(kind, true, out _)) throw InvalidField("kind", "اختار مصروف أو إيراد آخر.");
+        if (search?.Trim().Length > 120) throw InvalidField("search", "البحث لازم يكون 120 حرفًا أو أقل.");
+        return cashFinancialReportingReader.ReadCategoryActivityAsync(new(from, to, storeId, accountId, kind, NormalizeSearch(search), Math.Clamp(page, 1, 100_000), Math.Clamp(pageSize, 1, 100)), ct);
+    }
+
+    public async Task<string> ExportFinancialCategoriesCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? kind, string? search, CancellationToken ct)
+    {
+        var first = await FinancialCategoriesAsync(from, to, storeId, accountId, kind, search, 1, 100, ct);
+        if (first.TotalCategoryCount > 10_000) throw InvalidField("export", "التقرير أكبر من حد التصدير 10,000 تصنيف. ضيّق الفترة أو البحث.");
+        var rows = first.Items.ToList();
+        for (var page = 2; page <= first.TotalPages; page++)
+            rows.AddRange((await FinancialCategoriesAsync(from, to, storeId, accountId, kind, search, page, 100, ct)).Items);
+        static string Cell(string value) => CsvText(value);
+        var output = rows.Select(x => string.Join(',', Cell(x.Kind == "Expense" ? "مصروف" : "إيراد آخر"), Cell(x.CategoryNameAr),
+            Cell(x.DocumentCount.ToString(CultureInfo.InvariantCulture)), Cell(x.ReversedDocumentCount.ToString(CultureInfo.InvariantCulture)),
+            Cell(x.OriginalAmountText), Cell(x.ReversalAmountText), Cell(x.NetAmountText)));
+        return Csv("النوع,التصنيف,عدد المستندات,المستندات المعكوسة,إجمالي الأصل,إجمالي العكس,الصافي بعد العكس", output);
+    }
+
+    public Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.CashierShiftReportResult> CashierShiftReportAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? status, bool discrepanciesOnly, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        if (to < from || to.DayNumber - from.DayNumber > 366) throw InvalidField("period", "الفترة لازم تكون صحيحة وبحد أقصى سنة.");
+        if (!string.IsNullOrWhiteSpace(status) && !Enum.TryParse<CashierShiftStatus>(status, true, out _)) throw InvalidField("status", "حالة الوردية غير صالحة.");
+        if (search?.Trim().Length > 120) throw InvalidField("search", "البحث لازم يكون 120 حرفًا أو أقل.");
+        return cashFinancialReportingReader.ReadCashierShiftsAsync(new(from, to, storeId, accountId, status, discrepanciesOnly, NormalizeSearch(search), Math.Clamp(page, 1, 100_000), Math.Clamp(pageSize, 1, 100)), ct);
+    }
+
+    public async Task<string> ExportCashierShiftReportCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? status, bool discrepanciesOnly, string? search, CancellationToken ct)
+    {
+        var first = await CashierShiftReportAsync(from, to, storeId, accountId, status, discrepanciesOnly, search, 1, 100, ct);
+        if (first.TotalCount > 10_000) throw InvalidField("export", "التقرير أكبر من حد التصدير 10,000 وردية. ضيّق الفترة أو البحث.");
+        var rows = first.Items.ToList();
+        for (var page = 2; page <= first.TotalPages; page++) rows.AddRange((await CashierShiftReportAsync(from, to, storeId, accountId, status, discrepanciesOnly, search, page, 100, ct)).Items);
+        static string Cell(string? value) => CsvText(value ?? string.Empty);
+        var output = rows.Select(x => string.Join(',', Cell(x.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), Cell(x.AccountName), Cell(x.CashierDisplayName), Cell(ArabicShiftStatus(x.Status)), Cell(x.OpeningCountText), Cell(x.ExpectedClosingText), Cell(x.CountedClosingText), Cell(x.VarianceText), Cell(x.CloseReason), Cell(x.ReviewNote)));
+        return Csv("التاريخ,الحساب,الكاشير,حالة الوردية,عد الافتتاح,المتوقع عند التقفيل,العد الفعلي,الفرق,سبب الفرق,ملاحظة المراجعة", output);
+    }
+
+    private static string ArabicShiftStatus(string status) => status switch { "Open" => "مفتوحة", "Closed" => "مقفولة", "NeedsReview" => "تحتاج مراجعة", "Reviewed" => "تمت المراجعة", _ => status };
+
+    public Task<PharmaCore.Api.Modules.Sales.Interfaces.SalesPaymentFeeResult> PaymentFeesAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        if (to < from || to.DayNumber - from.DayNumber > 366) throw InvalidField("period", "الفترة لازم تكون صحيحة وبحد أقصى سنة.");
+        if (search?.Trim().Length > 120) throw InvalidField("search", "البحث لازم يكون 120 حرفًا أو أقل.");
+        return salesReportingReader.ReadPaymentFeesAsync(new(pharmacyCalendar.GetStartOfBusinessDateUtc(from), pharmacyCalendar.GetStartOfBusinessDateUtc(to.AddDays(1)),
+            storeId, accountId, NormalizeSearch(search), Math.Clamp(page, 1, 100_000), Math.Clamp(pageSize, 1, 100)), ct);
+    }
+
+    public async Task<string> ExportPaymentFeesCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var first = await PaymentFeesAsync(from, to, storeId, accountId, search, 1, 100, ct);
+        if (first.TotalCount > 10_000) throw InvalidField("export", "نتائج رسوم الدفع أكبر من حد 10,000 تخصيص. ضيّق الفترة أو البحث.");
+        var rows = first.Items.ToList();
+        for (var page = 2; page <= first.TotalPages; page++) rows.AddRange((await PaymentFeesAsync(from, to, storeId, accountId, search, page, 100, ct)).Items);
+        static string Cell(string? value) => CsvText(value ?? string.Empty);
+        return Csv("التاريخ,الفاتورة,الحساب,وسيلة الدفع,قيمة الدفعة,إجمالي الرسوم,رسوم على العميل,رسوم على الصيدلية,سياسة الرسوم,سبب التجاوز,المستخدم",
+            rows.Select(x => string.Join(',', Cell(x.PostedAtUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), Cell(x.InvoiceNumber.ToString(CultureInfo.InvariantCulture)), Cell(x.AccountName), Cell(x.Method), Cell(x.AmountText), Cell(x.FeeAmountText), Cell(x.CustomerFeeAmountText), Cell(x.PharmacyFeeAmountText), Cell(x.FeePolicySnapshot), Cell(x.FeeOverrideReason), Cell(x.ActorDisplayName))));
+    }
+
+    public Task<PharmaCore.Api.Modules.Sales.Interfaces.SalesDiscountOverrideResult> SalesDiscountOverridesAsync(DateOnly from, DateOnly to, Guid? storeId, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        if (to < from || to.DayNumber - from.DayNumber > 366) throw InvalidField("period", "الفترة لازم تكون صحيحة وبحد أقصى سنة.");
+        if (search?.Trim().Length > 120) throw InvalidField("search", "البحث لازم يكون 120 حرفًا أو أقل.");
+        return salesReportingReader.ReadDiscountOverridesAsync(new(pharmacyCalendar.GetStartOfBusinessDateUtc(from), pharmacyCalendar.GetStartOfBusinessDateUtc(to.AddDays(1)),
+            storeId, NormalizeSearch(search), Math.Clamp(page, 1, 100_000), Math.Clamp(pageSize, 1, 100)), ct);
+    }
+
+    public async Task<string> ExportSalesDiscountOverridesCsvAsync(DateOnly from, DateOnly to, Guid? storeId, string? search, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var first = await SalesDiscountOverridesAsync(from, to, storeId, search, 1, 100, ct);
+        if (first.TotalActorCount > 10_000) throw InvalidField("export", "النتائج أكبر من حد 10,000 مستخدم. ضيّق الفترة أو البحث.");
+        static string Cell(string? value) => CsvText(value ?? string.Empty);
+        var output = new System.Text.StringBuilder("المستخدم,الفواتير,سطور البيع,الخصم الموزع على السطور,عدد تجاوزات السعر,فرق السعر عن السعر الأصلي\r\n");
+        for (var page = 1; page <= first.TotalPages; page++)
+        {
+            var result = page == 1 ? first : await SalesDiscountOverridesAsync(from, to, storeId, search, page, 100, ct);
+            foreach (var row in result.Items)
+                output.AppendJoin(',', Cell(row.ActorDisplayName), Cell(row.InvoiceCount.ToString(CultureInfo.InvariantCulture)), Cell(row.SaleLineCount.ToString(CultureInfo.InvariantCulture)), Cell(row.DiscountAmountText), Cell(row.PriceOverrideCount.ToString(CultureInfo.InvariantCulture)), Cell(row.PriceOverrideDeltaText)).Append("\r\n");
+        }
+        return output.ToString();
+    }
+
+    public async Task<string> ExportFinancialActivityCsvAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, string? movementType, CancellationToken ct, bool includeOwnerCapital = false)
+    {
+        var first = await FinancialActivityAsync(from, to, storeId, accountId, search, movementType, 1, 100, ct, includeOwnerCapital);
+        if (first.TotalCount > 10_000) throw new ApplicationConflictException("نتيجة التصدير أكبر من الحد المسموح وهو 10,000 حركة؛ ضيّق الفترة أو الفلاتر.");
+        var items = first.Items.ToList();
+        for (var page = 2; page <= first.TotalPages; page++)
+        {
+            var next = await FinancialActivityAsync(from, to, storeId, accountId, search, movementType, page, 100, ct, includeOwnerCapital);
+            items.AddRange(next.Items);
+        }
+        static string Cell(string value) => CsvText(value);
+        var rows = items.Select(x => string.Join(',', Cell(x.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), Cell(x.AccountName), Cell(x.MovementType), Cell(x.ClassificationCode ?? ""), Cell(x.AmountText), Cell(x.SourceModule), Cell(x.SourceDocumentId), Cell(x.Reason ?? ""), Cell(x.ActorDisplayName ?? "")));
+        return Csv("التاريخ,الحساب,نوع الحركة,التصنيف,المبلغ,المصدر,المستند,السبب,المستخدم", rows);
     }
 
     public async Task<ReportMigrationSummary> MigrationSummaryAsync(CancellationToken ct)

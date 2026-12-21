@@ -10,6 +10,13 @@ public sealed class SaleDocument
     public string Currency { get; set; } = "EGP";
     public decimal Total { get; set; }
     public string TotalText { get; set; } = string.Empty;
+    public decimal Subtotal { get; set; }
+    public string SubtotalText { get; set; } = string.Empty;
+    public decimal LineDiscountTotal { get; set; }
+    public string LineDiscountTotalText { get; set; } = "0";
+    public decimal InvoiceDiscountAmount { get; set; }
+    public string InvoiceDiscountAmountText { get; set; } = "0";
+    public string? InvoiceDiscountReason { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
     public string RequestFingerprint { get; set; } = string.Empty;
     public Guid? ActorUserId { get; set; }
@@ -39,6 +46,17 @@ public sealed class SaleLine
     public string ExactQuantityDenominator { get; set; } = string.Empty;
     public decimal UnitPrice { get; set; }
     public string UnitPriceText { get; set; } = string.Empty;
+    public decimal OriginalUnitPrice { get; set; }
+    public string OriginalUnitPriceText { get; set; } = string.Empty;
+    public decimal GrossAmount { get; set; }
+    public string GrossAmountText { get; set; } = string.Empty;
+    public decimal LineDiscountAmount { get; set; }
+    public string LineDiscountAmountText { get; set; } = "0";
+    public decimal AllocatedInvoiceDiscountAmount { get; set; }
+    public string AllocatedInvoiceDiscountAmountText { get; set; } = "0";
+    public string? DiscountReason { get; set; }
+    public string? PriceOverrideReason { get; set; }
+    public bool IsPriceOverride { get; set; }
     public decimal LineTotal { get; set; }
     public string LineTotalText { get; set; } = string.Empty;
     public Guid PackagingDefinitionId { get; set; }
@@ -49,15 +67,27 @@ public sealed class SaleLine
     public SaleDocument SaleDocument { get; set; } = null!;
 }
 
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum SalesDiscountKind { Fixed, Percentage }
+
 public sealed class SalePaymentAllocation
 {
     public Guid Id { get; set; }
     public Guid SaleDocumentId { get; set; }
+    public int AllocationIndex { get; set; }
     public string Method { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public string AmountText { get; set; } = string.Empty;
     public Guid? AccountId { get; set; }
     public string? OperatorReference { get; set; }
+    public decimal FeeAmount { get; set; }
+    public string FeeAmountText { get; set; } = "0";
+    public decimal CustomerFeeAmount { get; set; }
+    public string CustomerFeeAmountText { get; set; } = "0";
+    public decimal PharmacyFeeAmount { get; set; }
+    public string PharmacyFeeAmountText { get; set; } = "0";
+    public string FeePolicySnapshot { get; set; } = "None";
+    public string? FeeOverrideReason { get; set; }
     public SaleDocument SaleDocument { get; set; } = null!;
 }
 

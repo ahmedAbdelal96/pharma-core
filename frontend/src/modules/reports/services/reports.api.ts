@@ -1,6 +1,6 @@
 import { apiClient } from '@/common/api/api-client'
-import type { CostOfSales, CostOfSalesDetails, CostingSummary, HistoricalGrouped, HistoricalSales, HistoricalSalesCoverage, InventoryLosses, InventoryValuation, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, SalesGroupDetails, SalesGrouped, StockAvailability, StockGrouped } from '../types/reports.types'
-export interface ReportFilters { from?: string; to?: string; asOfBusinessDate?: string; search?: string; storeId?: string; customerId?: string; productId?: string; sourceTable?: string; insertedFrom?: string; insertedTo?: string; status?: string; costStatus?: string; reason?: string; expiringAfter?: string; expiringBefore?: string; sortBy?: string; sortDirection?: 'asc' | 'desc'; groupBy?: 'day' | 'week' | 'month'; dimension?: 'Invoice' | 'Product'; page?: number; pageSize?: number }
+import type { CashierShiftReport, CostOfSales, CostOfSalesDetails, CostingSummary, FinancialActivity, FinancialCategoryActivity, HistoricalGrouped, HistoricalSales, HistoricalSalesCoverage, InventoryLosses, InventoryValuation, ReportAccountRow, ReportCustomerOption, ReportDashboard, ReportDefinition, ReportEmployeePerformance, ReportFinancialSummary, ReportMigrationSummary, ReportPreferences, ReportStockRow, ReportStoreOption, SalesAnalysis, SalesDiscountOverrideReport, SalesGroupDetails, SalesGrouped, SalesPaymentFeeReport, StockAvailability, StockGrouped } from '../types/reports.types'
+export interface ReportFilters { from?: string; to?: string; asOfBusinessDate?: string; search?: string; storeId?: string; accountId?: string; movementType?: string; kind?: string; customerId?: string; productId?: string; sourceTable?: string; insertedFrom?: string; insertedTo?: string; status?: string; discrepanciesOnly?: boolean; costStatus?: string; reason?: string; expiringAfter?: string; expiringBefore?: string; sortBy?: string; sortDirection?: 'asc' | 'desc'; groupBy?: 'day' | 'week' | 'month'; dimension?: 'Invoice' | 'Product'; page?: number; pageSize?: number }
 const query = (input: object) => new URLSearchParams(Object.entries(input).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString()
 export const reportsApi = {
   catalog: (signal?: AbortSignal) => apiClient.get<ReportDefinition[]>('/reports/catalog', { signal }),
@@ -9,6 +9,22 @@ export const reportsApi = {
   dashboard: (from?: string, to?: string, bucket?: string) => apiClient.get<ReportDashboard>(`/reports/dashboard?${query({ from, to, bucket })}`),
   employees: (from?: string, to?: string) => apiClient.get<ReportEmployeePerformance[]>(`/reports/employees?${query({ from, to })}`),
   finance: () => apiClient.get<ReportFinancialSummary>('/reports/financial-summary'),
+  accounts: () => apiClient.get<ReportAccountRow[]>('/reports/accounts'),
+  financialActivity: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<FinancialActivity>(`/reports/financial-activity?${query(filters)}`, { signal }),
+  paymentFees: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<SalesPaymentFeeReport>(`/reports/payment-fees?${query(filters)}`, { signal }),
+  exportPaymentFees: (filters: ReportFilters) => apiClient.download(`/reports/payment-fees/export.csv?${query(filters)}`, { activity: 'user' }),
+  exportPaymentFeesXlsx: (filters: ReportFilters) => apiClient.download(`/reports/payment-fees/export.xlsx?${query(filters)}`, { activity: 'user' }),
+  salesDiscountOverrides: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<SalesDiscountOverrideReport>(`/reports/sales-discounts-overrides?${query(filters)}`, { signal }),
+  exportSalesDiscountOverrides: (filters: ReportFilters) => apiClient.download(`/reports/sales-discounts-overrides/export.csv?${query(filters)}`, { activity: 'user' }),
+  exportSalesDiscountOverridesXlsx: (filters: ReportFilters) => apiClient.download(`/reports/sales-discounts-overrides/export.xlsx?${query(filters)}`, { activity: 'user' }),
+  financialCategories: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<FinancialCategoryActivity>(`/reports/financial-categories?${query(filters)}`, { signal }),
+  cashierShifts: (filters: ReportFilters, signal?: AbortSignal) => apiClient.get<CashierShiftReport>(`/reports/financial-shifts?${query(filters)}`, { signal }),
+  exportCashierShifts: (filters: ReportFilters) => apiClient.download(`/reports/financial-shifts/export.csv?${query(filters)}`, { activity: 'user' }),
+  exportCashierShiftsXlsx: (filters: ReportFilters) => apiClient.download(`/reports/financial-shifts/export.xlsx?${query(filters)}`, { activity: 'user' }),
+  exportFinancialCategories: (filters: ReportFilters) => apiClient.download(`/reports/financial-categories/export.csv?${query(filters)}`, { activity: 'user' }),
+  exportFinancialCategoriesXlsx: (filters: ReportFilters) => apiClient.download(`/reports/financial-categories/export.xlsx?${query(filters)}`, { activity: 'user' }),
+  exportFinancialActivity: (filters: ReportFilters) => apiClient.download(`/reports/financial-activity/export.csv?${query(filters)}`, { activity: 'user' }),
+  exportFinancialActivityXlsx: (filters: ReportFilters) => apiClient.download(`/reports/financial-activity/export.xlsx?${query(filters)}`, { activity: 'user' }),
   costingSummary: (from?: string, to?: string, storeId?: string) => apiClient.get<CostingSummary>(`/reports/costing-summary?${query({ from, to, storeId })}`),
   exportCostingSummary: (from?: string, to?: string, storeId?: string) => apiClient.download(`/reports/costing-summary/export.csv?${query({ from, to, storeId })}`, { activity: 'user' }),
   exportCostingSummaryXlsx: (from?: string, to?: string, storeId?: string) => apiClient.download(`/reports/costing-summary/export.xlsx?${query({ from, to, storeId })}`, { activity: 'user' }),

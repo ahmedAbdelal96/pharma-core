@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
-import { Activity, Boxes, ChartNoAxesCombined, Clock3, Heart, Search, Stethoscope, PackageX } from 'lucide-react'
+import { Activity, Boxes, ChartNoAxesCombined, Clock3, Heart, Search, Stethoscope, PackageX, Wallet, WalletCards } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button, Card, CardContent, ErrorState, PageHeader, SearchField } from '@/common/components'
 import { useCurrentUser } from '@/modules/identity'
 import { useReportCatalog, useReportPreferences, useUpdateReportPreferences } from '../hooks/use-reports'
 import type { ReportDefinition, ReportPreferences } from '../types/reports.types'
 
-const iconByKey = { chart: ChartNoAxesCombined, boxes: Boxes, history: Clock3, loss: PackageX } as const
-const titleByGroup: Record<string, string> = { sales: 'البيع والعملاء', inventory: 'الأصناف والمخزون', history: 'بيانات النظام القديم' }
+const iconByKey = { chart: ChartNoAxesCombined, boxes: Boxes, history: Clock3, loss: PackageX, wallet: Wallet, 'wallet-cards': WalletCards } as const
+const titleByGroup: Record<string, string> = { sales: 'البيع والعملاء', inventory: 'الأصناف والمخزون', history: 'بيانات النظام القديم', financial: 'الحسابات المالية' }
 const iconFor = (key: string) => iconByKey[key as keyof typeof iconByKey] ?? Activity
 export function ReportsCenterPage() {
   const user = useCurrentUser()

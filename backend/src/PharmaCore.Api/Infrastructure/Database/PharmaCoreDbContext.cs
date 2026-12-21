@@ -95,6 +95,7 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
 
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<FinancialAccount> FinancialAccounts => Set<FinancialAccount>();
+    public DbSet<CashierShift> CashierShifts => Set<CashierShift>();
     public DbSet<AccountMovement> AccountMovements => Set<AccountMovement>();
     public DbSet<CustomerReceivable> CustomerReceivables => Set<CustomerReceivable>();
     public DbSet<CustomerReceivableAdjustment> CustomerReceivableAdjustments => Set<CustomerReceivableAdjustment>();
@@ -104,6 +105,10 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<SupplierPayableAdjustment> SupplierPayableAdjustments => Set<SupplierPayableAdjustment>();
     public DbSet<FinancialOpeningBalance> FinancialOpeningBalances => Set<FinancialOpeningBalance>();
     public DbSet<CashBalanceReconciliation> CashBalanceReconciliations => Set<CashBalanceReconciliation>();
+    public DbSet<FinancialCategory> FinancialCategories => Set<FinancialCategory>();
+    public DbSet<FinancialDocument> FinancialDocuments => Set<FinancialDocument>();
+    public DbSet<RecurringExpenseDefinition> RecurringExpenseDefinitions => Set<RecurringExpenseDefinition>();
+    public DbSet<RecurringExpenseOccurrence> RecurringExpenseOccurrences => Set<RecurringExpenseOccurrence>();
     public DbSet<LegacyFinancialEvidence> LegacyFinancialEvidence => Set<LegacyFinancialEvidence>();
     public DbSet<LegacyFinancialEvidenceLink> LegacyFinancialEvidenceLinks => Set<LegacyFinancialEvidenceLink>();
     public DbSet<SaleDocument> SaleDocuments => Set<SaleDocument>();

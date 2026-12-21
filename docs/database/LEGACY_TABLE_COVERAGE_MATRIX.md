@@ -7,11 +7,11 @@
 | Owning domain | Legacy Migration and Documentation Governance |
 | Source | [legacy schema inventory](legacy-schema-inventory.md), isolated read-only restore metadata; current backup SHA-256 `DF38A911CE3D1908100E31462F64B11E89BA2C4979D56ACA73D6BA7E9B54E358` |
 | Last reviewed | 2026-12-15 |
-| Completeness check | Run `scripts/check-legacy-table-coverage.ps1`; it must report 113 inventory tables, 113 matrix rows, no duplicates, and no missing/unexpected names |
+| Completeness check | Run `scripts/check-legacy-table-coverage.ps1`; it must report 113 non-system inventory tables, 113 matrix rows, no duplicates, and no missing/unexpected names |
 
 This matrix classifies every source table once without copying all source columns. Raw columns and indexes remain authoritative in [legacy-schema-inventory.md](legacy-schema-inventory.md); observed candidate joins remain authoritative in [legacy-relationships.md](legacy-relationships.md); safe aggregates remain in [legacy-data-quality.md](legacy-data-quality.md). No table is silently discarded. `EXCLUDE PROPOSED` is reserved for a future explicit decision and is not used as an unreviewed shortcut here.
 
-The 2026-12-15 read-only restore again returned exactly 113 user tables. The earlier reported total of 114 was not reproduced; see the inventory reconciliation note. Keep the checker pinned to the verified source count and update it only when a new backup is measured.
+The 2026-12-15 read-only restore returned exactly 113 non-system tables. On 2026-12-21, both backup sets in the same file were restored read-only: unfiltered `sys.tables` returned 114 objects because it includes Microsoft-shipped `dbo.dtproperties` (zero rows); filtering `is_ms_shipped = 0` returns the 113 pharmacy source tables listed here. Keep the checker pinned to the verified non-system source count; see the dated evidence in [legacy schema inventory](legacy-schema-inventory.md).
 
 | Source table | Rows | Business concept | Candidate owner | Related domains | Identifier / relationship evidence | Data class | Migration disposition | Evidence classification | Complexity | Criticality | Open questions | Evidence |
 |---|---:|---|---|---|---|---|---|---|---|---|---|---|

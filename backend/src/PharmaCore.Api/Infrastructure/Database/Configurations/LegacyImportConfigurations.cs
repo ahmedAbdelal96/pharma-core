@@ -73,7 +73,7 @@ public sealed class LegacyImportRunConfiguration : IEntityTypeConfiguration<Lega
         builder.Property(item => item.StartedAtUtc).HasColumnName("started_at_utc").IsRequired();
         builder.Property(item => item.CompletedAtUtc).HasColumnName("completed_at_utc");
         builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
-        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint, item.MappingVersion }).IsUnique();
+        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint, item.MappingVersion });
         builder.HasOne(item => item.Snapshot).WithOne(item => item.Run).HasForeignKey<LegacyImportSourceSnapshot>(item => item.RunId).OnDelete(DeleteBehavior.Cascade);
     }
 }
@@ -98,7 +98,7 @@ public sealed class LegacyImportSourceSnapshotConfiguration : IEntityTypeConfigu
         builder.Property(item => item.BackupStartedAtUtc).HasColumnName("backup_started_at_utc");
         builder.Property(item => item.IsCurrentBaseline).HasColumnName("is_current_baseline").IsRequired();
         builder.Property(item => item.CapturedAtUtc).HasColumnName("captured_at_utc").IsRequired();
-        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint, item.MappingVersion }).IsUnique();
+        builder.HasIndex(item => new { item.SourceLineageId, item.BackupFingerprint, item.BackupSetPosition, item.MappingVersion }).IsUnique();
         builder.HasIndex(item => new { item.SourceLineageId, item.IsCurrentBaseline }).IsUnique().HasFilter("is_current_baseline = TRUE");
     }
 }

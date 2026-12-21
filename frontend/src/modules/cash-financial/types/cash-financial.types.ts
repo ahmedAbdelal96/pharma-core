@@ -1,4 +1,14 @@
-export type FinancialAccountType = 'CashDrawer' | 'InstaPay' | 'Wallet'
+export type FinancialAccountType = 'CashDrawer' | 'InstaPay' | 'Wallet' | 'BankAccount' | 'CardSettlement' | 'Other'
+export type PaymentFeeMode = 'None' | 'Fixed' | 'Percentage'
+export type PaymentFeeBearer = 'Pharmacy' | 'Customer'
+export type FinancialCategoryKind = 'Expense' | 'OtherIncome'
+export type FinancialDocumentKind = 'Expense' | 'OtherIncome'
+export type FinancialDocumentStatus = 'Draft' | 'Posted' | 'Reversed'
+export interface FinancialCategory { id: string; kind: FinancialCategoryKind; code: string; nameAr: string; isActive: boolean; isSystem: boolean; isOperatingResult: boolean; sortOrder: number }
+export interface FinancialDocument { id: string; documentNumber: string; kind: FinancialDocumentKind; categoryId: string; categoryNameAr: string; accountId: string; accountName: string; businessDate: string; amountText: string; description: string; beneficiary: string | null; employeeId: string | null; supportingDocumentReference: string | null; status: FinancialDocumentStatus; movementId: string | null; reversalMovementId: string | null; idempotencyKey: string; createdByUserId: string; postedByUserId: string | null; createdAtUtc: string; postedAtUtc: string | null; reversalReason: string | null }
+export type RecurringExpenseCadence = 'Monthly' | 'Weekly'
+export interface RecurringExpense { id: string; name: string; categoryId: string; categoryNameAr: string; suggestedAccountId: string | null; expectedAmountText: string | null; cadence: RecurringExpenseCadence; dueDay: number; startsOn: string; endsOn: string | null; isActive: boolean }
+export interface RecurringExpenseOccurrence { id: string; definitionId: string; definitionName: string; periodKey: string; dueDate: string; status: 'Due' | 'DraftCreated'; financialDocumentId: string | null; expectedAmountText: string | null }
 
 export interface CheckoutFinancialContext {
   accounts: FinancialAccount[]
@@ -15,6 +25,13 @@ export interface FinancialAccount {
   currency: string
   isActive: boolean
   isDefault: boolean
+  requireCashierShift: boolean
+  paymentFeeMode: PaymentFeeMode
+  paymentFeeValueText: string
+  paymentFeeMinimumText: string | null
+  paymentFeeMaximumText: string | null
+  paymentFeeBearer: PaymentFeeBearer
+  allowCustomerFee: boolean
   assignedUserId: string | null
   balanceText: string
   updatedAtUtc: string
@@ -27,6 +44,13 @@ export interface CreateFinancialAccountRequest {
   name: string
   externalReferenceMasked?: string | null
   isDefault?: boolean
+  requireCashierShift?: boolean
+  paymentFeeMode?: PaymentFeeMode
+  paymentFeeValueText?: string
+  paymentFeeMinimumText?: string | null
+  paymentFeeMaximumText?: string | null
+  paymentFeeBearer?: PaymentFeeBearer
+  allowCustomerFee?: boolean
   assignedUserId?: string | null
 }
 
@@ -34,6 +58,13 @@ export interface UpdateFinancialAccountRequest {
   name: string
   isActive?: boolean | null
   isDefault?: boolean | null
+  requireCashierShift?: boolean | null
+  paymentFeeMode?: PaymentFeeMode | null
+  paymentFeeValueText?: string | null
+  paymentFeeMinimumText?: string | null
+  paymentFeeMaximumText?: string | null
+  paymentFeeBearer?: PaymentFeeBearer | null
+  allowCustomerFee?: boolean | null
   assignedUserId?: string | null
   concurrencyToken: number
 }
@@ -48,9 +79,18 @@ export interface AccountMovement {
   sourceLineId: string | null
   externalReconciliationStatus: string
   createdAtUtc: string
+  businessDate: string | null
+  classificationCode: string | null
+  actorDisplayName: string | null
+  reason?: string | null
+  reversesMovementId?: string | null
+  transferGroupId?: string | null
 }
+export interface FinancialAccountStatement { accountId: string; accountName: string; from: string; to: string; openingBalanceText: string; incomingText: string; outgoingText: string; closingBalanceText: string; movementCount: number; items: readonly AccountMovement[]; page: number; pageSize: number; totalCount: number; totalPages: number }
+export interface CashierShift { id: string; accountId: string; accountName: string; cashierUserId: string; cashierDisplayName: string; businessDate: string; openingCountText: string; expectedClosingText: string | null; countedClosingText: string | null; varianceText: string | null; status: 'Open' | 'Closed' | 'NeedsReview' | 'Reviewed'; closeReason: string | null; reviewNote: string | null; handedOverToUserId: string | null; openedAtUtc: string; closedAtUtc: string | null }
+export interface ShiftCashierOption { userId: string; displayName: string }
 
-export type CashOperation = 'Deposit' | 'Withdrawal' | 'Expense' | 'OtherIncome' | 'Transfer'
+export type CashOperation = 'Deposit' | 'Withdrawal' | 'Expense' | 'OtherIncome' | 'Transfer' | 'OwnerContribution' | 'OwnerWithdrawal'
 export interface CashMovementRequest { accountId: string; destinationAccountId?: string | null; operation: CashOperation; amountText: string; reason: string; idempotencyKey: string; operatorReference?: string | null }
 export interface SupplierStatement { supplierId: string; supplierNameAr: string; totalDueText: string; creditDueText: string; items: { id: string; supplierId: string; sourceDocumentId: string; invoiceNumber: string | null; invoiceDate: string | null; originalAmountText: string; outstandingAmountText: string; createdAtUtc: string }[] }
 export type OpeningTarget = 'CashAccount' | 'Customer' | 'Supplier'

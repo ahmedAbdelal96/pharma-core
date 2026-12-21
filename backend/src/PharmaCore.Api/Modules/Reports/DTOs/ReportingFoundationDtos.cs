@@ -137,15 +137,15 @@ public sealed record CostingSummaryResponse(DateOnly From, DateOnly To, Guid? St
 public sealed record CostOfSalesRequest(DateOnly? From, DateOnly? To, Guid? StoreId, string? Search,
     string? Dimension, int Page = 1, int PageSize = 25);
 public sealed record CostOfSalesGroupItem(string Key, string Label, int InvoiceCount, int SaleLineCount,
-    string CommercialLineValueText, string ReturnedCommercialValueText, string NetCommercialSalesText,
+    string CommercialLineValueText, string RecordedDiscountText, int PriceOverrideCount, string PriceOverrideDeltaText, string ReturnedCommercialValueText, string NetCommercialSalesText,
     string KnownCogsText, string ReturnedCogsText, string KnownNetCogsText,
     int UnresolvedReturnCommercialCount, string? GrossProfitText, string? GrossMarginPercentText,
     bool ProfitabilityComplete, int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount,
     int UnknownLineCount, int UnresolvedReturnCostCount);
 public sealed record CostOfSalesResponse(DateOnly From, DateOnly To, Guid? StoreId, string Dimension,
     IReadOnlyList<CostOfSalesGroupItem> Items, int Page, int PageSize, int TotalGroupCount,
-    int InvoiceCount, int SaleLineCount, string CommercialLineValueText, string ReturnedCommercialValueText,
-    string NetCommercialSalesText, string? RecordedDiscountText, string KnownCogsText,
+    int InvoiceCount, int SaleLineCount, string CommercialLineValueText, string? RecordedDiscountText, int PriceOverrideCount, string PriceOverrideDeltaText, string ReturnedCommercialValueText,
+    string NetCommercialSalesText, string KnownCogsText,
     string ReturnedCogsText, string KnownNetCogsText, int UnresolvedReturnCommercialCount,
     string DiscountEvidenceStatus, string? GrossProfitText, string? GrossMarginPercentText, bool ProfitabilityComplete,
     int VerifiedLineCount, int VerifiedZeroLineCount, int PartialLineCount, int UnknownLineCount,
@@ -154,7 +154,7 @@ public sealed record CostOfSalesGroupDetailsRequest(DateOnly? From, DateOnly? To
     string? Search, string? Dimension, string GroupKey, int Page = 1, int PageSize = 25);
 public sealed record CostOfSalesLineItem(Guid SaleId, long InvoiceNumber, DateTimeOffset PostedAtUtc,
     Guid ProductId, string ProductNameAr, Guid UnitId, string UnitNameAr, string QuantityNumerator,
-    string QuantityDenominator, string QuantityText, string CommercialLineValueText,
+    string QuantityDenominator, string QuantityText, string CommercialLineValueText, string RecordedDiscountText, bool IsPriceOverride, string? PriceOverrideReason, string PriceOverrideDeltaText,
     string ReturnedCommercialValueText, int UnresolvedReturnCommercialCount, string CostStatus,
     string? KnownCogsText, string ReturnedCogsText, int ReturnLineCount, int UnresolvedReturnCostCount);
 public sealed record CostOfSalesGroupDetailsResponse(DateOnly From, DateOnly To, Guid? StoreId,

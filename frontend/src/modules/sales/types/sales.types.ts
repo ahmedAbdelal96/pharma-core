@@ -78,6 +78,11 @@ export interface CheckoutLineRequest {
   quantityText: string
   stockIdentityId?: string | null
   priceId?: string | null
+  discountKind?: 'Fixed' | 'Percentage' | null
+  discountValueText?: string | null
+  discountReason?: string | null
+  priceOverrideText?: string | null
+  priceOverrideReason?: string | null
 }
 
 export interface SaleSettlementAllocation {
@@ -85,9 +90,16 @@ export interface SaleSettlementAllocation {
   amountText: string
   accountId?: string | null
   operatorReference?: string | null
+  feeOverrideText?: string | null
+  feeOverrideReason?: string | null
+  acceptCustomerFee?: boolean
+  feeAmountText?: string
+  customerFeeAmountText?: string
+  pharmacyFeeAmountText?: string
+  feePolicySnapshot?: string
 }
 
-export interface CheckoutAccountOption { id: string; type: string; name: string; externalReferenceMasked?: string | null; isDefault: boolean }
+export interface CheckoutAccountOption { id: string; type: string; name: string; externalReferenceMasked?: string | null; isDefault: boolean; paymentFeeMode?: 'None' | 'Fixed' | 'Percentage'; paymentFeeValueText?: string; paymentFeeMinimumText?: string | null; paymentFeeMaximumText?: string | null; paymentFeeBearer?: 'Pharmacy' | 'Customer'; allowCustomerFee?: boolean }
 export interface CheckoutFinancialContext { accounts: CheckoutAccountOption[]; currency: string; policy: string }
 
 export interface CheckoutRequest {
@@ -96,6 +108,9 @@ export interface CheckoutRequest {
   idempotencyKey: string
   notes?: string | null
   cashReceivedText?: string | null
+  invoiceDiscountKind?: 'Fixed' | 'Percentage' | null
+  invoiceDiscountValueText?: string | null
+  invoiceDiscountReason?: string | null
   lines: CheckoutLineRequest[]
   allocations?: SaleSettlementAllocation[]
 }
@@ -116,6 +131,13 @@ export interface SaleLineResponse {
   packagingDefinitionId: string
   packagingVersionNumber: number
   inventoryMovementId?: string | null
+  originalUnitPriceText?: string | null
+  grossAmountText?: string | null
+  lineDiscountAmountText?: string | null
+  invoiceDiscountAmountText?: string | null
+  discountReason?: string | null
+  isPriceOverride?: boolean
+  priceOverrideReason?: string | null
 }
 
 export interface SaleCheckoutResponse {
@@ -137,6 +159,10 @@ export interface SaleCheckoutResponse {
   receiptAvailable: boolean
   recoveryKey: string
   postedAtUtc: string
+  subtotalText?: string | null
+  lineDiscountTotalText?: string | null
+  invoiceDiscountAmountText?: string | null
+  invoiceDiscountReason?: string | null
 }
 
 export interface SaleSummaryResponse {

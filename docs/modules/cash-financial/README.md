@@ -48,3 +48,5 @@ CashFinancial is the future authority for approved payment effects, customer/sup
 No legacy row is promoted to a payment, receivable, payable, cash movement, journal entry, opening balance, or shift close until its source identity, type classification, direction, document relationship, amount/date policy, and reconciliation result are approved. The original backup was not modified, and no raw financial record, account number, cheque number, contact value, credential, or connection string belongs in this repository.
 
 Implementation remains blocked pending the owner decisions listed in [`10_RISKS_DECISIONS_AND_ACCEPTANCE.md`](10_RISKS_DECISIONS_AND_ACCEPTANCE.md).
+
+Modern operational implementation status is tracked separately in [`R2_IMPLEMENTATION_STATUS.md`](R2_IMPLEMENTATION_STATUS.md). The legacy decision log remains authoritative for classifying legacy rows; unresolved historical accounting meaning does not block the separately verified CashFinancial operating workflows.
