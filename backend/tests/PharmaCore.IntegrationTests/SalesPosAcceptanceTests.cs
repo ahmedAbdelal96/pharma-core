@@ -1077,6 +1077,87 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Operating_result_matches_independent_known_cost_and_expense_calculation()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var stockResponse = await fixture.Client.PostAsJsonAsync("/api/inventory/stock-identities", new
+        {
+            catalogProductId = fixture.ProductId, storeLocationId = fixture.StoreId,
+            unitDefinitionId = fixture.UnitId, batchIdentityStatus = "Absent",
+        });
+        Assert.Equal(HttpStatusCode.Created, stockResponse.StatusCode);
+        var stockIdentityId = (await stockResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var openingResponse = await fixture.Client.PostAsJsonAsync("/api/inventory/opening-balances", new
+        {
+            stockIdentityId, unitDefinitionId = fixture.UnitId, sourceType = "ManualModern", rawQuantityText = "1",
+            mappingVersion = "r4-profit-reconciliation-v1", idempotencyKey = "r4-profit-opening", reason = "رصيد معروف التكلفة للاختبار",
+        });
+        Assert.Equal(HttpStatusCode.Created, openingResponse.StatusCode);
+        var opening = await openingResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var openingId = opening.GetProperty("id").GetGuid();
+        var openingApproved = await fixture.Client.PostAsJsonAsync($"/api/inventory/opening-balances/{openingId}/approve", new
+        {
+            concurrencyToken = opening.GetProperty("concurrencyToken").GetUInt32(), reason = "اعتماد رصيد الاختبار",
+        });
+        Assert.Equal(HttpStatusCode.OK, openingApproved.StatusCode);
+        var approved = await openingApproved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.PostAsJsonAsync($"/api/inventory/opening-balances/{openingId}/activate", new
+        {
+            concurrencyToken = approved.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل رصيد الاختبار",
+        })).StatusCode);
+
+        var costReview = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/inventory/cost-review/opening?page=1&pageSize=25");
+        var costLayer = Assert.Single(costReview.GetProperty("items").EnumerateArray(), row => row.GetProperty("stockIdentityId").GetGuid() == stockIdentityId);
+        var approvedCost = await fixture.Client.PostAsJsonAsync($"/api/inventory/cost-review/opening/{costLayer.GetProperty("costLayerId").GetGuid()}/approve", new
+        {
+            concurrencyToken = costLayer.GetProperty("concurrencyToken").GetUInt32(), acquisitionAmountText = "5",
+            reason = "تكلفة شراء مؤكدة للاختبار", sourceEvidenceReference = "R4-COST-5", idempotencyKey = "r4-profit-cost-approval",
+        });
+        Assert.Equal(HttpStatusCode.OK, approvedCost.StatusCode);
+
+        var accountId = await GetDefaultAccountIdAsync(fixture);
+        using var saleResponse = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId, quantityText = "1" } },
+            allocations = new[] { new { method = "CashDrawer", amountText = "10" } },
+            idempotencyKey = "r4-profit-sale",
+        });
+        Assert.True(saleResponse.StatusCode == HttpStatusCode.OK, await saleResponse.Content.ReadAsStringAsync());
+
+        using var categoriesResponse = await fixture.Client.GetAsync("/api/cash-financial/categories?kind=Expense&search=OTHER&page=1&pageSize=20");
+        Assert.Equal(HttpStatusCode.OK, categoriesResponse.StatusCode);
+        var expenseCategoryId = (await categoriesResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("code").GetString() == "OTHER").GetProperty("id").GetGuid();
+        var businessTime = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/platform/business-time");
+        var businessDate = DateOnly.Parse(businessTime.GetProperty("businessDate").GetString()!, CultureInfo.InvariantCulture);
+        var expense = await fixture.Client.PostAsJsonAsync("/api/cash-financial/documents", new
+        {
+            kind = "Expense", categoryId = expenseCategoryId, accountId, businessDate, amountText = "2",
+            description = "مصروف للاختبار المستقل", idempotencyKey = "r4-profit-expense",
+        });
+        Assert.Equal(HttpStatusCode.OK, expense.StatusCode);
+        var expenseId = (await expense.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await fixture.Client.PostAsync($"/api/cash-financial/documents/{expenseId}/post", content: null)).StatusCode);
+
+        var report = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        var current = report.GetProperty("current");
+        Assert.Equal("10", current.GetProperty("grossSalesText").GetString());
+        Assert.Equal("0", current.GetProperty("salesDiscountsText").GetString());
+        Assert.Equal("0", current.GetProperty("commercialReturnsText").GetString());
+        Assert.Equal("10", current.GetProperty("netSalesText").GetString());
+        Assert.Equal("5", current.GetProperty("knownNetCogsText").GetString());
+        Assert.Equal("5", current.GetProperty("grossProfitText").GetString());
+        Assert.Equal("2", current.GetProperty("classifiedOperatingExpensesText").GetString());
+        Assert.Equal("0", current.GetProperty("pharmacyPaymentFeesText").GetString());
+        Assert.Equal("0", current.GetProperty("monthlySalaryObligationsText").GetString());
+        Assert.Equal("0", current.GetProperty("knownInventoryLossesText").GetString());
+        Assert.Equal("0", current.GetProperty("otherOperatingIncomeText").GetString());
+        Assert.True(current.GetProperty("operatingResultComplete").GetBoolean());
+        Assert.Equal("3", current.GetProperty("operatingResultText").GetString());
+    }
+
+    [Fact]
     public async Task Financial_documents_post_once_reverse_audibly_and_recurring_reminders_never_post_cash()
     {
         await using var fixture = await CreateFixtureAsync();
