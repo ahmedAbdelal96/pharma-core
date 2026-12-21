@@ -317,6 +317,49 @@ test.describe.serial('Real Chromium Suppliers & Purchases Acceptance Suite', () 
     await expect(page.getByRole('cell', { name: '0', exact: true })).toBeVisible()
   })
 
+  test('supplier settlement from the financial operations screen reduces the received payable exactly once', async ({ page }) => {
+    await loginOwner(page)
+    const cashAccount = await page.evaluate(async (storeLocationId) => {
+      const create = async <T>(path: string, body: unknown): Promise<T> => {
+        const response = await fetch(`/api${path}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        if (!response.ok) throw new Error(`${path} returned ${response.status}: ${await response.text()}`)
+        return response.json() as Promise<T>
+      }
+      const account = await create<{ id: string; name: string }>('/cash-financial/accounts', { storeLocationId, type: 'CashDrawer', name: `درج سداد المورد ${Date.now()}`, isDefault: true })
+      await create('/cash-financial/movements', { accountId: account.id, operation: 'Deposit', amountText: '100', reason: 'تمويل درج الاختبار المعزول', idempotencyKey: `supplier-funding-${crypto.randomUUID()}` })
+      return account
+    }, storeId)
+    const before = await page.evaluate(async (id) => {
+      const response = await fetch(`/api/cash-financial/suppliers/${id}/statement`, { credentials: 'include' })
+      if (!response.ok) throw new Error(`Supplier statement returned ${response.status}`)
+      return await response.json() as { totalDueText: string }
+    }, supplierId)
+    expect(Number(before.totalDueText)).toBeGreaterThan(10)
+
+    await page.goto('/financial-operations')
+    await page.getByRole('button', { name: 'دفعة مورد' }).click()
+    await page.getByRole('combobox', { name: 'المورد' }).click()
+    await page.getByRole('option', { name: new RegExp(supplierNameAr) }).click()
+    await page.getByRole('combobox', { name: 'حساب الاستلام / الصرف' }).click()
+    await page.getByRole('option', { name: cashAccount.name }).click()
+    await page.getByLabel('المبلغ بالجنيه').fill('10')
+    await page.getByRole('button', { name: 'تسجيل الدفعة' }).click()
+    await expect(page.getByRole('status')).toContainText('تم تسجيل دفعة المورد')
+
+    const after = await page.evaluate(async (id) => {
+      const response = await fetch(`/api/cash-financial/suppliers/${id}/statement`, { credentials: 'include' })
+      if (!response.ok) throw new Error(`Supplier statement returned ${response.status}`)
+      return await response.json() as { totalDueText: string }
+    }, supplierId)
+    expect(Number(after.totalDueText)).toBeCloseTo(Number(before.totalDueText) - 10, 4)
+    const movements = await page.evaluate(async (accountId) => {
+      const response = await fetch(`/api/cash-financial/movements?accountId=${accountId}&page=1&pageSize=25`, { credentials: 'include' })
+      if (!response.ok) throw new Error(`Supplier movements returned ${response.status}`)
+      return await response.json() as { items: { amountText: string; movementType: string }[] }
+    }, cashAccount.id)
+    expect(movements.items.filter((row) => row.movementType === 'SupplierPayment' && row.amountText === '-10')).toHaveLength(1)
+  })
+
   test('20-22: Purchase return: returnable limit enforcement and return submission', async ({ page }) => {
     await loginOwner(page)
     await page.goto(`/purchases/${purchaseId}`)
@@ -397,13 +440,13 @@ test.describe.serial('Real Chromium Suppliers & Purchases Acceptance Suite', () 
     await page.goto('/')
 
     // 1. Verify Purchases & Suppliers top menu on hover
-    const purchasesMenuBtn = page.getByRole('button', { name: 'المشتريات والتوريد' })
+    const purchasesMenuBtn = page.getByRole('button', { name: 'المشتريات' })
     await expect(purchasesMenuBtn).toBeVisible()
     await purchasesMenuBtn.hover()
 
     const purchasesLink = page.getByRole('link', { name: /فواتير المشتريات/ }).first()
     await expect(purchasesLink).toBeVisible()
-    const suppliersLink = page.getByRole('link', { name: /دليل الموردين/ })
+    const suppliersLink = page.getByRole('link', { name: /الموردون وشركات التوزيع/ })
     await expect(suppliersLink).toBeVisible()
 
     // Navigate to suppliers from top nav
@@ -415,7 +458,7 @@ test.describe.serial('Real Chromium Suppliers & Purchases Acceptance Suite', () 
     await expect(inventoryMenuBtn).toBeVisible()
     await inventoryMenuBtn.hover()
 
-    const expiryLink = page.getByRole('link', { name: /الصلاحيات والتشغيلات/ })
+    const expiryLink = page.getByRole('link', { name: /الصلاحية والتشغيلات/ })
     await expect(expiryLink).toBeVisible()
     await expiryLink.click()
     await expect(page).toHaveURL(/\/inventory\/expiry$/)
