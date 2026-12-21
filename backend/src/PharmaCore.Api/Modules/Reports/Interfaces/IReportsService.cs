@@ -54,4 +54,7 @@ public interface IReportsService
     Task<string> ExportInventoryLossesCsvAsync(InventoryLossesRequest request, CancellationToken ct);
     Task<InventoryValuationResponse> InventoryValuationAsync(InventoryValuationRequest request, CancellationToken ct);
     Task<string> ExportInventoryValuationCsvAsync(InventoryValuationRequest request, CancellationToken ct);
+    Task<OperatingResultResponse> OperatingResultAsync(OperatingResultRequest request, CancellationToken ct);
+    Task<OperatingResultDetailsResponse> OperatingResultDetailsAsync(int year, int month, Guid categoryId, int page, int pageSize, CancellationToken ct);
+    Task<string> ExportOperatingResultCsvAsync(int year, int month, CancellationToken ct);
 }

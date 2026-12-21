@@ -68,6 +68,69 @@ public sealed class SalesReportingReader(
         public decimal CommercialLineValue { get; set; }
         public decimal KnownCostSnapshotAmount { get; set; }
     }
+
+    private sealed class SalesOperatingActivityAggregate
+    {
+        public int InvoiceCount { get; set; }
+        public int SaleLineCount { get; set; }
+        public decimal GrossSales { get; set; }
+        public decimal Discounts { get; set; }
+        public decimal CommercialReturns { get; set; }
+        public int UnresolvedReturnCount { get; set; }
+        public decimal PharmacyPaymentFees { get; set; }
+        public int PharmacyFeeAllocationCount { get; set; }
+    }
+
+    public async Task<SalesOperatingActivity> ReadOperatingActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken = default)
+    {
+        if (fromUtc >= untilUtc) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة."] });
+        var row = await db.Database.SqlQuery<SalesOperatingActivityAggregate>($"""
+            WITH return_values AS (
+                SELECT result.return_line_id, result.created_at_utc,
+                       result.cumulative_net_value - coalesce(lag(result.cumulative_net_value) OVER (
+                           PARTITION BY result.original_sale_line_id ORDER BY result.created_at_utc, result.document_number, result.return_line_id), 0)::numeric AS amount
+                FROM (
+                    SELECT return_line.id AS return_line_id, return_document.created_at_utc, return_document.document_number,
+                           return_line.original_sale_line_id, original.line_total,
+                           round(original.line_total *
+                               sum(return_line.exact_quantity_numerator::numeric / return_line.exact_quantity_denominator::numeric)
+                                   OVER (PARTITION BY return_line.original_sale_line_id ORDER BY return_document.created_at_utc, return_document.document_number, return_line.id)
+                               / nullif(original.exact_quantity_numerator::numeric / original.exact_quantity_denominator::numeric, 0), 4) AS cumulative_net_value
+                    FROM sale_return_lines return_line
+                    JOIN sale_returns return_document ON return_document.id = return_line.sale_return_id AND return_document.status = 'Posted'
+                    JOIN sale_lines original ON original.id = return_line.original_sale_line_id
+                ) result
+            ), sales AS (
+                SELECT count(DISTINCT sale.id)::int AS invoice_count, count(line.id)::int AS sale_line_count,
+                       coalesce(sum(line.gross_amount), 0)::numeric AS gross_sales,
+                       coalesce(sum(line.gross_amount - line.line_total), 0)::numeric AS discounts
+                FROM sale_documents sale
+                LEFT JOIN sale_lines line ON line.sale_document_id = sale.id
+                WHERE sale.status = 'Posted' AND sale.posted_at_utc >= {fromUtc} AND sale.posted_at_utc < {untilUtc}
+            ), returns AS (
+                SELECT coalesce(sum(value.amount), 0)::numeric AS commercial_returns,
+                       (SELECT count(*)::int FROM sale_return_lines rl JOIN sale_returns rd ON rd.id = rl.sale_return_id AND rd.status = 'Posted'
+                        WHERE rd.created_at_utc >= {fromUtc} AND rd.created_at_utc < {untilUtc}
+                          AND NOT EXISTS (SELECT 1 FROM sale_lines sl WHERE sl.id = rl.original_sale_line_id))::int AS unresolved_return_count
+                FROM return_values value WHERE value.created_at_utc >= {fromUtc} AND value.created_at_utc < {untilUtc}
+            ), fees AS (
+                SELECT coalesce(sum(allocation.pharmacy_fee_amount), 0)::numeric AS pharmacy_payment_fees,
+                       count(*) FILTER (WHERE allocation.pharmacy_fee_amount <> 0)::int AS pharmacy_fee_allocation_count
+                FROM sale_payment_allocations allocation
+                JOIN sale_documents sale ON sale.id = allocation.sale_document_id AND sale.status = 'Posted'
+                WHERE sale.posted_at_utc >= {fromUtc} AND sale.posted_at_utc < {untilUtc}
+            )
+            SELECT sales.invoice_count AS "InvoiceCount", sales.sale_line_count AS "SaleLineCount",
+                   sales.gross_sales AS "GrossSales", sales.discounts AS "Discounts",
+                   returns.commercial_returns AS "CommercialReturns", returns.unresolved_return_count AS "UnresolvedReturnCount",
+                   fees.pharmacy_payment_fees AS "PharmacyPaymentFees", fees.pharmacy_fee_allocation_count AS "PharmacyFeeAllocationCount"
+            FROM sales CROSS JOIN returns CROSS JOIN fees
+            """).SingleAsync(cancellationToken);
+        return new(calendar.GetBusinessDate(fromUtc), calendar.GetBusinessDate(untilUtc.AddTicks(-1)), row.InvoiceCount,
+            row.SaleLineCount, row.GrossSales, row.Discounts, row.CommercialReturns, row.UnresolvedReturnCount,
+            row.PharmacyPaymentFees, row.PharmacyFeeAllocationCount);
+    }
+
     private sealed class SalesDiscountOverrideSqlRow
     {
         public bool HasGroup { get; set; }

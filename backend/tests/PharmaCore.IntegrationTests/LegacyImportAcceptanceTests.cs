@@ -18,6 +18,7 @@ using PharmaCore.Api.Modules.Identity.DTOs;
 using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.Inventory.Entities;
+using PharmaCore.Api.Modules.Employees.Entities;
 using PharmaCore.Api.Modules.LegacyImport.Interfaces;
 using PharmaCore.Api.Modules.LegacyImport.Services;
 using PharmaCore.Api.Modules.LegacyImport.DTOs;
@@ -965,6 +966,34 @@ public sealed class LegacyImportAcceptanceTests
             association.SupplierProductCode = "MANUAL-CODE"; association.LastBuyPrice = 77.25m; association.IsActive = true;
             await db.SaveChangesAsync();
 
+            // Seed modern R3 data directly in this isolated PostgreSQL harness, then run the same later legacy business refresh.
+            var ownerId = await db.UserAccounts.Where(item => item.Username == "owner").Select(item => item.Id).SingleAsync();
+            var employeeId = Guid.NewGuid();
+            var obligationId = Guid.NewGuid();
+            var documentId = Guid.NewGuid();
+            var movementId = Guid.NewGuid();
+            var paymentId = Guid.NewGuid();
+            var employee = new Employee { Id = employeeId, EmployeeCode = $"R3-PRES-{Guid.NewGuid():N}"[..20], NameAr = "موظف مرتب حديث", MonthlySalary = 900.25m, Status = EmploymentStatus.Active, StatusSource = EmploymentStatusSource.Modern, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow };
+            db.Employees.Add(employee);
+            db.MonthlySalaryObligations.Add(new MonthlySalaryObligation { Id = obligationId, EmployeeId = employeeId, Year = 2026, Month = 12, AgreedAmount = 900.25m, CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByUserId = ownerId });
+            var storeId = Guid.NewGuid();
+            var accountId = Guid.NewGuid();
+            db.StoreLocations.Add(new StoreLocation { Id = storeId, Code = $"R3-PRES-{Guid.NewGuid():N}"[..20], NameAr = "مخزن راتب حديث", Lifecycle = StoreLocationLifecycle.Active, CreatedByUserId = ownerId, UpdatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow });
+            var account = new FinancialAccount { Id = accountId, StoreLocationId = storeId, Type = FinancialAccountType.CashDrawer, Name = "درج راتب حديث", Currency = "EGP", IsActive = true, CreatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow };
+            db.FinancialAccounts.Add(account);
+            var salaryCategoryId = await db.FinancialCategories.Where(item => item.Code == "SALARIES").Select(item => item.Id).SingleAsync();
+            var salaryDocument = new FinancialDocument { Id = documentId, DocumentNumber = $"EXP-{Guid.NewGuid():N}"[..24], Kind = FinancialDocumentKind.Expense, CategoryId = salaryCategoryId, AccountId = accountId, BusinessDate = new DateOnly(2026, 12, 17), Amount = 300m, AmountText = "300", Description = "راتب شهري حديث", EmployeeId = employeeId, SupportingDocumentReference = $"SALARY:2026-12:{employeeId:N}", Status = FinancialDocumentStatus.Draft, IdempotencyKey = $"r3-preserve-{Guid.NewGuid():N}", CreatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow };
+            db.FinancialDocuments.Add(salaryDocument);
+            await db.SaveChangesAsync();
+            var movement = new AccountMovement { Id = movementId, AccountId = accountId, MovementType = FinancialMovementType.Expense, Amount = -300m, AmountText = "-300", SourceModule = "CashFinancial", SourceDocumentId = "FD:" + documentId.ToString("N"), IdempotencyKey = "financial-document:" + documentId.ToString("N"), OperatorReference = salaryDocument.SupportingDocumentReference, Reason = salaryDocument.Description, BusinessDate = salaryDocument.BusinessDate, ClassificationCode = "SALARIES", ActorUserId = ownerId, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, CreatedAtUtc = DateTimeOffset.UtcNow };
+            db.AccountMovements.Add(movement);
+            salaryDocument.MovementId = movementId;
+            salaryDocument.Status = FinancialDocumentStatus.Posted;
+            salaryDocument.PostedByUserId = ownerId;
+            salaryDocument.PostedAtUtc = DateTimeOffset.UtcNow;
+            db.SalaryPayments.Add(new SalaryPayment { Id = paymentId, ObligationId = obligationId, FinancialDocumentId = documentId, Amount = 300m, PaymentDate = new DateOnly(2026, 12, 17), IdempotencyKey = $"salary-r3-preserve-{Guid.NewGuid():N}", CreatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+
             var later = await RefreshAsync(client, "snapshot-business-update.bak");
             Assert.True(later.GetProperty("isCurrentBaseline").GetBoolean());
             var laterId = later.GetProperty("id").GetGuid();
@@ -986,6 +1015,13 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(77.25m, association.LastBuyPrice);
             Assert.True(association.IsActive);
             Assert.Equal("13.00", association.LegacyBuyPriceRaw);
+            Assert.Equal(900.25m, await db.Employees.Where(item => item.Id == employeeId).Select(item => item.MonthlySalary).SingleAsync());
+            Assert.Equal(900.25m, await db.MonthlySalaryObligations.Where(item => item.Id == obligationId).Select(item => item.AgreedAmount).SingleAsync());
+            Assert.Equal(1, await db.SalaryPayments.CountAsync(item => item.Id == paymentId && item.ObligationId == obligationId && item.FinancialDocumentId == documentId));
+            Assert.Equal(-300m, await db.AccountMovements.Where(item => item.Id == movementId).Select(item => item.Amount).SingleAsync());
+            var refreshedSalaryDocument = await db.FinancialDocuments.SingleAsync(item => item.Id == documentId);
+            Assert.Equal(FinancialDocumentStatus.Posted, refreshedSalaryDocument.Status);
+            Assert.Equal(movementId, refreshedSalaryDocument.MovementId);
             Assert.Equal(1, await db.Customers.CountAsync(item => item.LegacySourceSystem == "fixture-lineage"));
             Assert.Equal(1, await db.Suppliers.CountAsync(item => item.LegacySourceSystem == "fixture-lineage"));
             Assert.Equal(1, await db.SupplierProductAssociations.CountAsync(item => item.LegacySourceSystem == "fixture-lineage"));

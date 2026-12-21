@@ -4,10 +4,28 @@ import path from 'node:path'
 import { loginOwner } from './owner-auth'
 import { assertDisposableDatabasePreflight } from './helpers/disposable-preflight'
 
+function addMoney(left: string, right: string) {
+  const units = (value: string) => {
+    const [whole, fraction = ''] = value.split('.')
+    return BigInt(whole) * 10_000n + BigInt((fraction + '0000').slice(0, 4))
+  }
+  const sum = units(left) + units(right)
+  const whole = sum / 10_000n
+  const fraction = String(sum % 10_000n).padStart(4, '0').replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : String(whole)
+}
+
 test('owner verifies Sales, Inventory, and historical reports against this test’s own source rows', async ({ page, request }) => {
   test.setTimeout(180_000)
   await assertDisposableDatabasePreflight(request)
   await loginOwner(page)
+  const baselineOperating = await page.evaluate(async () => {
+    const businessTime = await (await fetch('/api/platform/business-time', { credentials: 'include' })).json() as { businessDate: string }
+    const year = Number(businessTime.businessDate.slice(0, 4))
+    const month = Number(businessTime.businessDate.slice(5, 7))
+    const result = await (await fetch(`/api/reports/operating-result?year=${year}&month=${month}&page=1&pageSize=25`, { credentials: 'include' })).json() as { current: { grossSalesText: string; salesDiscountsText: string; netSalesText: string } }
+    return { businessDate: businessTime.businessDate, current: result.current }
+  })
   const fixture = await page.evaluate(async () => {
     const suffix = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`
     const api = async <T>(path: string, body?: unknown): Promise<T> => {
@@ -32,7 +50,7 @@ test('owner verifies Sales, Inventory, and historical reports against this test�
     return { storeId: store.id, storeNameAr: store.nameAr, productId: product.id, productNameAr: `صنف تقرير مستقل ${suffix}`, saleId: sale.id }
   })
 
-  const evidenceDir = path.resolve(process.cwd(), '../docs/modules/reports-analytics/evidence/2026-12-17')
+  const evidenceDir = path.resolve(process.cwd(), '../docs/modules/reports-analytics/evidence/2026-12-21')
   await mkdir(evidenceDir, { recursive: true })
   await page.setViewportSize({ width: 1440, height: 960 })
   await page.goto('/reports/sales')
@@ -88,4 +106,48 @@ test('owner verifies Sales, Inventory, and historical reports against this test�
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   await page.screenshot({ path: path.join(evidenceDir, 'historical-sales-390.png'), fullPage: true })
+
+  const year = Number(baselineOperating.businessDate.slice(0, 4))
+  const month = Number(baselineOperating.businessDate.slice(5, 7))
+  const operatingResponsePromise = page.waitForResponse(response => response.url().includes('/api/reports/operating-result?') && response.url().includes(`year=${year}`) && response.url().includes(`month=${month}`))
+  const operatingEvidenceDir = path.resolve(process.cwd(), '../docs/modules/reports-analytics/evidence/2026-12-21')
+  await mkdir(operatingEvidenceDir, { recursive: true })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto('/reports/operating-result')
+  await expect(page.getByRole('heading', { name: 'نتيجة التشغيل الشهرية' })).toBeVisible()
+  const operatingResponse = await operatingResponsePromise
+  expect(operatingResponse.ok(), await operatingResponse.text()).toBeTruthy()
+  const operating = await operatingResponse.json() as { current: { grossSalesText: string; salesDiscountsText: string; netSalesText: string; operatingResultText: string | null; operatingResultComplete: boolean } }
+  expect(operating.current.grossSalesText).toBe(addMoney(baselineOperating.current.grossSalesText, '12'))
+  expect(operating.current.salesDiscountsText).toBe(baselineOperating.current.salesDiscountsText)
+  expect(operating.current.netSalesText).toBe(addMoney(baselineOperating.current.netSalesText, '12'))
+  expect(operating.current.operatingResultText).toBeNull()
+  expect(operating.current.operatingResultComplete).toBeFalsy()
+  await expect(page.getByText(`${operating.current.netSalesText} ج.م`).first()).toBeVisible()
+  await page.screenshot({ path: path.join(operatingEvidenceDir, 'operating-result-1440.png'), fullPage: true })
+
+  const csvDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
+  await page.getByRole('menuitem', { name: 'تصدير CSV' }).click()
+  expect((await csvDownload).suggestedFilename()).toMatch(/^pharmacore-financial-operating-result-\d{14}\.csv$/)
+  const excelDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
+  await page.getByRole('menuitem', { name: 'تصدير Excel' }).click()
+  expect((await excelDownload).suggestedFilename()).toMatch(/^pharmacore-financial-operating-result-\d{14}\.xlsx$/)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+  await expect(page.getByRole('heading', { name: 'نتيجة التشغيل الشهرية' })).toBeVisible()
+  await page.screenshot({ path: path.join(operatingEvidenceDir, 'operating-result-390.png'), fullPage: true })
+  await page.getByRole('button', { name: 'طباعة وتصدير' }).click()
+  await page.getByRole('menuitem', { name: 'طباعة التقرير كاملًا' }).click()
+  await expect(page.getByLabel('نسخة الطباعة: نتيجة التشغيل الشهرية')).toBeAttached()
+  await page.emulateMedia({ media: 'print' })
+  await page.pdf({ path: path.join(operatingEvidenceDir, 'operating-result-a4.pdf'), format: 'A4', printBackground: true, preferCSSPageSize: true })
+  await page.emulateMedia({ media: 'screen' })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  const dashboardOperatingPromise = page.waitForResponse(response => response.url().includes('/api/reports/operating-result?'))
+  await page.goto('/reports/dashboard')
+  await dashboardOperatingPromise
+  await expect(page.getByRole('link', { name: 'فتح تقرير نتيجة التشغيل الشهري' })).toBeVisible()
 })

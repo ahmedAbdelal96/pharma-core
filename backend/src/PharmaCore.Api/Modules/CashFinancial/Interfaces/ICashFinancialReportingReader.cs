@@ -12,10 +12,17 @@ public sealed record FinancialCategoryActivityResult(DateOnly From, DateOnly To,
 public sealed record CashierShiftReportQuery(DateOnly From, DateOnly To, Guid? StoreLocationId, Guid? AccountId, string? Status, bool DiscrepanciesOnly, string? Search, int Page, int PageSize);
 public sealed record CashierShiftReportItem(Guid ShiftId, DateOnly BusinessDate, Guid AccountId, string AccountName, Guid CashierUserId, string CashierDisplayName, string Status, string OpeningCountText, string? ExpectedClosingText, string? CountedClosingText, string? VarianceText, string? CloseReason, string? ReviewNote, DateTimeOffset OpenedAtUtc, DateTimeOffset? ClosedAtUtc);
 public sealed record CashierShiftReportResult(DateOnly From, DateOnly To, Guid? StoreLocationId, Guid? AccountId, bool DiscrepanciesOnly, int ShiftCount, int ClosedShiftCount, int NeedsReviewCount, int ShortageCount, int SurplusCount, string ExpectedClosingTotalText, string CountedClosingTotalText, string ShortageTotalText, string SurplusTotalText, int TotalCount, IReadOnlyList<CashierShiftReportItem> Items, int Page, int PageSize, int TotalPages);
+public sealed record OperatingFinancialCategory(Guid CategoryId, string Code, string NameAr, string Kind, decimal NetAmount, int DocumentCount, int EntryCount);
+public sealed record OperatingFinancialCategoriesPage(IReadOnlyList<OperatingFinancialCategory> Items, decimal OperatingExpenseTotal, decimal OtherOperatingIncomeTotal, int TotalCategoryCount, int Page, int PageSize);
+public sealed record OperatingFinancialDetail(Guid EntryId, Guid FinancialDocumentId, string DocumentNumber, DateOnly BusinessDate,
+    string CategoryCode, string CategoryNameAr, string Kind, string Description, string EntryKind, decimal Amount, string SourceReference);
+public sealed record OperatingFinancialDetailsPage(IReadOnlyList<OperatingFinancialDetail> Items, int TotalCount, int Page, int PageSize);
 
 public interface ICashFinancialReportingReader
 {
     Task<CashFinancialActivityResult> ReadActivityAsync(CashFinancialActivityQuery query, CancellationToken cancellationToken = default);
     Task<FinancialCategoryActivityResult> ReadCategoryActivityAsync(FinancialCategoryActivityQuery query, CancellationToken cancellationToken = default);
     Task<CashierShiftReportResult> ReadCashierShiftsAsync(CashierShiftReportQuery query, CancellationToken cancellationToken = default);
+    Task<OperatingFinancialCategoriesPage> ReadOperatingCategoriesAsync(DateOnly from, DateOnly to, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<OperatingFinancialDetailsPage> ReadOperatingCategoryDetailsAsync(DateOnly from, DateOnly to, Guid categoryId, int page, int pageSize, CancellationToken cancellationToken = default);
 }

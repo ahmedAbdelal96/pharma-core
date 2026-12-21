@@ -9,6 +9,7 @@ public static class DependencyInjection
         services.AddScoped<Interfaces.IEmployeeIdentityLinkService, Services.EmployeeIdentityLinkService>();
         services.AddScoped<Interfaces.IEmployeeService, Services.EmployeeService>();
         services.AddScoped<Interfaces.IMonthlySalaryService, Services.MonthlySalaryService>();
+        services.AddScoped<Interfaces.IEmployeeReportingReader, Services.EmployeeReportingReader>();
         return services;
     }
 }

@@ -13,11 +13,12 @@ using PharmaCore.Api.Modules.Reports.Interfaces;
 using PharmaCore.Api.Modules.Reports.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
 using PharmaCore.Api.Modules.SuppliersPurchases.Entities;
+using PharmaCore.Api.Modules.Employees.Interfaces;
 
 namespace PharmaCore.Api.Modules.Reports.Services;
 
 /// <summary>Read-only PostgreSQL projection over owning-module facts. Never posts or mutates business records.</summary>
-public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader, PharmaCore.Api.Modules.CashFinancial.Interfaces.ICashFinancialReportingReader cashFinancialReportingReader) : IReportsService
+public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader, PharmaCore.Api.Modules.CashFinancial.Interfaces.ICashFinancialReportingReader cashFinancialReportingReader, IEmployeeReportingReader employeeReportingReader) : IReportsService
 {
     private static readonly JsonSerializerOptions PreferenceJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -885,6 +886,130 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var rows = await query.OrderBy(x => x.PostedAtUtc).ThenBy(x => x.DocumentNumber).Select(x => new { x.DocumentNumber, x.PostedAtUtc, x.TotalText, x.Status }).ToListAsync(ct);
         static string Csv(string s) { var safe = s.StartsWith('=') || s.StartsWith('+') || s.StartsWith('-') || s.StartsWith('@') ? "'" + s : s; return "\"" + safe.Replace("\"", "\"\"") + "\""; }
         return "\uFEFFرقم الفاتورة,وقت الترحيل UTC,الإجمالي,الحالة\r\n" + string.Join("\r\n", rows.Select(x => string.Join(',', Csv(x.DocumentNumber.ToString(CultureInfo.InvariantCulture)), Csv(x.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""), Csv(x.TotalText), Csv(x.Status.ToString()))));
+    }
+
+    private async Task<OperatingResultPeriod> BuildOperatingResultPeriodAsync(int year, int month, DateOnly today, int categoryPage, int categoryPageSize, CancellationToken ct)
+    {
+        var from = new DateOnly(year, month, 1);
+        var calendarEnd = from.AddMonths(1).AddDays(-1);
+        var to = calendarEnd > today ? today : calendarEnd;
+        var completeCalendarMonth = calendarEnd < today;
+        var fromUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(from);
+        var untilUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(to.AddDays(1));
+
+        var sales = await salesReportingReader.ReadOperatingActivityAsync(fromUtc, untilUtc, ct);
+        var costCoverage = await salesReportingReader.ReadCostCoverageAsync(fromUtc, untilUtc, null, ct);
+        var costActivity = await inventoryReportingReader.ReadCostPeriodActivityAsync(fromUtc, untilUtc, null, ct);
+        var losses = await inventoryReportingReader.ReadLossesAsync(new(fromUtc, untilUtc, null, null, 1, 1), ct);
+        var categories = await cashFinancialReportingReader.ReadOperatingCategoriesAsync(from, to, categoryPage, categoryPageSize, ct);
+        var salary = await employeeReportingReader.ReadMonthlySalaryTotalsAsync(year, month, ct);
+
+        var netSales = sales.GrossSales - sales.Discounts - sales.CommercialReturns;
+        var netCogs = costActivity.ReleasedCost - costActivity.SalesReturnReversal;
+        var unknownOrPartialCostLines = costCoverage.UnknownCostLineCount + costCoverage.PartialCostLineCount;
+        var costComplete = unknownOrPartialCostLines == 0 && costActivity.UnresolvedCostMovements == 0;
+        var grossComplete = costComplete && sales.UnresolvedReturnCount == 0;
+        var grossProfit = grossComplete ? netSales - netCogs : (decimal?)null;
+        var grossMargin = grossProfit.HasValue && netSales > 0m ? Fmt(grossProfit.Value * 100m / netSales) : null;
+        var totalOperatingExpenses = categories.OperatingExpenseTotal + sales.PharmacyPaymentFees;
+        var operatingComplete = grossComplete && losses.UnknownCostCount == 0
+            && salary.ActiveEmployeesWithUnknownSalary == 0 && salary.ActiveEmployeesWithoutPreparedObligation == 0;
+        var operatingResult = operatingComplete
+            ? grossProfit!.Value - totalOperatingExpenses - salary.ObligationAmount - losses.KnownLossValue + categories.OtherOperatingIncomeTotal
+            : (decimal?)null;
+
+        return new(year, month, from, to, completeCalendarMonth,
+            Fmt(sales.GrossSales), Fmt(sales.Discounts), Fmt(sales.CommercialReturns), Fmt(netSales),
+            Fmt(netCogs), grossProfit.HasValue ? Fmt(grossProfit.Value) : null, grossMargin,
+            Fmt(categories.OperatingExpenseTotal), Fmt(sales.PharmacyPaymentFees), Fmt(totalOperatingExpenses),
+            Fmt(salary.ObligationAmount), Fmt(salary.PaidAmount), Fmt(salary.OutstandingAmount), Fmt(losses.KnownLossValue),
+            Fmt(categories.OtherOperatingIncomeTotal), operatingResult.HasValue ? Fmt(operatingResult.Value) : null,
+            costComplete, grossComplete, operatingComplete, unknownOrPartialCostLines, costActivity.UnresolvedCostMovements,
+            sales.UnresolvedReturnCount, losses.UnknownCostCount, salary.ActiveEmployeesWithUnknownSalary,
+            salary.ActiveEmployeesWithoutPreparedObligation, sales.InvoiceCount, sales.SaleLineCount,
+            categories.TotalCategoryCount, salary.ObligationCount);
+    }
+
+    public async Task<OperatingResultResponse> OperatingResultAsync(OperatingResultRequest request, CancellationToken ct)
+    {
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        if (request.Year is < 2000 or > 9999 || request.Month is < 1 or > 12 || new DateOnly(request.Year, request.Month, 1) > today)
+            throw InvalidField("period", "اختار شهرًا حاليًا أو سابقًا صالحًا.");
+        var page = new PageRequest(request.Page, request.PageSize);
+        if (page.PageSize > 100) throw InvalidField("pageSize", "عدد التصنيفات في الصفحة لا يتجاوز 100.");
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)
+            : null;
+        var current = await BuildOperatingResultPeriodAsync(request.Year, request.Month, today, page.Page, page.PageSize, ct);
+        var previous = current.IsCompleteCalendarMonth
+            ? await BuildOperatingResultPeriodAsync(request.Month == 1 ? request.Year - 1 : request.Year,
+                request.Month == 1 ? 12 : request.Month - 1, today, 1, 1, ct)
+            : null;
+        var categories = await cashFinancialReportingReader.ReadOperatingCategoriesAsync(current.From, current.To, page.Page, page.PageSize, ct);
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        var comparisonAvailable = previous is not null;
+        return new(current, previous, comparisonAvailable, comparisonAvailable ? "AVAILABLE" : "CURRENT_MONTH_IN_PROGRESS",
+            categories.Items.Select(x => new OperatingResultCategory(x.CategoryId, x.Code, x.NameAr, x.Kind, Fmt(x.NetAmount), x.DocumentCount, x.EntryCount)).ToArray(),
+            page.Page, page.PageSize, categories.TotalCategoryCount);
+    }
+
+    public async Task<OperatingResultDetailsResponse> OperatingResultDetailsAsync(int year, int month, Guid categoryId, int page, int pageSize, CancellationToken ct)
+    {
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        if (year is < 2000 or > 9999 || month is < 1 or > 12 || new DateOnly(year, month, 1) > today)
+            throw InvalidField("period", "اختار شهرًا حاليًا أو سابقًا صالحًا.");
+        var pageRequest = new PageRequest(page, pageSize);
+        if (pageRequest.PageSize > 100) throw InvalidField("pageSize", "عدد التفاصيل في الصفحة لا يتجاوز 100.");
+        var from = new DateOnly(year, month, 1);
+        var calendarEnd = from.AddMonths(1).AddDays(-1);
+        var to = calendarEnd > today ? today : calendarEnd;
+        var result = await cashFinancialReportingReader.ReadOperatingCategoryDetailsAsync(from, to, categoryId, pageRequest.Page, pageRequest.PageSize, ct);
+        return new(categoryId, result.Items.Select(x => new OperatingResultDetail(x.EntryId.ToString("N"), x.FinancialDocumentId.ToString("N"),
+            x.DocumentNumber, x.BusinessDate, x.CategoryCode, x.CategoryNameAr, x.Kind, x.Description, x.EntryKind, Fmt(x.Amount), x.SourceReference)).ToArray(),
+            result.TotalCount, result.Page, result.PageSize);
+    }
+
+    public async Task<string> ExportOperatingResultCsvAsync(int year, int month, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)
+            : null;
+        var report = await OperatingResultAsync(new(year, month, 1, 100), ct);
+        if (report.TotalCategoryCount > 100) throw ExportLimit("عدد تصنيفات المصروف والدخل أكبر من حد التصدير.");
+        static string Cell(string text) => CsvText(text);
+        var period = report.Current;
+        var rows = new List<string>
+        {
+            "نوع البند,المبلغ",
+            $"{Cell("إجمالي البيع قبل الخصم")},{Cell(period.GrossSalesText)}",
+            $"{Cell("خصومات البيع المسجلة")},{Cell(period.SalesDiscountsText)}",
+            $"{Cell("المرتجعات التجارية")},{Cell(period.CommercialReturnsText)}",
+            $"{Cell("صافي المبيعات")},{Cell(period.NetSalesText)}",
+            $"{Cell("صافي تكلفة البضاعة المباعة")},{Cell(period.KnownNetCogsText)}",
+            $"{Cell("مجمل الربح")},{Cell(period.GrossProfitText ?? "غير مكتمل")} ",
+            $"{Cell("مصروفات الفئات")},{Cell(period.ClassifiedOperatingExpensesText)}",
+            $"{Cell("رسوم الدفع على الصيدلية — ضمن المصروفات التشغيلية")},{Cell(period.PharmacyPaymentFeesText)}",
+            $"{Cell("المرتبات الشهرية المستحقة")},{Cell(period.MonthlySalaryObligationsText)}",
+            $"{Cell("تكلفة الهالك المسجلة")},{Cell(period.KnownInventoryLossesText)}",
+            $"{Cell("إيرادات تشغيلية أخرى")},{Cell(period.OtherOperatingIncomeText)}",
+            $"{Cell("نتيجة التشغيل")},{Cell(period.OperatingResultText ?? "غير مكتملة")}"
+        };
+        foreach (var category in report.Categories)
+            rows.Add($"{Cell(category.Kind == "Expense" ? "مصروف: " + category.NameAr : "دخل: " + category.NameAr)},{Cell(category.NetAmountText)}");
+        foreach (var category in report.Categories)
+        {
+            var details = await cashFinancialReportingReader.ReadOperatingCategoryDetailsAsync(period.From, period.To, category.CategoryId, 1, 100, ct);
+            if (details.TotalCount > 10_000) throw ExportLimit("تفاصيل أحد التصنيفات أكبر من حد التصدير 10,000 حركة.");
+            for (var nextPage = 2; (nextPage - 1) * 100 < details.TotalCount; nextPage++)
+            {
+                var next = await cashFinancialReportingReader.ReadOperatingCategoryDetailsAsync(period.From, period.To, category.CategoryId, nextPage, 100, ct);
+                details = details with { Items = details.Items.Concat(next.Items).ToArray() };
+            }
+            foreach (var entry in details.Items)
+                rows.Add($"{Cell(entry.EntryKind == "Reversal" ? "عكس" : category.Kind == "Expense" ? "مصروف" : "دخل")},{Cell(entry.Description)} {Cell(entry.DocumentNumber)} {Cell(entry.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))},{Cell(Fmt(entry.Amount))}");
+        }
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        return "\uFEFF" + string.Join("\r\n", rows);
     }
 
     private (DateOnly From, DateOnly To, DateTimeOffset StartUtc, DateTimeOffset EndUtc) ResolvePeriod(DateOnly? from, DateOnly? to)

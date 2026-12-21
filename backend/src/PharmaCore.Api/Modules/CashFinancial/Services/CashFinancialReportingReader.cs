@@ -11,6 +11,36 @@ namespace PharmaCore.Api.Modules.CashFinancial.Services;
 
 public sealed class CashFinancialReportingReader(PharmaCoreDbContext db, IPharmacyCalendar calendar) : ICashFinancialReportingReader
 {
+    private sealed class OperatingCategorySqlRow
+    {
+        public Guid? CategoryId { get; set; }
+        public string? Code { get; set; }
+        public string? NameAr { get; set; }
+        public string? Kind { get; set; }
+        public decimal? NetAmount { get; set; }
+        public int? DocumentCount { get; set; }
+        public int? EntryCount { get; set; }
+        public int TotalCategoryCount { get; set; }
+        public decimal OperatingExpenseTotal { get; set; }
+        public decimal OtherOperatingIncomeTotal { get; set; }
+    }
+
+    private sealed class OperatingDetailSqlRow
+    {
+        public Guid EntryId { get; set; }
+        public Guid FinancialDocumentId { get; set; }
+        public string DocumentNumber { get; set; } = string.Empty;
+        public DateOnly BusinessDate { get; set; }
+        public string CategoryCode { get; set; } = string.Empty;
+        public string CategoryNameAr { get; set; } = string.Empty;
+        public string Kind { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string EntryKind { get; set; } = string.Empty;
+        public decimal Amount { get; set; }
+        public string SourceReference { get; set; } = string.Empty;
+        public int TotalCount { get; set; }
+    }
+
     public async Task<CashierShiftReportResult> ReadCashierShiftsAsync(CashierShiftReportQuery query, CancellationToken cancellationToken = default)
     {
         if (query.From > query.To) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["from"] = ["بداية الفترة يجب أن تسبق نهايتها."] });
@@ -55,6 +85,122 @@ public sealed class CashFinancialReportingReader(PharmaCoreDbContext db, IPharma
             totals?.Closed ?? 0, totals?.NeedsReview ?? 0, totals?.ShortageCount ?? 0, totals?.SurplusCount ?? 0,
             Format(totals?.Expected ?? 0m), Format(totals?.Counted ?? 0m), Format(totals?.Shortage ?? 0m), Format(totals?.Surplus ?? 0m), total,
             rows, page.Page, page.PageSize, (int)Math.Ceiling(total / (double)page.PageSize));
+    }
+
+    public async Task<OperatingFinancialCategoriesPage> ReadOperatingCategoriesAsync(DateOnly from, DateOnly to, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (from > to) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["from"] = ["بداية الفترة يجب أن تسبق نهايتها."] });
+        var page = new PageRequest(pageNumber, pageSize);
+        var rows = await db.Database.SqlQuery<OperatingCategorySqlRow>($"""
+            WITH operating_entries AS (
+                SELECT document.id AS financial_document_id, category.id AS category_id, category.code AS category_code,
+                       category.name_ar AS category_name_ar, document.kind::text AS document_kind,
+                       movement.amount, movement.id AS entry_id
+                FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.movement_id
+                WHERE document.status IN ('Posted', 'Reversed') AND document.kind = 'Expense' AND category.code <> 'SALARIES'
+                  AND movement.business_date BETWEEN {from} AND {to}
+                UNION ALL
+                SELECT document.id, category.id, category.code, category.name_ar, document.kind::text,
+                       movement.amount, movement.id
+                FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.reversal_movement_id
+                WHERE document.status IN ('Posted', 'Reversed') AND document.kind = 'Expense' AND category.code <> 'SALARIES'
+                  AND movement.business_date BETWEEN {from} AND {to}
+                UNION ALL
+                SELECT document.id, category.id, category.code, category.name_ar, document.kind::text,
+                       movement.amount, movement.id
+                FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.movement_id
+                WHERE document.status IN ('Posted', 'Reversed') AND document.kind = 'OtherIncome' AND category.is_operating_result
+                  AND movement.business_date BETWEEN {from} AND {to}
+                UNION ALL
+                SELECT document.id, category.id, category.code, category.name_ar, document.kind::text,
+                       movement.amount, movement.id
+                FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.reversal_movement_id
+                WHERE document.status IN ('Posted', 'Reversed') AND document.kind = 'OtherIncome' AND category.is_operating_result
+                  AND movement.business_date BETWEEN {from} AND {to}
+            ), grouped AS (
+                SELECT category_id, category_code, category_name_ar,
+                       CASE WHEN document_kind = 'Expense' THEN 'Expense' ELSE 'OtherIncome' END AS kind,
+                       sum(CASE WHEN document_kind = 'Expense' THEN -amount ELSE amount END)::numeric AS net_amount,
+                       count(DISTINCT financial_document_id)::int AS document_count, count(*)::int AS entry_count
+                FROM operating_entries
+                GROUP BY category_id, category_code, category_name_ar, document_kind
+            )
+            SELECT category_id AS "CategoryId", category_code AS "Code", category_name_ar AS "NameAr", kind AS "Kind",
+                   net_amount AS "NetAmount", document_count AS "DocumentCount", entry_count AS "EntryCount",
+                   (SELECT count(*)::int FROM grouped) AS "TotalCategoryCount",
+                   (SELECT coalesce(sum(net_amount) FILTER (WHERE kind = 'Expense'), 0)::numeric FROM grouped) AS "OperatingExpenseTotal",
+                   (SELECT coalesce(sum(net_amount) FILTER (WHERE kind = 'OtherIncome'), 0)::numeric FROM grouped) AS "OtherOperatingIncomeTotal"
+            FROM (SELECT * FROM grouped ORDER BY kind, category_name_ar, category_id OFFSET {page.Skip} LIMIT {page.PageSize}) page
+            RIGHT JOIN (SELECT 1) totals ON true
+            """).ToListAsync(cancellationToken);
+        var totalCount = rows.FirstOrDefault()?.TotalCategoryCount ?? 0;
+        return new(rows.Where(x => x.CategoryId.HasValue).Select(x => new OperatingFinancialCategory(x.CategoryId!.Value, x.Code!, x.NameAr!, x.Kind!, x.NetAmount ?? 0m, x.DocumentCount ?? 0, x.EntryCount ?? 0)).ToArray(),
+            rows.FirstOrDefault()?.OperatingExpenseTotal ?? 0m, rows.FirstOrDefault()?.OtherOperatingIncomeTotal ?? 0m, totalCount, page.Page, page.PageSize);
+    }
+
+    public async Task<OperatingFinancialDetailsPage> ReadOperatingCategoryDetailsAsync(DateOnly from, DateOnly to, Guid categoryId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (from > to) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["from"] = ["بداية الفترة يجب أن تسبق نهايتها."] });
+        var page = new PageRequest(pageNumber, pageSize);
+        var total = await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM (
+                SELECT movement.id FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.movement_id
+                WHERE document.status IN ('Posted', 'Reversed') AND category.id = {categoryId}
+                  AND ((document.kind = 'Expense' AND category.code <> 'SALARIES') OR (document.kind = 'OtherIncome' AND category.is_operating_result))
+                  AND movement.business_date BETWEEN {from} AND {to}
+                UNION ALL
+                SELECT movement.id FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.reversal_movement_id
+                WHERE document.status IN ('Posted', 'Reversed') AND category.id = {categoryId}
+                  AND ((document.kind = 'Expense' AND category.code <> 'SALARIES') OR (document.kind = 'OtherIncome' AND category.is_operating_result))
+                  AND movement.business_date BETWEEN {from} AND {to}
+            ) entries
+            """).SingleAsync(cancellationToken);
+        var rows = await db.Database.SqlQuery<OperatingDetailSqlRow>($"""
+            WITH operating_entries AS (
+                SELECT document.id AS financial_document_id, document.document_number, movement.business_date,
+                       category.code AS category_code, category.name_ar AS category_name_ar, document.kind::text AS document_kind,
+                       document.description, 'Original'::text AS entry_kind, movement.amount, movement.id AS entry_id,
+                       coalesce(document.supporting_document_reference, document.document_number) AS source_reference, category.id AS category_id
+                FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.movement_id
+                WHERE document.status IN ('Posted', 'Reversed')
+                  AND ((document.kind = 'Expense' AND category.code <> 'SALARIES') OR (document.kind = 'OtherIncome' AND category.is_operating_result))
+                  AND movement.business_date BETWEEN {from} AND {to}
+                UNION ALL
+                SELECT document.id, document.document_number, movement.business_date, category.code, category.name_ar, document.kind::text,
+                       document.description, 'Reversal'::text, movement.amount, movement.id,
+                       coalesce(document.supporting_document_reference, document.document_number), category.id
+                FROM financial_documents document
+                JOIN financial_categories category ON category.id = document.category_id
+                JOIN account_movements movement ON movement.id = document.reversal_movement_id
+                WHERE document.status IN ('Posted', 'Reversed')
+                  AND ((document.kind = 'Expense' AND category.code <> 'SALARIES') OR (document.kind = 'OtherIncome' AND category.is_operating_result))
+                  AND movement.business_date BETWEEN {from} AND {to}
+            )
+            SELECT entry_id AS "EntryId", financial_document_id AS "FinancialDocumentId", document_number AS "DocumentNumber",
+                   business_date AS "BusinessDate", category_code AS "CategoryCode", category_name_ar AS "CategoryNameAr",
+                   CASE WHEN document_kind = 'Expense' THEN 'Expense' ELSE 'OtherIncome' END AS "Kind",
+                   description AS "Description", entry_kind AS "EntryKind",
+                   CASE WHEN document_kind = 'Expense' THEN -amount ELSE amount END::numeric AS "Amount",
+                   source_reference AS "SourceReference", count(*) OVER()::int AS "TotalCount"
+            FROM operating_entries WHERE category_id = {categoryId}
+            ORDER BY business_date DESC, document_number DESC, entry_kind, entry_id OFFSET {page.Skip} LIMIT {page.PageSize}
+            """).ToListAsync(cancellationToken);
+        return new(rows.Select(x => new OperatingFinancialDetail(x.EntryId, x.FinancialDocumentId, x.DocumentNumber, x.BusinessDate,
+            x.CategoryCode, x.CategoryNameAr, x.Kind, x.Description, x.EntryKind, x.Amount, x.SourceReference)).ToArray(), total, page.Page, page.PageSize);
     }
 
     public async Task<FinancialCategoryActivityResult> ReadCategoryActivityAsync(FinancialCategoryActivityQuery query, CancellationToken cancellationToken = default)

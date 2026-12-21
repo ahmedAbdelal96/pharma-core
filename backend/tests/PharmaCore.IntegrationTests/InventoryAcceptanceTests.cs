@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PharmaCore.Api.Infrastructure.Bootstrap;
@@ -401,6 +402,14 @@ public sealed class InventoryAcceptanceTests
         var movement = await db.StockMovements.SingleAsync(x => x.Id == body.GetProperty("id").GetGuid());
         Assert.Equal(InventoryLossReason.DamageWriteOff, movement.LossReason);
         Assert.Equal(InventoryCostStatus.Unknown, movement.CostStatus);
+        var businessTime = await client.GetFromJsonAsync<JsonElement>("/api/platform/business-time");
+        var businessDate = DateOnly.Parse(businessTime.GetProperty("businessDate").GetString()!, CultureInfo.InvariantCulture);
+        var operatingResult = await client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        var currentPeriod = operatingResult.GetProperty("current");
+        Assert.Equal("0", currentPeriod.GetProperty("knownInventoryLossesText").GetString());
+        Assert.Equal(1, currentPeriod.GetProperty("unknownLossCostCount").GetInt32());
+        Assert.False(currentPeriod.GetProperty("operatingResultComplete").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, currentPeriod.GetProperty("operatingResultText").ValueKind);
     }
 
     [Fact]

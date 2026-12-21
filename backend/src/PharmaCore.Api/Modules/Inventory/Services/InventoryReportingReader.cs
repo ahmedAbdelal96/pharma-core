@@ -123,7 +123,7 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         var result = await db.Database.SqlQuery<CostPeriodAggregate>($"""
             WITH events AS (
                 SELECT cm.id, cm.kind, cm.amount, cm.status, cm.stock_movement_id,
-                       coalesce(original.effective_at_utc, cm.effective_at_utc) AS report_at_utc,
+                       cm.effective_at_utc AS report_at_utc,
                        sm.store_location_id,
                        EXISTS (SELECT 1 FROM inventory_cost_movements correction
                                WHERE correction.kind = 'HistoricalCostCorrection'

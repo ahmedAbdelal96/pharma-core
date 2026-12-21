@@ -5,12 +5,38 @@ using Microsoft.Extensions.Options;
 using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Reports.Services;
+using PharmaCore.Api.Modules.Employees.Services;
 using Xunit.Abstractions;
 
 namespace PharmaCore.IntegrationTests;
 
 public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper output)
 {
+    [ReportsReadOnlyDatabaseFact]
+    public async Task Operating_result_reconciles_real_development_data_in_a_read_only_transaction()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("PHARMACORE_REPORTS_READONLY_CONNECTION_STRING");
+        Assert.False(string.IsNullOrWhiteSpace(connectionString));
+        var connection = new NpgsqlConnectionStringBuilder(connectionString);
+        Assert.Equal("pharmacore_dev", connection.Database);
+        await using var db = new PharmaCoreDbContext(new DbContextOptionsBuilder<PharmaCoreDbContext>().UseNpgsql(connectionString).Options);
+        await db.Database.OpenConnectionAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY;");
+        var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
+        var clock = new SystemClock();
+        var service = new ReportsService(db, clock, calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar),
+            new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db),
+            new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar), new EmployeeReportingReader(db));
+        var businessDate = calendar.GetBusinessDate(clock.UtcNow);
+        var result = await service.OperatingResultAsync(new(businessDate.Year, businessDate.Month, 1, 100), CancellationToken.None);
+        static decimal Money(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(Money(result.Current.GrossSalesText) - Money(result.Current.SalesDiscountsText) - Money(result.Current.CommercialReturnsText), Money(result.Current.NetSalesText));
+        Assert.Equal(result.Current.OperatingResultComplete, result.Current.OperatingResultText is not null);
+        Assert.Equal(result.Current.GrossProfitComplete, result.Current.GrossProfitText is not null);
+        await transaction.CommitAsync();
+    }
+
     [ReportsReadOnlyDatabaseFact]
     public async Task Reports_projection_runs_read_only_against_the_authoritative_local_database()
     {
@@ -49,7 +75,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
 
         var clock = new SystemClock();
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
-        var service = new ReportsService(db, clock, calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db), new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar));
+        var service = new ReportsService(db, clock, calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db), new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar), new EmployeeReportingReader(db));
         var end = calendar.GetBusinessDate(clock.UtcNow);
         var start = end.AddDays(-29);
         var dashboard = await service.DashboardAsync(start, end, "day", CancellationToken.None);
@@ -60,6 +86,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var inventory = await service.StockAsync(null, null, 250, CancellationToken.None);
         var catalog = await service.CatalogAsync(new HashSet<string>(["reports.operational.view", "reports.migration.view", "reports.cost.view", "sales.receipt.reprint", "employees.list.view", "customers.view", "inventory.stock.view", "inventory.stores.view"]), CancellationToken.None);
         var salesAnalysis = await service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
+        var operatingResult = await service.OperatingResultAsync(new PharmaCore.Api.Modules.Reports.DTOs.OperatingResultRequest(end.Year, end.Month, 1, 25), CancellationToken.None);
         var costing = await service.CostingSummaryAsync(start, end, null, CancellationToken.None);
         var inventoryLosses = await service.InventoryLossesAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), CancellationToken.None);
         var inventoryLossCsv = await service.ExportInventoryLossesCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), CancellationToken.None);
@@ -101,6 +128,12 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         Assert.Contains(catalog, item => item.Id == "sales.legacy-activity");
         Assert.Contains(catalog, item => item.Id == "inventory.losses");
         Assert.InRange(salesAnalysis.Items.Count, 0, 25);
+        Assert.Equal(end.Year, operatingResult.Current.Year);
+        Assert.Equal(end.Month, operatingResult.Current.Month);
+        Assert.InRange(operatingResult.TotalCategoryCount, 0, 100);
+        Assert.True(operatingResult.Current.GrossProfitComplete || operatingResult.Current.GrossProfitText is null);
+        Assert.True(operatingResult.Current.OperatingResultComplete || operatingResult.Current.OperatingResultText is null);
+        Assert.False(operatingResult.ComparisonAvailable);
         Assert.InRange(stockReport.Items.Count, 0, 25);
         Assert.All(stockExpiryReport.Items, item => Assert.InRange(item.ExpiryDate!.Value, end, end.AddDays(30)));
         Assert.InRange(history.Items.Count, 0, 25);

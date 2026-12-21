@@ -152,6 +152,22 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     public Task<IActionResult> ExportInventoryValuationXlsx([FromQuery] DTOs.InventoryValuationRequest request, CancellationToken ct)
         => ExportExcelAsync("inventory.valuation", "تقييم المخزون الحالي", reports.ExportInventoryValuationCsvAsync(request, ct), ct);
 
+    [HttpGet("operating-result"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("employees.salary.view")]
+    public Task<DTOs.OperatingResultResponse> OperatingResult([FromQuery] DTOs.OperatingResultRequest request, CancellationToken ct)
+        => reports.OperatingResultAsync(request, ct);
+
+    [HttpGet("operating-result/categories/{categoryId:guid}/details"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("employees.salary.view")]
+    public Task<DTOs.OperatingResultDetailsResponse> OperatingResultDetails(Guid categoryId, [FromQuery] int year, [FromQuery] int month, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+        => reports.OperatingResultDetailsAsync(year, month, categoryId, page, pageSize, ct);
+
+    [HttpGet("operating-result/export.csv"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("employees.salary.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportOperatingResult([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+        => ExportAsync("financial.operating-result", reports.ExportOperatingResultCsvAsync(year, month, ct), ct);
+
+    [HttpGet("operating-result/export.xlsx"), RequirePermission("reports.cost.view"), RequirePermission("reports.financial.view"), RequirePermission("reports.operational.view"), RequirePermission("sales.receipt.reprint"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("employees.salary.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportOperatingResultXlsx([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+        => ExportExcelAsync("financial.operating-result", "نتيجة التشغيل الشهرية", reports.ExportOperatingResultCsvAsync(year, month, ct), ct);
+
     [HttpGet("migration-summary"), RequirePermission("reports.migration.view"), RequirePermission("legacy.staging.view")]
     public Task<DTOs.ReportMigrationSummary> MigrationSummary(CancellationToken ct) => reports.MigrationSummaryAsync(ct);
 

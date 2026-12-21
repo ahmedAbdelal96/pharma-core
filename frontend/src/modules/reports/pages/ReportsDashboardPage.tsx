@@ -6,7 +6,7 @@ import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
 import { usePharmacyTime } from '@/modules/platform'
 import { reportsApi } from '../services/reports.api'
-import { useReportDashboard, useReportEmployees, useReportFinance, useReportCosting, useReportInventory, useReportMigration } from '../hooks/use-reports'
+import { useOperatingResult, useReportDashboard, useReportEmployees, useReportFinance, useReportCosting, useReportInventory, useReportMigration } from '../hooks/use-reports'
 import type { ReportStockRow } from '../types/reports.types'
 import { currencyAxisTicks } from '../utils/currency-axis-ticks'
 import { formatExactQuantity, normalizeDecimalText } from '@/common/utils/exact-quantity-display'
@@ -23,10 +23,15 @@ export function ReportsDashboardPage() {
   const user = useCurrentUser()
   const pharmacyTime = usePharmacyTime()
   const permissions = useMemo(() => new Set(user.data?.permissions ?? []), [user.data?.permissions])
-  const canViewProfitability = ['reports.cost.view', 'reports.financial.view', 'sales.receipt.reprint', 'inventory.stock.view', 'inventory.stores.view'].every(permission => permissions.has(permission))
+  const canViewProfitability = ['reports.cost.view', 'reports.financial.view', 'reports.operational.view', 'sales.receipt.reprint', 'inventory.stock.view', 'inventory.stores.view'].every(permission => permissions.has(permission))
+  const canViewOperatingResult = canViewProfitability && permissions.has('employees.salary.view')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const businessDate = pharmacyTime.data?.businessDate ?? ''
+  const currentBusinessYear = businessDate ? Number(businessDate.slice(0, 4)) : 0
+  const currentBusinessMonth = businessDate ? Number(businessDate.slice(5, 7)) : 1
+  const operatingYear = currentBusinessMonth === 1 ? currentBusinessYear - 1 : currentBusinessYear
+  const operatingMonth = currentBusinessMonth === 1 ? 12 : currentBusinessMonth - 1
   const effectiveTo = to || businessDate
   const effectiveFrom = from || (businessDate ? shiftDate(businessDate, -29) : '')
   const [bucket, setBucket] = useState('day')
@@ -35,6 +40,7 @@ export function ReportsDashboardPage() {
   const employees = useReportEmployees(effectiveFrom, effectiveTo, permissions.has('reports.employee.view') && Boolean(effectiveFrom && effectiveTo))
   const finance = useReportFinance(permissions.has('reports.financial.view'))
   const costing = useReportCosting(effectiveFrom, effectiveTo, permissions.has('reports.cost.view') && Boolean(effectiveFrom && effectiveTo))
+  const operating = useOperatingResult(operatingYear, operatingMonth, 1, 25, canViewOperatingResult && Boolean(businessDate))
   const migration = useReportMigration(permissions.has('reports.migration.view'))
   const stock = useReportInventory(search)
   const d = dashboard.data
@@ -56,6 +62,7 @@ export function ReportsDashboardPage() {
     {dashboard.isError ? <Card><CardContent className="text-destructive">تعذر تحميل ملخص التقارير. <Button variant="outline" onClick={() => void dashboard.refetch()}>إعادة المحاولة</Button></CardContent></Card> : <>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard title="فواتير البيع المرحلة" value={d ? count(d.postedSalesCount) : '…'} subtitle={`إجمالي ${d?.postedSalesValueText ?? '—'} ج.م • الفترة السابقة: ${d?.previousSalesCount ?? '—'} فاتورة / ${d?.previousSalesValueText ?? '—'} ج.م`} accent="green" />
+        {canViewOperatingResult && <Link to="/reports/operating-result" aria-label="فتح تقرير نتيجة التشغيل الشهري"><KpiCard title="نتيجة التشغيل — آخر شهر مكتمل" value={operating.data?.current.operatingResultText ? <MoneyDisplay value={operating.data.current.operatingResultText} currency="EGP" size="md"/> : operating.isLoading ? '…' : 'غير مكتملة'} subtitle={operating.data?.current.operatingResultComplete ? 'المبيعات والتكلفة والمصروفات والمرتبات والهالك' : 'راجع أسباب نقص التغطية في التقرير'} accent={operating.data?.current.operatingResultComplete ? 'green' : 'amber'}/></Link>}
         <KpiCard title="أصناف مباعة" value={d ? count(d.postedSalesLines) : '…'} subtitle="من فواتير المرحلة في الفترة" accent="blue" />
         <KpiCard title="مرتجعات البيع" value={d ? count(d.postedReturnsCount) : '…'} subtitle="مستندات مرتجع مرحلة، مستقلة عن البيع" accent="amber" />
         <KpiCard title="استلامات مشتريات" value={d ? count(d.postedPurchaseReceiptsCount) : '…'} subtitle="عمليات استلام مرحلة في الفترة" accent="purple" />

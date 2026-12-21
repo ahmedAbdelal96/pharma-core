@@ -89,7 +89,7 @@ public sealed class SalesPosAcceptanceTests
         Assert.Equal(1, await verifyDb.AccountMovements.CountAsync(x => x.SourceDocumentId == saleId.ToString() && x.MovementType == FinancialMovementType.SaleRefund));
         Assert.Equal(1, await verifyDb.SaleReturns.CountAsync(x => x.OriginalSaleId == saleId));
         var businessTime = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/platform/business-time");
-        var businessDate = businessTime.GetProperty("businessDate").GetString();
+        var businessDate = businessTime.GetProperty("businessDate").GetString()!;
         using var reportResponse = await fixture.Client.GetAsync($"/api/reports/financial-activity?from={businessDate}&to={businessDate}&accountId={walletId}&page=1&pageSize=25");
         Assert.Equal(HttpStatusCode.OK, reportResponse.StatusCode);
         var report = await reportResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -113,6 +113,17 @@ public sealed class SalesPosAcceptanceTests
         Assert.Equal(1, costReport.GetProperty("priceOverrideCount").GetInt32());
         var expectedOverrideDelta = (originalUnitPrice - 12m).ToString("0.####", CultureInfo.InvariantCulture);
         Assert.Equal(expectedOverrideDelta, costReport.GetProperty("priceOverrideDeltaText").GetString());
+        using var operatingResultResponse = await fixture.Client.GetAsync($"/api/reports/operating-result?year={businessDate[..4]}&month={businessDate[5..7]}&page=1&pageSize=25");
+        Assert.True(operatingResultResponse.StatusCode == HttpStatusCode.OK, await operatingResultResponse.Content.ReadAsStringAsync());
+        var operatingResult = await operatingResultResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var operatingPeriod = operatingResult.GetProperty("current");
+        Assert.Equal("12", operatingPeriod.GetProperty("grossSalesText").GetString());
+        Assert.Equal("2.28", operatingPeriod.GetProperty("salesDiscountsText").GetString());
+        Assert.Equal("9.72", operatingPeriod.GetProperty("commercialReturnsText").GetString());
+        Assert.Equal("0", operatingPeriod.GetProperty("netSalesText").GetString());
+        Assert.Equal("0", operatingPeriod.GetProperty("pharmacyPaymentFeesText").GetString());
+        Assert.False(operatingPeriod.GetProperty("operatingResultComplete").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, operatingPeriod.GetProperty("operatingResultText").ValueKind);
         using var costDetailResponse = await fixture.Client.GetAsync($"/api/reports/cost-of-sales/groups/details?from={businessDate}&to={businessDate}&dimension=Invoice&groupKey={saleId}&page=1&pageSize=25");
         Assert.Equal(HttpStatusCode.OK, costDetailResponse.StatusCode);
         var costDetail = await costDetailResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -987,6 +998,85 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
+    public async Task Operating_result_allocates_partial_and_final_returns_to_their_activity_period()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var accountId = await GetDefaultAccountIdAsync(fixture);
+        using var saleResponse = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } },
+            idempotencyKey = "r4-partial-return-sale",
+        });
+        Assert.Equal(HttpStatusCode.OK, saleResponse.StatusCode);
+        var sale = await saleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("10", sale.GetProperty("totalText").GetString());
+        var saleId = sale.GetProperty("id").GetGuid();
+        var lineId = sale.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var businessTime = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/platform/business-time");
+        var businessDate = DateOnly.Parse(businessTime.GetProperty("businessDate").GetString()!, CultureInfo.InvariantCulture);
+
+        using var firstReturn = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
+        {
+            originalSaleId = saleId, reason = "مرتجع جزئي للاختبار", idempotencyKey = "r4-partial-return-1", refundMethod = "CashDrawer", refundAccountId = accountId,
+            lines = new[] { new { originalSaleLineId = lineId, quantityText = "0.5", disposition = "Available", refundAmountText = "5", noRefund = false } },
+        });
+        Assert.True(firstReturn.StatusCode == HttpStatusCode.OK, await firstReturn.Content.ReadAsStringAsync());
+        var half = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        Assert.Equal("10", half.GetProperty("current").GetProperty("grossSalesText").GetString());
+        Assert.Equal("5", half.GetProperty("current").GetProperty("commercialReturnsText").GetString());
+        Assert.Equal("5", half.GetProperty("current").GetProperty("netSalesText").GetString());
+
+        using var finalReturn = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
+        {
+            originalSaleId = saleId, reason = "تكملة المرتجع للاختبار", idempotencyKey = "r4-partial-return-2", refundMethod = "CashDrawer", refundAccountId = accountId,
+            lines = new[] { new { originalSaleLineId = lineId, quantityText = "0.5", disposition = "Available", refundAmountText = "5", noRefund = false } },
+        });
+        Assert.Equal(HttpStatusCode.OK, finalReturn.StatusCode);
+        var full = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        Assert.Equal("10", full.GetProperty("current").GetProperty("commercialReturnsText").GetString());
+        Assert.Equal("0", full.GetProperty("current").GetProperty("netSalesText").GetString());
+    }
+
+    [Fact]
+    public async Task Operating_result_counts_pharmacy_borne_payment_fee_once()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var feeAccountId = Guid.NewGuid();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            var ownerId = await db.UserAccounts.Where(x => x.Username == "sales-owner").Select(x => x.Id).SingleAsync();
+            db.FinancialAccounts.Add(new FinancialAccount
+            {
+                Id = feeAccountId, StoreLocationId = fixture.StoreId, Type = FinancialAccountType.Wallet,
+                Name = "محفظة برسوم على الصيدلية", Currency = "EGP", IsActive = true,
+                PaymentFeeMode = PaymentFeeMode.Percentage, PaymentFeeValue = 2m, PaymentFeeBearer = PaymentFeeBearer.Pharmacy,
+                CreatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        using var saleResponse = await fixture.Client.PostAsJsonAsync("/api/sales/checkout", new
+        {
+            storeLocationId = fixture.StoreId,
+            lines = new[] { new { productId = fixture.ProductId, unitDefinitionId = fixture.UnitId, stockIdentityId = fixture.StockForReturn, quantityText = "1" } },
+            allocations = new[] { new { method = "Wallet", amountText = "10", accountId = feeAccountId } },
+            idempotencyKey = "r4-pharmacy-fee-once",
+        });
+        Assert.Equal(HttpStatusCode.OK, saleResponse.StatusCode);
+        var sale = await saleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("0.2", sale.GetProperty("allocations")[0].GetProperty("pharmacyFeeAmountText").GetString());
+        Assert.Equal("0", sale.GetProperty("allocations")[0].GetProperty("customerFeeAmountText").GetString());
+        var businessTime = await fixture.Client.GetFromJsonAsync<JsonElement>("/api/platform/business-time");
+        var businessDate = DateOnly.Parse(businessTime.GetProperty("businessDate").GetString()!, CultureInfo.InvariantCulture);
+        var report = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        Assert.Equal("0.2", report.GetProperty("current").GetProperty("pharmacyPaymentFeesText").GetString());
+        Assert.Equal("0.2", report.GetProperty("current").GetProperty("totalOperatingExpensesText").GetString());
+        Assert.Equal("0", report.GetProperty("current").GetProperty("classifiedOperatingExpensesText").GetString());
+        Assert.Equal(JsonValueKind.Null, report.GetProperty("current").GetProperty("operatingResultText").ValueKind);
+    }
+
+    [Fact]
     public async Task Financial_documents_post_once_reverse_audibly_and_recurring_reminders_never_post_cash()
     {
         await using var fixture = await CreateFixtureAsync();
@@ -1048,6 +1138,45 @@ public sealed class SalesPosAcceptanceTests
         Assert.Equal(HttpStatusCode.OK, postedIncome.StatusCode);
         var incomeMovementId = (await postedIncome.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("movementId").GetGuid();
 
+        var previousBusinessDate = businessDate.AddMonths(-1);
+        using var priorExpenseResponse = await fixture.Client.PostAsJsonAsync("/api/cash-financial/documents", new
+        {
+            kind = "Expense", categoryId = expenseCategoryId, accountId, businessDate = previousBusinessDate,
+            amountText = "5", description = "مصروف من الشهر السابق", idempotencyKey = "r4-prior-period-expense",
+        });
+        Assert.Equal(HttpStatusCode.OK, priorExpenseResponse.StatusCode);
+        var priorExpenseId = (await priorExpenseResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var postPriorExpense = await fixture.Client.PostAsync($"/api/cash-financial/documents/{priorExpenseId}/post", content: null);
+        Assert.Equal(HttpStatusCode.OK, postPriorExpense.StatusCode);
+        using var reversePriorExpense = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/documents/{priorExpenseId}/reverse", new { reason = "عكس في الشهر الحالي", idempotencyKey = "r4-prior-period-expense-reversal" });
+        Assert.Equal(HttpStatusCode.OK, reversePriorExpense.StatusCode);
+
+        using var operatingResultResponse = await fixture.Client.GetAsync($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        Assert.Equal(HttpStatusCode.OK, operatingResultResponse.StatusCode);
+        var operatingResult = await operatingResultResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var currentPeriod = operatingResult.GetProperty("current");
+        Assert.Equal("0", currentPeriod.GetProperty("grossSalesText").GetString());
+        Assert.Equal("0", currentPeriod.GetProperty("salesDiscountsText").GetString());
+        Assert.Equal("0", currentPeriod.GetProperty("commercialReturnsText").GetString());
+        Assert.Equal("-5", currentPeriod.GetProperty("classifiedOperatingExpensesText").GetString());
+        Assert.Equal("0", currentPeriod.GetProperty("pharmacyPaymentFeesText").GetString());
+        Assert.Equal("4.25", currentPeriod.GetProperty("otherOperatingIncomeText").GetString());
+        Assert.True(currentPeriod.GetProperty("operatingResultComplete").GetBoolean());
+        Assert.Equal("9.25", currentPeriod.GetProperty("operatingResultText").GetString());
+        var previousPeriod = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={previousBusinessDate.Year}&month={previousBusinessDate.Month}&page=1&pageSize=25");
+        Assert.Equal("5", previousPeriod.GetProperty("categories").EnumerateArray().Single(x => x.GetProperty("categoryId").GetGuid() == expenseCategoryId).GetProperty("netAmountText").GetString());
+        var expenseCategoryDetail = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result/categories/{expenseCategoryId}/details?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        var reversalDetail = expenseCategoryDetail.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("entryKind").GetString() == "Reversal" && x.GetProperty("financialDocumentId").GetString() == priorExpenseId.ToString("N"));
+        Assert.Equal("-5", reversalDetail.GetProperty("amountText").GetString());
+        Assert.Equal(priorExpenseId.ToString("N"), reversalDetail.GetProperty("financialDocumentId").GetString());
+        var laterCategoryPage = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=99&pageSize=1");
+        Assert.Empty(laterCategoryPage.GetProperty("categories").EnumerateArray());
+        Assert.Equal(2, laterCategoryPage.GetProperty("totalCategoryCount").GetInt32());
+        Assert.Equal("-5", laterCategoryPage.GetProperty("current").GetProperty("classifiedOperatingExpensesText").GetString());
+        var laterDetailsPage = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result/categories/{expenseCategoryId}/details?year={businessDate.Year}&month={businessDate.Month}&page=99&pageSize=1");
+        Assert.Empty(laterDetailsPage.GetProperty("items").EnumerateArray());
+        Assert.Equal(3, laterDetailsPage.GetProperty("totalCount").GetInt32());
+
         using var categoryReportResponse = await fixture.Client.GetAsync($"/api/reports/financial-categories?from={businessDate:yyyy-MM-dd}&to={businessDate:yyyy-MM-dd}&accountId={accountId}&page=1&pageSize=25");
         Assert.Equal(HttpStatusCode.OK, categoryReportResponse.StatusCode);
         var categoryReport = await categoryReportResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -1068,6 +1197,8 @@ public sealed class SalesPosAcceptanceTests
         Assert.Equal(HttpStatusCode.OK, contribution.StatusCode);
         using var ownerWithdrawal = await fixture.Client.PostAsJsonAsync("/api/cash-financial/movements", new { accountId, operation = "OwnerWithdrawal", amountText = "100", reason = "اختبار سحب مالك", idempotencyKey = "r2-owner-withdrawal" });
         Assert.Equal(HttpStatusCode.OK, ownerWithdrawal.StatusCode);
+        var afterNonOperatingMovements = await fixture.Client.GetFromJsonAsync<JsonElement>($"/api/reports/operating-result?year={businessDate.Year}&month={businessDate.Month}&page=1&pageSize=25");
+        Assert.Equal("9.25", afterNonOperatingMovements.GetProperty("current").GetProperty("operatingResultText").GetString());
         using var activity = await fixture.Client.GetAsync($"/api/reports/financial-activity?from={businessDate:yyyy-MM-dd}&to={businessDate:yyyy-MM-dd}&accountId={accountId}&page=1&pageSize=100");
         Assert.Equal(HttpStatusCode.OK, activity.StatusCode);
         var activityBody = await activity.Content.ReadFromJsonAsync<JsonElement>();

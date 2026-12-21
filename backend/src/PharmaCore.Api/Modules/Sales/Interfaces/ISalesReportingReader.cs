@@ -199,6 +199,11 @@ public sealed record SalesDiscountOverrideResult(DateOnly From, DateOnly To, Gui
     string DiscountAmountText, int PriceOverrideCount, string PriceOverrideDeltaText, int TotalActorCount,
     IReadOnlyList<SalesDiscountOverrideItem> Items, int Page, int PageSize, int TotalPages);
 
+/// <summary>Activity-period commercial facts. Returns are dated by their posted return event, not their original sale cohort.</summary>
+public sealed record SalesOperatingActivity(DateOnly From, DateOnly To, int InvoiceCount, int SaleLineCount,
+    decimal GrossSales, decimal Discounts, decimal CommercialReturns, int UnresolvedReturnCount,
+    decimal PharmacyPaymentFees, int PharmacyFeeAllocationCount);
+
 public interface ISalesReportingReader
 {
     Task<SalesReportReadResult> ReadAnalysisAsync(SalesReportReadQuery query, CancellationToken cancellationToken = default);
@@ -212,4 +217,5 @@ public interface ISalesReportingReader
     Task<SalesCostGroupDetailsReadResult> ReadCostGroupDetailsAsync(SalesCostReportReadQuery query, string groupKey, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<SalesPaymentFeeResult> ReadPaymentFeesAsync(SalesPaymentFeeQuery query, CancellationToken cancellationToken = default);
     Task<SalesDiscountOverrideResult> ReadDiscountOverridesAsync(SalesDiscountOverrideQuery query, CancellationToken cancellationToken = default);
+    Task<SalesOperatingActivity> ReadOperatingActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken = default);
 }

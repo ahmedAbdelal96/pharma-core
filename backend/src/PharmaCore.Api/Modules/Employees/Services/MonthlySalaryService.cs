@@ -54,7 +54,9 @@ public sealed class MonthlySalaryService(PharmaCoreDbContext db, IFinancialDocum
         var repeated = await db.SalaryPayments.SingleOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, ct);
         if (repeated is not null)
         {
-            if (repeated.ObligationId != request.ObligationId || repeated.Amount != amount || repeated.PaymentDate != request.PaymentDate) throw new ApplicationConflictException("مفتاح العملية مستخدم ببيانات مختلفة.");
+            var repeatedDocument = await db.FinancialDocuments.AsNoTracking().SingleAsync(x => x.Id == repeated.FinancialDocumentId, ct);
+            if (repeated.ObligationId != request.ObligationId || repeated.Amount != amount || repeated.PaymentDate != request.PaymentDate || repeatedDocument.AccountId != request.AccountId)
+                throw new ApplicationConflictException("مفتاح العملية مستخدم ببيانات مختلفة.");
             await tx.CommitAsync(ct);
             return await MapPaymentAsync(repeated, ct);
         }

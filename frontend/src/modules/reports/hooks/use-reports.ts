@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { reportsApi } from '../services/reports.api'
 import type { ReportFilters } from '../services/reports.api'
 export function useReportDashboard(from?: string, to?: string, bucket?: string) { return useQuery({ queryKey: ['reports', 'dashboard', from, to, bucket], queryFn: () => reportsApi.dashboard(from, to, bucket) }) }
+export function useOperatingResult(year: number, month: number, page: number, pageSize: number, enabled = true) { return useQuery({ queryKey: ['reports', 'operating-result', year, month, page, pageSize], queryFn: ({ signal }) => reportsApi.operatingResult(year, month, page, pageSize, signal), enabled, placeholderData: keepPreviousData, staleTime: 10_000 }) }
 export function useReportEmployees(from: string, to: string, enabled: boolean) { return useQuery({ queryKey: ['reports', 'employees', from, to], queryFn: () => reportsApi.employees(from, to), enabled }) }
 export function useReportFinance(enabled: boolean) { return useQuery({ queryKey: ['reports', 'finance'], queryFn: reportsApi.finance, enabled }) }
 export function useFinancialActivity(filters: ReportFilters, enabled = true) { return useQuery({ queryKey: ['reports', 'financial-activity', filters], queryFn: ({ signal }) => reportsApi.financialActivity(filters, signal), enabled, placeholderData: keepPreviousData, staleTime: 10_000 }) }

@@ -34,6 +34,8 @@ public sealed class EmployeesAcceptanceTests
         Assert.Equal(HttpStatusCode.OK, (await restrictedClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(restrictedLogin, temporaryPassword))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await restrictedClient.PostAsJsonAsync("/api/auth/change-password", new ChangePasswordRequest(temporaryPassword, "SalaryCheck123!", "SalaryCheck123!"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await restrictedClient.GetAsync("/api/employees/salaries/monthly?year=2026&month=12")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await restrictedClient.GetAsync("/api/reports/operating-result?year=2026&month=12&page=1&pageSize=25")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await restrictedClient.GetAsync("/api/reports/operating-result/export.csv?year=2026&month=12")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await restrictedClient.PostAsJsonAsync("/api/employees/salaries/payments", new { obligationId = Guid.NewGuid(), accountId = Guid.NewGuid(), amountText = "1", paymentDate = "2026-12-17", idempotencyKey = Guid.NewGuid().ToString() })).StatusCode);
         var created = await client.PostAsJsonAsync("/api/employees", new { nameAr = "موظف مرتب اختباري", employeeCode = "INT-SAL-001" });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -41,6 +43,7 @@ public sealed class EmployeesAcceptanceTests
         var employeeId = employee.GetProperty("id").GetGuid();
         Assert.Equal(JsonValueKind.Null, employee.GetProperty("monthlySalaryText").ValueKind);
         var accountId = Guid.NewGuid();
+        var alternateAccountId = Guid.NewGuid();
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
@@ -48,6 +51,7 @@ public sealed class EmployeesAcceptanceTests
             var store = new StoreLocation { Id = Guid.NewGuid(), Code = $"R3-SAL-{Guid.NewGuid():N}"[..20], NameAr = "مخزن اختبار الرواتب", Lifecycle = StoreLocationLifecycle.Active, CreatedByUserId = ownerId, UpdatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow };
             db.StoreLocations.Add(store);
             db.FinancialAccounts.Add(new FinancialAccount { Id = accountId, StoreLocationId = store.Id, Type = FinancialAccountType.CashDrawer, Name = $"درج رواتب {Guid.NewGuid():N}"[..18], Currency = "EGP", IsActive = true, CreatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow });
+            db.FinancialAccounts.Add(new FinancialAccount { Id = alternateAccountId, StoreLocationId = store.Id, Type = FinancialAccountType.CashDrawer, Name = $"درج بديل {Guid.NewGuid():N}"[..18], Currency = "EGP", IsActive = true, CreatedByUserId = ownerId, CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync();
         }
         Guid salariesCategoryId;
@@ -81,6 +85,10 @@ public sealed class EmployeesAcceptanceTests
         var repeated = await client.PostAsJsonAsync("/api/employees/salaries/payments", firstRequest);
         Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
         Assert.Equal(firstBody.GetProperty("id").GetGuid(), (await repeated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        var sameKeyDifferentAccount = await client.PostAsJsonAsync("/api/employees/salaries/payments", new { obligationId, accountId = alternateAccountId, amountText = "400.10", paymentDate = "2026-12-17", idempotencyKey = firstKey });
+        Assert.Equal(HttpStatusCode.Conflict, sameKeyDifferentAccount.StatusCode);
+        await using (var retryScope = factory.Services.CreateAsyncScope())
+            Assert.Equal(1, await retryScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>().SalaryPayments.CountAsync(x => x.IdempotencyKey == firstKey));
         var tooMuch = await client.PostAsJsonAsync("/api/employees/salaries/payments", new { obligationId, accountId, amountText = "700.16", paymentDate = "2026-12-17", idempotencyKey = Guid.NewGuid().ToString() });
         Assert.Equal(HttpStatusCode.Conflict, tooMuch.StatusCode);
         var final = await client.PostAsJsonAsync("/api/employees/salaries/payments", new { obligationId, accountId, amountText = "600.15", paymentDate = "2026-12-17", idempotencyKey = Guid.NewGuid().ToString() });
@@ -97,6 +105,14 @@ public sealed class EmployeesAcceptanceTests
         row = summary.GetProperty("employees").EnumerateArray().Single(x => x.GetProperty("employeeId").GetGuid() == employeeId);
         Assert.Equal("600.15", row.GetProperty("paidAmountText").GetString());
         Assert.Equal("400.1", row.GetProperty("remainingAmountText").GetString());
+        var operatingResult = await client.GetFromJsonAsync<JsonElement>("/api/reports/operating-result?year=2026&month=12&page=1&pageSize=25");
+        var operatingPeriod = operatingResult.GetProperty("current");
+        Assert.Equal("1000.25", operatingPeriod.GetProperty("monthlySalaryObligationsText").GetString());
+        Assert.Equal("600.15", operatingPeriod.GetProperty("salaryPaymentsText").GetString());
+        Assert.Equal("400.1", operatingPeriod.GetProperty("unpaidSalaryText").GetString());
+        Assert.Equal("0", operatingPeriod.GetProperty("classifiedOperatingExpensesText").GetString());
+        Assert.False(operatingPeriod.GetProperty("costCoverageComplete").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, operatingPeriod.GetProperty("operatingResultText").ValueKind);
         await using var verifyScope = factory.Services.CreateAsyncScope();
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         Assert.Equal(2, await verifyDb.SalaryPayments.CountAsync(x => x.ObligationId == obligationId));
