@@ -7,6 +7,7 @@ $release = [IO.Path]::GetFullPath($ReleaseDirectory)
 $manifest = Get-Content -LiteralPath (Join-Path $release 'release-manifest.json') -Raw | ConvertFrom-Json
 if ($manifest.SelfContained -ne $true -or $manifest.RuntimeIdentifier -ne 'win-x64') { throw 'Expected a self-contained win-x64 package.' }
 $api = Join-Path $release 'api'
+if (Test-Path -LiteralPath (Join-Path $api 'appsettings.Development.json')) { throw 'Release package must not contain local Development settings.' }
 Add-Type -Path (Join-Path $api 'Npgsql.dll')
 $developmentSettingsPath = Join-Path $PSScriptRoot '..\..\backend\src\PharmaCore.Api\appsettings.Development.json'
 if (-not (Test-Path -LiteralPath $developmentSettingsPath)) { throw 'Local isolated test connection source is unavailable.' }

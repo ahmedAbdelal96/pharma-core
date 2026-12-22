@@ -397,5 +397,6 @@ For explicitly authorized feature work, resolve routine implementation and envir
 
 - Production serves the built SPA and API from one loopback origin. Do not add a Node/Vite runtime dependency, public listener, or default LAN binding to the workstation package.
 - Installer and operator scripts keep connection secrets out of console output, shell arguments, manifests and logs. Use user-protected local secret storage and read-only `PostCutover` defaults; owner bootstrap is one-time with forced password change.
+- Release publishing excludes ignored workstation `appsettings.Development.json`. Automation may pass credentials as in-process `SecureString` values; disposable backup/update rehearsal is allowed only through an explicit test switch, a locally verified `pharmacore_test_*` database, and a separate temporary scheduled-task name. The default operational path continues to reject development, test and restore databases.
 - A package update must preserve versioned prior binaries and business data, create a verified pre-update backup, and use only forward migration artifacts. Never automatically delete data on uninstall or restore over the operational database.
 - Test desktop, direct route refresh, static lazy chunks, authentication, CSRF and health against the published artifact, not the Vite dev server.

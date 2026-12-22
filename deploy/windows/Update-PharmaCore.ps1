@@ -4,7 +4,9 @@ param(
     [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\PharmaCore'),
     [string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'PharmaCore\data'),
     [string]$BackupDirectory,
-    [ValidateRange(1,3650)][int]$RetentionDays = 30
+    [ValidateRange(1,3650)][int]$RetentionDays = 30,
+    [System.Security.SecureString]$BackupConnectionStringSecure,
+    [System.Security.SecureString]$MigrationConnectionStringSecure
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,19 +41,19 @@ $runtimeDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($runtimeText)
 
 if (-not $BackupDirectory) { $BackupDirectory = Read-Host 'Protected PostgreSQL backup directory (prefer a separate disk)' }
 Write-Host 'Enter the dedicated backup connection string. Input is hidden.'
-$backupSecure = Read-Host 'Backup connection string' -AsSecureString
+$backupSecure = if ($BackupConnectionStringSecure) { $BackupConnectionStringSecure } else { Read-Host 'Backup connection string' -AsSecureString }
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($backupSecure)
 try { $backupText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $backupSecure.Dispose() }
+finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); if (-not $BackupConnectionStringSecure) { $backupSecure.Dispose() } }
 $backupDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($backupText)
 if ($backupDb.Host -ne $runtimeDb.Host -or $backupDb.Port -ne $runtimeDb.Port -or $backupDb.Database -ne $runtimeDb.Database) { throw 'Backup connection target does not match the installed runtime database.' }
 $probe = [Npgsql.NpgsqlConnection]::new($backupDb.ConnectionString); $probe.Open(); $probe.Dispose()
 
 Write-Host 'Enter the separate migration connection string. Input is hidden.'
-$migrationSecure = Read-Host 'Migration connection string' -AsSecureString
+$migrationSecure = if ($MigrationConnectionStringSecure) { $MigrationConnectionStringSecure } else { Read-Host 'Migration connection string' -AsSecureString }
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($migrationSecure)
 try { $migrationText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $migrationSecure.Dispose() }
+finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); if (-not $MigrationConnectionStringSecure) { $migrationSecure.Dispose() } }
 $migrationDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($migrationText)
 if ($migrationDb.Host -ne $runtimeDb.Host -or $migrationDb.Port -ne $runtimeDb.Port -or $migrationDb.Database -ne $runtimeDb.Database) { throw 'Migration connection target does not match the installed runtime database.' }
 

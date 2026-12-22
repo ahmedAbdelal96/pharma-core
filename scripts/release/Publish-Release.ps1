@@ -33,6 +33,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Release backend build failed.' }
     dotnet publish $apiProject -c Release -r $RuntimeIdentifier --self-contained true -o (Join-Path $output 'api')
     if ($LASTEXITCODE -ne 0) { throw 'Backend publish failed.' }
+    # Local development configuration is ignored by Git and may contain workstation credentials.
+    # It is unnecessary in the package because the installed Production host receives DPAPI runtime settings.
+    $developmentSettings = Join-Path $output 'api\appsettings.Development.json'
+    if (Test-Path -LiteralPath $developmentSettings) { Remove-Item -LiteralPath $developmentSettings -Force }
     $migrationScript = Join-Path $output 'ops\PharmaCore.Migrations.sql'
     New-Item -ItemType Directory -Path (Split-Path -Parent $migrationScript) -Force | Out-Null
     dotnet ef migrations script --idempotent --project $apiProject --startup-project $apiProject --configuration Release --output $migrationScript
