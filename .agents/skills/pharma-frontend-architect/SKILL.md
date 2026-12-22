@@ -400,3 +400,5 @@ For explicitly authorized feature work, resolve routine implementation and envir
 - Release publishing excludes ignored workstation `appsettings.Development.json`. Automation may pass credentials as in-process `SecureString` values; disposable backup/update rehearsal is allowed only through an explicit test switch, a locally verified `pharmacore_test_*` database, and a separate temporary scheduled-task name. The default operational path continues to reject development, test and restore databases.
 - A package update must preserve versioned prior binaries and business data, create a verified pre-update backup, and use only forward migration artifacts. Never automatically delete data on uninstall or restore over the operational database.
 - Test desktop, direct route refresh, static lazy chunks, authentication, CSRF and health against the published artifact, not the Vite dev server.
+
+- Release acceptance covers the packaged frontend with deployed PowerShell scripts. Keep shared PostgreSQL connection parsing compatible across Windows PowerShell and PowerShell 7; verify the .NET property setter instead of ambiguous PowerShell member/indexer assignment.

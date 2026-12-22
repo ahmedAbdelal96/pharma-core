@@ -1,7 +1,12 @@
 function Get-PharmaCorePostgresConnectionInfo([string]$ConnectionString) {
     if ([string]::IsNullOrWhiteSpace($ConnectionString)) { throw 'PostgreSQL connection string is missing.' }
-    $builder = New-Object System.Data.Common.DbConnectionStringBuilder
-    $builder.ConnectionString = $ConnectionString
+    $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
+    # PowerShell resolves ConnectionString as the builder's dictionary indexer
+    # in some hosts, producing a single `ConnectionString` key instead of
+    # parsing the input. Invoke the .NET property setter explicitly so both
+    # Windows PowerShell and PowerShell 7 see the same parsed fields.
+    $connectionStringProperty = $builder.GetType().GetProperty('ConnectionString')
+    $connectionStringProperty.SetValue($builder, $ConnectionString, $null)
     $values = @{}
     foreach ($key in $builder.Keys) { $values[([string]$key).ToLowerInvariant()] = [string]$builder[$key] }
     $hostName = if ($values.ContainsKey('host')) {$values.host} elseif ($values.ContainsKey('server')) {$values.server} else {''}
