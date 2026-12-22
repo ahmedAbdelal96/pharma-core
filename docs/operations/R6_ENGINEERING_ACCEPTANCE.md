@@ -20,10 +20,10 @@
 
 ## Not yet accepted
 
-- Published application startup, same-origin route refresh/lazy assets, authentication and CSRF against the installed artifact have not been verified end-to-end.
+- Published application startup, database-backed health, same-origin root/direct route/lazy asset serving and safe stop have passed against the installed artifact. Authenticated login/password change, CSRF, permission denial, real desktop shortcut launch and offline test have not yet been verified end-to-end.
 - Full consolidated real-stack workflow campaign and final read-only `pharmacore_dev` reconciliation have not been run for R6.
 - The R6 restore drill across salary, shortage, historical and financial counts is still pending.
-- Update failure/recovery and scheduled backup task execution/retention need an isolated operational rehearsal.
+- Manual backup and isolated restore scripts have passed; scheduled backup task registration/execution/retention, update success/failure recovery and restored application login remain pending.
 - No Windows 11 8 GB workstation or physical printer/barcode scanner is available in this engineering evidence; those remain explicit owner/hardware acceptance gates.
 - No production database, credentials, backup destination, owner account, or legacy cutover was tested or changed.
 
@@ -33,9 +33,9 @@ Operator scripts require PowerShell 7.7+ (`pwsh.exe`). Npgsql is loaded and exer
 
 ## Published package startup evidence (PowerShell 7.7)
 
-- Release ZIP: `C:\Users\IT\AppData\Local\Temp\PharmaCoreR6_final_20261222_110006.zip`; 64,477,729 bytes; SHA-256 `D98E458FD5EA0060199FA3CDC054DD043160CD824D26572471FB57BB38D5851A`; manifest commit `59bbccb9322702e06b2e5126adb815c80ba5fe70`.
-- Installed from the package with `Install-PharmaCore.ps1` into a new temporary versioned install directory, then launched with the packaged `Start-PharmaCore.ps1` under PowerShell 7.7. The process started in 2.8 seconds and was stopped through the packaged stop script.
-- Against isolated `pharmacore_test_r5`, `/health`, `/`, a direct `/inventory/shortages` route, and an asset referenced by the production index all returned HTTP 200. The package used `http://127.0.0.1:5198`; no development server was used.
+- Final release ZIP: `C:\Users\IT\AppData\Local\Temp\PharmaCore-R6-win-x64-00b03ca.zip`; 64,498,958 bytes; SHA-256 `B985879F10EFC66274848049869E520CD9259B3F511B882A943A2F9BF3811499`; manifest commit `00b03ca0db8a992d9d1732447628948db0e83135`.
+- Installed from the final package with `Install-PharmaCore.ps1` into a new temporary versioned install directory, then launched with the packaged `Start-PharmaCore.ps1` under PowerShell 7.7. Process startup was 2.7 seconds and stop passed through the packaged stop script.
+- Against isolated `pharmacore_test_r5`, `/health`, `/`, a direct `/inventory/shortages` route, and an asset referenced by the production index all returned HTTP 200. The package used `http://127.0.0.1:5198`; no development server was used. Combined request sequence measured 2.268 seconds; individual request p50/p95/max and memory were not measured.
 - Npgsql assembly loading and `NpgsqlConnectionStringBuilder` construction were executed under PowerShell 7.7. This confirms the documented runtime choice; Windows PowerShell 5.1 remains unsupported.
 - Startup, authentication/password change, CSRF/browser acceptance, scheduled backup, restore, safe update/recovery and final database reconciliation remain pending; this startup check is not the full R6 acceptance campaign.
 
