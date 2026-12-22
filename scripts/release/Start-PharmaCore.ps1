@@ -1,26 +1,95 @@
 [CmdletBinding()]
-param([string]$ApiDirectory = (Join-Path $PSScriptRoot '..\..\artifacts\release\api'))
+param(
+    [string]$ApiDirectory,
+    [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'PharmaCore'),
+    [string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'PharmaCore\data'),
+    [switch]$Background,
+    [ValidateRange(5,120)][int]$TimeoutSeconds = 30
+)
 
 $ErrorActionPreference = 'Stop'
-$required = @('ConnectionStrings__PharmaCore','Frontend__Origin','Security__Csrf__AllowedOrigins__0','ASPNETCORE_URLS')
-$missing = @($required | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) })
-if ($missing.Count) { throw "Missing secure runtime configuration keys: $($missing -join ', '). Supply them through the host environment/secret store." }
-if ([string]::IsNullOrWhiteSpace($env:LegacyImport__Mode)) { $env:LegacyImport__Mode = 'PostCutover' }
-if ($env:LegacyImport__Mode -ne 'PostCutover') { throw 'Production startup requires LegacyImport__Mode=PostCutover.' }
-$assembly = Join-Path ([IO.Path]::GetFullPath($ApiDirectory)) 'PharmaCore.Api.dll'
-if (-not (Test-Path -LiteralPath $assembly)) { throw "Published API assembly was not found at $assembly." }
-$releaseRoot = Split-Path -Parent ([IO.Path]::GetFullPath($ApiDirectory))
-$manifestPath = Join-Path $releaseRoot 'release-manifest.json'
-if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'Release manifest is missing; publish through Publish-Release.ps1 before startup.' }
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$relativeAssembly = [IO.Path]::GetRelativePath($releaseRoot, $assembly).Replace('\','/')
-$manifestEntry = @($manifest.Files | Where-Object { ([string]$_.Path).Replace('\','/') -eq $relativeAssembly } | Select-Object -First 1)
-if ($manifestEntry.Count -ne 1) { throw 'API assembly is not listed in the release manifest.' }
-$actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $assembly).Hash
-if ($actualHash -ne $manifestEntry[0].Sha256) { throw 'Published API assembly hash does not match the release manifest.' }
-Write-Output 'Starting PharmaCore API in the foreground. Secrets are read from environment and are not printed.'
-Push-Location ([IO.Path]::GetFullPath($ApiDirectory))
+$installRoot = [IO.Path]::GetFullPath($InstallDirectory)
+$dataRoot = [IO.Path]::GetFullPath($DataDirectory)
+if (-not $ApiDirectory) {
+    $activePath = Join-Path $installRoot 'active-release.txt'
+    if (Test-Path -LiteralPath $activePath) {
+        $release = [IO.Path]::GetFullPath((Join-Path $installRoot (Get-Content -LiteralPath $activePath -Raw).Trim()))
+        if (-not $release.StartsWith((Join-Path $installRoot 'releases') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Active release path escapes the installed releases directory.' }
+        $ApiDirectory = Join-Path $release 'api'
+    } else {
+        $ApiDirectory = Join-Path $installRoot 'api'
+    }
+}
+$apiRoot = [IO.Path]::GetFullPath($ApiDirectory)
+$runtimeSecretPath = Join-Path $dataRoot 'runtime.connection.dpapi'
+$runtimeSettingsPath = Join-Path $dataRoot 'runtime-settings.json'
+if (-not (Test-Path -LiteralPath $runtimeSecretPath -PathType Leaf) -or -not (Test-Path -LiteralPath $runtimeSettingsPath -PathType Leaf)) {
+    throw 'Runtime configuration is missing. Run Set-PharmaCoreConfiguration.ps1 first.'
+}
+$settings = Get-Content -LiteralPath $runtimeSettingsPath -Raw | ConvertFrom-Json
+if ($settings.LegacyImportMode -ne 'PostCutover') { throw 'Installed runtime must stay in PostCutover mode.' }
+$encryptedConnection = (Get-Content -LiteralPath $runtimeSecretPath -Raw).Trim()
+$secureConnection = ConvertTo-SecureString -String $encryptedConnection
+$pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureConnection)
+try { $connectionString = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secureConnection.Dispose() }
+
+$required = @('PharmaCore.Api.exe','wwwroot\index.html')
+foreach ($relative in $required) { if (-not (Test-Path -LiteralPath (Join-Path $apiRoot $relative) -PathType Leaf)) { throw "Release is missing required file '$relative'." } }
+$manifestPath = Join-Path (Split-Path -Parent $apiRoot) 'release-manifest.json'
+if (Test-Path -LiteralPath $manifestPath) {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $relativeAssembly = [IO.Path]::GetRelativePath((Split-Path -Parent $apiRoot), (Join-Path $apiRoot 'PharmaCore.Api.exe')).Replace('\','/')
+    $entry = @($manifest.Files | Where-Object { ([string]$_.Path).Replace('\','/') -eq $relativeAssembly } | Select-Object -First 1)
+    if ($entry.Count -ne 1 -or (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $apiRoot 'PharmaCore.Api.exe')).Hash -ne $entry[0].Sha256) { throw 'Installed API executable does not match its release manifest.' }
+}
+
+$origin = [string]$settings.Origin
+$baseUri = [uri]$origin
+if ($baseUri.Scheme -ne 'http' -or $baseUri.Host -notin @('127.0.0.1','localhost','[::1]')) { throw 'Local runtime origin must be loopback HTTP. Configure TLS and explicit network access before any LAN use.' }
+$previous = @{}
 try {
-    dotnet .\PharmaCore.Api.dll
-    if ($LASTEXITCODE -ne 0) { throw "PharmaCore exited with code $LASTEXITCODE." }
-} finally { Pop-Location }
+    foreach ($name in @('ConnectionStrings__PharmaCore','Frontend__Origin','Security__Csrf__AllowedOrigins__0','LegacyImport__Mode','ASPNETCORE_URLS','ASPNETCORE_ENVIRONMENT','PharmacyTime__TimeZoneId','Logging__File__Directory')) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+    $env:ConnectionStrings__PharmaCore = $connectionString
+    $env:Frontend__Origin = $origin
+    $env:Security__Csrf__AllowedOrigins__0 = $origin
+    $env:LegacyImport__Mode = 'PostCutover'
+    $env:ASPNETCORE_URLS = [string]$settings.ListenUrls
+    $env:ASPNETCORE_ENVIRONMENT = 'Production'
+    $env:PharmacyTime__TimeZoneId = [string]$settings.TimeZoneId
+    $env:Logging__File__Directory = Join-Path $dataRoot 'logs'
+    New-Item -ItemType Directory -Path $env:Logging__File__Directory -Force | Out-Null
+
+    $pidPath = Join-Path $dataRoot 'api.pid'
+    if (Test-Path -LiteralPath $pidPath) {
+        $existingId = 0
+        if ([int]::TryParse((Get-Content -LiteralPath $pidPath -Raw).Trim(), [ref]$existingId)) {
+            $existing = Get-Process -Id $existingId -ErrorAction SilentlyContinue
+            if ($existing) {
+                try { Invoke-WebRequest -Uri ([uri]::new($origin, '/health')) -UseBasicParsing -TimeoutSec 3 | Out-Null; Write-Output "PHARMACORE_ALREADY_RUNNING=YES pid=$existingId origin=$origin"; return }
+                catch { throw "A PharmaCore process (PID $existingId) exists but health is unavailable. Stop and inspect it before starting another instance." }
+            }
+        }
+        Remove-Item -LiteralPath $pidPath -Force
+    }
+
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    if ($Background) {
+        $process = Start-Process -FilePath (Join-Path $apiRoot 'PharmaCore.Api.exe') -WorkingDirectory $apiRoot -WindowStyle Hidden -PassThru
+        Set-Content -LiteralPath $pidPath -Value $process.Id -Encoding ascii
+        $healthy = $false
+        while ($watch.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+            if ($process.HasExited) { throw "PharmaCore exited during startup with code $($process.ExitCode). Review logs under $dataRoot\logs." }
+            try { Invoke-WebRequest -Uri ([uri]::new($origin, '/health')) -UseBasicParsing -TimeoutSec 2 | Out-Null; $healthy = $true; break } catch { Start-Sleep -Milliseconds 500 }
+        }
+        if (-not $healthy) { throw "PharmaCore did not become healthy within $TimeoutSeconds seconds. Review logs under $dataRoot\logs." }
+        Write-Output "PHARMACORE_START=PASS pid=$($process.Id) origin=$origin startup_seconds=$([math]::Round($watch.Elapsed.TotalSeconds,1))"
+    } else {
+        Write-Output "Starting PharmaCore in the foreground at $origin. Press Ctrl+C to stop."
+        & (Join-Path $apiRoot 'PharmaCore.Api.exe')
+        if ($LASTEXITCODE -ne 0) { throw "PharmaCore exited with code $LASTEXITCODE." }
+    }
+} finally {
+    foreach ($name in $previous.Keys) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
+    $connectionString = $null
+}

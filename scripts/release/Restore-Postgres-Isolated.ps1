@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($env:PHARMACORE_RESTORE_CONNECTION_STRING)) { throw 'Inject PHARMACORE_RESTORE_CONNECTION_STRING from the secret store.' }
 if (-not $NpgsqlPath) {
     $candidates = @(
+        (Join-Path $PSScriptRoot '..\api'),
         (Join-Path $PSScriptRoot '..\..\backend\src\PharmaCore.Api\bin\Release\net10.0'),
         (Join-Path $PSScriptRoot '..\..\backend\src\PharmaCore.Api\bin\Debug\net10.0'),
         (Join-Path $PSScriptRoot '..\..\artifacts\release\api')

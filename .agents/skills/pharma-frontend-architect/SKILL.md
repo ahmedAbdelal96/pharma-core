@@ -392,3 +392,10 @@ For explicitly authorized feature work, resolve routine implementation and envir
 - The monthly operating result uses the shared Reports workspace and API exact money strings. Show sales, recorded discounts, commercial returns, net sales, net COGS, gross profit/margin, classified expenses, monthly salary obligation, pharmacy-borne fees, posted loss cost, other operating income and final operating result as distinct lines.
 - Label salary paid/unpaid as reconciliation values only; do not subtract payouts as an extra expense. Show incomplete-cost, unresolved-return, unknown-salary, unprepared-obligation and unknown-loss reasons, and never present an incomplete result as zero/profit. Keep owner capital, transfers, collections, supplier settlements, opening balances and historical evidence outside the operating result.
 - Permission-check the report route, source-document drill-down, CSV/XLSX and print data. For browser acceptance, compare test-owned sales/expenses/reversals to the API, inspect mobile overflow and generate a real Chromium PDF from the shared print document.
+
+## Windows deployment UI rules
+
+- Production serves the built SPA and API from one loopback origin. Do not add a Node/Vite runtime dependency, public listener, or default LAN binding to the workstation package.
+- Installer and operator scripts keep connection secrets out of console output, shell arguments, manifests and logs. Use user-protected local secret storage and read-only `PostCutover` defaults; owner bootstrap is one-time with forced password change.
+- A package update must preserve versioned prior binaries and business data, create a verified pre-update backup, and use only forward migration artifacts. Never automatically delete data on uninstall or restore over the operational database.
+- Test desktop, direct route refresh, static lazy chunks, authentication, CSRF and health against the published artifact, not the Vite dev server.

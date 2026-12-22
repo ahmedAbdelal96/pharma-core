@@ -6,6 +6,8 @@ This runbook describes the current deployable application and safe operational b
 
 Supported baseline: .NET 10, Node.js 20+ to build the frontend, PostgreSQL 17+, and a supported Windows or Linux host with the configured timezone database. SQL Server LocalDB is only for isolated legacy analysis, not runtime.
 
+For Windows workstation installs, use the self-contained `win-x64` artifact from `scripts/release/Publish-Release.ps1`. The release includes the .NET runtime and production React files under `api/wwwroot`; production serves SPA routes and `/api` from `http://127.0.0.1:5080`. The operating workstation does not need an SDK, Node.js, a Vite server, or internet access. PostgreSQL 17 remains a separate service and its client tools (`psql`, `pg_dump`, `pg_restore`) are required for migration/backup/recovery operations. See the Arabic [local installation guide](PHARMACORE_LOCAL_INSTALLATION_AR.md).
+
 The catalog-search migration enables PostgreSQL's bundled, trusted `pg_trgm` extension and adds GIN indexes for substring search. Confirm the extension files are installed with the PostgreSQL server package and that the migration role can create the trusted extension in the target database; rehearse the forward migration before production.
 
 Configure these values from the deployment environment/secret store; do not copy local `appsettings.Development.json`:
@@ -24,7 +26,7 @@ Do not put passwords, credentials, backups, customer records, or source SQL in t
 
 ## Build and deploy
 
-1. Build from a reviewed commit; run the backend/frontend checks in [development setup](../development/SETUP.md). Publish the API with `dotnet publish backend/src/PharmaCore.Api/PharmaCore.Api.csproj -c Release -o <release-directory>` and build the frontend with `npm ci` then `npm run build` in `frontend/`.
+1. Build from a reviewed commit with `scripts/release/Publish-Release.ps1`. It creates a self-contained Windows package, idempotent EF forward migration SQL, production UI in the API web root, release manifest, per-file SHA-256 values and a ZIP with its own SHA-256. Normal use is one loopback origin; do not expose either API or PostgreSQL publicly.
 2. Record the deployed commit and artifact hashes. Confirm the current PostgreSQL version, connectivity, available disk, latest successful backup, and the migration list.
 3. Put application instances into maintenance/read-only mode through the deployment gateway or stop them. Capture a consistent PostgreSQL backup before schema change.
 4. Apply EF migrations once using a deployment identity and an explicitly supplied connection, for example:
@@ -34,6 +36,8 @@ Do not put passwords, credentials, backups, customer records, or source SQL in t
    dotnet ef database update --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj --startup-project backend/src/PharmaCore.Api/PharmaCore.Api.csproj
    Remove-Item Env:PHARMACORE_MIGRATION_CONNECTION_STRING
    ```
+
+   In the Windows package, `Invoke-Migrations.ps1 -MigrationScriptPath <package>\ops\PharmaCore.Migrations.sql` applies that idempotent EF-generated script through a PostgreSQL-version-matched `psql`, with the secret supplied only in process environment.
 
    Review pending migration SQL and rehearse it against a recent sanitized copy before production. Migrations are forward-only; never rewrite an applied migration.
 5. Deploy the matching API and frontend artifacts, set production configuration, keep `LegacyImport:Mode=PostCutover`, then start the API and verify `GET /health` and authorized login. `/health` is a database-backed readiness check. Do not expose development Swagger in production.
@@ -89,4 +93,4 @@ For a failed request, record its correlation ID, preserve the operator's workflo
 
 ## Current release blockers and evidence boundary
 
-The local implementation and automated acceptance are not evidence of production deployment or cutover. This runbook has not executed a production backup/restore, deployment, hardware acceptance, or owner cutover. The legacy financial evidence has not established safe opening-balance amounts or classification for all records; obtain explicit, evidence-backed owner/accounting review before enabling those balances. Do not describe PharmaCore as production-ready until these checklist gates are completed in the target environment.
+The local implementation and automated acceptance are not evidence of production deployment or cutover. The R6 engineering record documents local package/install rehearsal only. It has not established target-pharmacy deployment, hardware acceptance, backup destination acceptance, owner credential acceptance or cutover. The legacy financial evidence has not established safe opening-balance amounts or classification for all records; obtain explicit, evidence-backed owner/accounting review before enabling those balances. Do not describe PharmaCore as production-ready until these checklist gates are completed in the target environment.

@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([string]$OutputDirectory = (Join-Path $env:TEMP ('PharmaCoreRelease_' + (Get-Date -Format 'yyyyMMdd_HHmmss'))))
+param(
+    [string]$OutputDirectory = (Join-Path $env:TEMP ('PharmaCoreRelease_' + (Get-Date -Format 'yyyyMMdd_HHmmss'))),
+    [ValidateSet('win-x64')][string]$RuntimeIdentifier = 'win-x64'
+)
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
@@ -24,10 +27,16 @@ try {
 
     dotnet restore $solution
     if ($LASTEXITCODE -ne 0) { throw 'Backend restore failed.' }
+    dotnet tool restore
+    if ($LASTEXITCODE -ne 0) { throw 'Repository .NET tools restore failed.' }
     dotnet build $solution -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'Release backend build failed.' }
-    dotnet publish $apiProject -c Release --no-restore -o (Join-Path $output 'api')
+    dotnet publish $apiProject -c Release -r $RuntimeIdentifier --self-contained true -o (Join-Path $output 'api')
     if ($LASTEXITCODE -ne 0) { throw 'Backend publish failed.' }
+    $migrationScript = Join-Path $output 'ops\PharmaCore.Migrations.sql'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $migrationScript) -Force | Out-Null
+    dotnet ef migrations script --idempotent --project $apiProject --startup-project $apiProject --configuration Release --output $migrationScript
+    if ($LASTEXITCODE -ne 0) { throw 'Idempotent EF forward-migration script generation failed.' }
 
     Push-Location $frontendStage
     try {
@@ -39,13 +48,26 @@ try {
         npm audit --audit-level=low; if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency audit failed.' }
         npm run build; if ($LASTEXITCODE -ne 0) { throw 'Frontend production build failed.' }
     } finally { Pop-Location }
-    Copy-Item -LiteralPath (Join-Path $frontendStage 'dist') -Destination (Join-Path $output 'web') -Recurse
+    $webOutput = Join-Path $output 'web'
+    Copy-Item -LiteralPath (Join-Path $frontendStage 'dist') -Destination $webOutput -Recurse
+    Copy-Item -LiteralPath $webOutput -Destination (Join-Path $output 'api\wwwroot') -Recurse
+
+    $opsOutput = Join-Path $output 'ops'
+    New-Item -ItemType Directory -Path $opsOutput -Force | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $root 'scripts\release') -Filter '*.ps1' -File | Copy-Item -Destination $opsOutput
+    Get-ChildItem -LiteralPath (Join-Path $root 'deploy\windows') -Filter '*.ps1' -File | Copy-Item -Destination $opsOutput
 
     $files = Get-ChildItem -LiteralPath $output -File -Recurse | ForEach-Object {
         [pscustomobject]@{ Path = [IO.Path]::GetRelativePath($output, $_.FullName); Bytes = $_.Length; Sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash }
     }
-    $manifest = [pscustomobject]@{ Product = 'PharmaCore'; Commit = $commit; BuiltAtUtc = [DateTimeOffset]::UtcNow; ApiTarget = 'net10.0'; FrontendNode = (& node --version); Files = @($files) }
+    $manifest = [pscustomobject]@{ Product = 'PharmaCore'; Commit = $commit; BuiltAtUtc = [DateTimeOffset]::UtcNow; ApiTarget = 'net10.0'; RuntimeIdentifier = $RuntimeIdentifier; SelfContained = $true; SingleOrigin = 'http://127.0.0.1:5080'; FrontendNode = (& node --version); Files = @($files) }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output 'release-manifest.json') -Encoding utf8
+    $archive = Join-Path (Split-Path -Parent $output) ((Split-Path -Leaf $output) + '.zip')
+    if (Test-Path -LiteralPath $archive) { throw "Package archive already exists at $archive." }
+    Compress-Archive -Path (Join-Path $output '*') -DestinationPath $archive -CompressionLevel Optimal
+    $archiveHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+    $archiveBytes = (Get-Item -LiteralPath $archive).Length
+    Write-Output "PACKAGE_ARCHIVE=$archive bytes=$archiveBytes sha256=$archiveHash"
     Write-Output "RELEASE_BUILD=PASS commit=$commit output=$output files=$($files.Count)"
 } finally {
     # Preserve the isolated staging directory for diagnosis if a step failed.

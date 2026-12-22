@@ -1,10 +1,11 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OutputDirectory,[string]$NpgsqlPath)
+param([Parameter(Mandatory)][string]$OutputDirectory,[string]$NpgsqlPath,[ValidateRange(1,3650)][int]$RetentionDays = 30)
 
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($env:PHARMACORE_BACKUP_CONNECTION_STRING)) { throw 'Inject PHARMACORE_BACKUP_CONNECTION_STRING from the secret store.' }
 if (-not $NpgsqlPath) {
     $candidates = @(
+        (Join-Path $PSScriptRoot '..\api'),
         (Join-Path $PSScriptRoot '..\..\backend\src\PharmaCore.Api\bin\Release\net10.0'),
         (Join-Path $PSScriptRoot '..\..\backend\src\PharmaCore.Api\bin\Debug\net10.0'),
         (Join-Path $PSScriptRoot '..\..\artifacts\release\api')
@@ -52,5 +53,19 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'pg_restore could not read the resulting backup archive.' }
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $backup).Hash
     $bytes = (Get-Item -LiteralPath $backup).Length
-    Write-Output "BACKUP=PASS database=$($connection.Database) path=$backup bytes=$bytes sha256=$hash elapsed_seconds=$([math]::Round($watch.Elapsed.TotalSeconds,1)) acl=restricted"
+    $validArchives = @()
+    $ownedPattern = '^' + [regex]::Escape($connection.Database) + '_\d{8}_\d{6}\.dump$'
+    foreach ($candidate in Get-ChildItem -LiteralPath $directory -File -Filter ($connection.Database + '_*.dump')) {
+        if ($candidate.Name -notmatch $ownedPattern) { continue }
+        $null = & $pgRestorePath --list $candidate.FullName 2>$null
+        if ($LASTEXITCODE -eq 0) { $validArchives += $candidate }
+    }
+    $keepNewest = $validArchives | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $cutoff = [DateTime]::UtcNow.AddDays(-$RetentionDays)
+    $removed = 0
+    foreach ($candidate in $validArchives) {
+        if ($candidate.FullName -eq $keepNewest.FullName) { continue }
+        if ($candidate.LastWriteTimeUtc -lt $cutoff) { Remove-Item -LiteralPath $candidate.FullName -Force; $removed++ }
+    }
+    Write-Output "BACKUP=PASS database=$($connection.Database) path=$backup bytes=$bytes sha256=$hash elapsed_seconds=$([math]::Round($watch.Elapsed.TotalSeconds,1)) acl=restricted retention_days=$RetentionDays removed_verified_old=$removed kept_last_valid=$($keepNewest.Name)"
 } finally { $env:PGPASSWORD = $null }

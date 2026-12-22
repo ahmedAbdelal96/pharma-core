@@ -85,6 +85,10 @@ if (LocalUnifiedLegacyRefreshCommand.IsRequested(args))
 }
 
 app.UseCommonMiddleware();
+// Release packages place the Vite production build under wwwroot so the UI and API
+// share one loopback origin. Development continues to use Vite on its own origin.
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseAuthentication();
@@ -100,6 +104,24 @@ if (app.Environment.IsDevelopment())
 }
 app.MapHealthChecks("/health");
 app.MapControllers();
+app.MapFallback(async context =>
+{
+    if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    var indexPath = Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html");
+    if (!File.Exists(indexPath))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    context.Response.ContentType = "text/html; charset=utf-8";
+    await context.Response.SendFileAsync(indexPath);
+});
 
 app.Run();
 
