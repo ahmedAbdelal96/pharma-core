@@ -7,7 +7,8 @@ if ($Disable) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -Er
 $release = Join-Path $InstallDirectory (Get-Content -LiteralPath (Join-Path $InstallDirectory 'active-release.txt') -Raw).Trim()
 $start = Join-Path $release 'ops\Start-PharmaCore.ps1'
 if (-not (Test-Path -LiteralPath $start)) { throw 'Installed startup script is missing.' }
-$powershell = Join-Path $PSHOME 'powershell.exe'
+$powershell = Join-Path $PSHOME 'pwsh.exe'
+if (-not (Test-Path -LiteralPath $powershell)) { throw 'PowerShell 7 pwsh.exe is required for the scheduled application startup.' }
 $args = "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File `"$start`" -InstallDirectory `"$InstallDirectory`" -DataDirectory `"$DataDirectory`" -Background"
 $action = New-ScheduledTaskAction -Execute $powershell -Argument $args -WorkingDirectory $release
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)

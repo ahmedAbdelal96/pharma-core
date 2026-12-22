@@ -26,3 +26,15 @@
 - Update failure/recovery and scheduled backup task execution/retention need an isolated operational rehearsal.
 - No Windows 11 8 GB workstation or physical printer/barcode scanner is available in this engineering evidence; those remain explicit owner/hardware acceptance gates.
 - No production database, credentials, backup destination, owner account, or legacy cutover was tested or changed.
+
+## Runtime compatibility
+
+Operator scripts require PowerShell 7.7+ (`pwsh.exe`). Npgsql is loaded and exercised only under that supported PowerShell runtime; Windows PowerShell 5.1 is unsupported for deployment operations. The application payload remains self-contained .NET and requires no .NET SDK/runtime or Node installation.
+
+## Published package startup evidence (PowerShell 7.7)
+
+- Release ZIP: `C:\Users\IT\AppData\Local\Temp\PharmaCoreR6_final_20261222_110006.zip`; 64,477,729 bytes; SHA-256 `D98E458FD5EA0060199FA3CDC054DD043160CD824D26572471FB57BB38D5851A`; manifest commit `59bbccb9322702e06b2e5126adb815c80ba5fe70`.
+- Installed from the package with `Install-PharmaCore.ps1` into a new temporary versioned install directory, then launched with the packaged `Start-PharmaCore.ps1` under PowerShell 7.7. The process started in 2.8 seconds and was stopped through the packaged stop script.
+- Against isolated `pharmacore_test_r5`, `/health`, `/`, a direct `/inventory/shortages` route, and an asset referenced by the production index all returned HTTP 200. The package used `http://127.0.0.1:5198`; no development server was used.
+- Npgsql assembly loading and `NpgsqlConnectionStringBuilder` construction were executed under PowerShell 7.7. This confirms the documented runtime choice; Windows PowerShell 5.1 remains unsupported.
+- Startup, authentication/password change, CSRF/browser acceptance, scheduled backup, restore, safe update/recovery and final database reconciliation remain pending; this startup check is not the full R6 acceptance campaign.

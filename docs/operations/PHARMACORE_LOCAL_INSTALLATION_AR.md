@@ -99,3 +99,7 @@ Restore-Postgres-Isolated.ps1 -BackupPath '<مسار النسخة>' -TargetDatab
 - [ ] Backup منفصل محمي وhash موثق، واستعادة معزولة متحققة، ومسؤول استعادة محدد.
 - [ ] الكمبيوتر والطابعة والماسح الفعلي وجدار الحماية وHTTPS ومصدر التوقيت تم قبولها.
 - [ ] وضع LegacyImport هو `PostCutover` بعد قرار المالك؛ الأصل القديم محفوظ حتى التفويض بغير ذلك.
+
+## PowerShell runtime prerequisite (release operator scripts)
+
+The Windows management scripts are supported on PowerShell 7.7 or newer, not Windows PowerShell 5.1. The runtime application itself is self-contained and does not need PowerShell after installation; PowerShell 7 is used for secure configuration, migrations, updates and backup tasks. Install it before unpacking the release with `winget install --id Microsoft.PowerShell --source winget`, or use the official PowerShell MSI installer from the Microsoft PowerShell releases page. Start scripts from `pwsh.exe`; scheduled tasks also invoke that exact executable. Normal pharmacy operation does not need internet after installation.

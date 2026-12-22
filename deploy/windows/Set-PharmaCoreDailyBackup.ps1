@@ -39,7 +39,8 @@ try {
     $policy | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $DataDirectory 'backup-policy.json') -Encoding utf8
     $release = Join-Path $InstallDirectory (Get-Content -LiteralPath (Join-Path $InstallDirectory 'active-release.txt') -Raw).Trim()
     $invoke = Join-Path $release 'ops\Invoke-PharmaCoreBackup.ps1'
-    $powershell = Join-Path $PSHOME 'powershell.exe'
+    $powershell = Join-Path $PSHOME 'pwsh.exe'
+    if (-not (Test-Path -LiteralPath $powershell)) { throw 'PowerShell 7 pwsh.exe is required for scheduled backups.' }
     $taskArgs = "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File `"$invoke`" -InstallDirectory `"$InstallDirectory`" -DataDirectory `"$DataDirectory`""
     $action = New-ScheduledTaskAction -Execute $powershell -Argument $taskArgs -WorkingDirectory $release
     $parts = $DailyTime.Split(':'); $at = [datetime]::Today.AddHours([int]$parts[0]).AddMinutes([int]$parts[1])

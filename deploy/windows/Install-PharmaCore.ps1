@@ -35,7 +35,7 @@ New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $shortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PharmaCore.lnk'
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)
-$shortcut.TargetPath = Join-Path $PSHOME 'powershell.exe'
+$shortcut.TargetPath = Join-Path $PSHOME 'pwsh.exe'
 $openScript = Join-Path $destination 'ops\Open-PharmaCore.ps1'
 $shortcut.Arguments = "-NoProfile -ExecutionPolicy RemoteSigned -File `"$openScript`" -InstallDirectory `"$root`" -DataDirectory `"$dataRoot`""
 $shortcut.WorkingDirectory = $destination
