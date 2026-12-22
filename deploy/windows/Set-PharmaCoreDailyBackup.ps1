@@ -13,7 +13,8 @@ $taskName = 'PharmaCore Daily PostgreSQL Backup'
 if ($Disable) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue; Write-Output 'DAILY_BACKUP=DISABLED'; return }
 if (-not $BackupDirectory) { $BackupDirectory = Read-Host 'Protected backup directory (prefer a separate protected disk)' }
 $directory = [IO.Path]::GetFullPath($BackupDirectory)
-$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+$releaseRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+$repo = if (Test-Path -LiteralPath (Join-Path $releaseRoot 'release-manifest.json')) { $releaseRoot } else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..')) }
 if ($directory.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) { throw 'Backups cannot be placed in the repository.' }
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
 $npgsql = Join-Path (Split-Path -Parent $PSScriptRoot) 'api\Npgsql.dll'

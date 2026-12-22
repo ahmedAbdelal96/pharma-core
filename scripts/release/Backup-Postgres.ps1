@@ -17,7 +17,8 @@ Add-Type -Path ([IO.Path]::GetFullPath($NpgsqlPath))
 $connection = [Npgsql.NpgsqlConnectionStringBuilder]::new($env:PHARMACORE_BACKUP_CONNECTION_STRING)
 if ([string]::IsNullOrWhiteSpace($connection.Database)) { throw 'Backup connection must identify one database.' }
 $directory = [IO.Path]::GetFullPath($OutputDirectory)
-$workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$releaseRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+$workspace = if (Test-Path -LiteralPath (Join-Path $releaseRoot 'release-manifest.json')) { $releaseRoot } else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')) }
 if ($directory.StartsWith($workspace, [StringComparison]::OrdinalIgnoreCase)) { throw 'Database backups must be written outside the repository.' }
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value

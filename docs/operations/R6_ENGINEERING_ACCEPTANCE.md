@@ -38,3 +38,8 @@ Operator scripts require PowerShell 7.7+ (`pwsh.exe`). Npgsql is loaded and exer
 - Against isolated `pharmacore_test_r5`, `/health`, `/`, a direct `/inventory/shortages` route, and an asset referenced by the production index all returned HTTP 200. The package used `http://127.0.0.1:5198`; no development server was used.
 - Npgsql assembly loading and `NpgsqlConnectionStringBuilder` construction were executed under PowerShell 7.7. This confirms the documented runtime choice; Windows PowerShell 5.1 remains unsupported.
 - Startup, authentication/password change, CSRF/browser acceptance, scheduled backup, restore, safe update/recovery and final database reconciliation remain pending; this startup check is not the full R6 acceptance campaign.
+
+## Backup and isolated restore script execution
+
+- `Backup-Postgres.ps1` executed under PowerShell 7.7 against `pharmacore_test_r5`: archive `C:\Users\IT\AppData\Local\Temp\PharmaCoreR6_backup_111058\pharmacore_test_r5_20261222_111100.dump`, 732,134 bytes, SHA-256 `D8463D709FE0B982D179315312D657C0A9A2AC99829FEF53C06DA167F43FAF80`; `pg_restore --list` passed, restricted ACL was applied, and retention kept the last valid archive.
+- `Restore-Postgres-Isolated.ps1` restored that archive into newly created `pharmacore_restore_r6_1112` in 1.9 seconds. It did not overwrite its source database. Record-level before/after comparison and restored application login remain pending.
