@@ -40,7 +40,7 @@ try {
     $release = Join-Path $InstallDirectory (Get-Content -LiteralPath (Join-Path $InstallDirectory 'active-release.txt') -Raw).Trim()
     $invoke = Join-Path $release 'ops\Invoke-PharmaCoreBackup.ps1'
     $powershell = Join-Path $PSHOME 'powershell.exe'
-    $taskArgs = "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File `"$invoke`" -DataDirectory `"$DataDirectory`""
+    $taskArgs = "-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File `"$invoke`" -InstallDirectory `"$InstallDirectory`" -DataDirectory `"$DataDirectory`""
     $action = New-ScheduledTaskAction -Execute $powershell -Argument $taskArgs -WorkingDirectory $release
     $parts = $DailyTime.Split(':'); $at = [datetime]::Today.AddHours([int]$parts[0]).AddMinutes([int]$parts[1])
     $trigger = New-ScheduledTaskTrigger -Daily -At $at

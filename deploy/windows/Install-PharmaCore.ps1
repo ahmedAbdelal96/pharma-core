@@ -32,7 +32,14 @@ Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $destination 
 Set-Content -LiteralPath (Join-Path $root 'active-release.txt') -Value (Join-Path 'releases' $releaseName) -Encoding ascii
 $dataRoot = Join-Path $env:LOCALAPPDATA 'PharmaCore\data'
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
-$shortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PharmaCore.url'
-Set-Content -LiteralPath $shortcutPath -Value "[InternetShortcut]`r`nURL=http://127.0.0.1:5080`r`n" -Encoding ascii
+$shortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PharmaCore.lnk'
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut($shortcutPath)
+$shortcut.TargetPath = Join-Path $PSHOME 'powershell.exe'
+$openScript = Join-Path $destination 'ops\Open-PharmaCore.ps1'
+$shortcut.Arguments = "-NoProfile -ExecutionPolicy RemoteSigned -File `"$openScript`" -InstallDirectory `"$root`" -DataDirectory `"$dataRoot`""
+$shortcut.WorkingDirectory = $destination
+$shortcut.Description = 'Start PharmaCore and open its local browser application'
+$shortcut.Save()
 Write-Output "INSTALL=PASS commit=$releaseName install=$destination shortcut=$shortcutPath data=$dataRoot"
 if ($ConfigureRuntime) { & (Join-Path $destination 'ops\Set-PharmaCoreConfiguration.ps1') -DataDirectory $dataRoot }

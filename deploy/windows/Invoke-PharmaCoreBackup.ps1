@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'PharmaCore\data'))
+param([string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'PharmaCore\data'),[string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\PharmaCore'))
 
 $ErrorActionPreference = 'Stop'
 $dataRoot = [IO.Path]::GetFullPath($DataDirectory)
@@ -15,7 +15,8 @@ try {
     try { $connectionText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $secure.Dispose() }
     $env:PHARMACORE_BACKUP_CONNECTION_STRING = $connectionText
-    $backupScript = Join-Path $PSScriptRoot 'Backup-Postgres.ps1'
+    $active = (Get-Content -LiteralPath (Join-Path $InstallDirectory 'active-release.txt') -Raw).Trim()
+    $backupScript = Join-Path (Join-Path (Join-Path $InstallDirectory $active) 'ops') 'Backup-Postgres.ps1'
     $output = & $backupScript -OutputDirectory $policy.BackupDirectory -RetentionDays ([int]$policy.RetentionDays) 2>&1
     $line = @($output | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'BACKUP=PASS *' } | Select-Object -Last 1)
     if ($line.Count -ne 1) { throw 'BACKUP_RESULT_MISSING' }

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$ApiDirectory,
-    [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'PharmaCore'),
+    [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\PharmaCore'),
     [string]$DataDirectory = (Join-Path $env:LOCALAPPDATA 'PharmaCore\data'),
     [switch]$Background,
     [ValidateRange(5,120)][int]$TimeoutSeconds = 30
@@ -66,13 +66,24 @@ try {
         if ([int]::TryParse((Get-Content -LiteralPath $pidPath -Raw).Trim(), [ref]$existingId)) {
             $existing = Get-Process -Id $existingId -ErrorAction SilentlyContinue
             if ($existing) {
-                try { Invoke-WebRequest -Uri ([uri]::new($origin, '/health')) -UseBasicParsing -TimeoutSec 3 | Out-Null; Write-Output "PHARMACORE_ALREADY_RUNNING=YES pid=$existingId origin=$origin"; return }
-                catch { throw "A PharmaCore process (PID $existingId) exists but health is unavailable. Stop and inspect it before starting another instance." }
+                $expectedExe = [IO.Path]::GetFullPath((Join-Path $apiRoot 'PharmaCore.Api.exe'))
+                if (-not $existing.Path -or -not $existing.Path.Equals($expectedExe,[StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $pidPath -Force }
+                else {
+                    try {
+                        $listener = Get-NetTCPConnection -State Listen -LocalPort $baseUri.Port -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $existingId }
+                        if (-not $listener) { throw 'PID does not own the configured listener.' }
+                        Invoke-WebRequest -Uri ([uri]::new($origin, '/health')) -UseBasicParsing -TimeoutSec 3 | Out-Null
+                        Write-Output "PHARMACORE_ALREADY_RUNNING=YES pid=$existingId origin=$origin"
+                        return
+                    } catch { throw "The installed PharmaCore process (PID $existingId) exists but its listener/health check failed. Stop and inspect it before starting another instance." }
+                }
             }
         }
         Remove-Item -LiteralPath $pidPath -Force
     }
 
+    $boundListener = Get-NetTCPConnection -State Listen -LocalPort $baseUri.Port -ErrorAction SilentlyContinue
+    if ($boundListener) { throw "Port $($baseUri.Port) is already in use by PID $($boundListener[0].OwningProcess). PharmaCore will not start a second listener." }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     if ($Background) {
         $process = Start-Process -FilePath (Join-Path $apiRoot 'PharmaCore.Api.exe') -WorkingDirectory $apiRoot -WindowStyle Hidden -PassThru
