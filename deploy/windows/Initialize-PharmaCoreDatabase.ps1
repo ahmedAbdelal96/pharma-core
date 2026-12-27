@@ -5,8 +5,9 @@ $ErrorActionPreference = 'Stop'
 $release = Join-Path $InstallDirectory (Get-Content -LiteralPath (Join-Path $InstallDirectory 'active-release.txt') -Raw).Trim()
 $ops = Join-Path $release 'ops'
 $api = Join-Path $release 'api'
-Write-Host 'Enter the dedicated migration connection string for the already-created, empty operational database. Input is hidden.'
-$migrationSecure = Read-Host 'Migration connection string' -AsSecureString
+$migrationSecretPath = Join-Path $DataDirectory 'migration.connection.dpapi'
+if (-not (Test-Path -LiteralPath $migrationSecretPath -PathType Leaf)) { throw 'Configure the PostgreSQL roles once with Set-PharmaCoreConfiguration.ps1 before initializing the database.' }
+$migrationSecure = ConvertTo-SecureString -String ((Get-Content -LiteralPath $migrationSecretPath -Raw).Trim())
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($migrationSecure)
 try { $migrationText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $migrationSecure.Dispose() }

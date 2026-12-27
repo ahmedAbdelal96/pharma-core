@@ -33,9 +33,17 @@ Set-Content -LiteralPath (Join-Path $root 'active-release.txt') -Value (Join-Pat
 $dataRoot = Join-Path $env:LOCALAPPDATA 'PharmaCore\data'
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $shortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PharmaCore.lnk'
+$pwshCandidates = @(
+    (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pwsh.exe'),
+    (Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe')
+)
+$pwshPath = $pwshCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $pwshPath) { throw 'PowerShell 7 is required. Install it from Microsoft, then run the installer again.' }
+$pwshVersion = & $pwshPath -NoLogo -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+if ($LASTEXITCODE -ne 0 -or [version]$pwshVersion -lt [version]'7.0') { throw 'The installed PowerShell 7 executable failed its version check.' }
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)
-$shortcut.TargetPath = Join-Path $PSHOME 'pwsh.exe'
+$shortcut.TargetPath = $pwshPath
 $openScript = Join-Path $destination 'ops\Open-PharmaCore.ps1'
 $shortcut.Arguments = "-NoProfile -ExecutionPolicy RemoteSigned -File `"$openScript`" -InstallDirectory `"$root`" -DataDirectory `"$dataRoot`""
 $shortcut.WorkingDirectory = $destination

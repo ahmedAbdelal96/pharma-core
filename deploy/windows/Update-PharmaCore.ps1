@@ -39,21 +39,28 @@ try { $runtimeText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $runtimeSecure.Dispose() }
 $runtimeDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($runtimeText)
 
-if (-not $BackupDirectory) { $BackupDirectory = Read-Host 'Protected PostgreSQL backup directory (prefer a separate disk)' }
-Write-Host 'Enter the dedicated backup connection string. Input is hidden.'
-$backupSecure = if ($BackupConnectionStringSecure) { $BackupConnectionStringSecure } else { Read-Host 'Backup connection string' -AsSecureString }
-$pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($backupSecure)
-try { $backupText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); if (-not $BackupConnectionStringSecure) { $backupSecure.Dispose() } }
+if (-not $BackupDirectory) {
+    $policyPath = Join-Path $data 'backup-policy.json'
+    if (Test-Path -LiteralPath $policyPath -PathType Leaf) { $BackupDirectory = [string](Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json).BackupDirectory }
+    if (-not $BackupDirectory) { $BackupDirectory = Join-Path $env:LOCALAPPDATA 'PharmaCore\backups' }
+}
+function Read-SecureText([System.Security.SecureString]$SecureValue) {
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecureValue)
+    try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+}
+$backupPath = Join-Path $data 'backup.connection.dpapi'
+$backupSecure = if ($BackupConnectionStringSecure) { $BackupConnectionStringSecure } elseif (Test-Path -LiteralPath $backupPath -PathType Leaf) { ConvertTo-SecureString -String ((Get-Content -LiteralPath $backupPath -Raw).Trim()) } else { throw 'Backup role is not configured. Run Set-PharmaCoreConfiguration.ps1 once before updating.' }
+try { $backupText = Read-SecureText $backupSecure }
+finally { if (-not $BackupConnectionStringSecure) { $backupSecure.Dispose() } }
 $backupDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($backupText)
 if ($backupDb.Host -ne $runtimeDb.Host -or $backupDb.Port -ne $runtimeDb.Port -or $backupDb.Database -ne $runtimeDb.Database) { throw 'Backup connection target does not match the installed runtime database.' }
 $probe = [Npgsql.NpgsqlConnection]::new($backupDb.ConnectionString); $probe.Open(); $probe.Dispose()
 
-Write-Host 'Enter the separate migration connection string. Input is hidden.'
-$migrationSecure = if ($MigrationConnectionStringSecure) { $MigrationConnectionStringSecure } else { Read-Host 'Migration connection string' -AsSecureString }
-$pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($migrationSecure)
-try { $migrationText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); if (-not $MigrationConnectionStringSecure) { $migrationSecure.Dispose() } }
+$migrationPath = Join-Path $data 'migration.connection.dpapi'
+$migrationSecure = if ($MigrationConnectionStringSecure) { $MigrationConnectionStringSecure } elseif (Test-Path -LiteralPath $migrationPath -PathType Leaf) { ConvertTo-SecureString -String ((Get-Content -LiteralPath $migrationPath -Raw).Trim()) } else { throw 'Migration role is not configured. Run Set-PharmaCoreConfiguration.ps1 once before updating.' }
+try { $migrationText = Read-SecureText $migrationSecure }
+finally { if (-not $MigrationConnectionStringSecure) { $migrationSecure.Dispose() } }
 $migrationDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($migrationText)
 if ($migrationDb.Host -ne $runtimeDb.Host -or $migrationDb.Port -ne $runtimeDb.Port -or $migrationDb.Database -ne $runtimeDb.Database) { throw 'Migration connection target does not match the installed runtime database.' }
 

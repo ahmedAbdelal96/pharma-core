@@ -22,8 +22,9 @@ if ($directory.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) { throw
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
 $npgsql = Join-Path (Split-Path -Parent $PSScriptRoot) 'api\Npgsql.dll'
 Add-Type -Path $npgsql
-Write-Host 'Paste the dedicated PostgreSQL backup connection string. Input is hidden and saved encrypted for this Windows user.'
-$secureInput = if ($BackupConnectionStringSecure) { $BackupConnectionStringSecure } else { Read-Host 'PostgreSQL backup connection string' -AsSecureString }
+Write-Host 'Using the configured encrypted backup role for this Windows user when available.'
+$savedBackupPath = Join-Path $DataDirectory 'backup.connection.dpapi'
+$secureInput = if ($BackupConnectionStringSecure) { $BackupConnectionStringSecure } elseif (Test-Path -LiteralPath $savedBackupPath -PathType Leaf) { ConvertTo-SecureString -String ((Get-Content -LiteralPath $savedBackupPath -Raw).Trim()) } else { Read-Host 'PostgreSQL backup connection string (hidden; saved encrypted once)' -AsSecureString }
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureInput)
 try { $connectionText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); if (-not $BackupConnectionStringSecure) { $secureInput.Dispose() } }
@@ -47,7 +48,9 @@ try {
         $identityCommand = $probe.CreateCommand(); $identityCommand.CommandText = 'select current_database()'
         if ([string]$identityCommand.ExecuteScalar() -ne $connection.Database) { throw 'Backup connection database identity did not match its configured target.' }
     } finally { $probe.Dispose() }
-    $encrypted = ConvertFrom-SecureString -SecureString (ConvertTo-SecureString -String $connectionText -AsPlainText -Force)
+    $connectionSecure = ConvertTo-SecureString -String $connectionText -AsPlainText -Force
+    try { $encrypted = ConvertFrom-SecureString -SecureString $connectionSecure }
+    finally { $connectionSecure.Dispose() }
     Set-Content -LiteralPath (Join-Path $DataDirectory 'backup.connection.dpapi') -Value $encrypted -Encoding ascii
     $policy = [ordered]@{ BackupDirectory = $directory; RetentionDays = $RetentionDays; DailyTime = $DailyTime }
     $policy | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $DataDirectory 'backup-policy.json') -Encoding utf8
