@@ -23,6 +23,7 @@ import {
   ShoppingCart,
   Building2,
   FileText,
+  FileScan,
   ScanBarcode,
   WalletCards,
   ChartNoAxesCombined,
@@ -54,7 +55,7 @@ export interface TopNavModule {
   readonly columns?: readonly MegaMenuColumn[]
 }
 
-export const TOP_NAV_MODULES: readonly TopNavModule[] = [
+const TOP_NAV_MODULE_DEFINITIONS: readonly TopNavModule[] = [
   { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permissionSetsAnyOf: [['reports.operational.view', 'sales.receipt.reprint'], ['reports.operational.view', 'inventory.stock.view', 'inventory.stores.view'], ['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view']] },
   {
     id: 'sales',
@@ -307,13 +308,6 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
             permission: 'settings.profile.view',
           },
           {
-            id: 'platform-status',
-            title: 'حالة الخادم وقاعدة البيانات',
-            path: '/platform',
-            description: 'معاينة صحة الاتصال بقاعدة بيانات PostgreSQL',
-            icon: Activity,
-          },
-          {
             id: 'platform-logs',
             title: 'سجلات تشغيل المنصة',
             path: '/platform/logs',
@@ -328,8 +322,33 @@ export const TOP_NAV_MODULES: readonly TopNavModule[] = [
             description: 'معاينة عناصر التصميم القياسية للنظام',
             icon: LayoutDashboard,
           },
+          {
+            id: 'legacy-import',
+            title: 'فحص النسخة القديمة',
+            path: '/legacy-import',
+            description: 'مراجعة نسخة قاعدة النظام القديم ومراحل تجهيز البيانات المدعومة',
+            icon: FileScan,
+            permission: 'legacy.staging.view',
+          },
         ],
       },
     ],
   },
 ]
+
+const TOP_NAV_MODULE_ORDER = [
+  'catalog',
+  'inventory',
+  'sales',
+  'purchases',
+  'reports',
+  'employees',
+  'identity-access',
+  'platform-tools',
+] as const
+
+const topNavOrder = new Map<string, number>(TOP_NAV_MODULE_ORDER.map((id, index): [string, number] => [id, index]))
+
+export const TOP_NAV_MODULES: readonly TopNavModule[] = [...TOP_NAV_MODULE_DEFINITIONS].sort(
+  (left, right) => (topNavOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (topNavOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER),
+)

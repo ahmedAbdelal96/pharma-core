@@ -99,7 +99,7 @@ describe('Pharmacy Layout Components', () => {
     expect(host.textContent).toContain('المنصة والنظام')
 
     // Navigation items
-    expect(host.textContent).toContain('حالة المنصة')
+    expect(host.textContent).not.toContain('سجل تشغيل المنصة')
     expect(host.textContent).toContain('معاينة المكونات الأساسية')
   })
 

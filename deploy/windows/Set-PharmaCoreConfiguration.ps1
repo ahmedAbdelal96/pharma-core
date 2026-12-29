@@ -47,10 +47,10 @@ try {
     }
 
     $origin = 'http://127.0.0.1:5080'
-    $settings = [ordered]@{ Origin = $origin; ListenUrls = 'http://127.0.0.1:5080'; TimeZoneId = 'Africa/Cairo'; LegacyImportMode = 'PostCutover' }
+    $settings = [ordered]@{ Origin = $origin; ListenUrls = 'http://127.0.0.1:5080'; TimeZoneId = 'Africa/Cairo'; LegacyImportMode = 'PreCutover' }
     $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dataRoot 'runtime-settings.json') -Encoding utf8
     Save-ConnectionSecret 'runtime' $connection.ConnectionString
     Save-ConnectionSecret 'migration' $migration.ConnectionString
     Save-ConnectionSecret 'backup' $backup.ConnectionString
-    Write-Output "PHARMACORE_CONFIG=PASS database=$($connection.Database) origin=$origin roles=runtime,migration,backup secret=DPAPI-user-scope legacy=PostCutover"
+    Write-Output "PHARMACORE_CONFIG=PASS database=$($connection.Database) origin=$origin roles=runtime,migration,backup secret=DPAPI-user-scope legacy=PreCutover"
 } finally { $connectionText = $null; $migrationText = $null; $backupText = $null }

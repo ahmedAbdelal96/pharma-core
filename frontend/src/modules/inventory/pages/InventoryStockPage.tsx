@@ -114,7 +114,7 @@ export function InventoryStockPage() {
             exactNumerator={row.exactQuantityNumerator}
             exactDenominator={row.exactQuantityDenominator}
             isUnestablished={isNotEstablished}
-            unestablishedMessage="الرصيد غير مُثبت"
+            unestablishedMessage="لم يُعتمد رصيد لهذا الصنف"
           />
         )
       },

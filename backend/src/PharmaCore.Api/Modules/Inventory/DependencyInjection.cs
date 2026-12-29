@@ -13,6 +13,7 @@ public static class DependencyInjection
         services.AddScoped<IInventoryCoreService, InventoryCoreService>();
         services.AddScoped<IInventoryShortageService, InventoryShortageService>();
         services.AddScoped<ILegacyOpeningStockImportService, LegacyOpeningStockImportService>();
+        services.AddScoped<IInitialStoreProvisioner, InitialStoreProvisioner>();
         return services;
     }
 }

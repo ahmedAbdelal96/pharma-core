@@ -35,7 +35,7 @@ try {
     & (Join-Path $ops 'Invoke-Migrations.ps1') -MigrationScriptPath (Join-Path $ops 'PharmaCore.Migrations.sql')
     $env:ConnectionStrings__PharmaCore = $runtimeText
     $env:ASPNETCORE_ENVIRONMENT = 'Production'
-    $env:LegacyImport__Mode = 'PostCutover'
+    $env:LegacyImport__Mode = 'PreCutover'
     $env:PHARMACORE_BOOTSTRAP_PASSWORD = $bootstrapPassword
     & (Join-Path $api 'PharmaCore.Api.exe') --bootstrap --username $username --display-name $displayName
     if ($LASTEXITCODE -ne 0) { throw 'Owner bootstrap failed. It is one-time and will not overwrite existing identity evidence.' }

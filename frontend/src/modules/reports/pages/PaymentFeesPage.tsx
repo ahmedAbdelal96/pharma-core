@@ -27,7 +27,7 @@ export function PaymentFeesPage() {
   const accounts = useReportAccounts(Boolean(from && to))
   const update = (changes: Partial<ReportFilters>) => setFilters(current => ({ ...current, ...changes, page: 1 }))
   const columns: ColumnDef<SalesPaymentFeeItem>[] = [
-    { id: 'businessDate', header: 'التاريخ', cell: ({ row }) => new Intl.DateTimeFormat('ar-EG', { dateStyle: 'short', timeZone: pharmacyTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date(row.postedAtUtc)), width: '110px' },
+    { id: 'businessDate', header: 'التاريخ والوقت', cell: ({ row }) => new Intl.DateTimeFormat('ar-EG', { dateStyle: 'short', timeStyle: 'short', timeZone: pharmacyTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date(row.postedAtUtc)), width: '150px' },
     { id: 'invoice', header: 'الفاتورة', cell: ({ row }) => <bdi dir="ltr">{row.invoiceNumber}</bdi>, width: '95px' },
     { id: 'account', header: 'الحساب', accessorKey: 'accountName', className: 'min-w-32' },
     { id: 'method', header: 'طريقة الدفع', cell: ({ row }) => methodLabels[row.method] ?? row.method, width: '110px' },

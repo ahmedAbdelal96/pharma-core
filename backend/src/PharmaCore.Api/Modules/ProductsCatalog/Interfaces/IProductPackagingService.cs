@@ -9,6 +9,10 @@ public interface IProductPackagingService
 
     Task<UnitDefinitionResponse> CreateUnitAsync(CreateUnitDefinitionRequest request, CancellationToken cancellationToken = default);
 
+    Task<UnitDefinitionResponse> UpdateUnitAsync(Guid unitId, UpdateUnitDefinitionRequest request, CancellationToken cancellationToken = default);
+
+    Task<UnitDefinitionResponse> DeactivateUnitAsync(Guid unitId, uint concurrencyToken, CancellationToken cancellationToken = default);
+
     Task<PagedResult<ProductPackagingHistoryItemResponse>> QueryHistoryAsync(Guid productId, int page, int pageSize, CancellationToken cancellationToken = default);
 
     Task<ProductPackagingDefinitionResponse> GetAsync(Guid productId, Guid? definitionId = null, CancellationToken cancellationToken = default);

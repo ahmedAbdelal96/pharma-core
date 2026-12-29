@@ -27,6 +27,7 @@ const ALL_PERMISSIONS = [
   'identity.users.view',
   'identity.roles.view',
   'identity.audit.view',
+  'legacy.staging.view',
   'settings.profile.view',
 ]
 
@@ -135,7 +136,7 @@ describe('TopMegaNav', () => {
   })
 
   it('marks active destination with aria-current="page" and dismisses on Escape and outside click', async () => {
-    const container = await renderNav(ALL_PERMISSIONS, '/platform')
+    const container = await renderNav(ALL_PERMISSIONS, '/settings/profile')
     const desktopNav = container.querySelector('nav[aria-label="أقسام النظام الرئيسية"]')
     const platformTrigger = Array.from(desktopNav?.querySelectorAll('button') ?? []).find((b) =>
       b.textContent?.includes('النظام')
@@ -149,7 +150,7 @@ describe('TopMegaNav', () => {
     const panel = container.querySelector('#mega-nav-panel-platform-tools')
     expect(panel).toBeTruthy()
     const activeLink = panel?.querySelector('a[aria-current="page"]')
-    expect(activeLink?.textContent).toContain('حالة الخادم وقاعدة البيانات')
+    expect(activeLink?.textContent).toContain('إعدادات الصيدلية والطباعة')
 
     // Escape closes and returns focus to trigger
     await act(async () => {
@@ -168,6 +169,24 @@ describe('TopMegaNav', () => {
       document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     })
     expect(container.querySelector('#mega-nav-panel-platform-tools')).toBeNull()
+  })
+
+  it('shows the legacy backup review page in the system menu to permitted users', async () => {
+    const container = await renderNav(['legacy.staging.view'], '/legacy-import')
+    const desktopNav = container.querySelector('nav[aria-label="أقسام النظام الرئيسية"]')
+    const systemTrigger = Array.from(desktopNav?.querySelectorAll('button') ?? []).find((button) =>
+      button.textContent?.includes('النظام')
+    )
+    expect(systemTrigger).toBeTruthy()
+
+    await act(async () => {
+      systemTrigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    const panel = container.querySelector('#mega-nav-panel-platform-tools')
+    const legacyLink = panel?.querySelector('a[href="/legacy-import"]')
+    expect(legacyLink?.textContent).toContain('فحص النسخة القديمة')
+    expect(legacyLink?.getAttribute('aria-current')).toBe('page')
   })
 
   it('switches cleanly between modules on click', async () => {

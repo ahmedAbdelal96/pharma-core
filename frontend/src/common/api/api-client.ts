@@ -19,7 +19,7 @@ async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
     throw new ApiError(response.status, problem)
   }
 
-  if (response.status === 204) return undefined as T
+  if (response.status === 204) return null as T
   return (await response.json()) as T
 }
 

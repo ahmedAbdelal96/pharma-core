@@ -33,6 +33,61 @@ public sealed class LegacyImportAcceptanceTests
 
     public LegacyImportAcceptanceTests(ITestOutputHelper output) => this.output = output;
 
+    [Fact]
+    public async Task Streamed_archive_is_saved_in_batches_and_repeat_refresh_reuses_rows()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-stream-fixture-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(backupDirectory, "snapshot-stream.bak"), "sanitized fixture");
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+            using var first = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-stream.bak" });
+            Assert.True(first.StatusCode == HttpStatusCode.OK, await first.Content.ReadAsStringAsync());
+            var firstResult = await first.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Completed", firstResult.GetProperty("status").GetString());
+            var workflowId = firstResult.GetProperty("id").GetGuid();
+            using var repeat = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-stream.bak" });
+            Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+            Assert.Equal(workflowId, (await repeat.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(501, await db.LegacyArchiveRows.CountAsync(row => row.SourceTable == "FixtureStream"));
+            Assert.Equal(501, (await db.LegacyArchiveTables.SingleAsync(row => row.SourceTable == "FixtureStream")).SourceRowCount);
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Streamed_archive_count_mismatch_rolls_back_all_staged_rows()
+    {
+        var backupDirectory = Path.Combine(Path.GetTempPath(), $"pharmacore-stream-incomplete-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupDirectory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(backupDirectory, "snapshot-stream-incomplete.bak"), "sanitized fixture");
+            await using var factory = new LegacyImportFixtureFactory(backupDirectory);
+            await ResetAsync(factory);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+            await LoginAsync(client);
+            using var response = await client.PostAsJsonAsync("/api/legacy-import/workflows", new { backupFileName = "snapshot-stream-incomplete.bak" });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Failed", result.GetProperty("status").GetString());
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(0, await db.LegacyArchiveRows.CountAsync());
+            Assert.Equal(0, await db.LegacyArchiveTables.CountAsync());
+            Assert.Equal(0, await db.LegacyImportSourceSnapshots.CountAsync());
+        }
+        finally { if (Directory.Exists(backupDirectory)) Directory.Delete(backupDirectory, recursive: true); }
+    }
+
     [LegacyReadOnlyBackupFact]
     public async Task Real_backup_sets_refresh_older_to_newer_idempotently_and_persist_across_application_restart()
     {
@@ -917,6 +972,28 @@ public sealed class LegacyImportAcceptanceTests
             Assert.Equal(3, await db.LegacyFinancialEvidence.CountAsync());
             Assert.Equal(0, await db.CustomerReceivableAdjustments.CountAsync());
             var snapshotIdForEmployee = await db.LegacyImportSourceSnapshots.Where(snapshot => snapshot.RunId == runId).Select(snapshot => snapshot.Id).SingleAsync();
+            var legacyProduct = await db.CatalogProducts.SingleAsync(item => item.LegacySourceTable == "Products" && item.LegacySourceId == "1");
+            db.LegacyArchiveRows.AddRange(
+                new PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveRow { Id = Guid.NewGuid(), SourceSnapshotId = snapshotIdForEmployee, SourceTable = "Product_Amount", RowOrdinal = 1001, SourceKeyJson = null, RowFingerprint = new string('a', 64), DataJson = "{\"product_id\":\"1\",\"insert_date\":\"2026-07-11T19:53:08.2900000\",\"update_date\":\"2026-12-01T10:00:00.0000000\",\"amount\":\"10\"}" },
+                new PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveRow { Id = Guid.NewGuid(), SourceSnapshotId = snapshotIdForEmployee, SourceTable = "Sales_details", RowOrdinal = 1002, SourceKeyJson = "{\"details_id\":\"s-1\"}", RowFingerprint = new string('b', 64), DataJson = "{\"product_id\":\"1\",\"insert_date\":\"2026-03-01T10:00:00.0000000\",\"sell_price\":\"15.00\"}" },
+                new PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveRow { Id = Guid.NewGuid(), SourceSnapshotId = snapshotIdForEmployee, SourceTable = "Back_Sales_details", RowOrdinal = 1003, SourceKeyJson = "{\"id\":\"r-1\"}", RowFingerprint = new string('c', 64), DataJson = "{\"product_id\":\"1\",\"insert_date\":\"2025-03-01T10:00:00.0000000\",\"back_amount\":\"1\"}" },
+                new PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveRow { Id = Guid.NewGuid(), SourceSnapshotId = snapshotIdForEmployee, SourceTable = "Purchase_details", RowOrdinal = 1004, SourceKeyJson = null, RowFingerprint = new string('d', 64), DataJson = "{\"product_id\":\"1\",\"buy_price\":\"8.50\"}" });
+            await db.SaveChangesAsync();
+            using var productArchiveHistory = await client.GetAsync($"/api/legacy-import/products/{legacyProduct.Id}/archive-history?page=1&pageSize=2");
+            Assert.Equal(HttpStatusCode.OK, productArchiveHistory.StatusCode);
+            var productArchiveResult = await productArchiveHistory.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(4, productArchiveResult.GetProperty("totalCount").GetInt32());
+            var newestRows = productArchiveResult.GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal(2, newestRows.Length);
+            Assert.Equal("Product_Amount", newestRows[0].GetProperty("sourceTable").GetString());
+            Assert.Equal("Sales_details", newestRows[1].GetProperty("sourceTable").GetString());
+            using var olderProductArchiveHistory = await client.GetAsync($"/api/legacy-import/products/{legacyProduct.Id}/archive-history?page=2&pageSize=2");
+            Assert.Equal(HttpStatusCode.OK, olderProductArchiveHistory.StatusCode);
+            var olderRows = (await olderProductArchiveHistory.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal("Back_Sales_details", olderRows[0].GetProperty("sourceTable").GetString());
+            Assert.Equal("Purchase_details", olderRows[1].GetProperty("sourceTable").GetString());
+            Assert.Empty(olderRows[1].GetProperty("sourceKey").EnumerateObject());
+
             var employeeEvidence = await db.LegacyBusinessObservations.SingleAsync(item => item.SourceSnapshotId == snapshotIdForEmployee && item.SourceTable == "Employee");
             Assert.DoesNotContain("pass", employeeEvidence.RawDataJson, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("username", employeeEvidence.RawDataJson, StringComparison.OrdinalIgnoreCase);
@@ -1316,7 +1393,20 @@ public sealed class DeterministicLegacySourceReader : ILegacySourceReader
             ,Business("Back_Sales_details", "back_sales_details_id=1", new Dictionary<string, string?> { ["back_sales_details_id"] = "1", ["back_sales_id"] = "200", ["sales_id"] = "100", ["details_id"] = "10", ["product_id"] = "1", ["back_amount"] = "0.5", ["back_unit"] = "3", ["back_unit_change"] = "30", ["sell_price"] = "15.00", ["exp_date"] = null })
             ,Business("Back_Sales_details", "back_sales_details_id=2", new Dictionary<string, string?> { ["back_sales_details_id"] = "2", ["back_sales_id"] = "200", ["sales_id"] = "100", ["details_id"] = "10", ["product_id"] = "1", ["back_amount"] = "0.5", ["back_unit"] = "3", ["back_unit_change"] = "30", ["sell_price"] = "15.00", ["exp_date"] = null })
         ];
-        return Task.FromResult(new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory, units, stores, businessRows));
+        var archiveTables = fileName is "snapshot-stream.bak" or "snapshot-stream-incomplete.bak" ? new[] { new LegacyArchiveTableSource("FixtureStream", "{}", fileName == "snapshot-stream.bak" ? 501 : 502, []) } : Array.Empty<LegacyArchiveTableSource>();
+        var snapshot = new LegacySourceSnapshotData("fixture-lineage", "SanitizedLegacy", fileName, fingerprint, "fixture-analysis", "fixture-schema-v1", true, 2, backupStartedAtUtc, products, inventory, units, stores, businessRows, archiveTables, []);
+        if (archiveTables.Length != 0) snapshot = snapshot with { ArchiveStreamFactory = StreamFixtureRows };
+        return Task.FromResult(snapshot);
+    }
+
+    private static async IAsyncEnumerable<LegacyArchiveRowSource> StreamFixtureRows([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        for (var ordinal = 1; ordinal <= 501; ordinal++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return new LegacyArchiveRowSource("FixtureStream", ordinal, null, new string('a', 64), $"{{\"id\":{ordinal}}}");
+        }
+        await Task.CompletedTask;
     }
 
     private static LegacyBusinessSourceRow Business(string table, string sourceId, Dictionary<string, string?> values)

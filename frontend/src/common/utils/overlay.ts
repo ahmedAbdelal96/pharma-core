@@ -44,6 +44,8 @@ export function useOverlayFocusTrap({
 }: UseOverlayOptions) {
   const containerRef = useRef<HTMLDivElement>(null)
   const previousActiveElementRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!isOpen) return
@@ -59,7 +61,8 @@ export function useOverlayFocusTrap({
       ).filter((el) => el.offsetParent !== null)
 
       if (focusables.length > 0) {
-        focusables[0].focus()
+        const initialFocus = focusables.find((element) => element.hasAttribute('autofocus')) ?? focusables[0]
+        initialFocus.focus()
       } else {
         containerRef.current.focus()
       }
@@ -69,7 +72,7 @@ export function useOverlayFocusTrap({
       if (closeOnEscape && e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
 
@@ -110,7 +113,7 @@ export function useOverlayFocusTrap({
         previousActiveElementRef.current.focus()
       }
     }
-  }, [isOpen, onClose, closeOnEscape])
+  }, [isOpen, closeOnEscape])
 
   return containerRef
 }

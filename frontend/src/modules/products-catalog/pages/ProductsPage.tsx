@@ -17,6 +17,7 @@ export function ProductsPage() {
   const user = useCurrentUser()
   const permissions = useMemo(() => new Set(user.data?.permissions ?? []), [user.data?.permissions])
   const canCreate = permissions.has('products.create')
+  const canManageUnits = permissions.has('products.packaging.view')
   const [search, setSearch] = useState('')
   const [lifecycle, setLifecycle] = useState<ProductLifecycle | undefined>()
   const [page, setPage] = useState(1)
@@ -39,7 +40,7 @@ export function ProductsPage() {
   ]
 
   return <div className="space-y-5">
-    <PageHeader title="الأصناف" subtitle="ابحث في هوية الأصناف ومعرّفاتها من غير تخمين في الباركود أو تحويلات العبوة." primaryAction={canCreate ? { label: 'إضافة صنف جديد', icon: <Plus className="size-4" />, onClick: () => navigate('/products/new') } : undefined} />
+    <PageHeader title="الأصناف" subtitle="ابحث في هوية الأصناف ومعرّفاتها من غير تخمين في الباركود أو تحويلات العبوة." primaryAction={canCreate ? { label: 'إضافة صنف جديد', icon: <Plus className="size-4" />, onClick: () => navigate('/products/new') } : undefined} secondaryActions={canManageUnits ? <Button type="button" variant="outline" onClick={() => navigate('/products/units')}>إدارة وحدات الأصناف</Button> : undefined} />
     <Card className="border border-slate-200 bg-white p-4 shadow-xs">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
         <FilterBar searchInput={<SearchField value={search} onChange={(value) => { setSearch(value); setPage(1) }} placeholder="ابحث باسم الصنف، المادة الفعالة، أو الباركود... [F2]" />} activeFilterCount={(search ? 1 : 0) + (lifecycle ? 1 : 0)} onResetFilters={reset}>

@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
@@ -130,7 +131,7 @@ export function PurchaseDetailPage() {
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              تاريخ الفاتورة: <span dir="ltr">{purchase.invoiceDate}</span> | تاريخ الإنشاء: {new Date(purchase.createdAtUtc).toLocaleDateString('ar-EG')}
+              تاريخ الفاتورة: <span dir="ltr">{purchase.invoiceDate}</span> | تاريخ الإنشاء: {formatFullDateTime(purchase.createdAtUtc)}
             </p>
           </div>
         </div>
@@ -406,7 +407,7 @@ export function PurchaseDetailPage() {
                 </div>
 
                 <span className="text-muted-foreground font-mono text-[11px]">
-                  {new Date(receipt.createdAtUtc).toLocaleString('ar-EG')}
+                  {formatFullDateTime(receipt.createdAtUtc)}
                 </span>
               </div>
             ))}
@@ -439,7 +440,7 @@ export function PurchaseDetailPage() {
                 </div>
 
                 <span className="text-muted-foreground font-mono text-[11px]">
-                  {new Date(ret.createdAtUtc).toLocaleString('ar-EG')}
+                  {formatFullDateTime(ret.createdAtUtc)}
                 </span>
               </div>
             ))}

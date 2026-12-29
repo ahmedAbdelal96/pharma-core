@@ -26,7 +26,7 @@ export function ForbiddenPage() {
 
           <div className="flex justify-center gap-3 pt-2">
             <Button asChild variant="default" className="gap-2 bg-emerald-600 hover:bg-emerald-700">
-              <Link to="/platform">
+              <Link to="/reports">
                 <Home className="size-4" />
                 الرئيسية
               </Link>

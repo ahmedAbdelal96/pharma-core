@@ -42,12 +42,6 @@ export const PHARMACY_NAVIGATION_GROUPS: readonly NavGroup[] = [
     label: 'المنصة والنظام',
     items: [
       {
-        id: 'platform',
-        title: 'حالة المنصة',
-        path: '/platform',
-        icon: Activity,
-      },
-      {
         id: 'platform-logs',
         title: 'سجل تشغيل المنصة',
         path: '/platform/logs',

@@ -45,7 +45,7 @@ export function LoginPage() {
         onSuccess: (user) => {
           const destination = user.mustChangePassword
             ? '/identity/me/password'
-            : (location.state as { from?: string } | null)?.from ?? '/platform'
+            : (location.state as { from?: string } | null)?.from ?? '/reports'
           navigate(destination, { replace: true })
         },
       }

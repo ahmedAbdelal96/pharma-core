@@ -99,7 +99,11 @@ public sealed class LegacyImportSqlServerAcceptanceTests
             Assert.Equal("صنف fixture أحدث", snapshot.Products[0].NameAr);
             Assert.Single(snapshot.Inventory);
             Assert.Equal("12.500", snapshot.Inventory[0].RawQuantityText);
-            var stagedEmployee = Assert.Single(snapshot.BusinessRows, row => row.SourceTable == "Employee");
+            var employeeRows = new List<PharmaCore.Api.Modules.LegacyImport.Interfaces.LegacyBusinessSourceRow>();
+            Assert.NotNull(snapshot.BusinessStreamFactory);
+            await foreach (var row in snapshot.BusinessStreamFactory!(CancellationToken.None))
+                if (row.SourceTable == "Employee") employeeRows.Add(row);
+            var stagedEmployee = Assert.Single(employeeRows);
             Assert.Equal("701", stagedEmployee.SourceRecordId);
             Assert.DoesNotContain("monthly_salary", stagedEmployee.RawDataJson, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("12345.67", stagedEmployee.RawDataJson, StringComparison.Ordinal);

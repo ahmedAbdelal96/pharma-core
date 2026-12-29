@@ -9,6 +9,7 @@ import { GroupedReportTable } from '../components/GroupedReportTable'
 import { useCostOfSalesGroups, useReportCosting, useReportStores } from '../hooks/use-reports'
 import { reportsApi, type ReportFilters } from '../services/reports.api'
 import type { CostOfSalesGroup, CostOfSalesLine } from '../types/reports.types'
+import { formatDecimalDisplay } from '@/common/utils/decimal-parser'
 
 const count = (value: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(value)
 const shiftDate = (value: string, days: number) => {
@@ -35,26 +36,26 @@ export function CostOfSalesPage() {
     { id: 'label', header: dimension === 'Invoice' ? 'الفاتورة' : 'الصنف', accessorKey: 'label', className: 'min-w-40 whitespace-normal' },
     { id: 'invoices', header: 'الفواتير', accessorKey: 'invoiceCount', align: 'end', width: '82px' },
     { id: 'lines', header: 'السطور', accessorKey: 'saleLineCount', align: 'end', width: '82px' },
-    { id: 'sales', header: 'قيمة البيع', accessorKey: 'commercialLineValueText', align: 'end', width: '120px' },
-    { id: 'discount', header: 'الخصم المسجل', accessorKey: 'recordedDiscountText', align: 'end', width: '120px' },
+    { id: 'sales', header: 'قيمة البيع', align: 'end', width: '120px', cell: ({ row }) => formatDecimalDisplay(row.commercialLineValueText) },
+    { id: 'discount', header: 'الخصم المسجل', align: 'end', width: '120px', cell: ({ row }) => formatDecimalDisplay(row.recordedDiscountText) },
     { id: 'overrides', header: 'تجاوزات السعر', accessorKey: 'priceOverrideCount', align: 'end', width: '110px' },
-    { id: 'overrideDelta', header: 'فرق السعر الأصلي', accessorKey: 'priceOverrideDeltaText', align: 'end', width: '135px' },
-    { id: 'cogs', header: 'تكلفة البيع المعروفة', accessorKey: 'knownCogsText', align: 'end', width: '140px' },
-    { id: 'returns', header: 'عكس تكلفة المرتجع', accessorKey: 'returnedCogsText', align: 'end', width: '140px' },
-    { id: 'net', header: 'صافي التكلفة المعروف', accessorKey: 'knownNetCogsText', align: 'end', width: '140px' },
+    { id: 'overrideDelta', header: 'فرق السعر الأصلي', align: 'end', width: '135px', cell: ({ row }) => formatDecimalDisplay(row.priceOverrideDeltaText) },
+    { id: 'cogs', header: 'تكلفة البيع المعروفة', align: 'end', width: '140px', cell: ({ row }) => formatDecimalDisplay(row.knownCogsText) },
+    { id: 'returns', header: 'عكس تكلفة المرتجع', align: 'end', width: '140px', cell: ({ row }) => formatDecimalDisplay(row.returnedCogsText) },
+    { id: 'net', header: 'صافي التكلفة المعروف', align: 'end', width: '140px', cell: ({ row }) => formatDecimalDisplay(row.knownNetCogsText) },
     { id: 'unresolved', header: 'تكلفة تحتاج مراجعة', align: 'end', width: '125px', cell: ({ row }) => row.partialLineCount + row.unknownLineCount + row.unresolvedReturnCostCount },
   ], [dimension])
   const detailColumns: ColumnDef<CostOfSalesLine>[] = useMemo(() => [
     { id: 'invoice', header: 'الفاتورة', accessorKey: 'invoiceNumber', width: '100px' },
     { id: 'date', header: 'وقت البيع', accessorKey: 'postedAtUtc', width: '150px', cell: ({ row }) => new Intl.DateTimeFormat('ar-EG', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Cairo' }).format(new Date(row.postedAtUtc)) },
     { id: 'product', header: 'الصنف', accessorKey: 'productNameAr', className: 'min-w-36 whitespace-normal' },
-    { id: 'quantity', header: 'الكمية', align: 'end', width: '110px', cell: ({ row }) => `${row.quantityText} ${row.unitNameAr}` },
-    { id: 'sales', header: 'قيمة السطر', accessorKey: 'commercialLineValueText', align: 'end', width: '110px' },
-    { id: 'discount', header: 'الخصم المسجل', accessorKey: 'recordedDiscountText', align: 'end', width: '110px' },
+    { id: 'quantity', header: 'الكمية', align: 'end', width: '110px', cell: ({ row }) => `${formatDecimalDisplay(row.quantityText)} ${row.unitNameAr}` },
+    { id: 'sales', header: 'قيمة السطر', align: 'end', width: '110px', cell: ({ row }) => formatDecimalDisplay(row.commercialLineValueText) },
+    { id: 'discount', header: 'الخصم المسجل', align: 'end', width: '110px', cell: ({ row }) => formatDecimalDisplay(row.recordedDiscountText) },
     { id: 'override', header: 'تجاوز السعر', width: '160px', cell: ({ row }) => row.isPriceOverride ? row.priceOverrideReason || 'نعم · بدون سبب محفوظ' : 'لا' },
-    { id: 'overrideDelta', header: 'فرق السعر الأصلي', accessorKey: 'priceOverrideDeltaText', align: 'end', width: '130px' },
+    { id: 'overrideDelta', header: 'فرق السعر الأصلي', align: 'end', width: '130px', cell: ({ row }) => formatDecimalDisplay(row.priceOverrideDeltaText) },
     { id: 'cogs', header: 'التكلفة المعروفة', align: 'end', width: '120px', cell: ({ row }) => row.knownCogsText ?? 'غير محسومة' },
-    { id: 'returned', header: 'عكس المرتجع', accessorKey: 'returnedCogsText', align: 'end', width: '110px' },
+    { id: 'returned', header: 'عكس المرتجع', align: 'end', width: '110px', cell: ({ row }) => formatDecimalDisplay(row.returnedCogsText) },
     { id: 'status', header: 'حالة التكلفة', accessorKey: 'costStatus', width: '110px' },
   ], [])
   const update = (changes: Partial<ReportFilters>) => setFilters(current => ({ ...current, ...changes, page: 1 }))

@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.IO;
 using System.Diagnostics;
+using System.Data;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
@@ -120,20 +122,15 @@ public sealed class LegacyImportService(
                 backfilled = true;
             }
             var observedTables = await db.LegacyBusinessObservations.Where(item => item.SourceSnapshotId == existing.Id).Select(item => item.SourceTable).Distinct().ToListAsync(cancellationToken);
-            var missingBusinessRows = source.BusinessRows.Where(row => !observedTables.Contains(row.SourceTable, StringComparer.Ordinal)).ToList();
-            if (missingBusinessRows.Count > 0)
-            {
-                db.LegacyBusinessObservations.AddRange(BuildBusinessObservations(missingBusinessRows, existing.Id, [], clock.UtcNow));
-                backfilled = true;
-            }
-            existing.Run.CustomerRowCount = source.BusinessRows.Count(item => item.SourceTable == "Customer");
-            existing.Run.SupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Vendor");
-            existing.Run.CompanyRowCount = source.BusinessRows.Count(item => item.SourceTable == "Companys");
-            existing.Run.ProductSupplierRowCount = source.BusinessRows.Count(item => item.SourceTable == "Product_Vendor");
-            existing.Run.FinancialEvidenceRowCount = source.BusinessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial" or "Account_Tree" or "Cash_depots" or "Co_bank" or "Tuning_accounts_reason");
-            if (backfilled || existing.Run.CustomerRowCount > 0) await db.SaveChangesAsync(cancellationToken);
+            if (backfilled) await db.SaveChangesAsync(cancellationToken);
+            var businessCounts = await StageBusinessRowsAsync(source, existing.Id, null, null, observedTables.ToHashSet(StringComparer.Ordinal), clock.UtcNow, cancellationToken);
+            await PersistCompleteArchiveAsync(existing.Id, source, now, cancellationToken);
+            var existingRun = await db.LegacyImportRuns.SingleAsync(row => row.Id == existing.Run.Id, cancellationToken);
+            ApplyBusinessCounts(existingRun, businessCounts);
+            SetArchiveCounts(existingRun, source);
+            await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return Map(existing.Run, source.BackupFingerprint, true);
+            return Map(existingRun, source.BackupFingerprint, true);
         }
 
         var currentBaseline = await db.LegacyImportSourceSnapshots.Where(item => item.SourceLineageId == source.SourceLineageId && item.IsCurrentBaseline).SingleOrDefaultAsync(cancellationToken);
@@ -147,7 +144,7 @@ public sealed class LegacyImportService(
         if (isCurrentBaseline && currentBaseline is not null) currentBaseline.IsCurrentBaseline = false;
         var previousProducts = comparisonBaseline is null ? new Dictionary<string, LegacyProductObservation>() : await db.LegacyProductObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
         var previousInventory = comparisonBaseline is null ? new Dictionary<string, LegacyInventoryObservation>() : await db.LegacyInventoryObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToDictionaryAsync(item => item.SourceRecordId, StringComparer.Ordinal, cancellationToken);
-        var previousBusinessRows = comparisonBaseline is null ? [] : await db.LegacyBusinessObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).ToListAsync(cancellationToken);
+        var previousBusinessRows = comparisonBaseline is null ? [] : await db.LegacyBusinessObservations.AsNoTracking().Where(item => item.SourceSnapshotId == comparisonBaseline.Id).Select(item => new PreviousBusinessRow(item.SourceTable, item.SourceRecordId, item.DisplayName, item.RowFingerprint)).ToListAsync(cancellationToken);
 
         var run = new LegacyImportRun
         {
@@ -173,14 +170,9 @@ public sealed class LegacyImportService(
         var products = BuildProductObservations(source.Products, snapshot.Id, previousProducts, now);
         var inventory = BuildInventoryObservations(source.Inventory, snapshot.Id, previousInventory, now);
         var stores = BuildStoreObservations(source.Stores, snapshot.Id, now);
-        var businessRows = BuildBusinessObservations(source.BusinessRows, snapshot.Id, previousBusinessRows, now);
         var productReviewKeys = products.Where(item => item.ChangeKind == LegacyImportChangeKind.NeedsReview).Select(item => item.SourceRecordId).ToHashSet(StringComparer.Ordinal);
         MarkAmbiguousIdentifiers(products, productReviewKeys);
         var changes = BuildChanges(run.Id, products, inventory, previousProducts, previousInventory, now);
-        var previousBusinessByKey = previousBusinessRows.ToDictionary(item => $"{item.SourceTable}:{item.SourceRecordId}", StringComparer.Ordinal);
-        changes.AddRange(businessRows.Select(item => new LegacyImportChange { Id = Guid.NewGuid(), RunId = run.Id, Domain = BusinessDomain(item.SourceTable), SourceTable = item.SourceTable, SourceRecordId = item.SourceRecordId, DisplayName = item.DisplayName, ChangeKind = item.ChangeKind, PreviousFingerprint = previousBusinessByKey.GetValueOrDefault($"{item.SourceTable}:{item.SourceRecordId}")?.RowFingerprint, CurrentFingerprint = item.RowFingerprint, ReviewReason = item.ReviewReason, CreatedAtUtc = now }));
-        var currentBusinessKeys = businessRows.Select(item => $"{item.SourceTable}:{item.SourceRecordId}").ToHashSet(StringComparer.Ordinal);
-        changes.AddRange(previousBusinessRows.Where(item => !currentBusinessKeys.Contains($"{item.SourceTable}:{item.SourceRecordId}")).Select(item => new LegacyImportChange { Id = Guid.NewGuid(), RunId = run.Id, Domain = BusinessDomain(item.SourceTable), SourceTable = item.SourceTable, SourceRecordId = item.SourceRecordId, DisplayName = item.DisplayName, ChangeKind = LegacyImportChangeKind.MissingFromLatestSnapshot, PreviousFingerprint = item.RowFingerprint, ReviewReason = "MissingFromLatestSnapshot", CreatedAtUtc = now }));
         var productSourceIds = products.Select(row => row.SourceRecordId).ToHashSet(StringComparer.Ordinal);
         var mappings = productSourceIds.Count == 0
             ? new List<LegacyProductMapping>()
@@ -205,38 +197,183 @@ public sealed class LegacyImportService(
             }
         }
 
-        db.LegacyProductObservations.AddRange(products);
-        db.LegacyInventoryObservations.AddRange(inventory);
-        db.LegacyStoreObservations.AddRange(stores);
-        db.LegacyBusinessObservations.AddRange(businessRows);
-        db.LegacyImportChanges.AddRange(changes);
         run.ProductRowCount = products.Count;
         run.InventoryRowCount = inventory.Count;
-        run.CustomerRowCount = businessRows.Count(item => item.SourceTable == "Customer");
-        run.SupplierRowCount = businessRows.Count(item => item.SourceTable == "Vendor");
-        run.CompanyRowCount = businessRows.Count(item => item.SourceTable == "Companys");
-        run.ProductSupplierRowCount = businessRows.Count(item => item.SourceTable == "Product_Vendor");
-        run.FinancialEvidenceRowCount = businessRows.Count(item => item.SourceTable is "Gedo_customers" or "Gedo_Vendors" or "Gedo_Financial" or "Account_Tree" or "Cash_depots" or "Co_bank" or "Tuning_accounts_reason");
+        SetArchiveCounts(run, source);
         run.NewCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.New);
         run.ChangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Changed);
         run.UnchangedCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.Unchanged);
         run.ReviewCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.NeedsReview);
         run.MissingCount = changes.Count(item => item.ChangeKind == LegacyImportChangeKind.MissingFromLatestSnapshot);
+        // Persist principals before the dependent rows, then keep EF's tracker bounded.
+        // All batches remain inside the transaction above and roll back together.
+        await db.SaveChangesAsync(cancellationToken);
+        foreach (var entry in db.ChangeTracker.Entries<LegacyProductMapping>().ToArray()) entry.State = EntityState.Detached;
+        await SaveObservationBatchesAsync(products, cancellationToken);
+        await SaveObservationBatchesAsync(inventory, cancellationToken);
+        await SaveObservationBatchesAsync(stores, cancellationToken);
+        await SaveObservationBatchesAsync(changes, cancellationToken);
+        var stagedBusiness = await StageBusinessRowsAsync(source, snapshot.Id, run, previousBusinessRows, null, now, cancellationToken);
+        ApplyBusinessCounts(run, stagedBusiness);
         run.Status = LegacyImportRunStatus.Completed;
         run.CompletedAtUtc = clock.UtcNow;
         run.UpdatedAtUtc = run.CompletedAtUtc.Value;
         audit.Record(new AuditEventData("LEGACY_IMPORT_REFRESHED", "legacy-import", "backup_refresh", "SUCCESS", ResourceType: "legacy_import_run", ResourceId: run.Id.ToString(), Reason: "Repeated backup refresh; staging only", After: AuditEvidence.Fields(("backupFileName", source.BackupFileName), ("snapshotFingerprint", source.BackupFingerprint), ("productRows", run.ProductRowCount), ("inventoryRows", run.InventoryRowCount), ("reviewCount", run.ReviewCount))));
         await db.SaveChangesAsync(cancellationToken);
+        await PersistCompleteArchiveAsync(snapshot.Id, source, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Map(run, source.BackupFingerprint, false);
     }
 
-    public async Task<LegacyImportRunResponse> GetLatestRunAsync(CancellationToken cancellationToken = default)
+    private async Task SaveObservationBatchesAsync<TEntity>(IEnumerable<TEntity> rows, CancellationToken cancellationToken) where TEntity : class
+    {
+        foreach (var batch in rows.Chunk(500))
+        {
+            db.Set<TEntity>().AddRange(batch);
+            await db.SaveChangesAsync(cancellationToken);
+            foreach (var row in batch) db.Entry(row).State = EntityState.Detached;
+        }
+    }
+
+    private sealed record PreviousBusinessRow(string SourceTable, string SourceRecordId, string? DisplayName, string RowFingerprint);
+
+    private async Task<Dictionary<string, int>> StageBusinessRowsAsync(
+        LegacySourceSnapshotData source, Guid snapshotId, LegacyImportRun? run,
+        IReadOnlyList<PreviousBusinessRow>? previousRows, HashSet<string>? existingTables,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var previous = (previousRows ?? []).ToDictionary(row => (row.SourceTable, row.SourceRecordId));
+        var observations = new List<LegacyBusinessObservation>(500);
+        var changes = new List<LegacyImportChange>(500);
+        async Task FlushAsync()
+        {
+            await SaveObservationBatchesAsync(observations, cancellationToken);
+            await SaveObservationBatchesAsync(changes, cancellationToken);
+            observations.Clear();
+            changes.Clear();
+        }
+        async Task AddAsync(LegacyBusinessSourceRow row)
+        {
+            counts[row.SourceTable] = counts.GetValueOrDefault(row.SourceTable) + 1;
+            if (existingTables?.Contains(row.SourceTable) == true) return;
+            previous.Remove((row.SourceTable, row.SourceRecordId), out var old);
+            var kind = GetKind(row.RowFingerprint, old?.RowFingerprint, false);
+            observations.Add(new LegacyBusinessObservation
+            {
+                Id = Guid.NewGuid(), SourceSnapshotId = snapshotId, SourceTable = row.SourceTable, SourceRecordId = row.SourceRecordId,
+                CanonicalSourceKeyJson = row.CanonicalSourceKeyJson, RowFingerprint = row.RowFingerprint, DisplayName = row.DisplayName,
+                RawDataJson = row.RawDataJson, ChangeKind = kind, ReviewReason = string.Empty, CreatedAtUtc = now
+            });
+            if (run is not null)
+            {
+                changes.Add(new LegacyImportChange { Id = Guid.NewGuid(), RunId = run.Id, Domain = BusinessDomain(row.SourceTable), SourceTable = row.SourceTable, SourceRecordId = row.SourceRecordId, DisplayName = row.DisplayName, ChangeKind = kind, PreviousFingerprint = old?.RowFingerprint, CurrentFingerprint = row.RowFingerprint, ReviewReason = string.Empty, CreatedAtUtc = now });
+                if (kind == LegacyImportChangeKind.New) run.NewCount++;
+                else if (kind == LegacyImportChangeKind.Changed) run.ChangedCount++;
+                else if (kind == LegacyImportChangeKind.Unchanged) run.UnchangedCount++;
+            }
+            if (observations.Count >= 500) await FlushAsync();
+        }
+        if (source.BusinessStreamFactory is not null)
+            await foreach (var row in source.BusinessStreamFactory(cancellationToken).WithCancellation(cancellationToken)) await AddAsync(row);
+        else
+            foreach (var row in source.BusinessRows) await AddAsync(row);
+        if (run is not null)
+        {
+            foreach (var old in previous.Values)
+            {
+                changes.Add(new LegacyImportChange { Id = Guid.NewGuid(), RunId = run.Id, Domain = BusinessDomain(old.SourceTable), SourceTable = old.SourceTable, SourceRecordId = old.SourceRecordId, DisplayName = old.DisplayName, ChangeKind = LegacyImportChangeKind.MissingFromLatestSnapshot, PreviousFingerprint = old.RowFingerprint, ReviewReason = "MissingFromLatestSnapshot", CreatedAtUtc = now });
+                run.MissingCount++;
+                if (changes.Count >= 500) await FlushAsync();
+            }
+        }
+        await FlushAsync();
+        return counts;
+    }
+
+    private static void ApplyBusinessCounts(LegacyImportRun run, IReadOnlyDictionary<string, int> counts)
+    {
+        run.CustomerRowCount = counts.GetValueOrDefault("Customer");
+        run.SupplierRowCount = counts.GetValueOrDefault("Vendor");
+        run.CompanyRowCount = counts.GetValueOrDefault("Companys");
+        run.ProductSupplierRowCount = counts.GetValueOrDefault("Product_Vendor");
+        run.FinancialEvidenceRowCount = new[] { "Gedo_customers", "Gedo_Vendors", "Gedo_Financial", "Account_Tree", "Cash_depots", "Co_bank", "Tuning_accounts_reason" }.Sum(counts.GetValueOrDefault);
+    }
+
+    private static void SetArchiveCounts(LegacyImportRun run, LegacySourceSnapshotData source)
+    {
+        run.ArchivedTableCount = source.ArchiveTables.Count;
+        run.ArchivedRowCount = source.ArchiveTables.Sum(table => table.RowCount);
+        run.ExcludedSensitiveColumnCount = source.ArchiveTables.Sum(table => table.ExcludedSensitiveColumns.Count);
+    }
+
+    private async Task PersistCompleteArchiveAsync(Guid snapshotId, LegacySourceSnapshotData source, DateTimeOffset capturedAtUtc, CancellationToken cancellationToken)
+    {
+        var existingTables = await db.LegacyArchiveTables.AsNoTracking().Where(row => row.SourceSnapshotId == snapshotId)
+            .ToDictionaryAsync(row => row.SourceTable, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        var newTables = source.ArchiveTables.Where(table => !existingTables.ContainsKey(table.TableName)).ToArray();
+        foreach (var table in source.ArchiveTables.Where(table => existingTables.ContainsKey(table.TableName)))
+        {
+            var saved = existingTables[table.TableName];
+            if (saved.SourceRowCount != table.RowCount)
+                throw new InvalidOperationException($"Complete legacy archive reconciliation failed for dbo.{table.TableName}: expected {table.RowCount}, stored {saved.SourceRowCount}.");
+        }
+
+        if (newTables.Length == 0)
+        {
+            var storedRows = await db.LegacyArchiveRows.CountAsync(row => row.SourceSnapshotId == snapshotId, cancellationToken);
+            var expectedRows = source.ArchiveTables.Sum(table => table.RowCount);
+            if (storedRows != expectedRows)
+                throw new InvalidOperationException($"Complete legacy archive reconciliation failed: expected {expectedRows} rows, stored {storedRows}.");
+            return;
+        }
+
+        var newTableNames = newTables.Select(table => table.TableName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        db.LegacyArchiveTables.AddRange(newTables.Select(table => new LegacyArchiveTable
+        {
+            Id = Guid.NewGuid(), SourceSnapshotId = snapshotId, SourceTable = table.TableName, SchemaJson = table.SchemaJson,
+            SourceRowCount = table.RowCount, ExcludedSensitiveColumnsJson = JsonSerializer.Serialize(table.ExcludedSensitiveColumns), CapturedAtUtc = capturedAtUtc
+        }));
+        await db.SaveChangesAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+
+        var counts = newTables.ToDictionary(table => table.TableName, _ => 0L, StringComparer.OrdinalIgnoreCase);
+        var batch = new List<LegacyArchiveRow>(500);
+        async Task SaveRowAsync(LegacyArchiveRowSource row)
+        {
+            if (!newTableNames.Contains(row.TableName)) return;
+            counts[row.TableName]++;
+            batch.Add(new LegacyArchiveRow
+            {
+                Id = Guid.NewGuid(), SourceSnapshotId = snapshotId, SourceTable = row.TableName, RowOrdinal = row.RowOrdinal,
+                SourceKeyJson = row.SourceKeyJson, RowFingerprint = row.RowFingerprint, DataJson = row.DataJson
+            });
+            if (batch.Count == 500) await FlushAsync();
+        }
+        async Task FlushAsync()
+        {
+            if (batch.Count == 0) return;
+            db.LegacyArchiveRows.AddRange(batch);
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            batch.Clear();
+        }
+        if (source.ArchiveStreamFactory is not null)
+            await foreach (var row in source.ArchiveStreamFactory(cancellationToken).WithCancellation(cancellationToken))
+                await SaveRowAsync(row);
+        else
+            foreach (var row in source.ArchiveRows) await SaveRowAsync(row);
+        await FlushAsync();
+        if (newTables.Any(table => counts[table.TableName] != table.RowCount))
+            throw new InvalidOperationException("The SQL Server source archive row counts do not match the extracted row count; the snapshot was not marked complete.");
+    }
+
+    public async Task<LegacyImportRunResponse?> GetLatestRunAsync(CancellationToken cancellationToken = default)
     {
         Require("legacy.staging.view");
         var run = await db.LegacyImportRuns.AsNoTracking().Include(item => item.Snapshot).Where(item => item.Snapshot.IsCurrentBaseline).OrderByDescending(item => item.Snapshot.BackupStartedAtUtc).ThenByDescending(item => item.Snapshot.CapturedAtUtc).FirstOrDefaultAsync(cancellationToken)
-            ?? await db.LegacyImportRuns.AsNoTracking().Include(item => item.Snapshot).OrderByDescending(item => item.StartedAtUtc).FirstOrDefaultAsync(cancellationToken)
-            ?? throw new ApplicationNotFoundException("لسه مفيش نسخة احتياطية اتفحصت.");
+            ?? await db.LegacyImportRuns.AsNoTracking().Include(item => item.Snapshot).OrderByDescending(item => item.StartedAtUtc).FirstOrDefaultAsync(cancellationToken);
+        if (run is null) return null;
         return Map(run, run.BackupFingerprint, false);
     }
 
@@ -592,6 +729,88 @@ public sealed class LegacyImportService(
         return new PagedResult<LegacyImportChangeResponse>(items.Select(Map).ToList(), page.Page, page.PageSize, total);
     }
 
+    public async Task<LegacyProductArchiveHistoryResponse> GetProductArchiveHistoryAsync(Guid productId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        Require("legacy.staging.view");
+        var paging = new PageRequest(page, pageSize);
+        var product = await db.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == productId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
+        if (product.LegacySourceTable != "Products" || string.IsNullOrWhiteSpace(product.LegacySourceSystem) || string.IsNullOrWhiteSpace(product.LegacySourceId))
+            return new LegacyProductArchiveHistoryResponse(productId, product.LegacySourceId ?? string.Empty, [], paging.Page, paging.PageSize, 0);
+
+        // These are source records only. They are deliberately not translated into
+        // operational stock movements or price changes because their semantics differ.
+        var tables = new[]
+        {
+            "Product_Amount", "Product_amount_Change", "Product_amount_update", "Product_amount_reg_update",
+            "Product_Vendor", "Purchase_details", "Back_purchase_details", "Sales_details", "Back_Sales_details"
+        };
+        var connection = db.Database.GetDbConnection();
+        var openedHere = connection.State != ConnectionState.Open;
+        if (openedHere) await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await using var countCommand = connection.CreateCommand();
+            countCommand.CommandText = """
+                SELECT count(*)
+                FROM legacy_archive_rows r
+                JOIN legacy_import_source_snapshots s ON s.id = r.source_snapshot_id
+                WHERE s.source_lineage_id = @lineage AND s.is_current_baseline = TRUE
+                  AND r.source_table = ANY(@tables) AND r.data_json ->> 'product_id' = @product_id
+                """;
+            countCommand.Parameters.Add(new NpgsqlParameter("lineage", NpgsqlTypes.NpgsqlDbType.Varchar) { Value = product.LegacySourceSystem });
+            countCommand.Parameters.Add(new NpgsqlParameter("tables", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Varchar) { Value = tables });
+            countCommand.Parameters.Add(new NpgsqlParameter("product_id", NpgsqlTypes.NpgsqlDbType.Text) { Value = product.LegacySourceId });
+            var total = Convert.ToInt64(await countCommand.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+
+            await using var rowsCommand = connection.CreateCommand();
+            rowsCommand.CommandText = """
+                SELECT r.source_table, r.row_ordinal, COALESCE(r.source_key_json, '{}'::jsonb)::text, r.data_json::text
+                FROM legacy_archive_rows r
+                JOIN legacy_import_source_snapshots s ON s.id = r.source_snapshot_id
+                WHERE s.source_lineage_id = @lineage AND s.is_current_baseline = TRUE
+                  AND r.source_table = ANY(@tables) AND r.data_json ->> 'product_id' = @product_id
+                ORDER BY GREATEST(
+                    NULLIF(r.data_json ->> 'insert_date', ''),
+                    NULLIF(r.data_json ->> 'update_date', ''),
+                    NULLIF(r.data_json ->> 'bill_date', ''),
+                    NULLIF(r.data_json ->> 'purchase_date', ''),
+                    NULLIF(r.data_json ->> 'sales_date', ''),
+                    NULLIF(r.data_json ->> 'date', '')
+                ) DESC NULLS LAST, r.source_table, r.row_ordinal DESC
+                LIMIT @limit OFFSET @offset
+                """;
+            rowsCommand.Parameters.Add(new NpgsqlParameter("lineage", NpgsqlTypes.NpgsqlDbType.Varchar) { Value = product.LegacySourceSystem });
+            rowsCommand.Parameters.Add(new NpgsqlParameter("tables", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Varchar) { Value = tables });
+            rowsCommand.Parameters.Add(new NpgsqlParameter("product_id", NpgsqlTypes.NpgsqlDbType.Text) { Value = product.LegacySourceId });
+            rowsCommand.Parameters.Add(new NpgsqlParameter("limit", NpgsqlTypes.NpgsqlDbType.Integer) { Value = paging.PageSize });
+            rowsCommand.Parameters.Add(new NpgsqlParameter("offset", NpgsqlTypes.NpgsqlDbType.Integer) { Value = paging.Skip });
+            var items = new List<LegacyProductArchiveRowResponse>();
+            await using var reader = await rowsCommand.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var sourceKey = ReadArchiveFields(reader.GetString(2));
+                var fields = ReadArchiveFields(reader.GetString(3));
+                items.Add(new LegacyProductArchiveRowResponse(reader.GetString(0), reader.GetInt64(1), sourceKey, fields));
+            }
+            return new LegacyProductArchiveHistoryResponse(productId, product.LegacySourceId, items, paging.Page, paging.PageSize, total);
+        }
+        finally
+        {
+            if (openedHere) await connection.CloseAsync();
+        }
+    }
+
+    private static IReadOnlyDictionary<string, string?> ReadArchiveFields(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object) return new Dictionary<string, string?>();
+        return document.RootElement.EnumerateObject().ToDictionary(
+            property => property.Name,
+            property => property.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? null : property.Value.ToString(),
+            StringComparer.Ordinal);
+    }
+
     public async Task<PagedResult<LegacyProductReadinessResponse>> GetProductReadinessAsync(Guid runId, int page, int pageSize, string? status, CancellationToken cancellationToken = default)
     {
         Require("legacy.staging.view");
@@ -723,7 +942,7 @@ public sealed class LegacyImportService(
     private static bool ShouldBecomeBaseline(bool hasBaseline, DateTimeOffset? candidate, DateTimeOffset? baseline)
         => !hasBaseline || baseline is null ? candidate is not null || !hasBaseline : candidate is not null && candidate > baseline;
     private static LegacyImportChangeKind GetKind(string current, string? previous, bool needsReview) => needsReview ? LegacyImportChangeKind.NeedsReview : previous is null ? LegacyImportChangeKind.New : string.Equals(current, previous, StringComparison.Ordinal) ? LegacyImportChangeKind.Unchanged : LegacyImportChangeKind.Changed;
-    private LegacyImportRunResponse Map(LegacyImportRun run, string fingerprint, bool alreadyProcessed) => new(run.Id, run.Status.ToString(), run.BackupFileName, run.SourceDatabaseName, fingerprint, run.Snapshot?.BackupSetPosition ?? 0, run.Snapshot?.BackupStartedAtUtc, run.Snapshot?.CapturedAtUtc ?? run.StartedAtUtc, run.Snapshot?.IsCurrentBaseline ?? false, run.MappingVersion, run.ProductRowCount, run.InventoryRowCount, run.CustomerRowCount, run.SupplierRowCount, run.CompanyRowCount, run.ProductSupplierRowCount, run.FinancialEvidenceRowCount, run.NewCount, run.ChangedCount, run.UnchangedCount, run.ReviewCount, run.MissingCount, run.StartedAtUtc, run.CompletedAtUtc, run.FailureReason, alreadyProcessed);
+    private LegacyImportRunResponse Map(LegacyImportRun run, string fingerprint, bool alreadyProcessed) => new(run.Id, run.Status.ToString(), run.BackupFileName, run.SourceDatabaseName, fingerprint, run.Snapshot?.BackupSetPosition ?? 0, run.Snapshot?.BackupStartedAtUtc, run.Snapshot?.CapturedAtUtc ?? run.StartedAtUtc, run.Snapshot?.IsCurrentBaseline ?? false, run.MappingVersion, run.ProductRowCount, run.InventoryRowCount, run.CustomerRowCount, run.SupplierRowCount, run.CompanyRowCount, run.ProductSupplierRowCount, run.FinancialEvidenceRowCount, run.ArchivedTableCount, run.ArchivedRowCount, run.ExcludedSensitiveColumnCount, run.NewCount, run.ChangedCount, run.UnchangedCount, run.ReviewCount, run.MissingCount, run.StartedAtUtc, run.CompletedAtUtc, run.FailureReason, alreadyProcessed);
     private static LegacyImportChangeResponse Map(LegacyImportChange item) => new(item.Id, item.Domain, item.SourceTable, item.SourceRecordId, item.DisplayName, item.ChangeKind.ToString(), item.PreviousFingerprint, item.CurrentFingerprint, item.ReviewReason, item.CreatedAtUtc);
     private void Require(string permission) { if (!user.HasPermission(permission)) throw new ApplicationForbiddenException(); }
     private string GetBackupDirectory() => Path.GetFullPath(options.Value.BackupDirectory);

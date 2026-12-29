@@ -9,7 +9,8 @@ public sealed record UnitDefinitionResponse(
     string? Code,
     UnitDefinitionLifecycle Lifecycle,
     string Provenance,
-    string? LegacySourceId);
+    string? LegacySourceId,
+    uint? ConcurrencyToken = null);
 
 public sealed record ProductPackagingLevelResponse(
     Guid Id,

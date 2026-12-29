@@ -5,6 +5,22 @@ export interface LegacyBackup {
   readonly originalFileName?: string | null
 }
 
+export interface LegacyProductArchiveRow {
+  sourceTable: string
+  rowOrdinal: number
+  sourceKey: Record<string, string | null>
+  fields: Record<string, string | null>
+}
+
+export interface LegacyProductArchiveHistory {
+  productId: string
+  legacyProductId: string
+  items: LegacyProductArchiveRow[]
+  page: number
+  pageSize: number
+  totalCount: number
+}
+
 export interface UnifiedLegacyRefresh {
   readonly id: string
   readonly legacyImportRunId: string | null
@@ -63,6 +79,9 @@ export interface LegacyImportRun {
   readonly companyRowCount: number
   readonly productSupplierRowCount: number
   readonly financialEvidenceRowCount: number
+  readonly archivedTableCount: number
+  readonly archivedRowCount: number
+  readonly excludedSensitiveColumnCount: number
   readonly newCount: number
   readonly changedCount: number
   readonly unchangedCount: number

@@ -9,6 +9,7 @@ import { ReportWorkspace, saveDownload } from '../components/ReportWorkspace'
 import { useCostOfSalesGroups, useReportStores } from '../hooks/use-reports'
 import { reportsApi, type ReportFilters } from '../services/reports.api'
 import type { CostOfSalesGroup, CostOfSalesLine } from '../types/reports.types'
+import { formatDecimalDisplay } from '@/common/utils/decimal-parser'
 
 const count = (value: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(value)
 const shiftDate = (value: string, days: number) => {
@@ -35,8 +36,8 @@ export function GrossProfitabilityPage() {
   const columns: ColumnDef<CostOfSalesGroup>[] = useMemo(() => [
     { id: 'label', header: dimension === 'Invoice' ? 'الفاتورة' : 'الصنف', accessorKey: 'label', className: 'min-w-40 whitespace-normal' },
     { id: 'invoices', header: 'الفواتير', accessorKey: 'invoiceCount', align: 'end', width: '80px' },
-    { id: 'netSales', header: 'صافي قيمة البيع', accessorKey: 'netCommercialSalesText', align: 'end', width: '130px' },
-    { id: 'netCogs', header: 'صافي تكلفة البيع المعروفة', accessorKey: 'knownNetCogsText', align: 'end', width: '155px' },
+    { id: 'netSales', header: 'صافي قيمة البيع', align: 'end', width: '130px', cell: ({ row }) => formatDecimalDisplay(row.netCommercialSalesText) },
+    { id: 'netCogs', header: 'صافي تكلفة البيع المعروفة', align: 'end', width: '155px', cell: ({ row }) => formatDecimalDisplay(row.knownNetCogsText) },
     { id: 'grossProfit', header: 'مساهمة الربح', align: 'end', width: '125px', cell: ({ row }) => row.grossProfitText ?? 'غير مكتمل' },
     { id: 'margin', header: 'الهامش', align: 'end', width: '100px', cell: ({ row }) => row.grossMarginPercentText ? `${row.grossMarginPercentText}%` : 'غير متاح' },
     { id: 'coverage', header: 'سطور تحتاج مراجعة', align: 'end', width: '130px', cell: ({ row }) => row.partialLineCount + row.unknownLineCount + row.unresolvedReturnCostCount + row.unresolvedReturnCommercialCount },
@@ -44,9 +45,9 @@ export function GrossProfitabilityPage() {
   const detailColumns: ColumnDef<CostOfSalesLine>[] = useMemo(() => [
     { id: 'invoice', header: 'الفاتورة', accessorKey: 'invoiceNumber', width: '100px' },
     { id: 'product', header: 'الصنف', accessorKey: 'productNameAr', className: 'min-w-40 whitespace-normal' },
-    { id: 'quantity', header: 'الكمية', width: '110px', cell: ({ row }) => `${row.quantityText} ${row.unitNameAr}` },
-    { id: 'sales', header: 'قيمة السطر', accessorKey: 'commercialLineValueText', align: 'end', width: '110px' },
-    { id: 'returns', header: 'قيمة المرتجع', accessorKey: 'returnedCommercialValueText', align: 'end', width: '110px' },
+    { id: 'quantity', header: 'الكمية', width: '110px', cell: ({ row }) => `${formatDecimalDisplay(row.quantityText)} ${row.unitNameAr}` },
+    { id: 'sales', header: 'قيمة السطر', align: 'end', width: '110px', cell: ({ row }) => formatDecimalDisplay(row.commercialLineValueText) },
+    { id: 'returns', header: 'قيمة المرتجع', align: 'end', width: '110px', cell: ({ row }) => formatDecimalDisplay(row.returnedCommercialValueText) },
     { id: 'cogs', header: 'التكلفة المعروفة', align: 'end', width: '120px', cell: ({ row }) => row.knownCogsText ?? 'غير محسومة' },
     { id: 'status', header: 'حالة التكلفة', width: '120px', cell: ({ row }) => costStatus(row.costStatus) },
   ], [])

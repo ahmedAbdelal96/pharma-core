@@ -10,6 +10,10 @@ export const legacyImportKeys = {
   productReadiness: (runId: string, page: number, status: string) => ['legacy-import', 'product-readiness', runId, page, status] as const,
 }
 
+export function useLegacyProductArchiveHistory(productId: string | undefined, page: number, pageSize: number, enabled = true) {
+  return useQuery({ queryKey: ['legacy-import', 'product-archive-history', productId, page, pageSize], queryFn: () => legacyImportApi.productArchiveHistory(productId!, page, pageSize), enabled: Boolean(productId) && enabled, retry: false })
+}
+
 export function useLegacyBackups() {
   return useQuery({ queryKey: legacyImportKeys.backups, queryFn: legacyImportApi.backups, retry: false })
 }

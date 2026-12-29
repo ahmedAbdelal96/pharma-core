@@ -21,6 +21,15 @@ export function useProductHistory(id?: string, enabled = true) {
   return useQuery({ queryKey: productKeys.history(id), queryFn: () => productsApi.history(id!), enabled: Boolean(id) && enabled })
 }
 
+export function useProductPrices(id?: string, enabled = true) {
+  return useQuery({ queryKey: ['products', 'prices', id], queryFn: () => productsApi.prices(id!), enabled: Boolean(id) && enabled })
+}
+
+export function useCreateProductPrice() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: ({ id, request }: { id: string; request: { unitDefinitionId: string; priceText: string } }) => productsApi.createPrice(id, request), onSuccess: (_result, variables) => queryClient.invalidateQueries({ queryKey: ['products', 'prices', variables.id] }) })
+}
+
 export function useDuplicateCandidates(nameAr: string, nameEn: string, excludeId?: string, enabled = false) {
   return useQuery({ queryKey: ['products', 'duplicates', nameAr, nameEn, excludeId], queryFn: () => productsApi.duplicates(nameAr, nameEn, excludeId), enabled })
 }

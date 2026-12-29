@@ -72,6 +72,9 @@ try {
     $archiveHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
     $archiveBytes = (Get-Item -LiteralPath $archive).Length
     Write-Output "PACKAGE_ARCHIVE=$archive bytes=$archiveBytes sha256=$archiveHash"
+    $installerExe = Join-Path (Split-Path -Parent $output) ((Split-Path -Leaf $output) + '-Setup.exe')
+    & (Join-Path $root 'scripts\release\Build-PharmaCore-Setup.ps1') -ReleaseDirectory $output -OutputPath $installerExe
+    if ($LASTEXITCODE -ne 0) { throw 'Windows Setup.exe build failed.' }
     Write-Output "RELEASE_BUILD=PASS commit=$commit output=$output files=$($files.Count)"
 } finally {
     # Preserve the isolated staging directory for diagnosis if a step failed.

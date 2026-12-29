@@ -116,6 +116,18 @@ export interface ProductHistoryEvent {
   afterJson?: string
 }
 
+export interface ProductSalePrice {
+  id: string
+  productId: string
+  unitDefinitionId: string
+  unitNameAr: string
+  priceText: string
+  currency: string
+  status: 'Active' | 'Retired'
+  effectiveFromUtc: string
+  effectiveToUtc?: string | null
+}
+
 export interface PagedResult<T> {
   items: T[]
   page: number

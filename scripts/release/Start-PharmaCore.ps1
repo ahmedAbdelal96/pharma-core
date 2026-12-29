@@ -27,7 +27,7 @@ if (-not (Test-Path -LiteralPath $runtimeSecretPath -PathType Leaf) -or -not (Te
     throw 'Runtime configuration is missing. Run Set-PharmaCoreConfiguration.ps1 first.'
 }
 $settings = Get-Content -LiteralPath $runtimeSettingsPath -Raw | ConvertFrom-Json
-if ($settings.LegacyImportMode -ne 'PostCutover') { throw 'Installed runtime must stay in PostCutover mode.' }
+if ($settings.LegacyImportMode -notin @('PreCutover','PostCutover')) { throw 'Installed runtime legacy import mode is invalid.' }
 $encryptedConnection = (Get-Content -LiteralPath $runtimeSecretPath -Raw).Trim()
 $secureConnection = ConvertTo-SecureString -String $encryptedConnection
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureConnection)
@@ -53,7 +53,7 @@ try {
     $env:ConnectionStrings__PharmaCore = $connectionString
     $env:Frontend__Origin = $origin
     $env:Security__Csrf__AllowedOrigins__0 = $origin
-    $env:LegacyImport__Mode = 'PostCutover'
+    $env:LegacyImport__Mode = [string]$settings.LegacyImportMode
     $env:ASPNETCORE_URLS = [string]$settings.ListenUrls
     $env:ASPNETCORE_ENVIRONMENT = 'Production'
     $env:PharmacyTime__TimeZoneId = [string]$settings.TimeZoneId

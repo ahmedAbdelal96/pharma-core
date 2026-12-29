@@ -8,9 +8,10 @@ public interface ILegacyImportService
     Task<IReadOnlyList<LegacyBackupResponse>> GetBackupsAsync(CancellationToken cancellationToken = default);
     Task<LegacyBackupResponse> UploadBackupAsync(IFormFile file, CancellationToken cancellationToken = default);
     Task<LegacyImportRunResponse> RefreshAsync(RefreshLegacyBackupRequest request, CancellationToken cancellationToken = default);
-    Task<LegacyImportRunResponse> GetLatestRunAsync(CancellationToken cancellationToken = default);
+    Task<LegacyImportRunResponse?> GetLatestRunAsync(CancellationToken cancellationToken = default);
     Task<PagedResult<LegacyImportChangeResponse>> GetChangesAsync(Guid runId, QueryLegacyImportChangesRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<LegacyProductReadinessResponse>> GetProductReadinessAsync(Guid runId, int page, int pageSize, string? status, CancellationToken cancellationToken = default);
+    Task<LegacyProductArchiveHistoryResponse> GetProductArchiveHistoryAsync(Guid productId, int page, int pageSize, CancellationToken cancellationToken = default);
     Task<LegacyProductPromotionResponse> PromoteProductsAsync(Guid runId, CancellationToken cancellationToken = default);
 }
 
@@ -33,7 +34,17 @@ public sealed record LegacySourceSnapshotData(
     IReadOnlyList<LegacyInventorySourceRow> Inventory,
     IReadOnlyList<LegacyUnitSourceRow> Units,
     IReadOnlyList<LegacyStoreSourceRow> Stores,
-    IReadOnlyList<LegacyBusinessSourceRow> BusinessRows);
+    IReadOnlyList<LegacyBusinessSourceRow> BusinessRows,
+    IReadOnlyList<LegacyArchiveTableSource> ArchiveTables,
+    IReadOnlyList<LegacyArchiveRowSource> ArchiveRows)
+{
+    public Func<CancellationToken, IAsyncEnumerable<LegacyArchiveRowSource>>? ArchiveStreamFactory { get; init; }
+    public Func<CancellationToken, IAsyncEnumerable<LegacyBusinessSourceRow>>? BusinessStreamFactory { get; init; }
+}
+
+public sealed record LegacyArchiveTableSource(string TableName, string SchemaJson, long RowCount, IReadOnlyList<string> ExcludedSensitiveColumns);
+
+public sealed record LegacyArchiveRowSource(string TableName, long RowOrdinal, string? SourceKeyJson, string RowFingerprint, string DataJson);
 
 public sealed record LegacyBusinessSourceRow(string SourceTable, string SourceRecordId, string CanonicalSourceKeyJson, string RowFingerprint, string? DisplayName, string RawDataJson);
 

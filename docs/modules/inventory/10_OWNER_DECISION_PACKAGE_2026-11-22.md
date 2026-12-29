@@ -57,3 +57,7 @@ The classifications are intentionally non-overlapping at the treatment boundary:
 ## Activation gate
 
 Technical foundation is sufficient for evidence capture and reconciliation only. Inventory operational posting remains **NOT READY** until the current SQL Server validation is executed on an isolated read-only restore, source mappings are reconciled, and the owner approvals for INV-D01/D03/D04/D06/D07/D08/D09/D11/D12 are recorded. No frontend or posting code is enabled by this package.
+
+## Owner-approved read-only history display — 2026-12-27
+
+The pharmacy owner approved displaying preserved legacy product-linked rows as read-only source evidence in the product detail screen. The view may include `Product_Amount`, the three stock-change/update tables, `Product_Vendor`, purchase/sale detail rows, and return detail rows. It must retain source table and source fields, use the matched legacy product ID, and remain separate from the operational stock ledger and active sale-price state. This approval does not establish movement completeness, operation meaning, purchase accounting, or permission to replay any row.

@@ -14,6 +14,52 @@ namespace PharmaCore.IntegrationTests;
 public sealed class ProductPackagingAcceptanceTests
 {
     [Fact]
+    public async Task Unit_definitions_can_be_renamed_and_removed_from_new_choices_without_deleting_them()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+
+        var create = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة قديمة", nameEn = "Old unit" });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var unit = await create.Content.ReadFromJsonAsync<JsonElement>();
+        var unitId = unit.GetProperty("id").GetGuid();
+        var token = unit.GetProperty("concurrencyToken").GetUInt32();
+
+        var rename = await client.PutAsJsonAsync($"/api/products/units/{unitId}", new { nameAr = "قرص", nameEn = "Tablet", concurrencyToken = token });
+        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+        var renamed = await rename.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("قرص", renamed.GetProperty("nameAr").GetString());
+        Assert.Equal("Tablet", renamed.GetProperty("nameEn").GetString());
+
+        var deactivate = await client.DeleteAsync($"/api/products/units/{unitId}?concurrencyToken={renamed.GetProperty("concurrencyToken").GetUInt32()}");
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+        var hidden = await deactivate.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Inactive", hidden.GetProperty("lifecycle").GetString());
+        Assert.Equal(unitId, hidden.GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task Unit_used_by_approved_packaging_cannot_be_removed_from_choices()
+    {
+        await using var factory = await CreateFactoryWithOwnerAsync();
+        using var client = CreateClient(factory);
+        await LoginAndChangePasswordAsync(client);
+
+        var unitId = await CreateUnitAsync(client, "علبة مستخدمة");
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف بوحدة مستخدمة" });
+        var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await CreateAndApproveAsync(client, productId, unitId, await CreateUnitAsync(client, "قرص مرتبط"), 12m, "اعتماد عبوة للاختبار");
+        var units = await client.GetFromJsonAsync<JsonElement>($"/api/products/units?page=1&pageSize=25&search={Uri.EscapeDataString("علبة مستخدمة")}");
+        var token = units.GetProperty("items")[0].GetProperty("concurrencyToken").GetUInt32();
+
+        var response = await client.DeleteAsync($"/api/products/units/{unitId}?concurrencyToken={token}");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var stillActive = await client.GetFromJsonAsync<JsonElement>($"/api/products/units?page=1&pageSize=25&search={Uri.EscapeDataString("علبة مستخدمة")}");
+        Assert.Equal("Active", stillActive.GetProperty("items")[0].GetProperty("lifecycle").GetString());
+    }
+
+    [Fact]
     public async Task Packaging_versions_convert_exactly_and_inventory_reads_approved_snapshot_without_stock()
     {
         await using var factory = await CreateFactoryWithOwnerAsync();

@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import {
   ArrowLeft,
@@ -227,7 +228,7 @@ export function InventoryCountDetailPage() {
             subtitle={
               <span>
                 نطاق الجرد: {session.scopeReference || 'شامل'} · تاريخ البدء:{' '}
-                <BidiText>{new Date(session.createdAtUtc).toLocaleDateString('ar-EG')}</BidiText>
+                <BidiText>{formatFullDateTime(session.createdAtUtc)}</BidiText>
               </span>
             }
           />

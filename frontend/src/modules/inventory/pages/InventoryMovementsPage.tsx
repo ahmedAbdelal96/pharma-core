@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import { RotateCcw, SlidersHorizontal, Truck } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -217,7 +218,7 @@ export function InventoryMovementsPage() {
       header: 'التاريخ والوقت',
       cell: ({ row }) => (
         <span className="text-xs text-slate-500">
-          <BidiText>{new Date(row.effectiveAtUtc).toLocaleString('ar-EG')}</BidiText>
+          <BidiText>{formatFullDateTime(row.effectiveAtUtc)}</BidiText>
         </span>
       ),
     },

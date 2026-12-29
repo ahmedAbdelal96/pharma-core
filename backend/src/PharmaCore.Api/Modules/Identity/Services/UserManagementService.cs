@@ -211,7 +211,10 @@ public sealed class UserManagementService(
         var permission = await dbContext.Permissions.SingleOrDefaultAsync(item => item.Id == permissionId && item.IsActive, cancellationToken) ?? throw new ApplicationNotFoundException("الصلاحية غير موجودة.");
         if (permission.Code == "legacy.cutover.authorize") throw new ApplicationForbiddenException("صلاحية التحويل النهائي تدار من خلال موافقة مرتبطة بعملية محددة.");
         var actorPermissions = await permissionService.ResolveEffectivePermissionsAsync(actorUserId, cancellationToken: cancellationToken);
-        if (!actorPermissions.Contains(permission.Code))
+        // An administrator must be able to remove an existing direct override even
+        // when that override currently denies the actor the target permission.
+        // Creating or changing a grant/deny still requires the actor to hold it.
+        if (request.IsGranted.HasValue && !actorPermissions.Contains(permission.Code))
         {
             throw new ApplicationForbiddenException(IdentityErrors.PermissionDenied);
         }

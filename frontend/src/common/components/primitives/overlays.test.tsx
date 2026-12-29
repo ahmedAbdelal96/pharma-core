@@ -19,6 +19,30 @@ describe('Overlay Components Foundation', () => {
     document.body.innerHTML = ''
   })
   describe('Dialog', () => {
+    it('keeps the active input focused when controlled input state rerenders the dialog', async () => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      const root = createRoot(host)
+      const renderDialog = (value: string) => (
+        <Dialog open onOpenChange={() => {}}>
+          <DialogHeader><DialogTitle>إضافة باركود</DialogTitle></DialogHeader>
+          <DialogContent><input aria-label="الباركود" autoFocus value={value} readOnly /></DialogContent>
+        </Dialog>
+      )
+
+      await act(async () => { root.render(renderDialog('')) })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 45)) })
+      const input = host.querySelector<HTMLInputElement>('input[aria-label="الباركود"]')
+      expect(input).toBeTruthy()
+      input?.focus()
+
+      await act(async () => { root.render(renderDialog('6')) })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 45)) })
+      expect(document.activeElement).toBe(input)
+
+      await act(async () => { root.unmount() })
+    })
+
     it('renders with role="dialog", aria-modal="true", and locks scroll', async () => {
       const host = document.createElement('div')
       document.body.append(host)

@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Archive, Eye } from 'lucide-react'
@@ -11,7 +12,7 @@ export function LegacySalesPage() {
   const query = useLegacySales({ page, pageSize: 25, search, customerSearch, kind, from, to })
   const columns: ColumnDef<LegacySalesSummary>[] = [
     { id: 'number', header: 'المستند', cell: ({ row }) => <Link className="font-mono font-bold text-primary hover:underline" to={`/sales/history/${row.id}`}>{row.sourceDocumentNumber?.trim() || (row.documentKind === 'Sale' ? 'فاتورة بيع' : 'مرتجع بيع')} · <BidiText>#{row.sourceRecordId}</BidiText></Link> },
-    { id: 'date', header: 'التاريخ', cell: ({ row }) => <div>{row.displayDate ? new Date(row.displayDate).toLocaleDateString('ar-EG') : 'غير مسجل'}<p className="text-xs text-muted-foreground">{row.dateBasis}</p></div> },
+    { id: 'date', header: 'التاريخ', cell: ({ row }) => <div>{row.displayDate ? formatFullDateTime(row.displayDate) : 'غير مسجل'}<p className="text-xs text-muted-foreground">{row.dateBasis}</p></div> },
     { id: 'customer', header: 'العميل', cell: ({ row }) => row.customerNameAr ?? 'مراجعة ربط العميل' },
     { id: 'store', header: 'المخزن', cell: ({ row }) => row.storeNameAr ?? 'مراجعة ربط المخزن' },
     { id: 'cashier', header: 'الكاشير', cell: ({ row }) => row.cashierNameAr ?? 'موظف سابق غير مربوط' },

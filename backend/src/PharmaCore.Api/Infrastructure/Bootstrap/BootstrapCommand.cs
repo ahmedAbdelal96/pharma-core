@@ -8,8 +8,8 @@ public static class BootstrapCommand
 
     public static BootstrapRequest ReadRequest(string[] args)
     {
-        var username = ReadArgument(args, "--username") ?? ReadRequired("اسم المستخدم الأول: ");
-        var displayName = ReadArgument(args, "--display-name") ?? ReadRequired("اسم المالك: ");
+        var username = ReadArgument(args, "--username") ?? Environment.GetEnvironmentVariable("PHARMACORE_BOOTSTRAP_USERNAME") ?? ReadRequired("اسم المستخدم الأول: ");
+        var displayName = ReadArgument(args, "--display-name") ?? Environment.GetEnvironmentVariable("PHARMACORE_BOOTSTRAP_DISPLAY_NAME") ?? ReadRequired("اسم المالك: ");
         var password = Environment.GetEnvironmentVariable("PHARMACORE_BOOTSTRAP_PASSWORD");
         if (string.IsNullOrWhiteSpace(password))
         {
@@ -18,6 +18,15 @@ public static class BootstrapCommand
             Console.WriteLine();
         }
         return new BootstrapRequest(username, displayName, password);
+    }
+
+    public static string ReadPharmacyName(string[] args)
+    {
+        var name = ReadArgument(args, "--pharmacy-name") ?? Environment.GetEnvironmentVariable("PHARMACORE_BOOTSTRAP_PHARMACY_NAME");
+        if (string.IsNullOrWhiteSpace(name)) name = ReadRequired("اسم الصيدلية: ");
+        name = name.Trim();
+        if (name.Length > 200) throw new InvalidOperationException("اسم الصيدلية لازم يكون 200 حرف أو أقل.");
+        return name;
     }
 
     private static string? ReadArgument(string[] args, string name)

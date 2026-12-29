@@ -5,6 +5,7 @@ import { useCurrentUser } from '@/modules/identity'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useLegacyFinancialEvidence, useLegacyFinancialEvidenceDetail, useReviewLegacyFinancialEvidence } from '../hooks/use-cash-financial'
 import type { LegacyFinancialEvidence } from '../types/cash-financial.types'
+import { formatDecimalDisplay } from '@/common/utils/decimal-parser'
 
 const sourceNames: Record<string, string> = {
   Gedo_Financial: 'حركات مالية قديمة', Gedo_customers: 'ملخص حساب عميل قديم', Gedo_Vendors: 'ملخص حساب مورد قديم',
@@ -35,7 +36,7 @@ export function LegacyFinancialHistoryPage() {
   const columns: ColumnDef<LegacyFinancialEvidence>[] = [
     { id: 'source', header: 'نوع السجل', cell: ({ row }) => <div><div className="font-bold">{sourceNames[row.sourceTable] ?? row.sourceTable}</div><div className="font-mono text-xs text-muted-foreground"><bdi>{row.sourceRecordId}</bdi></div></div> },
     { id: 'date', header: 'تاريخ الإدخال بالمصدر', cell: ({ row }) => <bdi dir="ltr">{row.sourceDateText || 'غير مسجل'}</bdi> },
-    { id: 'amount', header: 'القيمة المصدرية', align: 'end', cell: ({ row }) => <bdi dir="ltr">{row.amountText || '—'}</bdi> },
+    { id: 'amount', header: 'القيمة المصدرية', align: 'end', cell: ({ row }) => <bdi dir="ltr">{formatDecimalDisplay(row.amountText || null)}</bdi> },
     { id: 'party', header: 'الطرف', cell: ({ row }) => row.customerNameAr ?? row.supplierNameAr ?? 'غير مربوط' },
     { id: 'status', header: 'المراجعة', cell: ({ row }) => <Badge variant={row.reviewStatus === 'ReviewedDeferred' ? 'secondary' : 'warning'}>{row.reviewStatus === 'ReviewedDeferred' ? 'مؤجل بقرار' : 'يحتاج مراجعة'}</Badge> },
     { id: 'actions', header: '', align: 'end', cell: ({ row }) => <Button type="button" variant="outline" size="sm" onClick={() => setSelected(row.id)}>التفاصيل</Button> },

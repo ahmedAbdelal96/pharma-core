@@ -28,6 +28,9 @@ public sealed record LegacyImportRunResponse(
     int CompanyRowCount,
     int ProductSupplierRowCount,
     int FinancialEvidenceRowCount,
+    int ArchivedTableCount,
+    long ArchivedRowCount,
+    int ExcludedSensitiveColumnCount,
     int NewCount,
     int ChangedCount,
     int UnchangedCount,
@@ -67,6 +70,20 @@ public sealed record LegacyProductReadinessResponse(
     string? Price1Raw,
     string? Price2Raw,
     string? Price3Raw);
+
+public sealed record LegacyProductArchiveRowResponse(
+    string SourceTable,
+    long RowOrdinal,
+    IReadOnlyDictionary<string, string?> SourceKey,
+    IReadOnlyDictionary<string, string?> Fields);
+
+public sealed record LegacyProductArchiveHistoryResponse(
+    Guid ProductId,
+    string LegacyProductId,
+    IReadOnlyList<LegacyProductArchiveRowResponse> Items,
+    int Page,
+    int PageSize,
+    long TotalCount);
 
 public sealed record LegacyProductPromotionResponse(
     Guid RunId,

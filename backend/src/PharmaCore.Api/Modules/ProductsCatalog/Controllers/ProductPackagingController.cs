@@ -20,6 +20,16 @@ public sealed class ProductPackagingController(IProductPackagingService service)
     public async Task<ActionResult<UnitDefinitionResponse>> CreateUnit(CreateUnitDefinitionRequest request, CancellationToken cancellationToken)
         => StatusCode(StatusCodes.Status201Created, await service.CreateUnitAsync(request, cancellationToken));
 
+    [HttpPut("units/{unitId:guid}")]
+    [RequirePermission("products.packaging.edit")]
+    public async Task<ActionResult<UnitDefinitionResponse>> UpdateUnit(Guid unitId, UpdateUnitDefinitionRequest request, CancellationToken cancellationToken)
+        => Ok(await service.UpdateUnitAsync(unitId, request, cancellationToken));
+
+    [HttpDelete("units/{unitId:guid}")]
+    [RequirePermission("products.packaging.edit")]
+    public async Task<ActionResult<UnitDefinitionResponse>> DeactivateUnit(Guid unitId, [FromQuery] uint concurrencyToken, CancellationToken cancellationToken)
+        => Ok(await service.DeactivateUnitAsync(unitId, concurrencyToken, cancellationToken));
+
     [HttpGet("{productId:guid}/packaging")]
     [RequirePermission("products.packaging.view")]
     public async Task<ActionResult<ProductPackagingDefinitionResponse>> Get(Guid productId, [FromQuery] Guid? definitionId, CancellationToken cancellationToken)

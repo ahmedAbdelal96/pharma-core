@@ -5,6 +5,7 @@ using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Platform.Entities;
+using PharmaCore.Api.Modules.Identity.Entities;
 using PharmaCore.Api.Modules.SystemSettings.DTOs;
 using PharmaCore.Api.Modules.SystemSettings.Entities;
 using PharmaCore.Api.Modules.SystemSettings.Interfaces;
@@ -14,8 +15,41 @@ namespace PharmaCore.Api.Modules.SystemSettings.Services;
 public sealed class SystemSettingsService(
     PharmaCoreDbContext dbContext,
     IAuditService auditService,
-    IClock clock) : ISystemSettingsService, IPharmacyIdentityReader, IReceiptTemplateReader
+    IClock clock) : ISystemSettingsService, IPharmacyIdentityReader, IReceiptTemplateReader, IInitialPharmacyProfileProvisioner
 {
+    public async Task EnsurePharmacyProfileAsync(string pharmacyNameAr, string ownerName, Guid ownerUserId, CancellationToken cancellationToken = default)
+    {
+        ValidateName(pharmacyNameAr);
+        if (string.IsNullOrWhiteSpace(ownerName)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["ownerName"] = ["اسم المالك مطلوب."] });
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+        await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('pharmacore.first-install.profile', 0))", cancellationToken);
+        var installationId = await InstallationIdAsync(cancellationToken);
+        var existing = await dbContext.PharmacyProfiles.SingleOrDefaultAsync(item => item.PlatformInstallationId == installationId, cancellationToken);
+        if (existing is not null)
+        {
+            if (!string.Equals(existing.NameAr, pharmacyNameAr.Trim(), StringComparison.Ordinal)
+                || !string.Equals(existing.OwnerName, ownerName.Trim(), StringComparison.Ordinal))
+                throw new ApplicationConflictException("بيانات الصيدلية موجودة بالفعل ومختلفة عن بيانات التثبيت؛ لم يتم تعديلها.");
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        if (!await dbContext.UserAccounts.AnyAsync(item => item.Id == ownerUserId && item.Status == AccountStatus.Active, cancellationToken))
+            throw new ApplicationConflictException("حساب مالك الصيدلية غير موجود أو غير نشط.");
+
+        var now = clock.UtcNow;
+        var profile = new PharmacyProfile
+        {
+            Id = Guid.NewGuid(), PlatformInstallationId = installationId, NameAr = pharmacyNameAr.Trim(),
+            OwnerName = ownerName.Trim(), CreatedAtUtc = now, UpdatedAtUtc = now
+        };
+        dbContext.PharmacyProfiles.Add(profile);
+        auditService.Record(new AuditEventData("SYSTEM_SETTINGS_PROFILE_FIRST_INSTALL_CREATED", "system-settings", "first_install_profile_create", "SUCCESS",
+            ActorUserId: ownerUserId, ResourceType: "pharmacy_profile", ResourceId: profile.Id.ToString(), Reason: "FIRST_INSTALL",
+            After: SafeEvidence(profile)));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<PharmacyProfileResponse> GetProfileAsync(CancellationToken cancellationToken = default)
     {
         var profile = await ProfileQuery().SingleOrDefaultAsync(cancellationToken)

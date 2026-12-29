@@ -120,6 +120,20 @@ export function formatDecimalNumber(
   return isNegative ? `-${result}` : result
 }
 
+/** Formats a decimal for display with at most three fractional digits.
+ * Uses exact string rounding and leaves non-decimal values (IDs, dates, fractions) untouched.
+ */
+export function formatDecimalDisplay(value: string | number | null | undefined, useGrouping = true): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const normalized = typeof value === 'number' ? String(value) : normalizeDecimalInput(value)
+  if (!isValidDecimal(normalized)) return String(value)
+  const formatted = formatDecimalNumber(normalized, { decimals: 3, useGrouping })
+  if (formatted === '—') return formatted
+  const [whole = formatted, fraction = ''] = formatted.split('.')
+  const trimmedFraction = fraction.replace(/0+$/, '')
+  return trimmedFraction ? `${whole}.${trimmedFraction}` : whole
+}
+
 function addOneToString(numStr: string): string {
   const digits = numStr.split('').map(Number)
   let carry = 1

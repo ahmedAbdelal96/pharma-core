@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { CheckCircle2, CornerDownLeft, Printer } from 'lucide-react'
 import {
   Badge,
@@ -94,12 +95,7 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
       <DialogHeader onClose={() => onOpenChange(false)}>
         <DialogTitle>تم اعتماد البيع — فاتورة رقم #{sale.documentNumber}</DialogTitle>
         <DialogDescription>
-          تاريخ العملية:{' '}
-          {new Date(sale.postedAtUtc).toLocaleTimeString('ar-EG', {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          })}
+          تاريخ العملية: {formatFullDateTime(sale.postedAtUtc)}
         </DialogDescription>
       </DialogHeader>
 

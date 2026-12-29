@@ -14,6 +14,7 @@ import { ReportOutputMenu } from '../components/ReportOutputMenu'
 import { ReportPrintDocument } from '../components/ReportPrintDocument'
 import { fetchAllReportPages } from '../utils/fetch-all-report-pages'
 import { currencyAxisTicks } from '../utils/currency-axis-ticks'
+import { formatDecimalDisplay } from '@/common/utils/decimal-parser'
 
 const number = (value: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(value)
 const money = (value?: string | null) => value == null ? '—' : <MoneyDisplay value={value} currency="EGP" size="sm"/>
@@ -91,7 +92,7 @@ export function SalesAnalysisPage() {
     { id: 'invoice', header: 'الفاتورة', width: '120px', cell: ({ row }) => row.invoiceNumber ? <Link to={`/sales/invoices/${row.saleId}`} className="font-semibold text-primary hover:underline"><BidiText>{row.invoiceNumber}</BidiText></Link> : '—' },
     { id: 'date', header: 'وقت الترحيل', width: '155px', cell: ({ row }) => row.postedAtUtc ? new Intl.DateTimeFormat('ar-EG', { dateStyle: 'short', timeStyle: 'short', timeZone: pharmacyTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date(row.postedAtUtc)) : '—' },
     { id: 'entity', header: 'الصنف أو البيان', cell: ({ row }) => row.productNameAr ?? row.customerNameAr ?? row.storeNameAr ?? row.employeeName ?? row.paymentMethod ?? '—' },
-    { id: 'quantity', header: 'الكمية والوحدة', align: 'end', cell: ({ row }) => row.quantityText ? <span dir="ltr" className="font-mono tabular-nums"><BidiText>{row.quantityText}</BidiText> <span dir="rtl" className="font-sans">{row.unitNameArSnapshot}</span></span> : '—' },
+    { id: 'quantity', header: 'الكمية والوحدة', align: 'end', cell: ({ row }) => row.quantityText ? <span dir="ltr" className="font-mono tabular-nums"><BidiText>{formatDecimalDisplay(row.quantityText)}</BidiText> <span dir="rtl" className="font-sans">{row.unitNameArSnapshot}</span></span> : '—' },
     { id: 'value', header: 'القيمة حسب المجموعة', align: 'end', cell: ({ row }) => money(row.grain === 'Invoice' ? row.invoiceValueText : row.lineValueText ?? row.paymentValueText) },
   ]
   const loadGroupDetails = useCallback(async (group: SalesGroupedItem, page: number, pageSize: number, signal: AbortSignal) => {

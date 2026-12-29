@@ -37,7 +37,7 @@ public sealed class LegacyImportController(ILegacyImportService service, ILegacy
     public Task<UnifiedLegacyRefreshResponse> RetryUnified(Guid executionId, CancellationToken cancellationToken) => unified.RetryAsync(executionId, cancellationToken);
 
     [HttpGet("runs/latest"), RequirePermission("legacy.staging.view")]
-    public Task<LegacyImportRunResponse> Latest(CancellationToken cancellationToken) => service.GetLatestRunAsync(cancellationToken);
+    public Task<LegacyImportRunResponse?> Latest(CancellationToken cancellationToken) => service.GetLatestRunAsync(cancellationToken);
 
     [HttpGet("runs/{runId:guid}/changes"), RequirePermission("legacy.staging.view")]
     public Task<PagedResult<LegacyImportChangeResponse>> Changes(Guid runId, [FromQuery] QueryLegacyImportChangesRequest request, CancellationToken cancellationToken) => service.GetChangesAsync(runId, request, cancellationToken);
@@ -45,6 +45,10 @@ public sealed class LegacyImportController(ILegacyImportService service, ILegacy
     [HttpGet("runs/{runId:guid}/products/readiness"), RequirePermission("legacy.staging.view")]
     public Task<PagedResult<LegacyProductReadinessResponse>> ProductReadiness(Guid runId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, [FromQuery] string? status = "REVIEW", CancellationToken cancellationToken = default)
         => service.GetProductReadinessAsync(runId, page, pageSize, status, cancellationToken);
+
+    [HttpGet("products/{productId:guid}/archive-history"), RequirePermission("legacy.staging.view")]
+    public Task<LegacyProductArchiveHistoryResponse> ProductArchiveHistory(Guid productId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+        => service.GetProductArchiveHistoryAsync(productId, page, pageSize, cancellationToken);
 
     [HttpPost("runs/{runId:guid}/products"), RequirePermission("legacy.import.initiate")]
     public Task<LegacyProductPromotionResponse> PromoteProducts(Guid runId, CancellationToken cancellationToken) { RequirePreCutover(); return service.PromoteProductsAsync(runId, cancellationToken); }

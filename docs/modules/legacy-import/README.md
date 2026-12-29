@@ -15,6 +15,8 @@ Own isolated discovery, staging, mapping, validation, rehearsal, reconciliation,
 
 The permission-protected `/legacy-import` console can inspect `.bak` files from a configured local folder, refresh product, inventory, unit, and store observations, operationalize only evidence-backed products, and preview/import current stock as Inventory-owned opening balances. The import preserves each Product_Amount source row, raw quantity, expiry, vendor, and cost evidence. It never replays historical transactions or connects to the legacy runtime.
 
+Product details also provide a permission-protected, paginated read-only view of archived stock, stock-change, supplier-price, purchase, sale, and return source rows for the matched legacy product ID. The response is explicitly source evidence: it does not create operational movements, update current balances, or replace active sale prices.
+
 The implementation accepts a file in the configured folder or a bounded browser upload, restores a selected backup set only to a fingerprinted, read-only LocalDB/local SQL Server analysis database, records source lineage and row fingerprints in PostgreSQL, and is idempotent for repeated snapshots. Backup-set position and source creation time are preserved; comparison follows source chronology, not import time. Inventory rows require an active mapped product, a source unit backed by the approved level-1 packaging, a valid nonnegative quantity, and valid expiry evidence where expiry is required. Unmapped or invalid rows remain auditable exceptions. The opaque counter ID is retained as evidence and never interpreted as a batch.
 
 ### Product catalog promotion contract

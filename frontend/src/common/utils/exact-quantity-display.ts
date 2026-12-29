@@ -1,3 +1,5 @@
+import { formatDecimalDisplay } from './decimal-parser'
+
 /** Formats an exact rational as a readable mixed number without rounding. */
 export function formatExactQuantity(numeratorText: string, denominatorText: string): string | null {
   try {
@@ -14,10 +16,5 @@ export function formatExactQuantity(numeratorText: string, denominatorText: stri
 
 export function normalizeDecimalText(value: string): string {
   if (!/^-?\d+(?:\.\d+)?$/.test(value)) return value
-  const negative = value.startsWith('-')
-  const [wholeText = '0', fractionText = ''] = (negative ? value.slice(1) : value).split('.')
-  const whole = wholeText.replace(/^0+(?=\d)/, '')
-  const fraction = fractionText.replace(/0+$/, '')
-  const normalized = `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`
-  return normalized === '-0' ? '0' : normalized
+  return formatDecimalDisplay(value, false)
 }

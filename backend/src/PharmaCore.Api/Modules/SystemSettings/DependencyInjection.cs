@@ -9,6 +9,7 @@ public static class DependencyInjection
         services.AddScoped<Services.SystemSettingsService>();
         services.AddScoped<Interfaces.ISystemSettingsService>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
         services.AddScoped<Interfaces.IPharmacyIdentityReader>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
+        services.AddScoped<Interfaces.IInitialPharmacyProfileProvisioner>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
         services.AddScoped<Interfaces.IReceiptTemplateReader>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
         return services;
     }

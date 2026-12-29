@@ -28,6 +28,21 @@ public sealed class CreateUnitDefinitionRequest
     public string? Code { get; set; }
 }
 
+public sealed class UpdateUnitDefinitionRequest
+{
+    [Required(ErrorMessage = "اسم الوحدة بالعربية مطلوب.")]
+    [StringLength(120)]
+    public string NameAr { get; set; } = string.Empty;
+
+    [StringLength(120)]
+    public string? NameEn { get; set; }
+
+    public bool Reactivate { get; set; }
+
+    [Range(1, uint.MaxValue, ErrorMessage = "رمز التعديل غير صالح.")]
+    public uint ConcurrencyToken { get; set; }
+}
+
 public sealed class CreatePackagingDefinitionRequest
 {
     [Required]

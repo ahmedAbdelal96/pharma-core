@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
@@ -12,6 +13,7 @@ import { ReportWorkspace, saveDownload } from '../components/ReportWorkspace'
 import { useOperatingResult } from '../hooks/use-reports'
 import { reportsApi, type ReportFilters } from '../services/reports.api'
 import type { OperatingResultCategory, OperatingResultDetail } from '../types/reports.types'
+import { formatDecimalDisplay } from '@/common/utils/decimal-parser'
 
 const money = (value: string | null | undefined) => value === null || value === undefined ? 'غير مكتمل' : `${value} ج.م`
 const monthNames = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
@@ -36,14 +38,14 @@ export function OperatingResultPage() {
   const columns: ColumnDef<OperatingResultCategory>[] = useMemo(() => [
     { id: 'category', header: 'البند', accessorKey: 'label', className: 'min-w-40 whitespace-normal' },
     { id: 'kind', header: 'النوع', cell: ({ row }) => row.kind === 'Expense' ? 'مصروف تشغيلي' : 'دخل تشغيلي' },
-    { id: 'amount', header: 'صافي المبلغ', accessorKey: 'netAmountText', align: 'end', width: '140px' },
+    { id: 'amount', header: 'صافي المبلغ', align: 'end', width: '140px', cell: ({ row }) => formatDecimalDisplay(row.netAmountText) },
     { id: 'documents', header: 'المستندات', accessorKey: 'documentCount', align: 'end', width: '90px' },
   ], [])
   const detailColumns: ColumnDef<OperatingResultDetail>[] = useMemo(() => [
     { id: 'date', header: 'التاريخ', accessorKey: 'businessDate', width: '120px' },
     { id: 'document', header: 'المستند', accessorKey: 'documentNumber', width: '150px' },
     { id: 'kind', header: 'الحركة', cell: ({ row }) => row.entryKind === 'Reversal' ? 'عكس' : row.kind === 'Expense' ? 'مصروف' : 'دخل', width: '90px' },
-    { id: 'amount', header: 'الأثر على النتيجة', accessorKey: 'amountText', align: 'end', width: '145px' },
+    { id: 'amount', header: 'الأثر على النتيجة', align: 'end', width: '145px', cell: ({ row }) => formatDecimalDisplay(row.amountText) },
     { id: 'description', header: 'البيان', accessorKey: 'description', className: 'min-w-40 whitespace-normal' },
   ], [])
   const monthOptions = monthNames.map((label, index) => ({ value: String(index + 1), label }))
@@ -81,7 +83,7 @@ export function OperatingResultPage() {
       {canManageSalary && <Link to="/employees/salaries" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted">مراجعة استحقاقات الشهر</Link>}
     </div>}
     actions={<ReportOutputMenu onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPrint={print} disabled={exporting || !data}/>}
-    printDocument={printRows && period ? <ReportPrintDocument title="نتيجة التشغيل الشهرية" period={printPeriod} filters="كل الصيدلية · نشاط الشهر حسب يوم العمل" generatedAt={new Date().toLocaleString('ar-EG')} note="رسوم الدفع مدرجة مرة واحدة ضمن المصروفات التشغيلية. الراتب محسوب من استحقاق الشهر؛ الدفعات والمتبقي معلومات متابعة منفصلة. النتيجة النهائية تظهر فقط عند اكتمال تغطية التكلفة والمرتجعات والمرتبات والهالك." columns={selectedColumns} rows={printRows} totals={<span>صافي المبيعات {money(period.netSalesText)} · مجمل الربح {money(period.grossProfitText)} · نتيجة التشغيل {money(period.operatingResultText)}</span>}/> : null}>
+    printDocument={printRows && period ? <ReportPrintDocument title="نتيجة التشغيل الشهرية" period={printPeriod} filters="كل الصيدلية · نشاط الشهر حسب يوم العمل" generatedAt={formatFullDateTime(new Date())} note="رسوم الدفع مدرجة مرة واحدة ضمن المصروفات التشغيلية. الراتب محسوب من استحقاق الشهر؛ الدفعات والمتبقي معلومات متابعة منفصلة. النتيجة النهائية تظهر فقط عند اكتمال تغطية التكلفة والمرتجعات والمرتبات والهالك." columns={selectedColumns} rows={printRows} totals={<span>صافي المبيعات {money(period.netSalesText)} · مجمل الربح {money(period.grossProfitText)} · نتيجة التشغيل {money(period.operatingResultText)}</span>}/> : null}>
     {period && <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="ملخص نتيجة التشغيل">
       <Card><CardContent className="p-3"><p className="text-xs text-muted-foreground">صافي المبيعات</p><p className="mt-1 text-lg font-bold tabular-nums" dir="ltr">{money(period.netSalesText)}</p><p className="mt-1 text-xs text-muted-foreground">بعد الخصومات المسجلة والمرتجعات</p></CardContent></Card>
       <Card><CardContent className="p-3"><p className="text-xs text-muted-foreground">مجمل الربح</p><p className="mt-1 text-lg font-bold tabular-nums" dir="ltr">{money(period.grossProfitText)}</p><p className="mt-1 text-xs text-muted-foreground">الهامش {period.grossProfitMarginPercentText ? `${period.grossProfitMarginPercentText}%` : 'غير متاح'}</p></CardContent></Card>

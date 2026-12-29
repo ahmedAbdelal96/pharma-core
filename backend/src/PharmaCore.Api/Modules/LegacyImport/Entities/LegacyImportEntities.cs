@@ -77,6 +77,9 @@ public sealed class LegacyImportRun
     public int CompanyRowCount { get; set; }
     public int ProductSupplierRowCount { get; set; }
     public int FinancialEvidenceRowCount { get; set; }
+    public int ArchivedTableCount { get; set; }
+    public long ArchivedRowCount { get; set; }
+    public int ExcludedSensitiveColumnCount { get; set; }
     public int NewCount { get; set; }
     public int ChangedCount { get; set; }
     public int UnchangedCount { get; set; }
@@ -113,6 +116,34 @@ public sealed class LegacyImportSourceSnapshot
     public ICollection<LegacyInventoryObservation> Inventory { get; set; } = [];
     public ICollection<LegacyStoreObservation> Stores { get; set; } = [];
     public ICollection<LegacyBusinessObservation> BusinessRows { get; set; } = [];
+    public ICollection<LegacyArchiveTable> ArchiveTables { get; set; } = [];
+    public ICollection<LegacyArchiveRow> ArchiveRows { get; set; } = [];
+}
+
+/// <summary>Source schema and row count for a complete, read-only legacy table snapshot.</summary>
+public sealed class LegacyArchiveTable
+{
+    public Guid Id { get; set; }
+    public Guid SourceSnapshotId { get; set; }
+    public string SourceTable { get; set; } = string.Empty;
+    public string SchemaJson { get; set; } = "[]";
+    public long SourceRowCount { get; set; }
+    public string ExcludedSensitiveColumnsJson { get; set; } = "[]";
+    public DateTimeOffset CapturedAtUtc { get; set; }
+    public LegacyImportSourceSnapshot SourceSnapshot { get; set; } = null!;
+}
+
+/// <summary>Lossless non-credential field values from each legacy row, kept as immutable source evidence.</summary>
+public sealed class LegacyArchiveRow
+{
+    public Guid Id { get; set; }
+    public Guid SourceSnapshotId { get; set; }
+    public string SourceTable { get; set; } = string.Empty;
+    public long RowOrdinal { get; set; }
+    public string? SourceKeyJson { get; set; }
+    public string RowFingerprint { get; set; } = string.Empty;
+    public string DataJson { get; set; } = "{}";
+    public LegacyImportSourceSnapshot SourceSnapshot { get; set; } = null!;
 }
 
 /// <summary>Immutable source evidence for customer, supplier, company and supplier-product rows.</summary>

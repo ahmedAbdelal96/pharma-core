@@ -2,6 +2,7 @@ import { Package, AlertCircle } from 'lucide-react'
 import { Badge } from '@/common/components/ui/badge'
 import { BidiText } from '@/common/components/primitives/bidi-text'
 import { formatPackQuantity, calculatePackQuantity } from '@/common/utils/quantity-formatter'
+import { formatDecimalDisplay } from '@/common/utils/decimal-parser'
 import type { PackQuantity } from '@/common/types/domain-values'
 import { cn } from '@/common/utils/cn'
 
@@ -50,14 +51,15 @@ export function PackQuantityDisplay({
     return (
       <div className={cn('inline-flex items-center gap-2', className)}>
         <span className="font-semibold text-foreground text-sm">
-          <BidiText>{display}</BidiText>
+          <BidiText>{formatDecimalDisplay(display)}</BidiText>
         </span>
       </div>
     )
   }
 
   if (quantity !== undefined && quantity !== null) {
-    const isZero = quantity === '0' || quantity === '0/1' || quantity === '0.00'
+    const displayQuantity = formatDecimalDisplay(quantity)
+    const isZero = displayQuantity === '0' || quantity === '0/1'
     if (isZero) {
       return (
         <Badge variant="secondary" size="sm" className={className}>
@@ -69,7 +71,7 @@ export function PackQuantityDisplay({
     return (
       <div className={cn('inline-flex items-center gap-2', className)}>
         <span className="font-semibold text-foreground text-sm">
-          <BidiText>{quantity}</BidiText> {unitLabel || boxLabel}
+          <BidiText>{displayQuantity}</BidiText> {unitLabel || boxLabel}
         </span>
       </div>
     )

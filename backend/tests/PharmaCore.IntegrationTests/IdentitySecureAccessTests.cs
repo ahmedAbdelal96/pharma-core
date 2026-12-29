@@ -51,6 +51,17 @@ public sealed class IdentitySecureAccessTests
 
         Assert.Equal(HttpStatusCode.NoContent, (await ownerClient.PutAsJsonAsync($"/api/users/{created.User.Id}/permissions/{viewUsersPermission.Id}", new SetPermissionOverrideRequest(false, "اختبار منع مباشر"))).StatusCode);
         using (var denied = await cashierClient.GetAsync("/api/users")) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        Guid ownerId;
+        await using (var ownerScope = factory.Services.CreateAsyncScope())
+        {
+            var ownerDb = ownerScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            ownerId = await ownerDb.UserAccounts.Where(item => item.NormalizedUsername == "OWNER").Select(item => item.Id).SingleAsync();
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await ownerClient.PutAsJsonAsync($"/api/users/{ownerId}/permissions/{viewUsersPermission.Id}", new SetPermissionOverrideRequest(false, "اختبار استعادة صلاحية ممنوعة للمالك"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await ownerClient.PutAsJsonAsync($"/api/users/{created.User.Id}/permissions/{viewUsersPermission.Id}", new SetPermissionOverrideRequest(null, "إرجاع الصلاحية لحالة الدور"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await ownerClient.PutAsJsonAsync($"/api/users/{ownerId}/permissions/{viewUsersPermission.Id}", new SetPermissionOverrideRequest(null, "إرجاع صلاحية المالك لحالة الدور"))).StatusCode);
+        using (var restored = await ownerClient.GetAsync("/api/users")) Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await cashierClient.PostAsync("/api/auth/logout", content: null)).StatusCode);
         using (var replay = await cashierClient.GetAsync("/api/auth/me")) Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
 

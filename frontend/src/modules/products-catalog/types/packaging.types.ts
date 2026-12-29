@@ -10,6 +10,7 @@ export interface UnitDefinition {
   lifecycle: UnitDefinitionLifecycle
   provenance: string
   legacySourceId?: string
+  concurrencyToken?: number
 }
 
 export interface PackagingLevel {

@@ -157,9 +157,7 @@ export function UserProfileDropdown({
             </div>
 
             {/* Platform / Database Status */}
-            <Link
-              to="/platform"
-              onClick={() => setIsOpen(false)}
+            <div
               className="flex items-center justify-between py-1.5 px-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors group"
             >
               <span className="flex items-center gap-1.5 font-medium">
@@ -177,7 +175,7 @@ export function UserProfileDropdown({
                 />
                 <span>{statusLabel}</span>
               </span>
-            </Link>
+            </div>
 
             {/* Technical Preview Badge */}
             <div className="flex items-center justify-between py-1.5 px-2 text-slate-600 dark:text-slate-400">

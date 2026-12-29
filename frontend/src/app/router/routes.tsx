@@ -20,7 +20,7 @@ export const router = createBrowserRouter([
     element: <RequireAuth />,
     children: [{
       element: <AppLayout />,
-      children: [{ index: true, element: <Navigate to="/platform" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...inventoryRoutes, ...SUPPLIERS_PURCHASES_ROUTES, ...salesRoutes, ...customersRoutes, ...cashFinancialRoutes, ...systemSettingsRoutes, ...legacyImportRoutes, ...reportsRoutes],
+      children: [{ index: true, element: <Navigate to="/reports" replace /> }, ...platformRoutes, ...identityRoutes, ...employeesRoutes, ...productsCatalogRoutes, ...inventoryRoutes, ...SUPPLIERS_PURCHASES_ROUTES, ...salesRoutes, ...customersRoutes, ...cashFinancialRoutes, ...systemSettingsRoutes, ...legacyImportRoutes, ...reportsRoutes],
     }],
   },
 ])

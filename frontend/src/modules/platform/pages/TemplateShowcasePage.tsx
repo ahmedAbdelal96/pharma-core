@@ -296,7 +296,7 @@ export function TemplateShowcasePage() {
         title="معاينة الأساس الموحد للمنصة ومكونات التصميم"
         subtitle="معرض تفاعلي شامل لاختبار وتأكيد سلوك جميع المكونات الصيدلانية المشتركة، وإتاحة الوصول (Accessibility)، ونظام الألوان الموحد."
         breadcrumbs={[
-          { label: 'الرئيسية', href: '/platform' },
+          { label: 'الرئيسية', href: '/reports' },
           { label: 'معاينة المكونات الأساسية' },
         ]}
         primaryAction={{

@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Card, CardContent, Combobox, FormField, Input, PageHeader } from '@/common/components'
@@ -38,7 +39,7 @@ export function CashierShiftsPage() {
     <div className="grid gap-3">
       {(shifts.data ?? []).map((shift) => <Card key={shift.id}><CardContent className="grid gap-3 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><div className="font-bold">{shift.accountName} <span className="font-normal text-muted-foreground">· {shift.cashierDisplayName}</span></div><div className="mt-1 text-xs text-muted-foreground">{shift.businessDate} · بدأت {new Date(shift.openedAtUtc).toLocaleString('ar-EG')}</div></div>
+          <div><div className="font-bold">{shift.accountName} <span className="font-normal text-muted-foreground">· {shift.cashierDisplayName}</span></div><div className="mt-1 text-xs text-muted-foreground">{shift.businessDate} · بدأت {formatFullDateTime(shift.openedAtUtc)}</div></div>
           <Badge variant={shift.status === 'Open' ? 'info' : shift.status === 'NeedsReview' ? 'destructive' : 'success'}>{shift.status === 'Open' ? 'مفتوحة' : shift.status === 'NeedsReview' ? 'تحتاج مراجعة فرق' : shift.status === 'Reviewed' ? 'اتراجعت' : 'مقفولة'}</Badge>
         </div>
         <div className="grid gap-2 text-sm sm:grid-cols-3"><div>بداية الوردية: <b dir="ltr">{shift.openingCountText} ج.م</b></div>{shift.expectedClosingText && <div>المتوقع حسب الحركات: <b dir="ltr">{shift.expectedClosingText} ج.م</b></div>}{shift.countedClosingText && <div>المعدود عند القفل: <b dir="ltr">{shift.countedClosingText} ج.م</b></div>}{shift.varianceText && <div className="font-bold">الفرق: <b dir="ltr">{shift.varianceText} ج.م</b></div>}</div>

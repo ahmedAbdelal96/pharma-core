@@ -10,6 +10,12 @@ Every staged observation is identified by:
 
 Use `source_system = legacy-sqlserver` for the approved restore. `source_snapshot_id` identifies the backup/source fingerprint and read-only profile, not merely a timestamp. `source_key_json` is canonicalized with ordered field names and preserves decimal/integer formatting safely. A generated target UUID never replaces the source identity.
 
+## Complete source archive
+
+Every successful refresh archives every non-system source table and every row from the isolated backup into PostgreSQL, including tables whose operational mapping is still `ARCHIVE/PRESERVE` or `DEFER`. `legacy_archive_tables` records each table's SQL Server column/type/key metadata and expected source row count; `legacy_archive_rows` retains each row's source key where available, stable row ordinal, exact invariant value text, and fingerprint. The workflow is not complete unless extracted and stored row totals reconcile for all archived tables. This raw archive is historical evidence; it does not by itself create active products, stock movements, invoices, payments, or account balances.
+
+Credential-like columns (`password`, `passwd`, `pwd`, `secret`, and `token`) are deliberately omitted from row payloads and their names are listed in table metadata. This prevents legacy credentials from being preserved or reused. No other source columns are silently dropped by the archive layer.
+
 The stable logical source record identity is `(source_lineage_id, source_table, canonical_source_key)`. `source_lineage_id` is assigned to a verified legacy database family and is not regenerated from a backup timestamp or restored database name. A source snapshot is an observation of that logical record, not its identity.
 
 For the implemented Products/Product_Amount slice, `Products.canonical_source_key` is only the verified `product_id`; product names, prices, barcodes, units, and lifecycle flags are payload evidence used to calculate the row fingerprint. `Product_Amount.canonical_source_key` is the verified `(store_id, product_id, counter_id)` tuple; `pa_id` is preserved as the observation record ID when present. A source backup FILE position and source creation timestamp are snapshot provenance, never part of the logical product identity.

@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import { CheckCircle, Plus, Star, Warehouse } from 'lucide-react'
 import {
@@ -178,7 +179,7 @@ export function InventoryStoresPage() {
       header: 'تاريخ التحديث',
       cell: ({ row }) => (
         <span className="text-xs text-slate-500">
-          <BidiText>{new Date(row.updatedAtUtc).toLocaleDateString('ar-EG')}</BidiText>
+          <BidiText>{formatFullDateTime(row.updatedAtUtc)}</BidiText>
         </span>
       ),
     },

@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState, useMemo } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -123,12 +124,7 @@ export function SessionsPage() {
         return (
           <div className="flex items-center gap-1.5 text-xs text-slate-700 whitespace-nowrap">
             <Clock className="size-3 text-slate-400 shrink-0" />
-            <span className="font-semibold">
-              {date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
-            </span>
-            <span className="text-[11px] text-slate-400 font-mono ms-1">
-              {date.toLocaleDateString('ar-EG')}
-            </span>
+            <span className="font-semibold">{formatFullDateTime(date)}</span>
           </div>
         )
       },
@@ -329,19 +325,19 @@ export function SessionsPage() {
                 <div>
                   <span className="text-slate-400 block text-[11px]">تاريخ تسجيل الدخول</span>
                   <span className="text-slate-700 mt-0.5 block">
-                    {new Date(selectedSessionDetails.createdAtUtc).toLocaleString('ar-EG')}
+                    {formatFullDateTime(selectedSessionDetails.createdAtUtc)}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">آخر نشاط مسجل</span>
                   <span className="text-slate-700 mt-0.5 block">
-                    {new Date(selectedSessionDetails.lastSeenAtUtc).toLocaleString('ar-EG')}
+                    {formatFullDateTime(selectedSessionDetails.lastSeenAtUtc)}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">انتهاء الصلاحية المتوقع</span>
                   <span className="text-slate-700 mt-0.5 block">
-                    {new Date(selectedSessionDetails.expiresAtUtc).toLocaleString('ar-EG')}
+                    {formatFullDateTime(selectedSessionDetails.expiresAtUtc)}
                   </span>
                 </div>
                 <div>

@@ -4006,6 +4006,98 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data_json");
+
+                    b.Property<string>("RowFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("row_fingerprint");
+
+                    b.Property<long>("RowOrdinal")
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_ordinal");
+
+                    b.Property<string>("SourceKeyJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source_key_json");
+
+                    b.Property<Guid>("SourceSnapshotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_snapshot_id");
+
+                    b.Property<string>("SourceTable")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("source_table");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceSnapshotId", "SourceTable", "RowFingerprint");
+
+                    b.HasIndex("SourceSnapshotId", "SourceTable", "RowOrdinal")
+                        .IsUnique();
+
+                    b.ToTable("legacy_archive_rows", (string)null);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveTable", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CapturedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("captured_at_utc");
+
+                    b.Property<string>("ExcludedSensitiveColumnsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("excluded_sensitive_columns_json");
+
+                    b.Property<string>("SchemaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("schema_json");
+
+                    b.Property<long>("SourceRowCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_row_count");
+
+                    b.Property<Guid>("SourceSnapshotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_snapshot_id");
+
+                    b.Property<string>("SourceTable")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("source_table");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceSnapshotId", "SourceTable")
+                        .IsUnique();
+
+                    b.ToTable("legacy_archive_tables", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_legacy_archive_tables_row_count_non_negative", "source_row_count >= 0");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyBusinessObservation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4242,6 +4334,14 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<long>("ArchivedRowCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("archived_row_count");
+
+                    b.Property<int>("ArchivedTableCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("archived_table_count");
+
                     b.Property<string>("BackupFileName")
                         .IsRequired()
                         .HasMaxLength(260)
@@ -4272,6 +4372,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Property<int>("CustomerRowCount")
                         .HasColumnType("integer")
                         .HasColumnName("customer_row_count");
+
+                    b.Property<int>("ExcludedSensitiveColumnCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("excluded_sensitive_column_count");
 
                     b.Property<string>("FailureReason")
                         .HasMaxLength(1000)
@@ -8261,6 +8365,28 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("StockIdentity");
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveRow", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportSourceSnapshot", "SourceSnapshot")
+                        .WithMany("ArchiveRows")
+                        .HasForeignKey("SourceSnapshotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SourceSnapshot");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyArchiveTable", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportSourceSnapshot", "SourceSnapshot")
+                        .WithMany("ArchiveTables")
+                        .HasForeignKey("SourceSnapshotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SourceSnapshot");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyBusinessObservation", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportSourceSnapshot", "SourceSnapshot")
@@ -8697,6 +8823,10 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
             modelBuilder.Entity("PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportSourceSnapshot", b =>
                 {
+                    b.Navigation("ArchiveRows");
+
+                    b.Navigation("ArchiveTables");
+
                     b.Navigation("BusinessRows");
 
                     b.Navigation("Inventory");

@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -89,7 +90,7 @@ export function AccountMovementsDialog({ account, canExport, onOpenChange }: Acc
     try {
       const statement = await cashFinancialApi.printAccountStatement(account.id, { from, to, search: search || undefined, movementType: movementType ?? undefined })
       const cell = (value: string) => `<td>${escapeHtml(value)}</td>`
-      const rows = statement.items.map(row => `<tr>${cell(row.businessDate ?? row.createdAtUtc.slice(0, 10))}${cell(movementLabels[row.movementType] ?? row.movementType)}${cell(row.sourceDocumentId)}${cell(row.amountText)}${cell(row.reason || row.classificationCode || '—')}${cell(row.actorDisplayName || '—')}${cell(row.reversesMovementId ? 'حركة عكس' : 'أصل')}</tr>`).join('')
+      const rows = statement.items.map(row => `<tr>${cell(row.businessDate ?? formatFullDateTime(row.createdAtUtc))}${cell(movementLabels[row.movementType] ?? row.movementType)}${cell(row.sourceDocumentId)}${cell(row.amountText)}${cell(row.reason || row.classificationCode || '—')}${cell(row.actorDisplayName || '—')}${cell(row.reversesMovementId ? 'حركة عكس' : 'أصل')}</tr>`).join('')
       const content = `<header><strong>PharmaCore</strong><span>إدارة الصيدلية</span></header><h1>كشف حساب مالي</h1><p>الحساب: <b>${escapeHtml(statement.accountName)}</b></p><p>الفترة: ${escapeHtml(statement.from)} — ${escapeHtml(statement.to)}</p><section><p>رصيد أول المدة: ${escapeHtml(statement.openingBalanceText)} ${escapeHtml(account.currency)}</p><p>الوارد: ${escapeHtml(statement.incomingText)} ${escapeHtml(account.currency)}</p><p>المنصرف: ${escapeHtml(statement.outgoingText)} ${escapeHtml(account.currency)}</p><p>رصيد آخر المدة: ${escapeHtml(statement.closingBalanceText)} ${escapeHtml(account.currency)}</p></section><table><thead><tr><th>التاريخ</th><th>نوع الحركة</th><th>المستند المصدري</th><th>المبلغ</th><th>البيان</th><th>بواسطة</th><th>الحالة</th></tr></thead><tbody>${rows}</tbody></table><footer>وقت الطباعة UTC: ${escapeHtml(new Date().toISOString())}</footer><style>header{display:flex;justify-content:space-between;border-bottom:2px solid #0f766e;padding:0 0 8px}h1{font-size:20px;margin:16px 0 8px}section{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;border-block:1px solid #cbd5e1;padding:8px 0;margin:12px 0}section p{margin:0;font-size:11px}table{width:100%;border-collapse:collapse;font-size:10px}th,td{padding:6px 4px;border-bottom:1px solid #cbd5e1;text-align:right;vertical-align:top}th{background:#f1f5f9}thead{display:table-header-group}tr{break-inside:avoid}footer{margin-top:12px;color:#475569;font-size:10px}@page{size:A4 portrait;margin:12mm}</style>`
       openPrintDocument({ title: `كشف حساب ${statement.accountName}`, content, pageSize: 'A4 portrait' })
     } catch {
@@ -105,7 +106,7 @@ export function AccountMovementsDialog({ account, canExport, onOpenChange }: Acc
       header: 'التاريخ',
       cell: ({ row }) => (
           <span className="text-xs text-muted-foreground font-mono">
-          <BidiText>{row.businessDate ?? new Date(row.createdAtUtc).toLocaleString('ar-EG')}</BidiText>
+          <BidiText>{row.businessDate ?? formatFullDateTime(row.createdAtUtc)}</BidiText>
         </span>
       ),
     },
@@ -180,7 +181,7 @@ export function AccountMovementsDialog({ account, canExport, onOpenChange }: Acc
         <div className="grid gap-2 sm:hidden" aria-label="حركات الحساب المالية">
           {movements.isLoading ? <p role="status" className="py-5 text-center text-sm text-muted-foreground">جاري تحميل الحركات…</p> : movements.isError ? <p role="alert" className="py-5 text-center text-sm text-destructive">تعذر تحميل سجل الحركات المالية.</p> : movements.data?.items.length ? movements.data.items.map(row => <Card key={row.id}>
             <CardContent className="space-y-2 p-3 text-sm">
-              <div className="flex items-start justify-between gap-3"><span className="font-semibold">{movementLabels[row.movementType] ?? row.movementType}</span><BidiText className="text-xs text-muted-foreground">{row.businessDate ?? row.createdAtUtc.slice(0, 10)}</BidiText></div>
+              <div className="flex items-start justify-between gap-3"><span className="font-semibold">{movementLabels[row.movementType] ?? row.movementType}</span><BidiText className="text-xs text-muted-foreground">{row.businessDate ?? formatFullDateTime(row.createdAtUtc)}</BidiText></div>
               <div className="flex items-start justify-between gap-3"><span className="text-xs text-muted-foreground">المستند</span><BidiText className="max-w-[65%] break-all text-end text-xs">{row.sourceDocumentId}</BidiText></div>
               <div className="flex items-start justify-between gap-3"><span className="text-xs text-muted-foreground">المبلغ</span><MoneyDisplay value={row.amountText} currency={account.currency} size="sm" /></div>
               <div className="flex items-start justify-between gap-3"><span className="text-xs text-muted-foreground">البيان</span><span className="max-w-[65%] break-words text-end text-xs">{row.reason || row.classificationCode || '—'}</span></div>

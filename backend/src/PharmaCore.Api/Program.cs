@@ -49,6 +49,12 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+if (DatabaseMigrationCommand.IsRequested(args))
+{
+    await DatabaseMigrationCommand.ExecuteAsync(app.Services);
+    return;
+}
+
 if (DisposableTestProvisioningCommand.IsMigrationRequested(args))
 {
     await DisposableTestProvisioningCommand.MigrateAsync(app.Services);
@@ -63,9 +69,12 @@ if (DisposableTestProvisioningCommand.IsRequested(args))
 
 if (BootstrapCommand.IsRequested(args))
 {
+    var request = BootstrapCommand.ReadRequest(args);
+    var pharmacyName = BootstrapCommand.ReadPharmacyName(args);
     await using var bootstrapScope = app.Services.CreateAsyncScope();
     var bootstrap = bootstrapScope.ServiceProvider.GetRequiredService<IBootstrapService>();
-    var result = await bootstrap.BootstrapAsync(BootstrapCommand.ReadRequest(args));
+    var result = await bootstrap.BootstrapAsync(request);
+    await FirstInstallProvisioningCommand.ExecuteAsync(app.Services, result.UserId, request.DisplayName, pharmacyName);
     Console.WriteLine($"Bootstrap completed for {result.Username}. The initial credential must be changed at first login.");
     return;
 }
@@ -84,11 +93,22 @@ if (LocalUnifiedLegacyRefreshCommand.IsRequested(args))
     return;
 }
 
+// Development databases are upgraded automatically so a plain `dotnet run`
+// can serve the current API model after pulling schema changes. Production
+// keeps the explicit installer/update migration path.
+if (app.Environment.IsDevelopment())
+{
+    await DatabaseMigrationCommand.ExecuteAsync(app.Services);
+}
+
 app.UseCommonMiddleware();
 // Release packages place the Vite production build under wwwroot so the UI and API
-// share one loopback origin. Development continues to use Vite on its own origin.
-app.UseDefaultFiles();
-app.UseStaticFiles();
+// share one loopback origin. Development uses Vite on its own origin and has no wwwroot.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseAuthentication();

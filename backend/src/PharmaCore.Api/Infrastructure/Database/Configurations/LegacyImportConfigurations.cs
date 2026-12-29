@@ -69,6 +69,9 @@ public sealed class LegacyImportRunConfiguration : IEntityTypeConfiguration<Lega
         builder.Property(item => item.CompanyRowCount).HasColumnName("company_row_count").IsRequired();
         builder.Property(item => item.ProductSupplierRowCount).HasColumnName("product_supplier_row_count").IsRequired();
         builder.Property(item => item.FinancialEvidenceRowCount).HasColumnName("financial_evidence_row_count").IsRequired();
+        builder.Property(item => item.ArchivedTableCount).HasColumnName("archived_table_count").IsRequired();
+        builder.Property(item => item.ArchivedRowCount).HasColumnName("archived_row_count").IsRequired();
+        builder.Property(item => item.ExcludedSensitiveColumnCount).HasColumnName("excluded_sensitive_column_count").IsRequired();
         builder.Property(item => item.CreatedByUserId).HasColumnName("created_by_user_id");
         builder.Property(item => item.StartedAtUtc).HasColumnName("started_at_utc").IsRequired();
         builder.Property(item => item.CompletedAtUtc).HasColumnName("completed_at_utc");
@@ -146,6 +149,43 @@ public sealed class LegacyBusinessObservationConfiguration : IEntityTypeConfigur
         builder.HasIndex(item => new { item.SourceSnapshotId, item.SourceTable, item.SourceRecordId }).IsUnique();
         builder.HasIndex(item => new { item.SourceTable, item.SourceRecordId });
         builder.HasOne(item => item.SourceSnapshot).WithMany(item => item.BusinessRows).HasForeignKey(item => item.SourceSnapshotId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class LegacyArchiveTableConfiguration : IEntityTypeConfiguration<LegacyArchiveTable>
+{
+    public void Configure(EntityTypeBuilder<LegacyArchiveTable> builder)
+    {
+        builder.ToTable("legacy_archive_tables", table => table.HasCheckConstraint("ck_legacy_archive_tables_row_count_non_negative", "source_row_count >= 0"));
+        builder.HasKey(row => row.Id);
+        builder.Property(row => row.Id).HasColumnName("id");
+        builder.Property(row => row.SourceSnapshotId).HasColumnName("source_snapshot_id").IsRequired();
+        builder.Property(row => row.SourceTable).HasColumnName("source_table").HasMaxLength(128).IsRequired();
+        builder.Property(row => row.SchemaJson).HasColumnName("schema_json").HasColumnType("jsonb").IsRequired();
+        builder.Property(row => row.SourceRowCount).HasColumnName("source_row_count").IsRequired();
+        builder.Property(row => row.ExcludedSensitiveColumnsJson).HasColumnName("excluded_sensitive_columns_json").HasColumnType("jsonb").IsRequired();
+        builder.Property(row => row.CapturedAtUtc).HasColumnName("captured_at_utc").IsRequired();
+        builder.HasIndex(row => new { row.SourceSnapshotId, row.SourceTable }).IsUnique();
+        builder.HasOne(row => row.SourceSnapshot).WithMany(row => row.ArchiveTables).HasForeignKey(row => row.SourceSnapshotId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class LegacyArchiveRowConfiguration : IEntityTypeConfiguration<LegacyArchiveRow>
+{
+    public void Configure(EntityTypeBuilder<LegacyArchiveRow> builder)
+    {
+        builder.ToTable("legacy_archive_rows");
+        builder.HasKey(row => row.Id);
+        builder.Property(row => row.Id).HasColumnName("id");
+        builder.Property(row => row.SourceSnapshotId).HasColumnName("source_snapshot_id").IsRequired();
+        builder.Property(row => row.SourceTable).HasColumnName("source_table").HasMaxLength(128).IsRequired();
+        builder.Property(row => row.RowOrdinal).HasColumnName("row_ordinal").IsRequired();
+        builder.Property(row => row.SourceKeyJson).HasColumnName("source_key_json").HasColumnType("jsonb");
+        builder.Property(row => row.RowFingerprint).HasColumnName("row_fingerprint").HasMaxLength(64).IsRequired();
+        builder.Property(row => row.DataJson).HasColumnName("data_json").HasColumnType("jsonb").IsRequired();
+        builder.HasIndex(row => new { row.SourceSnapshotId, row.SourceTable, row.RowOrdinal }).IsUnique();
+        builder.HasIndex(row => new { row.SourceSnapshotId, row.SourceTable, row.RowFingerprint });
+        builder.HasOne(row => row.SourceSnapshot).WithMany(row => row.ArchiveRows).HasForeignKey(row => row.SourceSnapshotId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

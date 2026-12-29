@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, FileSpreadsheet, Lock, Play, Plus } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
@@ -271,7 +272,7 @@ export function InventoryOpeningBalancesPage() {
       header: 'تاريخ الإنشاء',
       cell: ({ row }) => (
         <span className="text-xs text-slate-500">
-          <BidiText>{new Date(row.createdAtUtc).toLocaleDateString('ar-EG')}</BidiText>
+          <BidiText>{formatFullDateTime(row.createdAtUtc)}</BidiText>
         </span>
       ),
     },

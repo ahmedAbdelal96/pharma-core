@@ -52,7 +52,7 @@ function formatDateTime(value: string) {
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime())
     ? value
-    : new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'medium' }).format(parsed)
+    : new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed)
 }
 
 function levelMeta(level: string) {
@@ -163,7 +163,7 @@ export function PlatformLogsPage() {
       <PageHeader
         title="سجل تشغيل المنصة"
         subtitle="متابعة يومية للطلبات، التنبيهات، والمشاكل مع رقم تتبع واضح لكل حدث. السجلات لا تعرض كلمات مرور أو رموز جلسات."
-        breadcrumbs={[{ label: 'المنصة', href: '/platform' }, { label: 'سجل التشغيل' }]}
+        breadcrumbs={[{ label: 'الرئيسية', href: '/reports' }, { label: 'سجل التشغيل' }]}
         status={<Badge variant="teal" dot>ملفات يومية</Badge>}
         secondaryActions={<Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => void logsQuery.refetch()} disabled={logsQuery.isFetching}><RefreshCw className={`size-4 ${logsQuery.isFetching ? 'animate-spin' : ''}`} />تحديث</Button>}
       />

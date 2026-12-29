@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import { ClipboardCheck, Plus } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -160,7 +161,7 @@ export function InventoryCountsPage() {
       header: 'تاريخ الإنشاء',
       cell: ({ row }) => (
         <span className="text-xs text-slate-500">
-          <BidiText>{new Date(row.createdAtUtc).toLocaleDateString('ar-EG')}</BidiText>
+          <BidiText>{formatFullDateTime(row.createdAtUtc)}</BidiText>
         </span>
       ),
     },

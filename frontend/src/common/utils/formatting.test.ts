@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { formatDecimalNumber, normalizeDecimalInput, parseDecimalInput } from './decimal-parser'
+import { formatDecimalDisplay, formatDecimalNumber, normalizeDecimalInput, parseDecimalInput } from './decimal-parser'
 import { formatMoney } from './money-formatter'
 import { calculatePackQuantity, formatPackQuantity } from './quantity-formatter'
-import { formatExpiryDate, getExpiryStatus, parsePharmacyDate } from './date-formatter'
+import { formatExpiryDate, formatFullDateTime, getExpiryStatus, parsePharmacyDate } from './date-formatter'
 
 describe('Formatting & Domain Utilities', () => {
   describe('decimal-parser', () => {
@@ -30,6 +30,15 @@ describe('Formatting & Domain Utilities', () => {
       expect(formatDecimalNumber(-150.75, { decimals: 2 })).toBe('-150.75')
       expect(formatDecimalNumber('-0.00', { decimals: 2 })).toBe('0.00')
       expect(formatDecimalNumber(0, { decimals: 2 })).toBe('0.00')
+    })
+
+    it('limits displayed decimal values to three places without changing source values', () => {
+      expect(formatDecimalDisplay('123.12349')).toBe('123.123')
+      expect(formatDecimalDisplay('123.1236')).toBe('123.124')
+      expect(formatDecimalDisplay('5.0000')).toBe('5')
+      expect(formatDecimalDisplay('0.0004')).toBe('0')
+      expect(formatDecimalDisplay('1/3')).toBe('1/3')
+      expect(formatDecimalDisplay('2026-12-27')).toBe('2026-12-27')
     })
   })
 
@@ -79,6 +88,12 @@ describe('Formatting & Domain Utilities', () => {
   })
 
   describe('date-formatter', () => {
+    it('formats timestamps with date, hour, and minute only', () => {
+      const formatted = formatFullDateTime('2026-10-13T21:57:40.770Z')
+      expect(formatted).not.toMatch(/:\d{2}:\d{2}/)
+      expect(formatFullDateTime('2029-05-01')).not.toContain(':')
+    })
+
     it('formats expiry date as MM/YYYY', () => {
       expect(formatExpiryDate('2027-08-31')).toBe('08/2027')
       expect(formatExpiryDate('2026-05')).toBe('05/2026')

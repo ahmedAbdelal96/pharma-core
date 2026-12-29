@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import {
   AlertCircle,
@@ -327,7 +328,7 @@ export function SalesReturnsPage() {
                         فاتورة #{sale.documentNumber}
                       </p>
                       <p className="text-[11px] text-muted-foreground">
-                        {new Date(sale.createdAtUtc).toLocaleDateString('ar-EG')} · {sale.lineCount} أصناف
+                        {formatFullDateTime(sale.createdAtUtc)} · {sale.lineCount} أصناف
                       </p>
                     </div>
                     <MoneyDisplay value={sale.totalText} currency="EGP" size="sm" />

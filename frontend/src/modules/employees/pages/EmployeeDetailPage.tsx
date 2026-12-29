@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, Briefcase, Calendar, History, KeyRound, Link2, Pencil, Phone, ShieldCheck, UserCheck, UserRoundX } from 'lucide-react'
@@ -322,12 +323,12 @@ export function EmployeeDetailPage() {
               />
               <InfoItem
                 label="تاريخ الإنشاء في النظام"
-                value={new Date(employee.createdAtUtc).toLocaleString('ar-EG')}
+                value={formatFullDateTime(employee.createdAtUtc)}
                 bidi
               />
               <InfoItem
                 label="آخر تحديث"
-                value={new Date(employee.updatedAtUtc).toLocaleString('ar-EG')}
+                value={formatFullDateTime(employee.updatedAtUtc)}
                 bidi
               />
             </div>
@@ -549,7 +550,7 @@ export function EmployeeDetailPage() {
                     </div>
                     <div className="text-end">
                       <span className="font-mono text-xs text-slate-400" dir="ltr">
-                        {new Date(event.occurredAtUtc).toLocaleString('ar-EG')}
+                        {formatFullDateTime(event.occurredAtUtc)}
                       </span>
                     </div>
                   </div>

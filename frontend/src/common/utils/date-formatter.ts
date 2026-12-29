@@ -122,8 +122,8 @@ export function formatFullDateTime(dateStr: string | Date | null | undefined, lo
   const date = typeof dateStr === 'string' ? new Date(dateStr) : dateStr
   if (isNaN(date.getTime())) return '—'
 
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date)
+  const isDateOnly = typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+  return new Intl.DateTimeFormat(locale, isDateOnly
+    ? { dateStyle: 'medium' }
+    : { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }

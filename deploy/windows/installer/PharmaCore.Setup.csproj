@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <Product>PharmaCore</Product>
+    <Company>PharmaCore</Company>
+    <Description>PharmaCore Windows Setup</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="10.0.2" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(InstallerPayloadPath)' != ''">
+    <EmbeddedResource Include="$(InstallerPayloadPath)" LogicalName="PharmaCore.Payload.zip" />
+  </ItemGroup>
+  <Target Name="RequireInstallerPayload" BeforeTargets="Publish" Condition="'$(InstallerPayloadPath)' == '' or !Exists('$(InstallerPayloadPath)')">
+    <Error Text="Publishing Setup.exe requires InstallerPayloadPath to reference a reviewed release payload ZIP." />
+  </Target>
+</Project>

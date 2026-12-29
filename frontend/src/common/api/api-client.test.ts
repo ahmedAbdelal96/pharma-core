@@ -17,6 +17,12 @@ describe('apiClient', () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ headers: expect.objectContaining({ 'X-PharmaCore-Activity': 'user' }) })
   })
 
+  it('returns null for a successful response with no content', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 204, headers: new Headers() }))
+
+    await expect(apiClient.get('/legacy-import/workflows/latest')).resolves.toBeNull()
+  })
+
   it('preserves the server correlation id on ProblemDetails errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: false,

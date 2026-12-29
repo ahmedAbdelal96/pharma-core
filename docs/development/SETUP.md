@@ -38,26 +38,28 @@ The bootstrap command is intentionally one-time and fails when identity/audit ev
 In one terminal:
 
 ```powershell
-$env:ASPNETCORE_ENVIRONMENT = "Development"
-dotnet run --project backend/src/PharmaCore.Api/PharmaCore.Api.csproj --urls http://localhost:5080
+cd backend/src/PharmaCore.Api
+dotnet run
 ```
+
+The default `http` launch profile selects `Development` and listens on `http://localhost:5082`. The installed Production runtime keeps port `5080`, so both can run at once. `appsettings.Development.json` is loaded automatically for the development database connection; it stays local and ignored by Git.
 
 In another terminal:
 
 ```powershell
-Push-Location frontend
-npm ci
+cd frontend
 npm run dev
-Pop-Location
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` and `/health` to port 5080. The API's `/health` includes PostgreSQL readiness; development Swagger is at `/swagger`.
+Open `http://localhost:5173`. Vite proxies `/api` and `/health` to port 5082 by default. The API's `/health` includes PostgreSQL readiness; development Swagger is at `http://localhost:5082/swagger`.
+
+Production settings live in `appsettings.Production.json`. The connection string is supplied by the installed runtime's protected configuration and is never stored in that file. Production serves the built frontend and API together on `127.0.0.1:5080`.
 
 ## Time and security configuration
 
 `PharmacyTime:TimeZoneId` is the pharmacy's business calendar. The configured default is `Africa/Cairo`. Keep event timestamps in UTC; derive local business dates, daily report buckets, expiry decisions, and financial operation dates through the shared backend calendar. The frontend obtains its business date and zone from `/api/platform/business-time` rather than the workstation clock.
 
-Production must provide PostgreSQL through `ConnectionStrings__PharmaCore` from a secret store/environment, set the canonical `Frontend__Origin` and `Security__Csrf__AllowedOrigins__0`, configure `PharmacyTime__TimeZoneId`, and leave `LegacyImport__Mode=PostCutover`. Do not copy local development settings into production. Review [release-candidate operations](../operations/PHARMACORE_RELEASE_CANDIDATE_READINESS.md) before deployment.
+Production must provide PostgreSQL through `ConnectionStrings__PharmaCore` from a secret store/environment, set the canonical `Frontend__Origin` and `Security__Csrf__AllowedOrigins__0`, and configure `PharmacyTime__TimeZoneId`. A fresh installer starts in `PreCutover` so the owner can import the old backup before using PharmaCore; once the old system is no longer the source of truth, set the installed runtime to `PostCutover`. Normal production defaults remain `PostCutover`. Do not copy local development settings into production. Review [release-candidate operations](../operations/PHARMACORE_RELEASE_CANDIDATE_READINESS.md) before deployment.
 
 ## Tests and fixtures
 
@@ -80,4 +82,4 @@ For real Chromium, use `npm run test:e2e:real` from `frontend/` with the disposa
 
 ## Legacy backup boundary
 
-Use the documented LocalDB restore/analyzer scripts with a uniquely named, isolated restore explicitly marked read-only. Keep source `.bak` files unmodified. Legacy refresh is a pre-cutover workflow; the safe default is `PostCutover`, which blocks mutations. Do not set `PreCutover` in an operational deployment or refresh after PharmaCore becomes the source of truth.
+Use the documented LocalDB restore/analyzer scripts with a uniquely named, isolated restore explicitly marked read-only. Keep source `.bak` files unmodified. A fresh installation starts in `PreCutover` for the initial backup import. After the owner accepts the imported data and PharmaCore becomes the source of truth, switch the installed runtime to `PostCutover`.

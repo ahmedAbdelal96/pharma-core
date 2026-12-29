@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import {
   ArrowLeft,
@@ -225,7 +226,7 @@ export function InventoryStockDetailPage() {
           <CardContent>
             <div className="space-y-2">
               <Badge variant={isEstablished ? 'success' : 'warning'} dot size="lg">
-                {isEstablished ? 'رصيد مثبت ومعتمد' : 'الرصيد غير مُثبت'}
+                {isEstablished ? 'رصيد مثبت ومعتمد' : 'لم يُعتمد رصيد لهذا الصنف'}
               </Badge>
               <div className="pt-2">
                 <p className="text-xs text-slate-500">الرصيد الفعلي المتوفر:</p>
@@ -236,7 +237,7 @@ export function InventoryStockDetailPage() {
                     exactNumerator={item.exactQuantityNumerator}
                     exactDenominator={item.exactQuantityDenominator}
                     isUnestablished={!isEstablished}
-                    unestablishedMessage="الرصيد غير مُثبت"
+                    unestablishedMessage="لم يُعتمد رصيد لهذا الصنف"
                   />
                 </div>
               </div>
@@ -279,9 +280,9 @@ export function InventoryStockDetailPage() {
               <Clock className="size-4 text-slate-400" />
               <span>
                 {item.asOfUtc ? (
-                  <BidiText>{new Date(item.asOfUtc).toLocaleString('ar-EG')}</BidiText>
+                  <BidiText>{formatFullDateTime(item.asOfUtc)}</BidiText>
                 ) : (
-                  'لا توجد حركات مسجلة'
+                  'لا توجد حركات تشغيلية مسجلة في PharmaCore'
                 )}
               </span>
             </div>

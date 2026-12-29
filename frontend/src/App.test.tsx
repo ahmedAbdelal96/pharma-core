@@ -3,10 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import App from './App'
 
-vi.mock('@/modules/platform/components/PlatformStatusPanel', () => ({
-  PlatformStatusPanel: () => <div>Platform status</div>,
-}))
-
 describe('App', () => {
   beforeEach(() => {
     vi.stubGlobal(

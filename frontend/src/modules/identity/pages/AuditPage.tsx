@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState } from 'react'
 import {
   Button,
@@ -69,17 +70,10 @@ export function AuditPage() {
       header: 'التوقيت والتاريخ',
       cell: ({ row }) => {
         const date = new Date(row.occurredAtUtc)
-        const dateStr = date.toLocaleDateString('ar-EG')
-        const timeStr = date.toLocaleTimeString('ar-EG', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        })
         return (
           <div className="flex items-center gap-1.5 text-xs whitespace-nowrap leading-none">
             <Clock className="size-3 text-slate-400 shrink-0" />
-            <span className="font-semibold text-slate-800">{timeStr}</span>
-            <span className="text-[11px] text-slate-400 font-mono ms-1">{dateStr}</span>
+            <span className="font-semibold text-slate-800">{formatFullDateTime(date)}</span>
           </div>
         )
       },
@@ -353,7 +347,7 @@ function AuditDetails({
           <DialogTitle>تفاصيل حدث التدقيق الأمني</DialogTitle>
         </div>
         <DialogDescription>
-          {event.action} · {new Date(event.occurredAtUtc).toLocaleString('ar-EG')}
+          {event.action} · {formatFullDateTime(event.occurredAtUtc)}
         </DialogDescription>
       </DialogHeader>
 

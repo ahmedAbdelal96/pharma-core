@@ -1,3 +1,4 @@
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -202,7 +203,7 @@ export function UserDetailPage() {
               <p className="text-xs font-semibold text-slate-500">آخر تسجيل دخول</p>
               <p className="text-xs font-bold text-slate-900 font-mono" dir="ltr">
                 {user.lastAuthenticatedAtUtc
-                  ? new Date(user.lastAuthenticatedAtUtc).toLocaleString('ar-EG')
+                  ? formatFullDateTime(user.lastAuthenticatedAtUtc)
                   : 'لم يسجل دخولًا بعد'}
               </p>
             </div>

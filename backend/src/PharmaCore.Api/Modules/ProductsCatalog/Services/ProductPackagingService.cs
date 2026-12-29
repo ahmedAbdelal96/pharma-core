@@ -220,8 +220,12 @@ public sealed class ProductPackagingService(
         if (request.Lifecycle.HasValue) query = query.Where(item => item.Lifecycle == request.Lifecycle.Value);
         var page = new PageRequest(request.Page, request.PageSize);
         var total = await query.CountAsync(cancellationToken);
-        var units = await query.OrderBy(item => item.NameAr).ThenBy(item => item.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<UnitDefinitionResponse>(units.Select(MapUnit).ToList(), page.Page, page.PageSize, total);
+        var canViewLegacyEvidence = CanViewLegacyEvidence();
+        var units = await query.OrderBy(item => item.NameAr).ThenBy(item => item.Id).Skip(page.Skip).Take(page.PageSize)
+            .Select(item => new UnitDefinitionResponse(item.Id, item.NameAr, item.NameEn, item.Code, item.Lifecycle, item.Provenance,
+                canViewLegacyEvidence ? item.LegacySourceId : null, EF.Property<uint>(item, "xmin")))
+            .ToListAsync(cancellationToken);
+        return new PagedResult<UnitDefinitionResponse>(units, page.Page, page.PageSize, total);
     }
 
     public async Task<UnitDefinitionResponse> CreateUnitAsync(CreateUnitDefinitionRequest request, CancellationToken cancellationToken = default)
@@ -235,7 +239,59 @@ public sealed class ProductPackagingService(
         dbContext.UnitDefinitions.Add(unit);
         auditService.Record(new AuditEventData("PRODUCT_UNIT_CREATED", "products", "packaging_unit_create", "SUCCESS", ResourceType: "unit_definition", ResourceId: unit.Id.ToString(), After: SafeUnit(unit)));
         await dbContext.SaveChangesAsync(cancellationToken);
-        return MapUnit(unit);
+        return MapUnit(unit, dbContext.Entry(unit).Property<uint>("xmin").CurrentValue);
+    }
+
+    public async Task<UnitDefinitionResponse> UpdateUnitAsync(Guid unitId, UpdateUnitDefinitionRequest request, CancellationToken cancellationToken = default)
+    {
+        EnsurePermission("products.packaging.edit");
+        var unit = await dbContext.UnitDefinitions.SingleOrDefaultAsync(item => item.Id == unitId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("الوحدة غير موجودة.");
+        var name = Clean(request.NameAr) ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["nameAr"] = ["اسم الوحدة بالعربية مطلوب."] });
+        var before = SafeUnit(unit);
+        dbContext.Entry(unit).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
+        unit.NameAr = name;
+        unit.NameEn = Clean(request.NameEn);
+        if (request.Reactivate) unit.Lifecycle = UnitDefinitionLifecycle.Active;
+        unit.UpdatedByUserId = currentUser.UserId;
+        unit.UpdatedAtUtc = clock.UtcNow;
+        auditService.Record(new AuditEventData("PRODUCT_UNIT_UPDATED", "products", "packaging_unit_update", "SUCCESS", ResourceType: "unit_definition", ResourceId: unit.Id.ToString(), Before: before, After: SafeUnit(unit)));
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ApplicationConflictException("الوحدة اتعدلت من مستخدم تاني. حدّث الصفحة وحاول تاني.");
+        }
+        return MapUnit(unit, dbContext.Entry(unit).Property<uint>("xmin").CurrentValue);
+    }
+
+    public async Task<UnitDefinitionResponse> DeactivateUnitAsync(Guid unitId, uint concurrencyToken, CancellationToken cancellationToken = default)
+    {
+        EnsurePermission("products.packaging.edit");
+        var unit = await dbContext.UnitDefinitions.SingleOrDefaultAsync(item => item.Id == unitId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("الوحدة غير موجودة.");
+        if (unit.Lifecycle == UnitDefinitionLifecycle.Inactive) return MapUnit(unit, dbContext.Entry(unit).Property<uint>("xmin").CurrentValue);
+        if (await dbContext.ProductPackagingLevels.AnyAsync(level => level.UnitDefinitionId == unitId && level.ProductPackagingDefinition.Status == PackagingDefinitionStatus.Approved, cancellationToken)
+            || await dbContext.ProductSalePrices.AnyAsync(price => price.UnitDefinitionId == unitId && price.Status == SalePriceStatus.Active && price.EffectiveToUtc == null, cancellationToken)
+            || await dbContext.StockIdentities.AnyAsync(identity => identity.UnitDefinitionId == unitId, cancellationToken))
+            throw new ApplicationConflictException("الوحدة مستخدمة في عبوة أو سعر أو رصيد مخزون. عدّل الأصناف المرتبطة الأول، وبعدها احذفها من الاختيارات.");
+        var before = SafeUnit(unit);
+        dbContext.Entry(unit).Property<uint>("xmin").OriginalValue = concurrencyToken;
+        unit.Lifecycle = UnitDefinitionLifecycle.Inactive;
+        unit.UpdatedByUserId = currentUser.UserId;
+        unit.UpdatedAtUtc = clock.UtcNow;
+        auditService.Record(new AuditEventData("PRODUCT_UNIT_DEACTIVATED", "products", "packaging_unit_deactivate", "SUCCESS", ResourceType: "unit_definition", ResourceId: unit.Id.ToString(), Before: before, After: SafeUnit(unit)));
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ApplicationConflictException("الوحدة اتعدلت من مستخدم تاني. حدّث الصفحة وحاول تاني.");
+        }
+        return MapUnit(unit, dbContext.Entry(unit).Property<uint>("xmin").CurrentValue);
     }
 
     public async Task<PagedResult<ProductPackagingHistoryItemResponse>> QueryHistoryAsync(Guid productId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
@@ -417,13 +473,13 @@ public sealed class ProductPackagingService(
     private ProductPackagingDefinitionResponse MapDefinition(ProductPackagingDefinition definition, PackagingValidationResponse validation, uint? concurrencyToken = null)
         => new(definition.Id, definition.CatalogProductId, definition.VersionNumber, definition.Status, definition.ValidationStatus, definition.Provenance, definition.EffectiveFromUtc, definition.EffectiveToUtc, definition.Levels.OrderBy(item => item.LevelOrder).Select(MapLevel).ToList(), validation, definition.CreatedByUserId, definition.ApprovedByUserId, definition.CreatedAtUtc, definition.UpdatedAtUtc, concurrencyToken ?? GetConcurrencyToken(definition));
 
-    private UnitDefinitionResponse MapUnit(UnitDefinition unit) => new(unit.Id, unit.NameAr, unit.NameEn, unit.Code, unit.Lifecycle, unit.Provenance, CanViewLegacyEvidence() ? unit.LegacySourceId : null);
+    private UnitDefinitionResponse MapUnit(UnitDefinition unit, uint? concurrencyToken = null) => new(unit.Id, unit.NameAr, unit.NameEn, unit.Code, unit.Lifecycle, unit.Provenance, CanViewLegacyEvidence() ? unit.LegacySourceId : null, concurrencyToken);
 
     private ProductPackagingLevelResponse MapLevel(ProductPackagingLevel level) => new(level.Id, level.LevelOrder, MapUnit(level.UnitDefinition), FormatDecimal(level.UnitsPerReferenceUnit), level.Sellable, level.Purchasable, level.SourceEvidenceStatus);
 
     private uint GetConcurrencyToken(ProductPackagingDefinition definition) => dbContext.Entry(definition).Property<uint>("xmin").CurrentValue;
 
-    private static object SafeUnit(UnitDefinition unit) => new { unit.Id, unit.NameAr, unit.NameEn, unit.Code, unit.Provenance };
+    private static object SafeUnit(UnitDefinition unit) => new { unit.Id, unit.NameAr, unit.NameEn, unit.Code, unit.Lifecycle, unit.Provenance };
 
     private static object SafeDefinition(ProductPackagingDefinition definition, IEnumerable<ProductPackagingLevel> levels, IEnumerable<UnitDefinition> units)
         => new { definition.Id, definition.CatalogProductId, definition.VersionNumber, definition.Status, levels = levels.Select(level => new { level.LevelOrder, unitId = level.UnitDefinitionId, unitName = units.FirstOrDefault(unit => unit.Id == level.UnitDefinitionId)?.NameAr, level.UnitsPerReferenceUnit, level.Sellable, level.Purchasable }).ToArray() };

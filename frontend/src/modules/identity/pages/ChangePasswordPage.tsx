@@ -39,7 +39,7 @@ export function ChangePasswordPage() {
     event.preventDefault()
     mutation.mutate(
       { currentPassword, newPassword, confirmPassword },
-      { onSuccess: () => navigate('/platform') }
+      { onSuccess: () => navigate('/reports') }
     )
   }
 

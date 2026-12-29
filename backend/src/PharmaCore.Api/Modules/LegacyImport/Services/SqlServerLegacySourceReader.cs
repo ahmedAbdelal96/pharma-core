@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
 using PharmaCore.Api.Common.Exceptions;
@@ -115,8 +116,8 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         var inventory = await ReadInventoryAsync(source, inventoryColumns, cancellationToken);
         var units = await ReadUnitDefinitionsAsync(source, unitColumns, cancellationToken);
         var stores = await ReadStoresAsync(source, storeColumns, cancellationToken);
-        var businessRows = await ReadBusinessRowsAsync(source, businessTables, businessColumns, cancellationToken);
-        var schemaFingerprint = ComputeSchemaFingerprint([productColumns, inventoryColumns, companyColumns, groupColumns, descriptionColumns, unitColumns, storeColumns, .. businessColumns.Values]);
+        var archiveTables = await ReadCompleteArchiveMetadataAsync(source, cancellationToken);
+        var schemaFingerprint = Hash(string.Join("\n", archiveTables.Select(table => $"{table.TableName}:{table.SchemaJson}")));
         var sourceDatabaseName = header.DatabaseName ?? databaseName;
 
         return new LegacySourceSnapshotData(
@@ -133,16 +134,133 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
             inventory,
             units,
             stores,
-            businessRows);
+            [],
+            archiveTables,
+            [])
+        {
+            ArchiveStreamFactory = token => StreamArchiveRowsAsync(sourceBuilder.ConnectionString, databaseName, archiveTables, token),
+            BusinessStreamFactory = token => StreamBusinessRowsAsync(sourceBuilder.ConnectionString, databaseName, businessTables, token)
+        };
     }
 
-    private static async Task<IReadOnlyList<LegacyBusinessSourceRow>> ReadBusinessRowsAsync(
-        SqlConnection connection,
-        IReadOnlyList<(string Table, string[] Keys, string[] Names)> tables,
-        IReadOnlyDictionary<string, IReadOnlySet<string>> columns,
-        CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<LegacyArchiveTableSource>> ReadCompleteArchiveMetadataAsync(SqlConnection connection, CancellationToken cancellationToken)
     {
-        var rows = new List<LegacyBusinessSourceRow>();
+        var tableNames = new List<string>();
+        var unsupportedSchemas = new List<string>();
+        await using (var command = new SqlCommand("SELECT s.name, t.name FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id WHERE t.is_ms_shipped=0 ORDER BY s.name, t.name", connection))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (string.Equals(reader.GetString(0), "dbo", StringComparison.OrdinalIgnoreCase)) tableNames.Add(reader.GetString(1));
+                else unsupportedSchemas.Add(reader.GetString(0));
+            }
+        if (unsupportedSchemas.Count > 0)
+            throw new InvalidOperationException($"Legacy archive found tables outside dbo ({string.Join(", ", unsupportedSchemas.Distinct(StringComparer.OrdinalIgnoreCase))}); import stopped to avoid an incomplete archive.");
+
+        var tables = new List<LegacyArchiveTableSource>(tableNames.Count);
+        foreach (var tableName in tableNames)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var columns = new List<(string Name, string Type, short MaxLength, byte Precision, byte Scale, bool Nullable, int? PrimaryKeyOrdinal)>();
+            const string schemaSql = """
+                SELECT c.name, ty.name, c.max_length, c.precision, c.scale, c.is_nullable, ic.key_ordinal
+                FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id
+                JOIN sys.columns c ON c.object_id=t.object_id JOIN sys.types ty ON ty.user_type_id=c.user_type_id
+                LEFT JOIN sys.indexes i ON i.object_id=t.object_id AND i.is_primary_key=1
+                LEFT JOIN sys.index_columns ic ON ic.object_id=t.object_id AND ic.index_id=i.index_id AND ic.column_id=c.column_id
+                WHERE s.name='dbo' AND t.name=@table ORDER BY c.column_id
+                """;
+            await using (var schemaCommand = new SqlCommand(schemaSql, connection))
+            {
+                schemaCommand.Parameters.AddWithValue("table", tableName);
+                await using var schemaReader = await schemaCommand.ExecuteReaderAsync(cancellationToken);
+                while (await schemaReader.ReadAsync(cancellationToken))
+                    columns.Add((schemaReader.GetString(0), schemaReader.GetString(1), schemaReader.GetInt16(2), schemaReader.GetByte(3), schemaReader.GetByte(4), schemaReader.GetBoolean(5), schemaReader.IsDBNull(6) ? null : Convert.ToInt32(schemaReader.GetValue(6), CultureInfo.InvariantCulture)));
+            }
+            if (columns.Count == 0) throw new InvalidOperationException($"Legacy table schema could not be read: dbo.{tableName}");
+
+            var excluded = columns.Select(column => column.Name).Where(IsSensitiveColumn).ToArray();
+            var schemaJson = JsonSerializer.Serialize(columns.Select(column => new
+            {
+                name = column.Name, sqlType = column.Type, maxLength = column.MaxLength, precision = column.Precision,
+                scale = column.Scale, nullable = column.Nullable, primaryKeyOrdinal = column.PrimaryKeyOrdinal,
+                preserved = !IsSensitiveColumn(column.Name)
+            }));
+            await using var countCommand = new SqlCommand($"SELECT COUNT_BIG(*) FROM dbo.{QuoteIdentifier(tableName)}", connection) { CommandTimeout = 180 };
+            var count = Convert.ToInt64(await countCommand.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+            tables.Add(new LegacyArchiveTableSource(tableName, schemaJson, count, excluded));
+        }
+        return tables;
+    }
+
+    private static async IAsyncEnumerable<LegacyArchiveRowSource> StreamArchiveRowsAsync(
+        string connectionString, string databaseName, IReadOnlyList<LegacyArchiveTableSource> tables,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await VerifyReadOnlyAsync(connection, databaseName, cancellationToken);
+        foreach (var table in tables)
+        {
+            var tableName = table.TableName;
+            using var schema = JsonDocument.Parse(table.SchemaJson);
+            var columns = schema.RootElement.EnumerateArray().Select(column => new
+            {
+                Name = column.GetProperty("name").GetString()!,
+                Preserved = column.GetProperty("preserved").GetBoolean(),
+                KeyOrdinal = column.GetProperty("primaryKeyOrdinal").ValueKind == JsonValueKind.Null ? (int?)null : column.GetProperty("primaryKeyOrdinal").GetInt32()
+            }).ToArray();
+            var included = columns.Where(column => column.Preserved).ToArray();
+            var keyColumns = columns.Where(column => column.Preserved && column.KeyOrdinal.HasValue).OrderBy(column => column.KeyOrdinal).Select(column => column.Name).ToArray();
+            var select = $"SELECT {(included.Length == 0 ? "1 AS [__empty_row]" : string.Join(", ", included.Select(column => QuoteIdentifier(column.Name))))} FROM dbo.{QuoteIdentifier(tableName)}";
+            if (keyColumns.Length > 0) select += $" ORDER BY {string.Join(", ", keyColumns.Select(QuoteIdentifier))}";
+            await using (var rowCommand = new SqlCommand(select, connection) { CommandTimeout = 180 })
+            await using (var rowReader = await rowCommand.ExecuteReaderAsync(cancellationToken))
+            {
+                long ordinal = 0;
+                while (await rowReader.ReadAsync(cancellationToken))
+                {
+                    ordinal++;
+                    var data = new Dictionary<string, string?>(StringComparer.Ordinal);
+                    for (var index = 0; index < rowReader.FieldCount; index++)
+                    {
+                        if (rowReader.GetName(index) == "__empty_row") continue;
+                        var value = rowReader.IsDBNull(index) ? null : rowReader.GetValue(index);
+                        data[rowReader.GetName(index)] = value switch
+                        {
+                            null => null,
+                            byte[] bytes => Convert.ToBase64String(bytes),
+                            DateTime date => date.ToString("O", CultureInfo.InvariantCulture),
+                            DateTimeOffset date => date.ToString("O", CultureInfo.InvariantCulture),
+                            IFormattable formatted => formatted.ToString(null, CultureInfo.InvariantCulture),
+                            _ => Convert.ToString(value, CultureInfo.InvariantCulture)
+                        };
+                    }
+                    var key = keyColumns.Length == 0 ? null : JsonSerializer.Serialize(keyColumns.ToDictionary(column => column, column => data.GetValueOrDefault(column), StringComparer.Ordinal));
+                    var json = JsonSerializer.Serialize(data);
+                    yield return new LegacyArchiveRowSource(tableName, ordinal, key, Hash(json), json);
+                }
+            }
+        }
+    }
+
+    private static bool IsSensitiveColumn(string name)
+    {
+        var normalized = name.Replace("_", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal).ToLowerInvariant();
+        return normalized.Contains("password", StringComparison.Ordinal) || normalized.Contains("passwd", StringComparison.Ordinal) ||
+            normalized.Contains("pwd", StringComparison.Ordinal) || normalized.Contains("secret", StringComparison.Ordinal) ||
+            normalized.Contains("token", StringComparison.Ordinal) || normalized.Contains("passwordhash", StringComparison.Ordinal);
+    }
+
+    private static async IAsyncEnumerable<LegacyBusinessSourceRow> StreamBusinessRowsAsync(
+        string connectionString,
+        string databaseName,
+        IReadOnlyList<(string Table, string[] Keys, string[] Names)> tables,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await VerifyReadOnlyAsync(connection, databaseName, cancellationToken);
         foreach (var (table, keys, displayFields) in tables)
         {
             var select = table switch
@@ -178,10 +296,9 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
                 var keyJson = JsonSerializer.Serialize(keyValues);
                 var rawJson = JsonSerializer.Serialize(data);
                 var displayName = displayFields.Select(field => data.GetValueOrDefault(field)).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-                rows.Add(new LegacyBusinessSourceRow(table, sourceId, keyJson, Hash(rawJson), displayName, rawJson));
+                yield return new LegacyBusinessSourceRow(table, sourceId, keyJson, Hash(rawJson), displayName, rawJson);
             }
         }
-        return rows;
     }
 
     private async Task<IReadOnlyList<LegacyStoreSourceRow>> ReadStoresAsync(SqlConnection connection, IReadOnlySet<string> columns, CancellationToken cancellationToken)
@@ -248,7 +365,9 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
         AddUnitLookup("u1", "product_unit1", "unit1_name");
         AddUnitLookup("u2", "product_unit2", "unit2_name");
         AddUnitLookup("u3", "product_unit3", "unit3_name");
-        var sql = $"SELECT {BuildProjection(columns, projection, "p")}{(extraProjection.Count > 0 ? ", " + string.Join(", ", extraProjection) : string.Empty)} FROM [dbo].[Products] p {string.Join(" ", joins)} ORDER BY p.[product_id]";
+        // The lookup tables are small and indexed. Loop joins avoid the large hash
+        // memory grant that can stall a LocalDB restore on pharmacy workstations.
+        var sql = $"SELECT {BuildProjection(columns, projection, "p")}{(extraProjection.Count > 0 ? ", " + string.Join(", ", extraProjection) : string.Empty)} FROM [dbo].[Products] p {string.Join(" ", joins)} ORDER BY p.[product_id] OPTION (LOOP JOIN, MAXDOP 1)";
         await using var command = new SqlCommand(sql, connection) { CommandTimeout = 180 };
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<LegacyProductSourceRow>();
@@ -503,7 +622,6 @@ public sealed class SqlServerLegacySourceReader(IOptions<LegacyImportOptions> op
     private static int Int(object? value) => value is null || !int.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? 0 : parsed;
     private static long? Long(object? value) => value is null || !long.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? null : parsed;
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-    private static string ComputeSchemaFingerprint(params IReadOnlySet<string>[] sets) => Hash(string.Join("|", sets.SelectMany(item => item).OrderBy(item => item, StringComparer.OrdinalIgnoreCase)));
     private static string QuoteIdentifier(string value) => $"[{value.Replace("]", "]]", StringComparison.Ordinal)}]";
     private static string SqlLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
     private string BuildDatabaseName(string fingerprint, int backupSetPosition) => $"{Sanitize(settings.AnalysisDatabasePrefix)}_{fingerprint[..16]}_s{backupSetPosition}";
