@@ -10,7 +10,7 @@ namespace PharmaCore.Api.Modules.Platform.Controllers;
 [ApiController]
 [Authorize(Policy = AuthPolicies.ProtectedApi)]
 [Route("api/platform")]
-public sealed class PlatformController(IPlatformService platformService, IHostEnvironment hostEnvironment) : ControllerBase
+public sealed class PlatformController(IPlatformService platformService, IFieldAcceptanceService fieldAcceptance, IHostEnvironment hostEnvironment) : ControllerBase
 {
     [HttpGet("status")]
     [ProducesResponseType<PlatformStatusResponse>(StatusCodes.Status200OK)]
@@ -38,6 +38,18 @@ public sealed class PlatformController(IPlatformService platformService, IHostEn
             return NotFound();
         return Ok(await platformService.GetDatabaseIdentityAsync(cancellationToken));
     }
+
+    [HttpGet("field-acceptance")]
+    [RequirePermission("platform.acceptance.view")]
+    [ProducesResponseType<FieldAcceptanceResponse>(StatusCodes.Status200OK)]
+    public Task<FieldAcceptanceResponse> GetFieldAcceptance(CancellationToken cancellationToken)
+        => fieldAcceptance.GetAsync(cancellationToken);
+
+    [HttpPut("field-acceptance/{itemCode}")]
+    [RequirePermission("platform.acceptance.manage")]
+    [ProducesResponseType<FieldAcceptanceResponse>(StatusCodes.Status200OK)]
+    public Task<FieldAcceptanceResponse> AttestFieldAcceptance(string itemCode, FieldAcceptanceAttestationRequest request, CancellationToken cancellationToken)
+        => fieldAcceptance.AttestAsync(itemCode, request, cancellationToken);
 
     [HttpGet("logs")]
     [RequirePermission("identity.audit.view")]

@@ -78,3 +78,7 @@ Guardrails that keep it from bypassing the normal path:
   posted lines are skipped on resume and the payable/payment effects are
   idempotent. Do not convert the receipt lifecycle to all-or-nothing
   without a migration plan for already-persisted `PostingFailed` receipts.
+
+## Consolidated shortage purchase orders 2026-12-30
+
+`PurchaseOrder` groups manual/automatic shortages by supplier/store. Suggestions use preferred supplier, then highest last discount/latest terms; already-open coverage is shown and duplicate coverage requires force + reason. Receiving always creates the normal purchase document in Save (posted) or Hold (reserved) mode, preserving expiry/bonus/discount/supplier-memory rules. Allocations track reserved/received/remaining and receiving is idempotent; deleting a held invoice releases its reservation, saving it flips Reserved to Posted, and posted edits re-sync or conflict. Purchase returns do not reopen order remaining.

@@ -56,7 +56,7 @@ export interface TopNavModule {
 }
 
 const TOP_NAV_MODULE_DEFINITIONS: readonly TopNavModule[] = [
-  { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permissionSetsAnyOf: [['reports.operational.view', 'sales.receipt.reprint'], ['reports.operational.view', 'inventory.stock.view', 'inventory.stores.view'], ['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view']] },
+  { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permissionSetsAnyOf: [['reports.owner-alerts.view'], ['reports.operational.view', 'sales.receipt.reprint'], ['reports.operational.view', 'inventory.stock.view', 'inventory.stores.view'], ['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view']] },
   {
     id: 'sales',
     title: 'البيع والتحصيل',
@@ -86,6 +86,14 @@ const TOP_NAV_MODULE_DEFINITIONS: readonly TopNavModule[] = [
             path: '/purchases',
             description: 'استعراض فواتير التوريد وحالات الاستلام والاعتماد',
             icon: FileText,
+            permission: 'purchases.view',
+          },
+          {
+            id: 'purchase-orders',
+            title: 'طلبية النواقص المجمعة',
+            path: '/purchase-orders',
+            description: 'تجميع النواقص حسب المورد والاستلام الجزئي أو الكامل',
+            icon: ClipboardList,
             permission: 'purchases.view',
           },
           {
@@ -306,6 +314,30 @@ const TOP_NAV_MODULE_DEFINITIONS: readonly TopNavModule[] = [
             description: 'بيانات الصيدلية، نماذج الفواتير والباركود',
             icon: Settings,
             permission: 'settings.profile.view',
+          },
+          {
+            id: 'field-acceptance',
+            title: 'القبول الميداني',
+            path: '/platform/acceptance',
+            description: 'جاهزية الجهاز والنسخ الاحتياطي والطابعات والماسح والتشغيل المتوازي',
+            icon: ClipboardCheck,
+            permission: 'platform.acceptance.view',
+          },
+          {
+            id: 'owner-alerts',
+            title: 'تنبيهات المالك',
+            path: '/reports/alerts',
+            description: 'صلاحية ونواقص وفواتير معلقة وفروق ورديات ونسخ احتياطي',
+            icon: AlertTriangle,
+            permission: 'reports.owner-alerts.view',
+          },
+          {
+            id: 'duplicate-cleanup',
+            title: 'تنضيف المكررات',
+            path: '/duplicates',
+            description: 'مراجعة الأصناف والعملاء والموردين المتشابهين من غير دمج تلقائي',
+            icon: ListChecks,
+            permission: 'duplicates.review',
           },
           {
             id: 'platform-logs',

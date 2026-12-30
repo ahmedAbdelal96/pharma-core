@@ -12,6 +12,9 @@ import { subtractExact } from '@/common/utils/exact-money'
 import type { LegacyProductArchiveRow } from '@/modules/legacy-import'
 import { useActivateProduct, useProduct, useProductHistory, useProductPrices, useRestoreProduct, useRetireProduct, useUpdateProduct } from '../hooks/use-products'
 import type { ProductLifecycle } from '../types/products.types'
+import { AlternativeDataDialog, LabelQueueDialog } from '../components/ProductOperationsDialogs'
+import { useProductOperationsMutations } from '../hooks/use-product-operations'
+import { printProductLabels } from '../utils/label-print'
 
 const lifecycleLabels: Record<ProductLifecycle, string> = { Draft: 'مسودة', Active: 'نشط', Retired: 'متوقف' }
 const lifecycleVariants: Record<ProductLifecycle, 'secondary' | 'success' | 'warning'> = { Draft: 'secondary', Active: 'success', Retired: 'warning' }
@@ -23,6 +26,7 @@ export function ProductDetailPage() {
   const productQuery = useProduct(id)
   const canEdit = user.data?.permissions.includes('products.edit') ?? false
   const canManageBarcodes = canEdit && (user.data?.permissions.includes('products.barcode.manage') ?? false)
+  const canManageLabels = user.data?.permissions.includes('products.barcode.manage') ?? false
   const canDelete = user.data?.permissions.includes('products.delete') ?? false
   const canViewAudit = user.data?.permissions.includes('identity.audit.view') ?? false
   const canViewPackaging = user.data?.permissions.includes('products.packaging.view') ?? false
@@ -35,6 +39,10 @@ export function ProductDetailPage() {
   const [reason, setReason] = useState('')
   const [barcodeDialogOpen, setBarcodeDialogOpen] = useState(false)
   const [barcodeValue, setBarcodeValue] = useState('')
+  const [alternativeOpen, setAlternativeOpen] = useState(false)
+  const [labelQueueOpen, setLabelQueueOpen] = useState(false)
+  const [labelMessage, setLabelMessage] = useState<string | null>(null)
+  const productOps = useProductOperationsMutations()
   const retire = useRetireProduct()
   const restore = useRestoreProduct()
   const activate = useActivateProduct()
@@ -94,7 +102,7 @@ export function ProductDetailPage() {
   return <div className="mx-auto max-w-6xl space-y-5">
     <Button variant="ghost" size="sm" className="gap-2" onClick={() => navigate('/products')}><ArrowRight className="size-4" />العودة لقائمة الأصناف</Button>
     <PageHeader title={product.nameAr} subtitle={product.nameEn ? <BidiText>{product.nameEn}</BidiText> : 'بدون اسم إنجليزي'} status={<Badge variant={lifecycleVariants[product.lifecycle]} dot>{lifecycleLabels[product.lifecycle]}</Badge>} primaryAction={canEdit ? { label: 'تعديل بيانات الصنف', icon: <Pencil className="size-4" />, onClick: () => navigate(`/products/${product.id}/edit`) } : undefined} />
-    {canViewPackaging && <div className="flex justify-end"><Button variant="outline" className="gap-2" onClick={() => navigate(`/products/${product.id}/packaging`)}><PackageOpen className="size-4" />تعريف العبوة والوحدات</Button></div>}
+    <div className="flex flex-wrap justify-end gap-2">{canViewPackaging && <Button variant="outline" className="gap-2" onClick={() => navigate(`/products/${product.id}/packaging`)}><PackageOpen className="size-4" />تعريف العبوة والوحدات</Button>}{canEdit && <Button type="button" variant="outline" onClick={() => setAlternativeOpen(true)}>بيانات البدائل الموثقة</Button>}{canManageLabels && <><Button type="button" variant="outline" disabled={productOps.enqueueLabel.isPending} onClick={() => void productOps.enqueueLabel.mutateAsync({ productId: product.id, quantity: 1, source: 'Manual' }).then(item => { setLabelMessage(printProductLabels([item]) ? 'اتفتحت طباعة الليبل.' : 'اتجهز الليبل، بس المتصفح ما فتحش الطباعة. هتلاقيه في ليبل الأسعار.') }).catch(() => setLabelMessage('تعذر تجهيز الليبل. راجع سعر البيع والوحدة المعتمدة.'))}>اطبع ليبل الصنف</Button><Button type="button" variant="outline" onClick={() => setLabelQueueOpen(true)}>ليبل الأسعار</Button></>}</div>{labelMessage && <p role="status" className="rounded-lg border border-success/30 bg-success-muted/40 p-3 text-sm font-bold text-success">{labelMessage}</p>}
     {!canEdit && <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><ShieldAlert className="size-4" />أنت في وضع العرض فقط. لا تملك صلاحية تعديل الصنف.</div>}
     {(activate.isError || retire.isError || restore.isError) && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{lifecycleError instanceof ApiError && lifecycleError.status === 409 ? 'الصنف اتعدل من مستخدم آخر. أعد تحميل الصفحة قبل تغيير حالته.' : 'تعذر تغيير حالة الصنف.'}</div>}
     <div className="flex gap-2 overflow-x-auto border-b border-slate-200" role="tablist" aria-label="أقسام بيانات الصنف">
@@ -134,7 +142,7 @@ export function ProductDetailPage() {
 
     {isDraft && canEdit && <div className="flex justify-end"><Button variant="outline" className="gap-2 text-emerald-800" onClick={() => setLifecycleDialogOpen(true)}><Check className="size-4" />اعتماد الصنف للبيع</Button></div>}
     {!isDraft && canDelete && <div className="flex justify-end"><Button variant="outline" className="gap-2 text-amber-800" onClick={() => setLifecycleDialogOpen(true)}><LifecycleIcon className="size-4" />{isRetired ? 'إعادة تفعيل الصنف' : 'إيقاف الصنف'}</Button></div>}
-    <Dialog open={barcodeDialogOpen} onOpenChange={(open) => { setBarcodeDialogOpen(open); if (!open) { setBarcodeValue(''); updateProduct.reset() } }} size="md">
+    <AlternativeDataDialog productId={product.id} open={alternativeOpen} onOpenChange={setAlternativeOpen} /><LabelQueueDialog open={labelQueueOpen} onOpenChange={setLabelQueueOpen} /><Dialog open={barcodeDialogOpen} onOpenChange={(open) => { setBarcodeDialogOpen(open); if (!open) { setBarcodeValue(''); updateProduct.reset() } }} size="md">
       <DialogHeader><DialogTitle>إضافة باركود للصنف</DialogTitle><DialogDescription>اكتب الباركود كما هو مطبوع على العبوة. الأصفار في بدايته هتفضل محفوظة.</DialogDescription></DialogHeader>
       <DialogContent>
         <FormField label="الباركود" htmlFor="product-barcode-value" required hint="لحد ١٢٠ حرفًا.">

@@ -73,6 +73,22 @@ public sealed class InventoryShortageService(
         Require("inventory.shortage.view");
         var page = new PageRequest(request.Page, request.PageSize);
         if (page.PageSize > 100) throw Validation("pageSize", "الحد الأقصى 100 صنف في الصفحة.");
+        var filtered = await ComputeShortageItemsAsync(request, cancellationToken);
+        var automaticCount = filtered.Count(x => x.Kind == "Automatic" && x.Status != "Healthy");
+        var manualCount = filtered.Count(x => x.Kind == "Manual");
+        return new(filtered.Skip(page.Skip).Take(page.PageSize).ToArray(), page.Page, page.PageSize, filtered.Count, automaticCount, manualCount, clock.UtcNow);
+    }
+
+    public async Task<IReadOnlyList<InventoryShortageItem>> QueryShortageSuggestionsAsync(Guid? storeId = null, CancellationToken cancellationToken = default)
+    {
+        Require("inventory.shortage.view");
+        var filtered = await ComputeShortageItemsAsync(
+            new QueryInventoryShortagesRequest { Page = 1, PageSize = 100, StoreId = storeId, Status = "Pending" }, cancellationToken);
+        return filtered.Take(1000).ToList();
+    }
+
+    private async Task<List<InventoryShortageItem>> ComputeShortageItemsAsync(QueryInventoryShortagesRequest request, CancellationToken cancellationToken)
+    {
         var search = request.Search?.Trim();
         var settingsQuery = db.ProductStoreMinimumStocks.AsNoTracking().AsQueryable();
         var manualQuery = db.InventoryShortages.AsNoTracking().Where(x => x.Status != InventoryShortageStatus.Cancelled);
@@ -130,9 +146,7 @@ public sealed class InventoryShortageService(
         }
         var filtered = items.OrderBy(item => item.Status == "Unknown" ? 0 : item.Status is "OutOfStock" or "Pending" ? 1 : item.Status == "PartiallyFulfilled" ? 2 : 3)
             .ThenBy(item => item.ProductNameAr, StringComparer.Ordinal).ThenBy(item => item.Id).ToList();
-        var automaticCount = filtered.Count(x => x.Kind == "Automatic" && x.Status != "Healthy");
-        var manualCount = filtered.Count(x => x.Kind == "Manual");
-        return new(filtered.Skip(page.Skip).Take(page.PageSize).ToArray(), page.Page, page.PageSize, filtered.Count, automaticCount, manualCount, clock.UtcNow);
+        return filtered;
     }
 
     public Task<InventoryShortageMutationResponse> CreateShortageAsync(CreateInventoryShortageRequest request, CancellationToken cancellationToken = default)

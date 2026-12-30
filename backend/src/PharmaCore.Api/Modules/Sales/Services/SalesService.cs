@@ -22,6 +22,7 @@ using PharmaCore.Api.Modules.Inventory.DTOs;
 using PharmaCore.Api.Modules.Inventory.Interfaces;
 using PharmaCore.Api.Modules.Inventory.Entities;
 using PharmaCore.Api.Modules.ProductsCatalog.Interfaces;
+using PharmaCore.Api.Modules.ProductsCatalog.Services;
 using PharmaCore.Api.Modules.ProductsCatalog.DTOs;
 using PharmaCore.Api.Modules.ProductsCatalog.Entities;
 using PharmaCore.Api.Modules.Sales.DTOs;
@@ -164,6 +165,117 @@ public sealed partial class SalesService(
             items.Add(new PosProductSearchResponse(product, packagingByProduct[product.Id], prices, stocksByProduct[product.Id]));
         }
         return new PagedResult<PosProductSearchResponse>(items, productsPage.Page, productsPage.PageSize, productsPage.TotalCount);
+    }
+
+
+    public async Task<PosAlternativesResponse> GetPosAlternativesAsync(Guid productId, Guid storeLocationId, CancellationToken cancellationToken = default)
+    {
+        Require("sales.pos.access");
+        var store = await db.StoreLocations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == storeLocationId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("المخزن غير موجود.");
+        if (store.Lifecycle != StoreLocationLifecycle.Active || !store.IsPrimary)
+            throw new ApplicationBlockedException("شاشة البيع تعمل على المخزن الأساسي للصيدلية فقط.", ["PRIMARY-STORE-REQUIRED"]);
+
+        var source = await db.CatalogProducts.AsNoTracking().Include(x => x.ActiveIngredients)
+            .SingleOrDefaultAsync(x => x.Id == productId, cancellationToken)
+            ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
+        var sourceKeys = source.ActiveIngredients.Select(x => x.MatchKey).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        var documented = source.AlternativeDataStatus == AlternativeDataStatus.Documented
+            && !string.IsNullOrWhiteSpace(source.DosageFormCode)
+            && AlternativeMatching.DosageForms.ContainsKey(source.DosageFormCode)
+            && sourceKeys.Length > 0
+            && sourceKeys.All(key => !key.EndsWith("|unknown-strength", StringComparison.Ordinal));
+        if (!documented)
+        {
+            return new PosAlternativesResponse(source.Id, source.NameAr, "NOT_DOCUMENTED",
+                "بيانات المادة والتركيز والشكل للصنف ده مش موثقة، فمش هنقترح بديل بالتخمين. وثّقها من بيانات الصنف الأول.",
+                null, []);
+        }
+
+        var formName = AlternativeMatching.DosageForms[source.DosageFormCode!];
+        var documentedMatch = string.Join(" + ", source.ActiveIngredients.OrderBy(x => x.IngredientName)
+            .Select(x => $"{x.IngredientName} {x.StrengthText}".Trim())) + $" — {formName}";
+        var candidateIngredientRows = await db.ProductActiveIngredients.AsNoTracking()
+            .Where(x => sourceKeys.Contains(x.MatchKey) && x.CatalogProductId != source.Id)
+            .Select(x => new { x.CatalogProductId, x.MatchKey })
+            .ToListAsync(cancellationToken);
+        var candidateIds = candidateIngredientRows.GroupBy(x => x.CatalogProductId)
+            .Where(group => group.Select(x => x.MatchKey).Distinct(StringComparer.Ordinal).Count() == sourceKeys.Length)
+            .Select(group => group.Key).ToArray();
+        if (candidateIds.Length == 0)
+            return new PosAlternativesResponse(source.Id, source.NameAr, "NO_MATCH",
+                "مفيش صنف موثق بنفس المادة والتركيز والشكل حسب البيانات المسجلة.", documentedMatch, []);
+
+        var candidates = await db.CatalogProducts.AsNoTracking().Include(x => x.ActiveIngredients)
+            .Where(x => candidateIds.Contains(x.Id)
+                && x.Lifecycle == ProductLifecycle.Active
+                && x.AlternativeDataStatus == AlternativeDataStatus.Documented
+                && x.DosageFormCode == source.DosageFormCode)
+            .OrderBy(x => x.NameAr).ThenBy(x => x.Id).Take(100).ToListAsync(cancellationToken);
+        candidates = candidates.Where(x =>
+        {
+            var keys = x.ActiveIngredients.Select(i => i.MatchKey).Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            return keys.SequenceEqual(sourceKeys, StringComparer.Ordinal);
+        }).ToList();
+        if (candidates.Count == 0)
+            return new PosAlternativesResponse(source.Id, source.NameAr, "NO_MATCH",
+                "مفيش صنف موثق بنفس المادة والتركيز والشكل حسب البيانات المسجلة.", documentedMatch, []);
+
+        var items = new List<PosAlternativeItemResponse>();
+        foreach (var candidate in candidates)
+        {
+            var pos = (await SearchPosProductsAsync(new QueryPosProductsRequest
+            {
+                ProductId = candidate.Id,
+                StoreLocationId = storeLocationId,
+                Page = 1,
+                PageSize = 1
+            }, cancellationToken)).Items.SingleOrDefault();
+            if (pos?.ApprovedPackaging is null || pos.Prices.Count == 0) continue;
+
+            var nearestExpiry = pos.Stock.Positions?
+                .Where(x => x.ExpiryDate.HasValue && x.StockStatus == InventoryStockStatus.Available)
+                .Select(x => x.ExpiryDate!.Value).OrderBy(x => x).Cast<DateOnly?>().FirstOrDefault();
+            var sellableUnits = new List<PosAlternativeUnitResponse>();
+            foreach (var level in pos.ApprovedPackaging.Levels.Where(x => x.Sellable).OrderBy(x => x.LevelOrder))
+            {
+                var price = pos.Prices.FirstOrDefault(x => x.UnitDefinitionId == level.Unit.Id);
+                if (price is null) continue;
+                var sellable = await inventoryRead.GetSellableQuantityAsync(candidate.Id, storeLocationId, level.Unit.Id, cancellationToken);
+                if (!sellable.IsKnown || string.IsNullOrWhiteSpace(sellable.QuantityText)) continue;
+                var quantityText = sellable.QuantityText.Trim();
+                var positive = quantityText.Contains('/')
+                    ? quantityText.Split('/').Length == 2
+                        && BigInteger.TryParse(quantityText.Split('/')[0], out var numerator) && numerator > 0
+                    : ExactRational.TryParseDecimal(quantityText, out var parsed) && !parsed.IsZero && !parsed.IsNegative;
+                if (!positive) continue;
+                sellableUnits.Add(new PosAlternativeUnitResponse(level.Unit.Id, level.Unit.NameAr, price.Id,
+                    price.PriceText, quantityText, nearestExpiry));
+            }
+            if (sellableUnits.Count == 0) continue;
+
+            var differences = new List<string>();
+            if (!string.Equals(source.NameAr, candidate.NameAr, StringComparison.OrdinalIgnoreCase))
+                differences.Add("الاسم التجاري مختلف.");
+            if (source.IsExpiryTracked != candidate.IsExpiryTracked)
+                differences.Add(candidate.IsExpiryTracked ? "البديل بيتعامل بتاريخ صلاحية." : "البديل مش متسجل له تعامل بتاريخ صلاحية.");
+            if (nearestExpiry is null && candidate.IsExpiryTracked)
+                differences.Add("أقرب صلاحية مش ظاهرة في بيانات المخزون الحالية.");
+            differences.Add("المطابقة على المادة والتركيز والشكل الموثقين فقط، ومش إثبات تكافؤ علاجي.");
+            items.Add(new PosAlternativeItemResponse(pos,
+                $"نفس المادة والتركيز والشكل حسب البيانات الموثقة: {documentedMatch}",
+                differences, sellableUnits, nearestExpiry));
+            if (items.Count >= 20) break;
+        }
+
+        items = items.OrderBy(x => x.NearestExpiryDate ?? DateOnly.MaxValue)
+            .ThenBy(x => x.Product.Product.NameAr).ToList();
+        return new PosAlternativesResponse(source.Id, source.NameAr,
+            items.Count == 0 ? "NO_SELLABLE_MATCH" : "FOUND",
+            items.Count == 0
+                ? "في أصناف بنفس البيانات الموثقة، لكن مفيش منها رصيد قابل للبيع وسعر فعال دلوقتي."
+                : "دي أصناف متاحة فعليًا وبنفس المادة والتركيز والشكل حسب البيانات الموثقة؛ راجع العميل قبل الاستبدال.",
+            documentedMatch, items);
     }
 
     public async Task<PagedResult<SaleSummaryResponse>> QueryAsync(QuerySalesRequest request, CancellationToken cancellationToken = default)

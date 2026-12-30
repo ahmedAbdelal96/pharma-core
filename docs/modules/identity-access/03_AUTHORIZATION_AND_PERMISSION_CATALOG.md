@@ -88,8 +88,10 @@ Each entry:
 | `settings.barcode.edit` | ضبط إعدادات الباركود | Configure barcode format and scanner behavior | MEDIUM |
 | `settings.operational.edit` | ضبط الإعدادات التشغيلية | Edit operational rules: shift hours, discount ceiling, credit limits | MEDIUM |
 | `settings.admin.manage` | إدارة الإعداد والتهيئة | Full system configuration management, feature flags, and environment settings | CRITICAL |
+| `platform.acceptance.view` | عرض قبول التشغيل الميداني | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `platform.acceptance.manage` | اعتماد قبول التشغيل الميداني | Catalog permission; backend authorization is authoritative and missing permission denies access | CRITICAL |
 
-**Module total: 8**
+**Module total: 10**
 
 ---
 
@@ -124,8 +126,11 @@ Each entry:
 | `employees.create` | إضافة موظف جديد | Add a new employee record | MEDIUM |
 | `employees.edit` | تعديل بيانات موظف | Edit non-sensitive employee data (name, contact, job) | MEDIUM |
 | `employees.retire` | إنهاء خدمة موظف | Mark an employee as terminated and deactivate their user account | HIGH |
+| `employees.salary.view` | عرض الرواتب ومستحقاتها | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `employees.salary.manage` | تعديل الراتب الشهري وتجهيز استحقاقاته | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `employees.salary.pay` | صرف راتب موظف | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
 
-**Module total: 6**
+**Module total: 9**
 
 ---
 
@@ -166,8 +171,13 @@ Each entry:
 | `inventory.stores.manage` | إدارة المخازن | Create and manage store-location drafts | MEDIUM |
 | `inventory.opening.prepare` | تجهيز رصيد البداية | Prepare an opening-baseline draft without posting stock | HIGH |
 | `inventory.opening.approve` | اعتماد رصيد البداية | Request opening-baseline approval; unresolved policy gates still block activation | CRITICAL |
+| `inventory.shortage.view` | عرض النواقص | Catalog permission; backend authorization is authoritative and missing permission denies access | LOW |
+| `inventory.shortage.create` | تسجيل صنف ناقص | Catalog permission; backend authorization is authoritative and missing permission denies access | LOW |
+| `inventory.shortage.manage` | تسوية النواقص | Catalog permission; backend authorization is authoritative and missing permission denies access | MEDIUM |
+| `inventory.minimum-stock.manage` | تحديد حدود المخزون | Catalog permission; backend authorization is authoritative and missing permission denies access | MEDIUM |
+| `inventory.cost.review` | مراجعة واعتماد تكلفة رصيد البداية | Catalog permission; backend authorization is authoritative and missing permission denies access | CRITICAL |
 
-**Module total: 13**
+**Module total: 18**
 
 ---
 
@@ -222,7 +232,7 @@ Each entry:
 | `sales.receipt.reprint` | إعادة طباعة فاتورة | Reprint a past sale receipt | MEDIUM |
 | `sales.price.override` | تغيير سعر البيع | Override the standard سعر الجمهور on a line item | HIGH |
 
-**Module total: 10**
+**Module total: 11**
 
 ---
 
@@ -254,8 +264,22 @@ Each entry:
 | `cash.balances.view` | عرض أرصدة العملاء والموردين | View outstanding balances for customers and suppliers | HIGH |
 | `cash.reconcile` | مراجعة المطابقة المالية | Perform end-of-day cash reconciliation | HIGH |
 | `cash.shift.close` | تقفيل الوردية | Close the current shift (تقفيل الوردية) and lock its records | HIGH |
+| `cash.owner-capital.manage` | تسجيل رأس مال المالك وسحوباته | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.account.manage` | إدارة الحسابات المالية | Catalog permission; backend authorization is authoritative and missing permission denies access | CRITICAL |
+| `cash.payment-fee.manage` | إدارة رسوم الدفع | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.payment-fee.override` | تجاوز رسوم الدفع | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.shift.open` | فتح وردية خزنة | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.shift.review` | مراجعة فرق الوردية | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.expense.category.manage` | إدارة تصنيفات المصروفات | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.expense.record` | تسجيل مصروف | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.expense.post` | ترحيل مصروف | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.expense.reverse` | عكس مصروف مرحل | Catalog permission; backend authorization is authoritative and missing permission denies access | CRITICAL |
+| `cash.income.record` | تسجيل إيراد آخر | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.income.post` | ترحيل إيراد آخر | Catalog permission; backend authorization is authoritative and missing permission denies access | HIGH |
+| `cash.income.reverse` | عكس إيراد آخر | Catalog permission; backend authorization is authoritative and missing permission denies access | CRITICAL |
+| `cash.recurring.manage` | إدارة تذكيرات المصروفات الدورية | Catalog permission; backend authorization is authoritative and missing permission denies access | MEDIUM |
 
-**Module total: 9**
+**Module total: 23**
 
 ---
 
@@ -269,8 +293,10 @@ Each entry:
 | `reports.export.standard` | تصدير تقارير | Export standard operational reports to PDF or Excel | MEDIUM |
 | `reports.export.sensitive` | تصدير بيانات حساسة | Export reports containing financial, salary, or PII data | CRITICAL |
 | `reports.migration.view` | عرض تقارير الاستيراد | View legacy data import and reconciliation reports | MEDIUM |
+| `reports.cost.view` | عرض تكلفة المخزون والربحية التشغيلية | Catalog permission; backend authorization is authoritative and missing permission denies access | CRITICAL |
+| `reports.owner-alerts.view` | عرض تنبيهات مالك الصيدلية | Catalog permission; backend authorization is authoritative and missing permission denies access | CRITICAL |
 
-**Module total: 6**
+**Module total: 8**
 
 ---
 
@@ -288,29 +314,41 @@ Each entry:
 
 ---
 
+### 4.13 Duplicate Cleanup (`DUPLICATES`)
+
+| Code | Arabic Label | Description | Sensitivity |
+|------|-------------|-------------|-------------|
+| `duplicates.review` | مراجعة الأصناف والعملاء والموردين المكررين | Owner-reviewed duplicate cleanup; no automatic merge | HIGH |
+| `duplicates.merge` | دمج السجلات المكررة | Owner-reviewed duplicate cleanup; no automatic merge | CRITICAL |
+
+**Module total: 2**
+
+---
+
 ## 5. Permission Count Summary
 
 | Module | Count |
 |--------|-------|
-| Platform & Settings | 8 |
+| Platform & Settings | 10 |
 | Identity & Access | 12 |
-| Employees | 6 |
+| Employees | 9 |
 | Products Catalog | 11 |
-| Inventory | 13 |
+| Inventory | 18 |
 | Purchases | 12 |
 | Suppliers | 5 |
-| Sales / POS | 9 |
+| Sales / POS | 11 |
 | Customers | 6 |
-| Cash & Financial | 9 |
-| Reports | 6 |
+| Cash & Financial | 23 |
+| Reports | 8 |
 | Legacy Import | 5 |
-| **TOTAL** | **103** |
+| Duplicate Cleanup | 2 |
+| **TOTAL** | **132** |
 
 ### 5.1 Reconciliation result — 2026-11-18
 
-The canonical table contains **102 rows and 102 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted legitimate reviewed compact module-level codes. Packaging history uses an explicit four-segment permission code. Inventory foundation, purchase workflow, supplier management, and local database diagnostics are cataloged explicitly. There are no duplicate canonical rows.
+The canonical table contains **132 rows and 132 unique codes**. The earlier count of 58 was a validation defect: the old parser counted only three-segment codes and omitted legitimate reviewed compact module-level codes. Packaging history uses an explicit four-segment permission code. Inventory foundation, purchase workflow, supplier management, and local database diagnostics are cataloged explicitly. There are no duplicate canonical rows.
 
-The derived module totals are: Platform 2, Settings 6, Identity 12, Employees 6, Products 11, Inventory 13, Purchases 12, Suppliers 5, Sales 9, Customers 6, Cash 9, Reports 6, and Legacy 5. The summary's combined Platform & Settings total is 8.
+The derived module totals are maintained by `scripts/check-permission-catalog.ps1` against `IdentityCatalog.cs`; the summary combined Platform & Settings total includes both prefixes.
 
 Catalog membership is not role approval. The role documents currently reference 54 unique catalog capabilities across 90 table assignment rows (43 unique three-segment capabilities across 74 three-segment rows, plus 11 compact capabilities across 16 compact rows). The remaining catalog capabilities remain proposed, deferred, direct-only, or owner-gated according to their descriptions and the role review. `legacy.cutover.authorize` is cataloged but never included in a built-in role. No permission is created for an alias merely because it appears in a historical document.
 

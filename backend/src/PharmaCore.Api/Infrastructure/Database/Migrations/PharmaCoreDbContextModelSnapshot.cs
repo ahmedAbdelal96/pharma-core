@@ -1754,6 +1754,86 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.DuplicateCleanup.Entities.DuplicateMerge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BeforeJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("before_json");
+
+                    b.Property<string>("ChoicesJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("choices_json");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("LoserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("loser_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RepointCountsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("repoint_counts_json");
+
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<Guid>("SurvivorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survivor_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("EntityType", "LoserId")
+                        .IsUnique();
+
+                    b.HasIndex("EntityType", "SurvivorId");
+
+                    b.ToTable("duplicate_merges", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_duplicate_merges_type", "entity_type IN ('Product','Customer','Supplier')");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.Employee", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5598,6 +5678,65 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Platform.Entities.FieldAcceptanceAttestation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AttestedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attested_at_utc");
+
+                    b.Property<Guid>("AttestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attested_by_user_id");
+
+                    b.Property<string>("ItemCode")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("item_code");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PlatformInstallationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("platform_installation_id");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("result");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttestedByUserId");
+
+                    b.HasIndex("PlatformInstallationId", "ItemCode")
+                        .IsUnique();
+
+                    b.ToTable("field_acceptance_attestations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_field_acceptance_result", "result IN ('Passed','Failed','Pending')");
+                        });
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5638,6 +5777,22 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AlternativeDataStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Undocumented")
+                        .HasColumnName("alternative_data_status");
+
+                    b.Property<DateTimeOffset?>("AlternativeDataVerifiedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("alternative_data_verified_at_utc");
+
+                    b.Property<Guid?>("AlternativeDataVerifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alternative_data_verified_by_user_id");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -5647,6 +5802,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("DosageFormCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("dosage_form_code");
 
                     b.Property<bool>("IsExpiryTracked")
                         .ValueGeneratedOnAdd()
@@ -5911,6 +6071,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("NameEn");
 
+                    b.HasIndex("AlternativeDataStatus", "DosageFormCode");
+
                     b.HasIndex("LegacySourceSystem", "LegacySourceTable", "LegacySourceId")
                         .IsUnique()
                         .HasFilter("legacy_source_system IS NOT NULL AND legacy_source_table IS NOT NULL AND legacy_source_id IS NOT NULL");
@@ -5925,6 +6087,69 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                             t.HasCheckConstraint("ck_catalog_products_unit_evidence_valid", "unit_evidence_status IN ('Unresolved', 'Approved')");
                         });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductActiveIngredient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CatalogProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_product_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("IngredientName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("ingredient_name");
+
+                    b.Property<string>("IngredientNormalized")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("ingredient_normalized");
+
+                    b.Property<string>("MatchKey")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("match_key");
+
+                    b.Property<string>("StrengthText")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("strength_text");
+
+                    b.Property<string>("StrengthUnitCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("strength_unit_code");
+
+                    b.Property<decimal?>("StrengthValue")
+                        .HasPrecision(20, 6)
+                        .HasColumnType("numeric(20,6)")
+                        .HasColumnName("strength_value");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MatchKey");
+
+                    b.HasIndex("CatalogProductId", "MatchKey")
+                        .IsUnique();
+
+                    b.ToTable("product_active_ingredients", (string)null);
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductIdentifier", b =>
@@ -6013,6 +6238,123 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                             t.HasCheckConstraint("ck_product_identifiers_review_state_valid", "review_state IN ('APPROVED', 'UNREVIEWED', 'COLLISION', 'REJECTED')");
 
                             t.HasCheckConstraint("ck_product_identifiers_value_non_empty", "btrim(raw_value) <> '' AND btrim(normalized_value) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductLabelPrintQueueItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BarcodeKind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("barcode_kind");
+
+                    b.Property<string>("BarcodeValueSnapshot")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("barcode_value_snapshot");
+
+                    b.Property<string>("BatchReferenceSnapshot")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("batch_reference_snapshot");
+
+                    b.Property<DateTimeOffset?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at_utc");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by_user_id");
+
+                    b.Property<Guid>("CatalogProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_product_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateOnly?>("ExpiryDateSnapshot")
+                        .HasColumnType("date")
+                        .HasColumnName("expiry_date_snapshot");
+
+                    b.Property<string>("PriceTextSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("price_text_snapshot");
+
+                    b.Property<DateTimeOffset?>("PrintedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("printed_at_utc");
+
+                    b.Property<Guid?>("PrintedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("printed_by_user_id");
+
+                    b.Property<Guid?>("ProductSalePriceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_sale_price_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("SourceReferenceId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_reference_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UnitDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_definition_id");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("ProductSalePriceId");
+
+                    b.HasIndex("UnitDefinitionId");
+
+                    b.HasIndex("Status", "CreatedAtUtc");
+
+                    b.HasIndex("CatalogProductId", "ProductSalePriceId", "Source", "SourceReferenceId")
+                        .IsUnique()
+                        .HasFilter("status = 'Pending' AND product_sale_price_id IS NOT NULL AND source_reference_id IS NOT NULL");
+
+                    b.ToTable("product_label_print_queue_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_label_queue_quantity", "quantity BETWEEN 1 AND 1000");
+
+                            t.HasCheckConstraint("ck_label_queue_source", "source IN ('BulkPrice','Purchase','SinglePrice','Manual')");
                         });
                 });
 
@@ -6163,6 +6505,62 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                             t.HasCheckConstraint("ck_packaging_level_order_valid", "level_order BETWEEN 1 AND 3");
                         });
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductPriceBulkBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("ChangedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("changed_count");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("result_json");
+
+                    b.Property<int>("UnchangedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("unchanged_count");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("product_price_bulk_batches", (string)null);
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductSalePrice", b =>
@@ -8027,6 +8425,287 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by_user_id");
+
+                    b.Property<string>("CloseShortReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("close_short_reason");
+
+                    b.Property<DateTimeOffset?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at_utc");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OrderNumber")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("order_number");
+
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<DateTimeOffset?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StoreLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_location_id");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("OrderNumber")
+                        .IsUnique();
+
+                    b.HasIndex("StoreLocationId");
+
+                    b.HasIndex("Status", "CreatedAtUtc");
+
+                    b.HasIndex("SupplierId", "Status");
+
+                    b.ToTable("purchase_orders", (string)null);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrderAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BonusDenominator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("bonus_denominator");
+
+                    b.Property<string>("BonusNumerator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("bonus_numerator");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("PurchaseDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_document_id");
+
+                    b.Property<Guid?>("PurchaseLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_line_id");
+
+                    b.Property<Guid>("PurchaseOrderLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_order_line_id");
+
+                    b.Property<string>("QuantityDenominator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("quantity_denominator");
+
+                    b.Property<string>("QuantityNumerator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("quantity_numerator");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("PurchaseDocumentId");
+
+                    b.HasIndex("PurchaseOrderLineId", "PurchaseDocumentId")
+                        .IsUnique();
+
+                    b.ToTable("purchase_order_allocations", (string)null);
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrderLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CatalogProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_product_id");
+
+                    b.Property<decimal?>("ExpectedDiscountPercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)")
+                        .HasColumnName("expected_discount_percent");
+
+                    b.Property<decimal?>("ExpectedPublicPrice")
+                        .HasPrecision(20, 4)
+                        .HasColumnType("numeric(20,4)")
+                        .HasColumnName("expected_public_price");
+
+                    b.Property<Guid?>("InventoryShortageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("inventory_shortage_id");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_number");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OrderedDenominator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("ordered_denominator");
+
+                    b.Property<string>("OrderedNumerator")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("ordered_numerator");
+
+                    b.Property<Guid?>("ProductStoreMinimumStockId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_store_minimum_stock_id");
+
+                    b.Property<Guid>("PurchaseOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_order_id");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<string>("SourceQuantityDenominator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_quantity_denominator");
+
+                    b.Property<string>("SourceQuantityNumerator")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_quantity_numerator");
+
+                    b.Property<Guid?>("SourceUnitDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_unit_definition_id");
+
+                    b.Property<string>("SupplierProductCode")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("supplier_product_code");
+
+                    b.Property<Guid>("UnitDefinitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_definition_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogProductId");
+
+                    b.HasIndex("InventoryShortageId");
+
+                    b.HasIndex("ProductStoreMinimumStockId");
+
+                    b.HasIndex("SourceUnitDefinitionId");
+
+                    b.HasIndex("UnitDefinitionId");
+
+                    b.HasIndex("PurchaseOrderId", "LineNumber")
+                        .IsUnique();
+
+                    b.ToTable("purchase_order_lines", (string)null);
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseReturnDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -8804,6 +9483,15 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.DuplicateCleanup.Entities.DuplicateMerge", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.Employees.Entities.Employee", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.Employees.Entities.Job", null)
@@ -9391,6 +10079,32 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.Platform.Entities.FieldAcceptanceAttestation", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AttestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Platform.Entities.PlatformInstallation", null)
+                        .WithMany()
+                        .HasForeignKey("PlatformInstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductActiveIngredient", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", "CatalogProduct")
+                        .WithMany("ActiveIngredients")
+                        .HasForeignKey("CatalogProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CatalogProduct");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductIdentifier", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", "CatalogProduct")
@@ -9400,6 +10114,32 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsRequired();
 
                     b.Navigation("CatalogProduct");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductLabelPrintQueueItem", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductSalePrice", null)
+                        .WithMany()
+                        .HasForeignKey("ProductSalePriceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("UnitDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductPackagingDefinition", b =>
@@ -9430,6 +10170,15 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("ProductPackagingDefinition");
 
                     b.Navigation("UnitDefinition");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductPriceBulkBatch", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductSalePrice", b =>
@@ -9739,6 +10488,88 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("PurchaseDocument");
                 });
 
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrder", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.StoreLocation", null)
+                        .WithMany()
+                        .HasForeignKey("StoreLocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.SuppliersPurchases.Entities.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrderAllocation", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.Identity.Entities.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrderLine", "PurchaseOrderLine")
+                        .WithMany("Allocations")
+                        .HasForeignKey("PurchaseOrderLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PurchaseOrderLine");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrderLine", b =>
+                {
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.InventoryShortage", null)
+                        .WithMany()
+                        .HasForeignKey("InventoryShortageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PharmaCore.Api.Modules.Inventory.Entities.ProductStoreMinimumStock", null)
+                        .WithMany()
+                        .HasForeignKey("ProductStoreMinimumStockId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrder", "PurchaseOrder")
+                        .WithMany("Lines")
+                        .HasForeignKey("PurchaseOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("SourceUnitDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("PharmaCore.Api.Modules.ProductsCatalog.Entities.UnitDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("UnitDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PurchaseOrder");
+                });
+
             modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseReturnDocument", b =>
                 {
                     b.HasOne("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseDocument", "PurchaseDocument")
@@ -9874,6 +10705,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
             modelBuilder.Entity("PharmaCore.Api.Modules.ProductsCatalog.Entities.CatalogProduct", b =>
                 {
+                    b.Navigation("ActiveIngredients");
+
                     b.Navigation("Identifiers");
 
                     b.Navigation("PackagingDefinitions");
@@ -9940,6 +10773,16 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.Navigation("ReceiptLines");
 
                     b.Navigation("ReturnLines");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrder", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseOrderLine", b =>
+                {
+                    b.Navigation("Allocations");
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.SuppliersPurchases.Entities.PurchaseReturnDocument", b =>

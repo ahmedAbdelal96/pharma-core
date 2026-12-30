@@ -94,6 +94,9 @@ public sealed record SalesReturnLineResponse(Guid Id, Guid? OriginalSaleLineId, 
 public sealed record SalesReturnResponse(Guid Id, long DocumentNumber, Guid? OriginalSaleId, SaleReturnStatus Status, IReadOnlyList<Guid> InventoryMovementIds, IReadOnlyList<Guid> FinancialMovementIds, DateTimeOffset CreatedAtUtc, Guid? CustomerId = null, Guid? StoreLocationId = null, string? RefundMethod = null, string? TotalRefundAmountText = null, IReadOnlyList<SalesReturnLineResponse>? Lines = null);
 public sealed record ProductSaleResolutionResponse(string Outcome, string NormalizedValue, IReadOnlyList<PharmaCore.Api.Modules.ProductsCatalog.DTOs.ProductIdentifierMatchResponse> Matches);
 public sealed record PosProductSearchResponse(ProductCatalogReferenceResponse Product, ProductPackagingSnapshotResponse? ApprovedPackaging, IReadOnlyList<ProductSalePriceResponse> Prices, InventoryStockDetailResponse Stock);
+public sealed record PosAlternativeUnitResponse(Guid UnitDefinitionId, string UnitNameAr, Guid PriceId, string PriceText, string SellableQuantityText, DateOnly? NearestExpiryDate);
+public sealed record PosAlternativeItemResponse(PosProductSearchResponse Product, string MatchSummaryAr, IReadOnlyList<string> DifferencesAr, IReadOnlyList<PosAlternativeUnitResponse> SellableUnits, DateOnly? NearestExpiryDate);
+public sealed record PosAlternativesResponse(Guid SourceProductId, string SourceProductNameAr, string Status, string MessageAr, string? DocumentedMatchAr, IReadOnlyList<PosAlternativeItemResponse> Items);
 public sealed record PosStoreOption(Guid Id, string Code, string NameAr);
 public sealed record PosContextResponse(Guid? StoreLocationId, string StoreCode, string StoreNameAr, string Status, string Message, IReadOnlyList<PosStoreOption>? AvailableStores = null);
 public sealed record ReturnUnitOptionResponse(Guid UnitDefinitionId, string UnitNameAr, string UnitsPerReferenceUnit, bool IsSoldUnit);

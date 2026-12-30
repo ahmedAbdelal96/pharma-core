@@ -40,3 +40,9 @@ composition (line totals round to the piaster only: 1 strip of a 100 EGP
 that it differs from the automatic calculation. The barcode normally lives
 on the full box, so scanning defaults to the largest unit; the internal item
 code is never typed by the employee.
+
+## Owner priorities 2026-12-30
+
+- Bulk public-price preview/apply (`/api/products/prices/bulk/*`) accepts search-selected products or CSV `barcode,publicPrice` (2 MB, 1000 rows). Apply is all-or-nothing, stale-base-price checked, idempotent, audited, preserves manual-fixed smaller-unit prices, and enqueues labels only for changed base prices.
+- Label queue (`/api/products/label-queue`) is separate from sale/purchase posting; print failure never blocks either. Single-price and purchase catalog base-price changes enqueue labels when the price actually changes. Printed labels cannot be cancelled; reprint from Printed state.
+- Alternative data is documented only by explicit owner/pharmacist save: active ingredients, canonical strength, and controlled dosage form. `scientificNameCandidate` is only a prefill hint and never proves a match or therapeutic equivalence.

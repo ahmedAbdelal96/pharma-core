@@ -353,6 +353,7 @@ export interface SupplierProductLookupResponse {
 }
 
 export interface SavePurchaseLineRequest {
+  id?: string | null
   catalogProductId: string
   unitDefinitionId: string
   quantityText: string

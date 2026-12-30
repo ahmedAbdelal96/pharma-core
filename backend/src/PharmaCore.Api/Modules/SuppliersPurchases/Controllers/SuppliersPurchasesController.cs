@@ -153,3 +153,52 @@ public sealed class PurchasesController(ISuppliersPurchasesService service) : Co
     [RequirePermission("purchases.view")]
     public async Task<ActionResult<PurchaseReturnResponse>> GetReturn(Guid purchaseId, Guid returnId, CancellationToken cancellationToken) => Ok(await service.GetReturnAsync(purchaseId, returnId, cancellationToken));
 }
+
+[ApiController]
+[Route("api/purchase-orders")]
+public sealed class PurchaseOrdersController(IPurchaseOrderService service) : ControllerBase
+{
+    [HttpGet("suggestions")]
+    [RequirePermission("inventory.shortage.view")]
+    [RequirePermission("purchases.create")]
+    public Task<PurchaseOrderSuggestionsResponse> Suggestions([FromQuery] Guid? storeId, CancellationToken cancellationToken)
+        => service.SuggestionsAsync(storeId, cancellationToken);
+
+    [HttpPost]
+    [RequirePermission("purchases.create")]
+    public async Task<ActionResult<IReadOnlyList<PurchaseOrderResponse>>> Create(CreatePurchaseOrdersRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.CreateAsync(request, cancellationToken));
+
+    [HttpGet]
+    public Task<PharmaCore.Api.Common.Pagination.PagedResult<PurchaseOrderResponse>> Query(
+        [FromQuery] string? status, [FromQuery] Guid? supplierId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25,
+        CancellationToken cancellationToken = default)
+        => service.QueryAsync(status, supplierId, page, pageSize, cancellationToken);
+
+    [HttpGet("{orderId:guid}")]
+    public Task<PurchaseOrderResponse> Get(Guid orderId, CancellationToken cancellationToken)
+        => service.GetAsync(orderId, cancellationToken);
+
+    [HttpPut("{orderId:guid}")]
+    [RequirePermission("purchases.edit")]
+    public Task<PurchaseOrderResponse> Update(Guid orderId, UpdatePurchaseOrderRequest request, CancellationToken cancellationToken)
+        => service.UpdateAsync(orderId, request, cancellationToken);
+
+    [HttpPost("{orderId:guid}/send")]
+    public Task<PurchaseOrderResponse> Send(Guid orderId, CancellationToken cancellationToken)
+        => service.SendAsync(orderId, cancellationToken);
+
+    [HttpPost("{orderId:guid}/cancel")]
+    [RequirePermission("purchases.cancel")]
+    public Task<PurchaseOrderResponse> Cancel(Guid orderId, PurchaseOrderReasonRequest request, CancellationToken cancellationToken)
+        => service.CancelAsync(orderId, request, cancellationToken);
+
+    [HttpPost("{orderId:guid}/close-short")]
+    [RequirePermission("purchases.edit")]
+    public Task<PurchaseOrderResponse> CloseShort(Guid orderId, PurchaseOrderReasonRequest request, CancellationToken cancellationToken)
+        => service.CloseShortAsync(orderId, request, cancellationToken);
+
+    [HttpPost("{orderId:guid}/receive")]
+    public Task<ReceivePurchaseOrderResponse> Receive(Guid orderId, ReceivePurchaseOrderRequest request, CancellationToken cancellationToken)
+        => service.ReceiveAsync(orderId, request, cancellationToken);
+}

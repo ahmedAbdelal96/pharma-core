@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.AddScoped<Interfaces.IPharmacyIdentityReader>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
         services.AddScoped<Interfaces.IInitialPharmacyProfileProvisioner>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
         services.AddScoped<Interfaces.IReceiptTemplateReader>(provider => provider.GetRequiredService<Services.SystemSettingsService>());
+        services.AddScoped<Interfaces.IBarcodeLabelConfigReader, Services.BarcodeLabelConfigReader>();
         return services;
     }
 }

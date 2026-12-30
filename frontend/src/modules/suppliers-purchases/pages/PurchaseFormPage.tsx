@@ -26,6 +26,7 @@ import {
 
 interface EditableLine {
   key: string
+  id?: string
   catalogProductId: string
   productName: string
   unitDefinitionId: string
@@ -146,6 +147,7 @@ export function PurchaseFormPage() {
     setPaidAmount(existing.paidAmount ?? '')
     setLines(existing.lines.map((line) => ({
       key: line.id,
+      id: line.id,
       catalogProductId: line.catalogProductId,
       productName: line.productNameAr ?? `صنف ${line.lineNumber}`,
       unitDefinitionId: line.unitDefinitionId,
@@ -328,6 +330,7 @@ export function PurchaseFormPage() {
       notes: notes.trim() || null,
       concurrencyToken: existing?.concurrencyToken,
       lines: collected.map((line): SavePurchaseLineRequest => ({
+        id: line.id ?? null,
         catalogProductId: line.catalogProductId,
         unitDefinitionId: line.unitDefinitionId,
         quantityText: line.quantityText.trim(),

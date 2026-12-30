@@ -878,6 +878,7 @@ public sealed class SuppliersPurchasesService(
             if (document.Status != PurchaseDocumentStatus.Held)
                 throw new ApplicationConflictException("الفاتورة دي مش معلقة؛ التعليق والتعديل متاحين للفواتير المعلقة فقط.");
             CheckConcurrency(document, request.ConcurrencyToken);
+            await ValidateOrderAllocationsForHeldEditAsync(document.Id, built, cancellationToken);
             dbContext.PurchaseLines.RemoveRange(document.Lines);
             document.Lines = [];
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -901,6 +902,7 @@ public sealed class SuppliersPurchasesService(
         document.Lines = built.Select(x => x.Line).ToList();
         ApplyTotals(document, built, request);
         await EnsureInvoiceNumberUniqueAsync(document, cancellationToken);
+        await SyncOrderAllocationsAsync(document, built, PurchaseOrderAllocationStatus.Reserved, cancellationToken);
         auditService.Record(new AuditEventData("PURCHASE_HELD", "purchases", "purchase_hold", "SUCCESS",
             ResourceType: "purchase_document", ResourceId: document.Id.ToString(),
             After: Evidence(("supplierId", document.SupplierId), ("grandTotal", document.GrandTotal), ("lineCount", built.Count))));
@@ -928,6 +930,7 @@ public sealed class SuppliersPurchasesService(
             ?? throw new ApplicationNotFoundException("الفاتورة المعلقة غير موجودة.");
         if (document.Status != PurchaseDocumentStatus.Held)
             throw new ApplicationConflictException("الحذف الكامل متاح للفاتورة المعلقة فقط؛ الفاتورة المحفوظة لها أثر مخزون وحساب مورد.");
+        await ReleaseOrderAllocationsAsync(document.Id, cancellationToken);
         auditService.Record(new AuditEventData("PURCHASE_HELD_DELETED", "purchases", "purchase_hold_delete", "SUCCESS",
             ResourceType: "purchase_document", ResourceId: document.Id.ToString(),
             Before: Evidence(("supplierId", document.SupplierId), ("grandTotal", document.GrandTotal), ("lineCount", document.Lines.Count))));
@@ -1032,6 +1035,7 @@ public sealed class SuppliersPurchasesService(
                 {
                     document = heldDocument;
                     CheckConcurrency(document, request.ConcurrencyToken);
+                    await ValidateOrderAllocationsForHeldEditAsync(document.Id, built, cancellationToken);
                     dbContext.PurchaseLines.RemoveRange(document.Lines);
                     document.Lines = [];
                     // Flush only: still inside the transaction, so a later
@@ -1103,7 +1107,7 @@ public sealed class SuppliersPurchasesService(
                 receiptEntity.FinancialStatus = "PayablePosted";
                 receiptEntity.UpdatedAtUtc = clock.UtcNow;
 
-                warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken));
+                warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken, document.Id));
 
                 document.Status = PurchaseDocumentStatus.Posted;
                 document.PostedByUserId = currentUser.UserId;
@@ -1111,6 +1115,7 @@ public sealed class SuppliersPurchasesService(
                 document.UpdatedByUserId = currentUser.UserId;
                 document.UpdatedAtUtc = clock.UtcNow;
                 document.LastPostingError = null;
+                await SyncOrderAllocationsAsync(document, built, PurchaseOrderAllocationStatus.Posted, cancellationToken);
                 auditService.Record(new AuditEventData("PURCHASE_SAVED_POSTED", "purchases", "purchase_save", "SUCCESS",
                     ResourceType: "purchase_document", ResourceId: document.Id.ToString(),
                     After: Evidence(("supplierId", supplier.Id), ("grandTotal", document.GrandTotal), ("paymentMode", paymentMode),
@@ -1471,7 +1476,8 @@ public sealed class SuppliersPurchasesService(
             // Inside the edit transaction like the purchase save: if the
             // supplier-memory/catalog refresh fails, the whole edit rolls
             // back instead of committing stock/finance without the memory.
-            warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken));
+            warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken, purchaseId));
+            await SyncOrderAllocationsAfterPostedEditAsync(document, plans, cancellationToken);
             auditService.Record(new AuditEventData("PURCHASE_POSTED_EDITED", "purchases", "purchase_edit_posted", "SUCCESS",
                 ResourceType: "purchase_document", ResourceId: document.Id.ToString(), Reason: reason,
                 Before: beforeEvidence,
@@ -1493,6 +1499,127 @@ public sealed class SuppliersPurchasesService(
                 dbContext.ChangeTracker.Clear();
             }
             throw;
+        }
+    }
+
+
+    private async Task ValidateOrderAllocationsForHeldEditAsync(Guid purchaseDocumentId, IReadOnlyList<BuiltOwnerLine> built, CancellationToken cancellationToken)
+    {
+        var allocations = await dbContext.PurchaseOrderAllocations.AsNoTracking()
+            .Include(x => x.PurchaseOrderLine)
+            .Where(x => x.PurchaseDocumentId == purchaseDocumentId).ToListAsync(cancellationToken);
+        if (allocations.Count == 0) return;
+        foreach (var allocation in allocations)
+        {
+            var orderLine = allocation.PurchaseOrderLine;
+            var matching = built.Where(x => x.Line.CatalogProductId == orderLine.CatalogProductId
+                && x.Line.UnitDefinitionId == orderLine.UnitDefinitionId).ToList();
+            var quantity = matching.Aggregate(ExactRational.Zero, (sum, x) => sum.Add(PaidQuantity(x.Line)));
+            var bonus = matching.Aggregate(ExactRational.Zero, (sum, x) => sum.Add(BonusQuantity(x.Line)));
+            var allocatedQuantity = PurchaseOrderService.ReadRational(allocation.QuantityNumerator, allocation.QuantityDenominator);
+            var allocatedBonus = PurchaseOrderService.ReadRational(allocation.BonusNumerator, allocation.BonusDenominator);
+            if (!quantity.Equals(allocatedQuantity) || !bonus.Equals(allocatedBonus))
+                throw new ApplicationConflictException("الفاتورة دي حاجزة كمية من طلبية نواقص؛ تغيير الصنف أو الكمية أو البونص يتم بحذف الفاتورة المعلقة والاستلام من الطلبية من جديد، عشان المتبقي ما يتلخبطش.");
+        }
+    }
+
+    private async Task SyncOrderAllocationsAsync(PurchaseDocument document, IReadOnlyList<BuiltOwnerLine> built,
+        PurchaseOrderAllocationStatus status, CancellationToken cancellationToken)
+    {
+        var allocations = await dbContext.PurchaseOrderAllocations
+            .Include(x => x.PurchaseOrderLine).ThenInclude(x => x.PurchaseOrder)
+            .Where(x => x.PurchaseDocumentId == document.Id).ToListAsync(cancellationToken);
+        if (allocations.Count == 0) return;
+        var used = new HashSet<Guid>();
+        foreach (var allocation in allocations)
+        {
+            var match = built.FirstOrDefault(x => !used.Contains(x.Line.Id)
+                && x.Line.CatalogProductId == allocation.PurchaseOrderLine.CatalogProductId
+                && x.Line.UnitDefinitionId == allocation.PurchaseOrderLine.UnitDefinitionId
+                && PaidQuantity(x.Line).Equals(PurchaseOrderService.ReadRational(allocation.QuantityNumerator, allocation.QuantityDenominator)));
+            if (match is not null)
+            {
+                used.Add(match.Line.Id);
+                allocation.PurchaseLineId = match.Line.Id;
+            }
+            allocation.Status = status;
+            allocation.UpdatedAtUtc = clock.UtcNow;
+        }
+        foreach (var order in allocations.Select(x => x.PurchaseOrderLine.PurchaseOrder).DistinctBy(x => x.Id))
+        {
+            var lines = await dbContext.PurchaseOrderLines.Include(x => x.Allocations)
+                .Where(x => x.PurchaseOrderId == order.Id).ToListAsync(cancellationToken);
+            order.Lines = lines;
+            PurchaseOrderService.RecomputeStatus(order);
+            order.UpdatedByUserId = currentUser.UserId;
+            order.UpdatedAtUtc = clock.UtcNow;
+        }
+    }
+
+    private async Task ReleaseOrderAllocationsAsync(Guid purchaseDocumentId, CancellationToken cancellationToken)
+    {
+        var allocations = await dbContext.PurchaseOrderAllocations
+            .Include(x => x.PurchaseOrderLine).ThenInclude(x => x.PurchaseOrder)
+            .Where(x => x.PurchaseDocumentId == purchaseDocumentId).ToListAsync(cancellationToken);
+        if (allocations.Count == 0) return;
+        var orders = allocations.Select(x => x.PurchaseOrderLine.PurchaseOrder).DistinctBy(x => x.Id).ToList();
+        foreach (var allocation in allocations)
+        {
+            auditService.Record(new AuditEventData("PURCHASE_ORDER_ALLOCATION_RELEASED", "purchases", "purchase_order_allocation_release", "SUCCESS",
+                ActorUserId: currentUser.UserId, ResourceType: "purchase_order", ResourceId: allocation.PurchaseOrderLine.PurchaseOrderId.ToString(),
+                After: Evidence(("purchaseDocumentId", purchaseDocumentId), ("orderLineId", allocation.PurchaseOrderLineId))));
+            allocation.PurchaseOrderLine.Allocations.Remove(allocation);
+            dbContext.PurchaseOrderAllocations.Remove(allocation);
+        }
+        foreach (var order in orders)
+        {
+            var lines = await dbContext.PurchaseOrderLines.Include(x => x.Allocations)
+                .Where(x => x.PurchaseOrderId == order.Id).ToListAsync(cancellationToken);
+            order.Lines = lines;
+            PurchaseOrderService.RecomputeStatus(order);
+            order.UpdatedByUserId = currentUser.UserId;
+            order.UpdatedAtUtc = clock.UtcNow;
+        }
+    }
+
+    private async Task SyncOrderAllocationsAfterPostedEditAsync(PurchaseDocument document, IReadOnlyList<PostedEditPlan> plans, CancellationToken cancellationToken)
+    {
+        var allocations = await dbContext.PurchaseOrderAllocations
+            .Include(x => x.PurchaseOrderLine).ThenInclude(x => x.PurchaseOrder)
+            .Where(x => x.PurchaseDocumentId == document.Id).ToListAsync(cancellationToken);
+        if (allocations.Count == 0) return;
+        foreach (var allocation in allocations)
+        {
+            var plan = plans.FirstOrDefault(x => x.Old is not null && x.Old.Id == allocation.PurchaseLineId)
+                ?? plans.FirstOrDefault(x => x.Old is not null
+                    && x.Old.CatalogProductId == allocation.PurchaseOrderLine.CatalogProductId
+                    && x.Old.UnitDefinitionId == allocation.PurchaseOrderLine.UnitDefinitionId);
+            if (plan is null) continue;
+            var newQuantity = plan.New is null ? ExactRational.Zero : PaidQuantity(plan.New.Line);
+            var newBonus = plan.New is null ? ExactRational.Zero : BonusQuantity(plan.New.Line);
+            var orderLine = allocation.PurchaseOrderLine;
+            var otherAllocated = await dbContext.PurchaseOrderAllocations.AsNoTracking()
+                .Where(x => x.PurchaseOrderLineId == orderLine.Id && x.Id != allocation.Id).ToListAsync(cancellationToken);
+            var otherQuantity = otherAllocated.Aggregate(ExactRational.Zero,
+                (sum, x) => sum.Add(PurchaseOrderService.ReadRational(x.QuantityNumerator, x.QuantityDenominator)));
+            var ordered = PurchaseOrderService.ReadRational(orderLine.OrderedNumerator, orderLine.OrderedDenominator);
+            if (PurchaseOrderService.Compare(otherQuantity.Add(newQuantity), ordered) > 0)
+                throw new ApplicationConflictException("تعديل الفاتورة هيخلي المستلم أكبر من كمية الطلبية؛ عدّل كمية الطلبية الأول أو قلل كمية الفاتورة.");
+            allocation.QuantityNumerator = newQuantity.Numerator.ToString(CultureInfo.InvariantCulture);
+            allocation.QuantityDenominator = newQuantity.Denominator.ToString(CultureInfo.InvariantCulture);
+            allocation.BonusNumerator = newBonus.Numerator.ToString(CultureInfo.InvariantCulture);
+            allocation.BonusDenominator = newBonus.Denominator.ToString(CultureInfo.InvariantCulture);
+            allocation.Status = PurchaseOrderAllocationStatus.Posted;
+            allocation.UpdatedAtUtc = clock.UtcNow;
+        }
+        foreach (var order in allocations.Select(x => x.PurchaseOrderLine.PurchaseOrder).DistinctBy(x => x.Id))
+        {
+            var lines = await dbContext.PurchaseOrderLines.Include(x => x.Allocations)
+                .Where(x => x.PurchaseOrderId == order.Id).ToListAsync(cancellationToken);
+            order.Lines = lines;
+            PurchaseOrderService.RecomputeStatus(order);
+            order.UpdatedByUserId = currentUser.UserId;
+            order.UpdatedAtUtc = clock.UtcNow;
         }
     }
 
@@ -1653,7 +1780,7 @@ public sealed class SuppliersPurchasesService(
     }
 
     private async Task<List<string>> UpdateSupplierMemoryAndCatalogAsync(
-        Guid supplierId, IReadOnlyList<BuiltOwnerLine> built, CancellationToken cancellationToken)
+        Guid supplierId, IReadOnlyList<BuiltOwnerLine> built, CancellationToken cancellationToken, Guid? purchaseDocumentId = null)
     {
         var warnings = new List<string>();
         var now = clock.UtcNow;
@@ -1703,13 +1830,27 @@ public sealed class SuppliersPurchasesService(
                 old.Status = SalePriceStatus.Retired;
                 old.EffectiveToUtc = now;
             }
-            dbContext.ProductSalePrices.Add(new ProductSalePrice
+            var newBasePrice = new ProductSalePrice
             {
                 Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = item.BaseUnitDefinitionId,
                 Price = basePublic, PriceKind = SalePriceKind.Base, BaseUnitDefinitionId = null,
                 Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now,
                 CreatedByUserId = currentUser.UserId, CreatedAtUtc = now, CatalogProduct = product,
                 UnitDefinition = await dbContext.UnitDefinitions.SingleAsync(x => x.Id == item.BaseUnitDefinitionId, cancellationToken)
+            };
+            dbContext.ProductSalePrices.Add(newBasePrice);
+            var labelIdentifier = await dbContext.ProductIdentifiers.AsNoTracking()
+                .Where(x => x.CatalogProductId == product.Id && x.Kind == "PrintBarcode" && x.ReviewState != "REJECTED" && x.ReviewState != "COLLISION")
+                .OrderBy(x => x.RawValue).FirstOrDefaultAsync(cancellationToken);
+            dbContext.ProductLabelPrintQueueItems.Add(new ProductLabelPrintQueueItem
+            {
+                Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = item.BaseUnitDefinitionId,
+                ProductSalePriceId = newBasePrice.Id, PriceTextSnapshot = basePublic.ToString("0.####", CultureInfo.InvariantCulture),
+                BarcodeValueSnapshot = labelIdentifier?.RawValue, BarcodeKind = labelIdentifier?.Kind, Quantity = 1,
+                Status = ProductLabelQueueStatus.Pending, Source = "Purchase",
+                SourceReferenceId = purchaseDocumentId?.ToString() ?? newBasePrice.Id.ToString(),
+                CreatedByUserId = currentUser.UserId!.Value, CreatedAtUtc = now,
+                ExpiryDateSnapshot = item.Line.ExpiryDate, BatchReferenceSnapshot = item.Line.BatchReference
             });
             foreach (var level in levels.Where(x => x.LevelOrder > 1 && x.Sellable))
             {

@@ -19,6 +19,7 @@ export function ReportsCenterPage() {
   const [search, setSearch] = useState('')
   const reports = catalog.data ?? []
   const canViewDashboard = user.data?.permissions.includes('reports.operational.view') ?? false
+  const canViewOwnerAlerts = user.data?.permissions.includes('reports.owner-alerts.view') ?? false
   const filtered = useMemo(() => reports.filter(report => `${report.titleAr} ${report.titleEn} ${report.purposeAr}`.toLocaleLowerCase('ar').includes(search.trim().toLocaleLowerCase('ar'))), [reports, search])
   const groups = useMemo(() => {
     const grouped = new Map<string, ReportDefinition[]>()
@@ -47,7 +48,7 @@ export function ReportsCenterPage() {
   const recent = recentIds.map(id => byId.get(id)).filter((item): item is ReportDefinition => Boolean(item))
 
   return <main className="mx-auto w-full max-w-[1440px] space-y-5 p-4 md:p-6">
-    <PageHeader title="مركز التقارير" subtitle="اختار المعلومة اللي محتاجها، وراجع النتائج بنفس فلاتر كل تقرير." secondaryActions={canViewDashboard ? <Link to="/reports/dashboard" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"><ChartNoAxesCombined className="me-2 size-4"/>ملخص الصيدلية</Link> : undefined}/>
+    <PageHeader title="مركز التقارير" subtitle="اختار المعلومة اللي محتاجها، وراجع النتائج بنفس فلاتر كل تقرير." secondaryActions={<span className="flex flex-wrap gap-2">{canViewOwnerAlerts && <Link to="/reports/alerts" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted">تنبيهات المالك</Link>}{canViewDashboard && <Link to="/reports/dashboard" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"><ChartNoAxesCombined className="me-2 size-4"/>ملخص الصيدلية</Link>}</span>}/>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold text-foreground">دور على تقرير</p><p className="mt-1 text-xs text-muted-foreground">التقارير الظاهرة متاحة حسب صلاحيات حسابك.</p></div><SearchField value={search} onChange={setSearch} placeholder="اسم التقرير أو المعلومة" shortcut="F2" className="max-w-md"/></div>
     {catalog.isError && <ErrorState title="تعذر تحميل التقارير" message={(catalog.error as Error).message} onRetry={() => void catalog.refetch()}/>}
     {!catalog.isError && catalog.isLoading && <Card><CardContent className="py-6 text-sm text-muted-foreground">جاري تحميل التقارير المتاحة…</CardContent></Card>}

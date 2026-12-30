@@ -6,7 +6,7 @@
 
 ## Purpose
 
-This document prevents design documents from silently creating capabilities outside the central catalog. The catalog currently contains exactly **88** permission codes, including the versioned Products packaging permissions, its four-segment history permission, and the Inventory store/opening foundation permissions. The role specification references 54 unique catalog codes across 90 table assignment rows. A reference that looks like a permission but is not one of those 88 codes is either mapped to an existing capability, classified as a non-permission identifier, or blocked pending an explicit product decision.
+This document prevents design documents from silently creating capabilities outside the central catalog. The catalog currently contains exactly **132** permission codes, including the versioned Products packaging permissions, its four-segment history permission, and the Inventory store/opening foundation permissions. The role specification references 54 unique catalog codes across 90 table assignment rows. A reference that looks like a permission but is not one of those 132 codes is either mapped to an existing capability, classified as a non-permission identifier, or blocked pending an explicit product decision.
 
 ## Resolution table
 
@@ -28,6 +28,7 @@ This document prevents design documents from silently creating capabilities outs
 | `module.resource.action` | Documentation placeholder for the naming pattern, not a runtime permission. | EXCLUDED |
 | `pharmacore.bootstrap.seed_admin` | Operational/bootstrap event identifier, not a catalog permission. | EXCLUDED |
 | `legacy.*`, `ops.*` report metric IDs | Metric identifiers, not authorization capabilities. | EXCLUDED |
+| `platform.acceptance.*`, `reports.owner-alerts.view`, `duplicates.review`, `duplicates.merge` | Canonical owner-priority permissions added 2026-12-30; acceptance attestation, owner alerts, and duplicate merge are owner-only by default | CATALOGED |
 | `*.ts` and similar filenames | File references, not authorization capabilities. | EXCLUDED |
 
 ## Authorization resolution contract

@@ -99,3 +99,7 @@ export function useCancelHeldSale() {
     onSuccess: () => client.invalidateQueries({ queryKey: salesKeys.held() }),
   })
 }
+
+export function usePosAlternatives(productId?: string, storeLocationId?: string, enabled = true) {
+  return useQuery({ queryKey: ['sales','pos-alternatives',productId,storeLocationId], queryFn: () => salesApi.alternatives(productId!, storeLocationId!), enabled: Boolean(productId && storeLocationId) && enabled, retry: false })
+}

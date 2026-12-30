@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { RequirePermission } from '@/common/guards/auth-guards'
 import { lazyRoutePage } from '@/common/components/LazyRoutePage'
 
+const OwnerAlertsPage = lazyRoutePage(() => import('./pages/OwnerAlertsPage').then((module) => ({ default: module.OwnerAlertsPage })))
 const ReportsCenterPage = lazyRoutePage(() => import('./pages/ReportsCenterPage').then((module) => ({ default: module.ReportsCenterPage })))
 const ReportsDashboardPage = lazyRoutePage(() => import('./pages/ReportsDashboardPage').then((module) => ({ default: module.ReportsDashboardPage })))
 const SalesAnalysisPage = lazyRoutePage(() => import('./pages/SalesAnalysisPage').then((module) => ({ default: module.SalesAnalysisPage })))
@@ -26,6 +27,7 @@ const migrationSales = <RequirePermission permission="employees.list.view"><Requ
 
 export const reportsRoutes = [
   { path: '/reports', element: <ReportsCenterPage /> },
+  { path: '/reports/alerts', element: <RequirePermission permission="reports.owner-alerts.view"><OwnerAlertsPage /></RequirePermission> },
   { path: '/reports/dashboard', element: op(<ReportsDashboardPage />) },
   { path: '/reports/sales', element: <RequirePermission permission="sales.receipt.reprint">{op(<SalesAnalysisPage />)}</RequirePermission> },
   { path: '/reports/stock', element: <RequirePermission permission="inventory.stock.view">{op(<StockAvailabilityPage />)}</RequirePermission> },

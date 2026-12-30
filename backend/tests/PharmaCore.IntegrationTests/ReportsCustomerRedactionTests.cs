@@ -26,7 +26,7 @@ public sealed class ReportsCustomerRedactionTests(ITestOutputHelper output)
         await using var tx = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY;");
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
-        var service = new ReportsService(db, new SystemClock(), calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, new SystemClock()), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db), new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar), new EmployeeReportingReader(db));
+        var service = new ReportsService(db, new SystemClock(), calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, new SystemClock()), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db, Microsoft.Extensions.Options.Options.Create(new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportOptions())), new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar), new EmployeeReportingReader(db));
         var today = calendar.GetBusinessDate(DateTimeOffset.UtcNow);
         var request = new SalesAnalysisRequest(today.AddDays(-90), today, null, null, null, "postedAtUtc", "desc", 1, 100);
 

@@ -49,7 +49,7 @@ $baseUri = [uri]$origin
 if ($baseUri.Scheme -ne 'http' -or $baseUri.Host -notin @('127.0.0.1','localhost','[::1]')) { throw 'Local runtime origin must be loopback HTTP. Configure TLS and explicit network access before any LAN use.' }
 $previous = @{}
 try {
-    foreach ($name in @('ConnectionStrings__PharmaCore','Frontend__Origin','Security__Csrf__AllowedOrigins__0','LegacyImport__Mode','ASPNETCORE_URLS','ASPNETCORE_ENVIRONMENT','PharmacyTime__TimeZoneId','Logging__File__Directory')) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+    foreach ($name in @('ConnectionStrings__PharmaCore','Frontend__Origin','Security__Csrf__AllowedOrigins__0','LegacyImport__Mode','ASPNETCORE_URLS','ASPNETCORE_ENVIRONMENT','PharmacyTime__TimeZoneId','Logging__File__Directory','Platform__BackupStatusPath')) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
     $env:ConnectionStrings__PharmaCore = $connectionString
     $env:Frontend__Origin = $origin
     $env:Security__Csrf__AllowedOrigins__0 = $origin
@@ -58,6 +58,7 @@ try {
     $env:ASPNETCORE_ENVIRONMENT = 'Production'
     $env:PharmacyTime__TimeZoneId = [string]$settings.TimeZoneId
     $env:Logging__File__Directory = Join-Path $dataRoot 'logs'
+    $env:Platform__BackupStatusPath = Join-Path $dataRoot 'backup-status.json'
     New-Item -ItemType Directory -Path $env:Logging__File__Directory -Force | Out-Null
 
     $pidPath = Join-Path $dataRoot 'api.pid'

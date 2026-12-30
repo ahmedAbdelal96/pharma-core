@@ -11,12 +11,14 @@ using PharmaCore.Api.Modules.CashFinancial.Entities;
 using PharmaCore.Api.Modules.Sales.Entities;
 using PharmaCore.Api.Modules.LegacyImport.Entities;
 using PharmaCore.Api.Modules.Reports.Entities;
+using PharmaCore.Api.Modules.DuplicateCleanup.Entities;
 
 namespace PharmaCore.Api.Infrastructure.Database;
 
 public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> options) : DbContext(options)
 {
     public DbSet<PlatformInstallation> PlatformInstallations => Set<PlatformInstallation>();
+    public DbSet<FieldAcceptanceAttestation> FieldAcceptanceAttestations => Set<FieldAcceptanceAttestation>();
 
     public DbSet<PharmacyProfile> PharmacyProfiles => Set<PharmacyProfile>();
 
@@ -61,6 +63,9 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<ProductPackagingLevel> ProductPackagingLevels => Set<ProductPackagingLevel>();
 
     public DbSet<ProductSalePrice> ProductSalePrices => Set<ProductSalePrice>();
+    public DbSet<ProductActiveIngredient> ProductActiveIngredients => Set<ProductActiveIngredient>();
+    public DbSet<ProductLabelPrintQueueItem> ProductLabelPrintQueueItems => Set<ProductLabelPrintQueueItem>();
+    public DbSet<ProductPriceBulkBatch> ProductPriceBulkBatches => Set<ProductPriceBulkBatch>();
 
     public DbSet<StoreLocation> StoreLocations => Set<StoreLocation>();
 
@@ -99,6 +104,9 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
     public DbSet<PurchaseReturnDocument> PurchaseReturnDocuments => Set<PurchaseReturnDocument>();
     public DbSet<PurchaseReturnLine> PurchaseReturnLines => Set<PurchaseReturnLine>();
+    public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
+    public DbSet<PurchaseOrderLine> PurchaseOrderLines => Set<PurchaseOrderLine>();
+    public DbSet<PurchaseOrderAllocation> PurchaseOrderAllocations => Set<PurchaseOrderAllocation>();
     public DbSet<LegacyPurchaseEvidence> LegacyPurchaseEvidence => Set<LegacyPurchaseEvidence>();
     public DbSet<LegacyPurchaseLineEvidence> LegacyPurchaseLineEvidence => Set<LegacyPurchaseLineEvidence>();
 
@@ -148,6 +156,7 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<LegacyArchiveRow> LegacyArchiveRows => Set<LegacyArchiveRow>();
     public DbSet<LegacyImportChange> LegacyImportChanges => Set<LegacyImportChange>();
     public DbSet<UserReportPreferences> UserReportPreferences => Set<UserReportPreferences>();
+    public DbSet<DuplicateMerge> DuplicateMerges => Set<DuplicateMerge>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

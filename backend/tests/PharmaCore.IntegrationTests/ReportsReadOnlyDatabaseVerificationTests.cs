@@ -26,7 +26,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
         var clock = new SystemClock();
         var service = new ReportsService(db, clock, calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar),
-            new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db),
+            new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db, Microsoft.Extensions.Options.Options.Create(new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportOptions())),
             new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar), new EmployeeReportingReader(db));
         var businessDate = calendar.GetBusinessDate(clock.UtcNow);
         var result = await service.OperatingResultAsync(new(businessDate.Year, businessDate.Month, 1, 100), CancellationToken.None);
@@ -75,7 +75,7 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
 
         var clock = new SystemClock();
         var calendar = new PharmacyCalendar(Options.Create(new PharmacyTimeOptions { TimeZoneId = "Africa/Cairo" }));
-        var service = new ReportsService(db, clock, calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db), new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar), new EmployeeReportingReader(db));
+        var service = new ReportsService(db, clock, calendar, new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar), new PharmaCore.Api.Modules.Inventory.Services.InventoryReportingReader(db, calendar, clock), new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db, Microsoft.Extensions.Options.Options.Create(new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportOptions())), new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar), new EmployeeReportingReader(db));
         var end = calendar.GetBusinessDate(clock.UtcNow);
         var start = end.AddDays(-29);
         var dashboard = await service.DashboardAsync(start, end, "day", CancellationToken.None);

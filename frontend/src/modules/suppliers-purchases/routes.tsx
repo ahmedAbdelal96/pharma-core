@@ -6,6 +6,9 @@ const SuppliersPage = lazyRoutePage(() => import('./pages/SuppliersPage').then((
 const SupplierDetailPage = lazyRoutePage(() => import('./pages/SupplierDetailPage').then((module) => ({ default: module.SupplierDetailPage })))
 const PurchasesListPage = lazyRoutePage(() => import('./pages/PurchasesListPage').then((module) => ({ default: module.PurchasesListPage })))
 const PurchaseFormPage = lazyRoutePage(() => import('./pages/PurchaseFormPage').then((module) => ({ default: module.PurchaseFormPage })))
+const PurchaseOrdersPage = lazyRoutePage(() => import('./pages/PurchaseOrdersPage').then((module) => ({ default: module.PurchaseOrdersPage })))
+const PurchaseOrderGroupingPage = lazyRoutePage(() => import('./pages/PurchaseOrdersPage').then((module) => ({ default: module.PurchaseOrderGroupingPage })))
+const PurchaseOrderDetailPage = lazyRoutePage(() => import('./pages/PurchaseOrdersPage').then((module) => ({ default: module.PurchaseOrderDetailPage })))
 const PurchaseDetailPage = lazyRoutePage(() => import('./pages/PurchaseDetailPage').then((module) => ({ default: module.PurchaseDetailPage })))
 
 export const SUPPLIERS_PURCHASES_ROUTES: RouteObject[] = [
@@ -25,6 +28,9 @@ export const SUPPLIERS_PURCHASES_ROUTES: RouteObject[] = [
       </RequirePermission>
     ),
   },
+  { path: '/purchase-orders', element: <RequirePermission permission={['purchases.view','purchases.create','purchases.edit']}><PurchaseOrdersPage /></RequirePermission> },
+  { path: '/purchase-orders/new', element: <RequirePermission permission="purchases.create"><PurchaseOrderGroupingPage /></RequirePermission> },
+  { path: '/purchase-orders/:id', element: <RequirePermission permission={['purchases.view','purchases.create','purchases.edit']}><PurchaseOrderDetailPage /></RequirePermission> },
   {
     path: '/purchases',
     element: (

@@ -64,7 +64,7 @@ Eight system roles are pre-seeded. Each is described below with:
 
 **Intent:** The pharmacy owner. Holds the approved operational and administrative role permissions. This role does **not** include `legacy.cutover.authorize`; final cutover uses the run-bound, expiring approval artifact defined in the authorization catalog, not a permanent direct grant.
 
-**Permission set:** The reviewed catalog currently contains 80 proposed permissions. OWNER is not automatically entitled to the irreversible `legacy.cutover.authorize` capability and cannot add it through role editing.
+**Permission set:** The reviewed catalog currently contains 132 permissions. OWNER is not automatically entitled to the irreversible `legacy.cutover.authorize` capability and cannot add it through role editing.
 
 | Excluded Permission | Reason |
 |---------------------|--------|
@@ -93,8 +93,13 @@ All permissions from the catalog **except**:
 | `legacy.mappings.approve` | Mapping approval requires owner sign-off |
 | `legacy.cutover.authorize` | Must be explicit direct grant |
 | `reports.export.sensitive` | Sensitive export requires OWNER elevation |
+| `duplicates.merge` | Duplicate merge execution is owner-only; MANAGER may review candidates/preview |
+| `reports.owner-alerts.view` | Owner alert center is owner-only |
+| `platform.acceptance.manage` | Field-acceptance attestation and Go/No-Go sign-off are owner-only |
+| `sales.return.others` | Returns for another employee are owner-only by default |
 
 **Notes:**
+- `products.barcode.manage` is also granted to PHARMACIST, PURCHASING, and INVENTORY_CTRL for the price-label queue; it does not grant price editing.
 - MANAGER can assign roles (holds `identity.roles.assign`) but only roles whose total permission set is a subset of MANAGER's own permissions (escalation rule).
 - MANAGER can create users, disable, unlock, reset passwords, and view audit logs.
 

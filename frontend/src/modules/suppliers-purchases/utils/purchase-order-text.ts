@@ -1,0 +1,11 @@
+import { escapeHtml } from '@/common/printing/print-document'
+import type { PurchaseOrder } from '../types/purchase-orders.types'
+export const purchaseOrderStatusAr=(status:string)=>({Draft:'مسودة طلبية',Open:'مفتوحة',PartiallyReceived:'استُلمت جزئيًا',Completed:'اكتملت',Cancelled:'ملغية',ClosedShort:'اتقفلت على الناقص'} as Record<string,string>)[status]??status
+export function purchaseOrderCopyText(order:PurchaseOrder):string{
+ const lines=order.lines.map((line,index)=>`${index+1}. ${line.productNameAr}${line.supplierProductCode?` (${line.supplierProductCode})`:line.barcode?` (${line.barcode})`:''} — ${line.remainingQuantityText} ${line.unitNameAr}${line.expectedPublicPriceText?` — سعر الجمهور المتوقع ${line.expectedPublicPriceText} ج.م`:''}${line.expectedDiscountPercentText?` — خصم متوقع ${line.expectedDiscountPercentText}%`:''}`)
+ return [`طلبية نواقص ${order.orderNumber}`,`المورد: ${order.supplierNameAr}`,`المخزن: ${order.storeNameAr}`,...lines,order.notes?`ملاحظات: ${order.notes}`:''].filter(Boolean).join('\n')
+}
+export function purchaseOrderPrintMarkup(order:PurchaseOrder):string{
+ const rows=order.lines.map((line,index)=>`<tr><td>${index+1}</td><td>${escapeHtml(line.productNameAr)}${line.supplierProductCode||line.barcode?`<br><small>${escapeHtml(line.supplierProductCode??line.barcode??'')}</small>`:''}</td><td>${escapeHtml(line.remainingQuantityText)} ${escapeHtml(line.unitNameAr)}</td><td>${escapeHtml(line.expectedPublicPriceText??'—')}</td><td>${escapeHtml(line.expectedDiscountPercentText?`${line.expectedDiscountPercentText}%`:'—')}</td></tr>`).join('')
+ return `<section dir="rtl" style="font-family:Arial,Tahoma,sans-serif;color:#0f172a"><h1 style="font-size:20px">طلبية نواقص ${escapeHtml(order.orderNumber)}</h1><p>المورد: <strong>${escapeHtml(order.supplierNameAr)}</strong> · المخزن: ${escapeHtml(order.storeNameAr)} · الحالة: ${escapeHtml(purchaseOrderStatusAr(order.status))}</p><table style="width:100%;border-collapse:collapse" border="1" cellpadding="6"><thead><tr><th>#</th><th>الصنف</th><th>المطلوب المتبقي</th><th>سعر الجمهور المتوقع</th><th>الخصم المتوقع</th></tr></thead><tbody>${rows}</tbody></table>${order.notes?`<p>ملاحظات: ${escapeHtml(order.notes)}</p>`:''}</section>`
+}

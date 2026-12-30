@@ -81,6 +81,9 @@ import { SalesProductCombobox } from '../components/SalesProductCombobox'
 import { ReceiptModal } from '../components/ReceiptModal'
 import { SaleLineAdjustmentDialog } from '../components/SaleLineAdjustmentDialog'
 import { HeldSalesDialog } from '../components/HeldSalesDialog'
+import { PosAlternativesDialog, type PosAlternativesSource } from '../components/PosAlternativesDialog'
+import { addAlternativeToCart, replaceCartLineWithAlternative } from '../utils/cart-alternatives'
+import type { PosAlternativeItem, PosAlternativeUnit } from '../types/sales.types'
 import { inventoryApi } from '@/modules/inventory'
 
 interface CartLine {
@@ -147,6 +150,7 @@ export function SalesPage() {
     nonce: 0,
   })
   const [adjustingLine, setAdjustingLine] = useState<CartLine | null>(null)
+  const [alternativesSource, setAlternativesSource] = useState<PosAlternativesSource | null>(null)
   const receiptSettings = useReceiptPrintConfig()
   const heldSalesQuery = useHeldSales()
   const createHeldSale = useCreateHeldSale()
@@ -344,11 +348,13 @@ export function SalesPage() {
   const addProduct = useCallback(
     (item: PosProductSearchResponse) => {
       if (item.stock.item.stockStatus.toUpperCase() !== 'AVAILABLE') {
-        setScannerError('الصنف موجود لكن رصيده غير جاهز للبيع أو غير مثبت.')
+        setScannerError('الصنف موجود لكن رصيده غير جاهز للبيع أو غير مثبت. شوف البدائل الموثقة المتاحة.')
+        setAlternativesSource({ productId: item.product.id, productNameAr: item.product.nameAr, mode: 'add' })
         return false
       }
       if (item.prices.length === 0) {
-        setScannerError('الصنف موجود لكن لا يوجد له سعر بيع معتمد.')
+        setScannerError('الصنف موجود لكن لا يوجد له سعر بيع معتمد. شوف البدائل الموثقة المتاحة.')
+        setAlternativesSource({ productId: item.product.id, productNameAr: item.product.nameAr, mode: 'add' })
         return false
       }
       const selectedPrice = item.prices.length === 1 ? item.prices[0] : undefined
@@ -1027,6 +1033,7 @@ export function SalesPage() {
       align: 'end',
       cell: ({ row }) => (
         <div className="flex justify-end gap-1">
+        <Button type="button" variant="outline" size="sm" className="h-8 px-2 text-[11px] font-bold" onClick={() => setAlternativesSource({ productId: row.item.product.id, productNameAr: row.item.product.nameAr, mode: 'replace', replaceKey: row.key })} disabled={isCheckoutLocked}>بدائل</Button>
         <Button type="button" variant="outline" size="sm" className="size-8 p-0" onClick={() => setAdjustingLine(row)} disabled={isCheckoutLocked} aria-label="خصم أو سعر خاص للصنف">
           <Settings2 className="size-3.5" />
         </Button>
@@ -1621,6 +1628,7 @@ export function SalesPage() {
         storeId={storeId}
         onOpenChange={setSearchOpen}
         onSelect={addProduct}
+        onRequestAlternatives={(item) => setAlternativesSource({ productId: item.product.id, productNameAr: item.product.nameAr, mode: 'add' })}
         onRequestShortage={(item, quantityText) => {
           const unit = item.prices.find(price => item.approvedPackaging?.levels.some(level => level.unit.id === price.unitDefinitionId && level.sellable))
           if (!storeId || !unit) { window.alert('الصنف محتاج وحدة بيع معتمدة قبل تسجيل النقص.'); return }
@@ -1630,6 +1638,18 @@ export function SalesPage() {
         }}
       />
 
+      <PosAlternativesDialog
+        source={alternativesSource}
+        storeId={storeId}
+        onClose={() => setAlternativesSource(null)}
+        onChoose={(item: PosAlternativeItem, unit: PosAlternativeUnit, source) => {
+          updateCart((lines) => source.mode === 'replace' && source.replaceKey
+            ? replaceCartLineWithAlternative(lines, source.replaceKey, item, unit)
+            : addAlternativeToCart(lines, item, unit))
+          setScannerError(undefined)
+          setSuccessMessage(source.mode === 'replace' ? `اتبدل الصنف بـ ${item.product.product.nameAr} بنفس الكمية.` : `اتضاف ${item.product.product.nameAr} للسلة.`)
+        }}
+      />
       <ReceiptModal
         open={receiptOpen}
         sale={lastSale}

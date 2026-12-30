@@ -8,6 +8,7 @@ import { useCurrentUser } from '@/modules/identity'
 import { useProducts, useResolveProductIdentifier } from '../hooks/use-products'
 import { IdentifierResolutionDialog, IdentifierResolutionMessage } from '../components/IdentifierResolutionDialog'
 import { QuickProductDialog } from '../components/QuickProductDialog'
+import { BulkPriceDialog, LabelQueueDialog } from '../components/ProductOperationsDialogs'
 import type { ProductIdentifierResolution, ProductLifecycle, ProductListItem } from '../types/products.types'
 
 const lifecycleLabels: Record<ProductLifecycle, string> = { Draft: 'مسودة', Active: 'نشط', Retired: 'متوقف' }
@@ -19,11 +20,16 @@ export function ProductsPage() {
   const permissions = useMemo(() => new Set(user.data?.permissions ?? []), [user.data?.permissions])
   const canCreate = permissions.has('products.create')
   const canManageUnits = permissions.has('products.packaging.view')
+  const canEditPrices = permissions.has('products.prices.edit')
+  const canManageLabels = permissions.has('products.barcode.manage')
+  const canReviewDuplicates = permissions.has('duplicates.review')
   const [search, setSearch] = useState('')
   const [lifecycle, setLifecycle] = useState<ProductLifecycle | undefined>()
   const [page, setPage] = useState(1)
   const [resolution, setResolution] = useState<ProductIdentifierResolution>()
   const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [bulkPricesOpen, setBulkPricesOpen] = useState(false)
+  const [labelQueueOpen, setLabelQueueOpen] = useState(false)
   const resolve = useResolveProductIdentifier()
   const query = useProducts({ page, pageSize: 25, search, lifecycle }, search ? 'user' : 'background')
 
@@ -42,7 +48,7 @@ export function ProductsPage() {
   ]
 
   return <div className="space-y-5">
-    <PageHeader title="الأصناف" subtitle="ابحث في هوية الأصناف ومعرّفاتها من غير تخمين في الباركود أو تحويلات العبوة." primaryAction={canCreate ? { label: 'إضافة صنف جديد', icon: <Plus className="size-4" />, onClick: () => navigate('/products/new') } : undefined} secondaryActions={<span className="flex flex-wrap gap-2">{canCreate && <Button type="button" variant="outline" onClick={() => setQuickAddOpen(true)}>إضافة صنف سريعة</Button>}{canManageUnits && <Button type="button" variant="outline" onClick={() => navigate('/products/units')}>إدارة وحدات الأصناف</Button>}</span>} />
+    <PageHeader title="الأصناف" subtitle="ابحث في هوية الأصناف ومعرّفاتها من غير تخمين في الباركود أو تحويلات العبوة." primaryAction={canCreate ? { label: 'إضافة صنف جديد', icon: <Plus className="size-4" />, onClick: () => navigate('/products/new') } : undefined} secondaryActions={<span className="flex flex-wrap gap-2">{canCreate && <Button type="button" variant="outline" onClick={() => setQuickAddOpen(true)}>إضافة صنف سريعة</Button>}{canManageUnits && <Button type="button" variant="outline" onClick={() => navigate('/products/units')}>إدارة وحدات الأصناف</Button>}{canEditPrices && <Button type="button" variant="outline" onClick={() => setBulkPricesOpen(true)}>تحديث أسعار الجمهور</Button>}{canManageLabels && <Button type="button" variant="outline" onClick={() => setLabelQueueOpen(true)}>ليبل الأسعار</Button>}{canReviewDuplicates && <Button type="button" variant="outline" onClick={() => navigate('/duplicates?entityType=Product')}>تنضيف المكررات</Button>}</span>} />
     <Card className="border border-slate-200 bg-white p-4 shadow-xs">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
         <FilterBar searchInput={<SearchField value={search} onChange={(value) => { setSearch(value); setPage(1) }} placeholder="ابحث باسم الصنف، المادة الفعالة، أو الباركود... [F2]" />} activeFilterCount={(search ? 1 : 0) + (lifecycle ? 1 : 0)} onResetFilters={reset}>
@@ -58,7 +64,7 @@ export function ProductsPage() {
     </Card>
     <DataTable columns={columns} data={query.data?.items ?? []} isLoading={query.isLoading} error={query.isError ? (query.error instanceof ApiError ? 'تعذر تحميل بيانات الأصناف. جرّب إعادة المحاولة.' : query.error) : null} onRetry={() => void query.refetch()} isFiltered={Boolean(search || lifecycle)} onResetFilters={reset} emptyTitle="لا توجد أصناف مسجلة" emptyDescription="ابدأ بإضافة صنف جديد أو راجع بيانات الاستيراد المرحلي." filteredEmptyTitle="لا توجد نتائج مطابقة للبحث" filteredEmptyDescription="جرّب تعديل البحث أو مسح الفلاتر." onRowClick={(row) => navigate(`/products/${row.id}`)} />
     <Pagination pageIndex={page - 1} pageSize={25} totalCount={query.data?.totalCount ?? 0} onPageChange={(next) => setPage(next + 1)} />
-    <QuickProductDialog open={quickAddOpen} onOpenChange={setQuickAddOpen} onCreated={({ product }) => navigate(`/products/${product.id}`)} />
+    <BulkPriceDialog open={bulkPricesOpen} onOpenChange={setBulkPricesOpen} /><LabelQueueDialog open={labelQueueOpen} onOpenChange={setLabelQueueOpen} /><QuickProductDialog open={quickAddOpen} onOpenChange={setQuickAddOpen} onCreated={({ product }) => navigate(`/products/${product.id}`)} />
     <IdentifierResolutionDialog resolution={resolution} onClose={() => setResolution(undefined)} onOpenProduct={(id) => { setResolution(undefined); navigate(`/products/${id}`) }} />
     {resolve.isPending && <div className="fixed bottom-5 start-5 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"><Search className="me-1 inline size-3.5" />جاري البحث عن المعرّف...</div>}
   </div>

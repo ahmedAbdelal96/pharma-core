@@ -127,7 +127,7 @@ public sealed class ExpiryReportTests
         var service = new ReportsService(db, clock, calendar,
             new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar),
             new InventoryReportingReader(db, calendar, clock),
-            new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db),
+            new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportReportingReader(db, Microsoft.Extensions.Options.Options.Create(new PharmaCore.Api.Modules.LegacyImport.Services.LegacyImportOptions())),
             new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, calendar),
             new PharmaCore.Api.Modules.Employees.Services.EmployeeReportingReader(db),
             new PurchasesReportingReader(db));

@@ -1,0 +1,11 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { purchaseOrdersApi } from '../services/purchase-orders.api'
+import type { CreatePurchaseOrdersRequest, ReceivePurchaseOrderRequest, UpdatePurchaseOrderRequest } from '../types/purchase-orders.types'
+const invalidate=(client:ReturnType<typeof useQueryClient>)=>{void client.invalidateQueries({queryKey:['purchase-orders']});void client.invalidateQueries({queryKey:['purchases']});void client.invalidateQueries({queryKey:['inventory','shortages']})}
+export function usePurchaseOrderSuggestions(storeId?:string,enabled=true){return useQuery({queryKey:['purchase-orders','suggestions',storeId],queryFn:()=>purchaseOrdersApi.suggestions(storeId),enabled,retry:false})}
+export function usePurchaseOrders(params:{status?:string;supplierId?:string;page?:number;pageSize?:number}={}){return useQuery({queryKey:['purchase-orders','list',params],queryFn:()=>purchaseOrdersApi.query(params),retry:false})}
+export function usePurchaseOrder(id?:string){return useQuery({queryKey:['purchase-orders','detail',id],queryFn:()=>purchaseOrdersApi.get(id!),enabled:Boolean(id),retry:false})}
+export function useCreatePurchaseOrders(){const client=useQueryClient();return useMutation({mutationFn:(request:CreatePurchaseOrdersRequest)=>purchaseOrdersApi.create(request),onSuccess:()=>invalidate(client)})}
+export function useUpdatePurchaseOrder(){const client=useQueryClient();return useMutation({mutationFn:({id,request}:{id:string;request:UpdatePurchaseOrderRequest})=>purchaseOrdersApi.update(id,request),onSuccess:()=>invalidate(client)})}
+export function usePurchaseOrderAction(){const client=useQueryClient();return useMutation({mutationFn:({id,action,reason}:{id:string;action:'send'|'cancel'|'closeShort';reason?:string})=>action==='send'?purchaseOrdersApi.send(id):action==='cancel'?purchaseOrdersApi.cancel(id,reason??''):purchaseOrdersApi.closeShort(id,reason??''),onSuccess:()=>invalidate(client)})}
+export function useReceivePurchaseOrder(){const client=useQueryClient();return useMutation({mutationFn:({id,request}:{id:string;request:ReceivePurchaseOrderRequest})=>purchaseOrdersApi.receive(id,request),onSuccess:()=>invalidate(client)})}

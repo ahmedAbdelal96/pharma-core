@@ -54,3 +54,9 @@ export type PlatformLogDay = {
   date: string
   entryCount: number
 }
+
+export type FieldAcceptanceStatus = 'Pass' | 'Fail' | 'Unknown' | 'ManualPending' | string
+export interface BackupStatusEvidence { isConfigured:boolean; isReadable:boolean; state?:string|null; startedAtUtc?:string|null; finishedAtUtc?:string|null; offsiteConfigured:boolean; errorCode?:string|null; messageAr:string }
+export interface FieldAcceptanceItem { code:string; titleAr:string; descriptionAr:string; status:FieldAcceptanceStatus; evidenceAr:string; href?:string|null; requiresAttestation:boolean; attestationResult?:string|null; attestationNote?:string|null; attestedByUserId?:string|null; attestedAtUtc?:string|null }
+export interface FieldAcceptanceResponse { businessDate:string; timeZoneId:string; decision:'Go'|'NoGo'|string; decisionAr:string; passedCount:number; failedCount:number; unknownCount:number; manualPendingCount:number; backup:BackupStatusEvidence; items:FieldAcceptanceItem[] }
+export interface FieldAcceptanceAttestationRequest { result:'Passed'|'Failed'|'Pending'; note?:string|null }

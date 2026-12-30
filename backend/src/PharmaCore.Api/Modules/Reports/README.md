@@ -30,3 +30,7 @@ error instead of silently producing a PDF with missing Arabic glyphs.
 CSV/XLSX export remain available in that state. On a standard Windows
 install no action is needed; if the error appears, install an Arabic font
 or set `PHARMACORE_PDF_FONT_PATH` to an existing Arabic TTF/OTF.
+
+## Owner alert center 2026-12-30
+
+`GET /api/reports/owner-alerts` requires `reports.owner-alerts.view` (owner-only by default) and then filters each section by its underlying permission. Alerts are derived, bounded, self-clearing, and contain no cost/profit. Backup alerts use only configured `backup-status.json` evidence; missing/unreadable evidence is Unknown, never success.

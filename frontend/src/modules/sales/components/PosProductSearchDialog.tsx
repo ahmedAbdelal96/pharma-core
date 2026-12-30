@@ -26,6 +26,7 @@ interface PosProductSearchDialogProps {
   readonly onOpenChange: (open: boolean) => void
   readonly onSelect: (item: PosProductSearchResponse) => void
   readonly onRequestShortage?: (item: PosProductSearchResponse, requestedQuantityText: string) => void
+  readonly onRequestAlternatives?: (item: PosProductSearchResponse) => void
 }
 
 export function PosProductSearchDialog({
@@ -34,6 +35,7 @@ export function PosProductSearchDialog({
   onOpenChange,
   onSelect,
   onRequestShortage,
+  onRequestAlternatives,
 }: PosProductSearchDialogProps) {
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
@@ -188,7 +190,7 @@ export function PosProductSearchDialog({
             <Plus className="size-3.5" />
             <span>إضافة للسلة</span>
           </Button>
-          {!isAvailable && onRequestShortage && <Button type="button" size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => { setShortageItem(row); setShortageQuantity('1'); setShortageError(null) }}>تسجيل كنقص</Button>}
+          {!canAdd && onRequestAlternatives && <Button type="button" size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => { onRequestAlternatives(row); onOpenChange(false) }}>شوف البدائل</Button>}{!isAvailable && onRequestShortage && <Button type="button" size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => { setShortageItem(row); setShortageQuantity('1'); setShortageError(null) }}>تسجيل كنقص</Button>}
           </div>
         )
       },

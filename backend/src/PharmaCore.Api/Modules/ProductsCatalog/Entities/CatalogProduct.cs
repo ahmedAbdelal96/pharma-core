@@ -15,6 +15,11 @@ public sealed class CatalogProduct
     public string? NameEn { get; set; }
 
     public string? ScientificNameCandidate { get; set; }
+    /// <summary>Documented dosage form code used only for POS alternative matching; never inferred from legacy dose/description.</summary>
+    public string? DosageFormCode { get; set; }
+    public AlternativeDataStatus AlternativeDataStatus { get; set; } = AlternativeDataStatus.Undocumented;
+    public Guid? AlternativeDataVerifiedByUserId { get; set; }
+    public DateTimeOffset? AlternativeDataVerifiedAtUtc { get; set; }
 
     public string? Notes { get; set; }
 
@@ -110,6 +115,7 @@ public sealed class CatalogProduct
     public ICollection<ProductIdentifier> Identifiers { get; set; } = [];
 
     public ICollection<ProductPackagingDefinition> PackagingDefinitions { get; set; } = [];
+    public ICollection<ProductActiveIngredient> ActiveIngredients { get; set; } = [];
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
@@ -126,3 +132,5 @@ public enum UnitEvidenceStatus
     Unresolved,
     Approved
 }
+
+public enum AlternativeDataStatus { Undocumented, Documented }

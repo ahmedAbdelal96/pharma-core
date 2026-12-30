@@ -9,6 +9,7 @@ public static class DependencyInjection
     public static IServiceCollection AddReportsModule(this IServiceCollection services)
     {
         services.AddScoped<IReportsService, ReportsService>();
+        services.AddScoped<IOwnerAlertsService, OwnerAlertsService>();
         return services;
     }
 }

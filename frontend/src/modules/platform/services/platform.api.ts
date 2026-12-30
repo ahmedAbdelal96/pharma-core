@@ -1,5 +1,5 @@
 import { apiClient } from '@/common/api/api-client'
-import type { PlatformBusinessTime, PlatformLogDay, PlatformLogsResponse, PlatformStatusResponse } from '../types/platform.types'
+import type { FieldAcceptanceAttestationRequest, FieldAcceptanceResponse, PlatformBusinessTime, PlatformLogDay, PlatformLogsResponse, PlatformStatusResponse } from '../types/platform.types'
 
 export type PlatformLogsQuery = {
   date: string
@@ -20,5 +20,7 @@ export const platformApi = {
   getStatus: () => apiClient.get<PlatformStatusResponse>('/platform/status', { activity: 'background' }),
   getBusinessTime: () => apiClient.get<PlatformBusinessTime>('/platform/business-time', { activity: 'background' }),
   getLogDays: () => apiClient.get<PlatformLogDay[]>('/platform/logs/days', { activity: 'background' }),
+  getFieldAcceptance: () => apiClient.get<FieldAcceptanceResponse>('/platform/field-acceptance', { activity: 'user' }),
+  attestFieldAcceptance: (itemCode: string, request: FieldAcceptanceAttestationRequest) => apiClient.put<FieldAcceptanceResponse>(`/platform/field-acceptance/${encodeURIComponent(itemCode)}`, request, { activity: 'user' }),
   getLogs: (query: PlatformLogsQuery) => apiClient.get<PlatformLogsResponse>(`/platform/logs?${toQueryString(query)}`, { activity: 'background' }),
 }

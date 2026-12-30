@@ -404,3 +404,7 @@ export interface CompleteHeldSaleRequest {
   cashReceivedText?: string | null
   allocations?: SaleSettlementAllocation[]
 }
+
+export interface PosAlternativeUnit { unitDefinitionId:string; unitNameAr:string; priceId:string; priceText:string; sellableQuantityText:string; nearestExpiryDate?:string|null }
+export interface PosAlternativeItem { product:PosProductSearchResponse; matchSummaryAr:string; differencesAr:string[]; sellableUnits:PosAlternativeUnit[]; nearestExpiryDate?:string|null }
+export interface PosAlternativesResponse { sourceProductId:string; sourceProductNameAr:string; status:string; messageAr:string; documentedMatchAr?:string|null; items:PosAlternativeItem[] }

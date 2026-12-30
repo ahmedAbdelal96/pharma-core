@@ -8,6 +8,8 @@ public static class DependencyInjection
     public static IServiceCollection AddPlatformModule(this IServiceCollection services)
     {
         services.AddScoped<IPlatformService, PlatformService>();
+        services.AddScoped<IBackupStatusReader, BackupStatusReader>();
+        services.AddScoped<IFieldAcceptanceService, FieldAcceptanceService>();
         return services;
     }
 }

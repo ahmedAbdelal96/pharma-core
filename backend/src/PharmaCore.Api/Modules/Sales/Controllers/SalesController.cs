@@ -25,6 +25,8 @@ public sealed class SalesController(ISalesService service, ILegacySalesArchive l
     public Task<PosRecoveryStatusResponse> ResolveRecovery([FromQuery] string idempotencyKey, [FromQuery] Guid storeLocationId, PosRecoveryResolveRequest request, CancellationToken cancellationToken) => service.ResolveRecoveryAsync(idempotencyKey, storeLocationId, request.Reason, cancellationToken);
     [HttpGet("pos/products"), RequirePermission("sales.pos.access")]
     public Task<PagedResult<PosProductSearchResponse>> PosProducts([FromQuery] QueryPosProductsRequest request, CancellationToken cancellationToken) => service.SearchPosProductsAsync(request, cancellationToken);
+    [HttpGet("pos/products/{productId:guid}/alternatives"), RequirePermission("sales.pos.access")]
+    public Task<PosAlternativesResponse> PosAlternatives(Guid productId, [FromQuery] Guid storeLocationId, CancellationToken cancellationToken) => service.GetPosAlternativesAsync(productId, storeLocationId, cancellationToken);
     [HttpGet, RequirePermission("sales.receipt.reprint")]
     public Task<PagedResult<SaleSummaryResponse>> Query([FromQuery] QuerySalesRequest request, CancellationToken cancellationToken) => service.QueryAsync(request, cancellationToken);
     [HttpGet("{saleId:guid}"), RequirePermission("sales.receipt.reprint")]

@@ -380,6 +380,20 @@ public sealed class ProductsCatalogService(
             }
         }
 
+        if (kind == SalePriceKind.Base && activeBase?.Price != storedPrice)
+        {
+            var identifier = await dbContext.ProductIdentifiers.AsNoTracking()
+                .Where(x => x.CatalogProductId == productId && x.Kind == "PrintBarcode" && x.ReviewState != "REJECTED" && x.ReviewState != "COLLISION")
+                .OrderBy(x => x.RawValue).FirstOrDefaultAsync(cancellationToken);
+            dbContext.ProductLabelPrintQueueItems.Add(new ProductLabelPrintQueueItem
+            {
+                Id = Guid.NewGuid(), CatalogProductId = productId, UnitDefinitionId = unit.Id, ProductSalePriceId = entity.Id,
+                PriceTextSnapshot = storedPrice.ToString("0.####", CultureInfo.InvariantCulture),
+                BarcodeValueSnapshot = identifier?.RawValue, BarcodeKind = identifier?.Kind, Quantity = 1,
+                Status = ProductLabelQueueStatus.Pending, Source = "SinglePrice", SourceReferenceId = entity.Id.ToString(),
+                CreatedByUserId = currentUser.UserId!.Value, CreatedAtUtc = clock.UtcNow
+            });
+        }
         auditService.Record(new AuditEventData("PRODUCT_SALE_PRICE_CREATED", "products", "sale_price_create", "SUCCESS", ResourceType: "product_sale_price", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("productId", productId), ("unitDefinitionId", unit.Id), ("priceText", storedPrice.ToString("0.####", CultureInfo.InvariantCulture)), ("priceKind", kind.ToString()), ("baseUnitDefinitionId", entity.BaseUnitDefinitionId), ("currency", "EGP"))));
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

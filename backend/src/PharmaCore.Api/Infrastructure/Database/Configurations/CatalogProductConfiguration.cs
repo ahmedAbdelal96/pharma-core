@@ -24,6 +24,10 @@ public sealed class CatalogProductConfiguration : IEntityTypeConfiguration<Catal
         builder.Property(item => item.NameAr).HasColumnName("name_ar").HasMaxLength(200).IsRequired();
         builder.Property(item => item.NameEn).HasColumnName("name_en").HasMaxLength(200);
         builder.Property(item => item.ScientificNameCandidate).HasColumnName("scientific_name_candidate").HasMaxLength(200);
+        builder.Property(item => item.DosageFormCode).HasColumnName("dosage_form_code").HasMaxLength(40);
+        builder.Property(item => item.AlternativeDataStatus).HasColumnName("alternative_data_status").HasConversion<string>().HasMaxLength(20).HasDefaultValue(AlternativeDataStatus.Undocumented).IsRequired();
+        builder.Property(item => item.AlternativeDataVerifiedByUserId).HasColumnName("alternative_data_verified_by_user_id");
+        builder.Property(item => item.AlternativeDataVerifiedAtUtc).HasColumnName("alternative_data_verified_at_utc");
         builder.Property(item => item.Notes).HasColumnName("notes").HasMaxLength(2000);
         builder.Property(item => item.IsExpiryTracked).HasColumnName("is_expiry_tracked").HasDefaultValue(true).IsRequired();
         builder.Property(item => item.Lifecycle).HasColumnName("lifecycle").HasConversion<string>().HasMaxLength(20).HasDefaultValue(ProductLifecycle.Active).HasSentinel(ProductLifecycle.Active).IsRequired();
@@ -73,6 +77,7 @@ public sealed class CatalogProductConfiguration : IEntityTypeConfiguration<Catal
         builder.HasIndex(item => item.NameAr);
         builder.HasIndex(item => item.NameEn);
         builder.HasIndex(item => item.Lifecycle);
+        builder.HasIndex(item => new { item.AlternativeDataStatus, item.DosageFormCode });
         builder.HasIndex(item => item.LegacySourceId).HasDatabaseName("ix_catalog_products_legacy_source_id");
         builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }

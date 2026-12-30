@@ -35,6 +35,8 @@ import { PurchaseReturnDialog } from '../components/PurchaseReturnDialog'
 import { PurchaseCancelDialog } from '../components/PurchaseCancelDialog'
 import type { PurchaseLine } from '../types/purchases.types'
 import { cn } from '@/common/utils/cn'
+import { productOperationsApi } from '@/modules/products-catalog/services/product-operations.api'
+import { printProductLabels } from '@/modules/products-catalog/utils/label-print'
 
 export function PurchaseDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -51,6 +53,9 @@ export function PurchaseDetailPage() {
   const canReceive = user?.permissions.includes('purchases.receive') ?? false
   const canReturn = user?.permissions.includes('purchases.return') ?? false
   const canRecover = user?.permissions.includes('purchases.recovery') ?? false
+  const canManageLabels = user?.permissions.includes('products.barcode.manage') ?? false
+  const [labelMessage, setLabelMessage] = useState<string | null>(null)
+  const [labelBusy, setLabelBusy] = useState(false)
 
   const { data: purchase, isLoading: isLoadingPurchase } = usePurchase(id)
   const { data: receiptsData } = usePurchaseReceipts(id, 1)
@@ -317,6 +322,7 @@ export function PurchaseDetailPage() {
         </div>
       </div>
 
+      {labelMessage && <p role="status" className="rounded-lg border border-success/30 bg-success-muted/40 p-3 text-sm font-bold text-success">{labelMessage}</p>}
       {/* Invoice Lines Table */}
       <div className="bg-white dark:bg-card rounded-xl border border-border shadow-xs overflow-hidden">
         <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between">
@@ -369,6 +375,9 @@ export function PurchaseDetailPage() {
                     <td className="p-2.5 text-center font-mono font-bold text-emerald-700">{received}</td>
                     <td className="p-2.5 text-center font-mono font-bold text-primary">{outstanding}</td>
                     <td className="p-2.5 text-center">
+                      {canManageLabels && (
+                        <Button variant="outline" size="sm" disabled={labelBusy} onClick={() => { setLabelBusy(true); void productOperationsApi.enqueueLabel({ productId: line.catalogProductId, unitDefinitionId: line.unitDefinitionId, quantity: 1, expiryDate: line.expiryDate ?? null, batchReference: line.batchReference ?? null, source: 'Purchase', sourceReferenceId: purchase.id }).then(item => setLabelMessage(printProductLabels([item]) ? 'اتفتحت طباعة ليبل الصنف.' : 'اتجهز الليبل، بس المتصفح ما فتحش الطباعة.')).catch(() => setLabelMessage('تعذر تجهيز الليبل. راجع سعر البيع والوحدة المعتمدة.')).finally(() => setLabelBusy(false)) }} className="me-1 h-7 text-[11px] px-2 font-bold">ليبل</Button>
+                      )}
                       {canBeReceived && !isFullyReceived && canReceive && (
                         <Button
                           variant="outline"

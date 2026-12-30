@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.AddScoped<ILegacySupplierImporter, LegacySupplierImporter>();
         services.AddScoped<ILegacyPurchaseImporter, LegacyPurchaseImporter>();
         services.AddScoped<IPurchasesReportingReader, PurchasesReportingReader>();
+        services.AddScoped<IPurchaseOrderService, PurchaseOrderService>();
         return services;
     }
 }

@@ -118,7 +118,8 @@ join role_permissions rp on rp.role_id = r.id
 join permissions p on p.id = rp.permission_id and p.is_active
 where p.code in ('sales.return.others','identity.permissions.assign',
                  'settings.admin.manage','reports.export.sensitive',
-                 'cash.owner-capital.manage','legacy.cutover.authorize')
+                 'cash.owner-capital.manage','legacy.cutover.authorize',
+                 'platform.acceptance.manage','reports.owner-alerts.view','duplicates.merge')
 order by p.code, u.username;
 
 select u.username, p.code, o.is_granted, o.reason
@@ -177,6 +178,14 @@ order by u.username, p.code;
 - بعد ترحيل مخطط (Migration) لا تُشغّل ملفات إصدار أقدم على القاعدة
   الجديدة إلا بقرار توافق موثق؛ الاحتفاظ بالإصدار السابق والنسخة قبل
   التحديث شرط حتى نجاح الدخول والمراجعة.
+
+## 7.1) شاشة القبول الميداني وتنبيهات المالك
+
+- افتح **النظام ← القبول الميداني** (`/platform/acceptance`). الشاشة تجمع دليلًا آليًا فقط حيث يوجد مصدر موثوق: تاريخ/منطقة عمل الصيدلية، وملف `backup-status.json` الذي يقرأه الخادم من `Platform__BackupStatusPath` (يضبطه `Start-PharmaCore.ps1` على مجلد بيانات PharmaCore)، وحالة آخر تحديث/خط أساس للنسخة القديمة، وعدّادات مراجعة الأدوار. لا تعرض الشاشة مسارات النسخ أو الهاش.
+- بنود بروفا الاستعادة، مطابقة عينات e-stock، مراجعة الأدوار على القاعدة الفعلية، طابعة الفواتير، طابعة الليبل، الماسح، التشغيل المتوازي، وقرار Go/No-Go تظل **تأكيدًا يدويًا من المالك** (`platform.acceptance.manage`) بملحوظة تصف ما جُرّب فعلًا. اختيار «تمام» من غير تجربة على جهاز الصيدلية وبياناتها وأجهزتها لا يغلق البند ميدانيًا.
+- القرار يظهر **Go** فقط إذا كانت البنود العشرة كلها Pass؛ أي Fail/Unknown/ManualPending يعني **No-Go**.
+- افتح **النظام ← تنبيهات المالك** (`/reports/alerts`) للمتابعة اليومية: صلاحية منتهية/قريبة، نواقص، فواتير بيع/شراء معلقة قديمة أو فاشلة الترحيل، ورديات مفتوحة/من غير عد/بفرق، خصومات ومرتجعات كبيرة حسب حدود `Platform` في الإعدادات، وحالة النسخ الاحتياطي من نفس دليل `backup-status.json`. التنبيهات مشتقة وتختفي بزوال السبب، ولا تعرض تكلفة/ربحًا.
+- حدود تنبيهات الخصم/المرتجع وعمر الفاتورة المعلقة وقدم النسخة الاحتياطي قابلة للضبط في قسم `Platform` بالإعدادات؛ القيم الافتراضية 100 جنيه، 500 جنيه، 24 ساعة، و36 ساعة على الترتيب.
 
 ## 8) مخاطر معروفة متروكة عمدًا (لا تُغلق إلا بعمل لاحق)
 

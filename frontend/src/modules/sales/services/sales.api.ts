@@ -14,6 +14,7 @@ import type {
   LegacySalesDetail,
   CompleteHeldSaleRequest,
   HeldSaleRequest,
+  PosAlternativesResponse,
   SaleCheckoutResponse,
 } from '../types/sales.types'
 import {
@@ -41,6 +42,7 @@ export const salesApi = {
     apiClient.get<ProductSaleResolution>(`/sales/resolve-identifier?${queryString({ value, kind })}`, { activity: 'user' }),
   products: (params: { storeLocationId: string; page?: number; pageSize?: number; search?: string; productId?: string }) =>
     apiClient.get<PosProductPage>(`/sales/pos/products?${queryString(params)}`, { activity: 'user' }),
+  alternatives: (productId: string, storeLocationId: string) => apiClient.get<PosAlternativesResponse>(`/sales/pos/products/${productId}/alternatives?${queryString({ storeLocationId })}`, { activity: 'user' }),
   checkout: (request: CheckoutRequest) =>
     apiClient.post<SaleCheckoutResponse>('/sales/checkout', request, { activity: 'user' }),
   customerBalance: async (customerId: string) =>
