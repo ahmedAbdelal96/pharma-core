@@ -70,6 +70,7 @@ export function BarcodeScanInput({
     <div className={cn('relative w-full transition-all', className)}>
       <Input
         id={id}
+        data-barcode-scan-clear="true"
         ref={inputRef}
         type="text"
         value={value}

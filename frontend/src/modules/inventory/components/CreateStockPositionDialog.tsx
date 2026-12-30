@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
   FormField,
+  GlobalBarcodeScannerCapture,
   Input,
 } from '@/common/components'
 import { useCreateStockIdentity, useInventoryStockDetail, useInventoryStores } from '../hooks/use-inventory'
@@ -130,6 +131,23 @@ export function CreateStockPositionDialog({
     )
   }, [detail?.positions, selectedStoreId, selectedUnitId, expiryDate, batchStatus, batchReference])
 
+  const handleScan = async (barcode: string) => {
+    setFormError(null)
+    try {
+      const res = await inventoryApi.stock({ search: barcode, pageSize: 20 })
+      const exact = res.items.filter((item) => item.primaryIdentifier?.trim().toLowerCase() === barcode.trim().toLowerCase())
+      const candidates = exact.length ? exact : res.items
+      const productIds = [...new Set(candidates.map((item) => item.productId))]
+      if (productIds.length !== 1) {
+        setFormError(productIds.length ? 'الباركود ده مرتبط بأكتر من صنف — اختار الصنف الصح من البحث بالاسم.' : `مش لاقي صنف بالباركود ده: ${barcode}`)
+        return
+      }
+      setSelectedProductId(productIds[0])
+    } catch {
+      setFormError('حصلت مشكلة واحنا بندور على الصنف، جرّب تمسح تاني.')
+    }
+  }
+
   const handleSearchMedicines = async (query: string) => {
     if (!query.trim()) return []
     try {
@@ -211,6 +229,7 @@ export function CreateStockPositionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {open && <GlobalBarcodeScannerCapture scope="dialog" onScan={handleScan} />}
       <DialogContent className="max-w-xl" dir="rtl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">

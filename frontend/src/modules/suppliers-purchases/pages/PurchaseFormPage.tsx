@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AlertCircle, AlertTriangle, ArrowRight, CalendarClock, PauseCircle, Plus, Save, Trash2 } from 'lucide-react'
 import { ApiError } from '@/common/api/api-error'
-import { Button, Combobox, FormField, Input, MoneyDisplay, type ComboboxOption } from '@/common/components'
+import { Button, Combobox, FormField, GlobalBarcodeScannerCapture, Input, MoneyDisplay, type ComboboxOption } from '@/common/components'
 import { useInventoryStores, type InventoryShortageItem } from '@/modules/inventory'
 import { QuickProductDialog, type QuickProductCreated } from '@/modules/products-catalog'
 import { useCurrentUser } from '@/modules/identity'
@@ -11,6 +11,7 @@ import { purchasesApi, suppliersApi } from '../services/purchases.api'
 import { useDeleteHeldPurchase, useHoldPurchase, usePurchase, usePurchases, useSavePurchase, useSupplier, useUpdatePostedPurchase, useUpdatePurchase } from '../hooks/usePurchases'
 import type { PurchasePaymentMode, SavePurchaseLineRequest, SavePurchaseRequest, SupplierProductLookupItem, SupplierProductLookupUnit } from '../types/purchases.types'
 import {
+  addExact,
   compareExact,
   dividePriceText,
   exceedsPayableLimit,
@@ -91,6 +92,17 @@ export function PurchaseFormPage() {
   const lookupCache = useRef(new Map<string, SupplierProductLookupItem>())
   const productSearchRef = useRef<HTMLDivElement>(null)
   const supplierSearchRef = useRef<HTMLDivElement>(null)
+  // Scans captured before a supplier is chosen (or while an expiry entry is
+  // unfinished) are kept here and applied in order once they can be.
+  const pendingScansRef = useRef<string[]>([])
+  const processingPendingScanRef = useRef(false)
+  const [pendingScanTick, setPendingScanTick] = useState(0)
+  const supplierIdRef = useRef<string | null>(null)
+  const entryRef = useRef<EntryState>(emptyEntry)
+  const linesRef = useRef<EditableLine[]>([])
+  supplierIdRef.current = supplierId
+  entryRef.current = entry
+  linesRef.current = lines
 
   const { data: storesData } = useInventoryStores({ page: 1, pageSize: 50 })
   const { data: existing, isLoading: isLoadingExisting } = usePurchase(id)
@@ -190,10 +202,10 @@ export function PurchaseFormPage() {
     }))
   }, [supplierId])
 
-  const applyLookupItem = useCallback((item: SupplierProductLookupItem) => {
+  const entryFromLookupItem = useCallback((item: SupplierProductLookupItem): EntryState => {
     const units = item.units?.length ? [...item.units] : item.unitDefinitionId ? [{ unitDefinitionId: item.unitDefinitionId, unitNameAr: item.unitNameAr ?? 'وحدة', unitsPerReferenceUnit: '1', publicPrice: item.publicPrice }] : []
     const baseUnit = units[0]
-    setEntry({
+    return {
       productId: item.catalogProductId,
       productName: item.nameAr,
       isExpiryTracked: item.isExpiryTracked,
@@ -205,8 +217,12 @@ export function PurchaseFormPage() {
       batchReference: '',
       publicPrice: baseUnit?.publicPrice ?? item.publicPrice ?? '',
       discountPercent: item.lastDiscountPercent ?? '0',
-    })
+    }
   }, [])
+
+  const applyLookupItem = useCallback((item: SupplierProductLookupItem) => {
+    setEntry(entryFromLookupItem(item))
+  }, [entryFromLookupItem])
 
   const selectProduct = (productId: string | null) => {
     if (!productId) { setEntry(emptyEntry); return }
@@ -258,6 +274,80 @@ export function PurchaseFormPage() {
     focusProductSearch()
     return true
   }, [focusProductSearch])
+
+  // Hidden scanner capture: scanning anywhere on the purchase screen adds the
+  // item with this supplier's last public price/discount. No combobox click.
+  const handleScan = useCallback(async (barcode: string): Promise<void> => {
+    if (postedReadOnly) return
+    const currentSupplierId = supplierIdRef.current
+    if (!currentSupplierId) {
+      pendingScansRef.current.push(barcode)
+      setProblems([`اختار المورد الأول — الباركود ${barcode} محفوظ وهيتضاف للفاتورة أول ما تختار المورد.`])
+      window.setTimeout(() => supplierSearchRef.current?.querySelector<HTMLButtonElement>('button[role="combobox"]')?.focus(), 60)
+      return
+    }
+    if (entryRef.current.productId) {
+      // An unfinished entry (usually waiting for expiry) keeps priority.
+      pendingScansRef.current.push(barcode)
+      setNotice(`الباركود ${barcode} محفوظ — كمّل الصنف اللي قدامك وهيتضاف بعده على طول.`)
+      return
+    }
+    setLastProductSearch(barcode)
+    try {
+      const result = await purchasesApi.supplierProductLookup(currentSupplierId, barcode)
+      if (result.supplierBalance != null) setLookupBalance(result.supplierBalance)
+      if (result.maxPayableLimit !== undefined) setLookupLimit(result.maxPayableLimit)
+      for (const item of result.items) lookupCache.current.set(item.catalogProductId, item)
+      const exact = result.items.filter(
+        (item) => item.barcode?.trim().toLowerCase() === barcode.trim().toLowerCase(),
+      )
+      if (exact.length === 0) {
+        setProblems([`مش لاقي صنف بالباركود ده: ${barcode} — ابحث بالاسم أو ضيفه صنف جديد من هنا.`])
+        return
+      }
+      if (exact.length > 1) {
+        setProblems(['الباركود ده مرتبط بأكتر من صنف — اختار الصنف الصح من بحث الأصناف.'])
+        focusProductSearch()
+        return
+      }
+      const candidate = entryFromLookupItem(exact[0])
+      if (candidate.isExpiryTracked) {
+        setEntry(candidate)
+        setProblems([`اكتب تاريخ صلاحية «${candidate.productName}» وبعدين ضيفه للفاتورة.`])
+        window.setTimeout(() => document.getElementById('entry-expiry')?.focus(), 60)
+        return
+      }
+      const existingLine = linesRef.current.find((line) =>
+        line.catalogProductId === candidate.productId
+        && line.unitDefinitionId === candidate.unitDefinitionId
+        && !line.expiryDate && !line.batchReference && !line.bonusQuantityText
+        && line.publicPrice === candidate.publicPrice
+        && line.discountPercent === (candidate.discountPercent || '0'))
+      if (existingLine) {
+        setLines((current) => current.map((line) => line.key === existingLine.key
+          ? { ...line, quantityText: addExact(line.quantityText || '0', '1') }
+          : line))
+        setProblems([])
+        setNotice(`اتزودت كمية «${candidate.productName}» علبة.`)
+        return
+      }
+      addEntryLine(candidate)
+    } catch {
+      setProblems(['حصلت مشكلة واحنا بندور على الصنف بالباركود، جرّب تمسح تاني.'])
+    }
+  }, [addEntryLine, entryFromLookupItem, focusProductSearch, postedReadOnly])
+
+  // Apply scans that were waiting for a supplier or a finished entry, in order.
+  useEffect(() => {
+    if (!supplierId || entry.productId || processingPendingScanRef.current || pendingScansRef.current.length === 0) return
+    const next = pendingScansRef.current.shift()
+    if (!next) return
+    processingPendingScanRef.current = true
+    void handleScan(next).finally(() => {
+      processingPendingScanRef.current = false
+      setPendingScanTick((tick) => tick + 1)
+    })
+  }, [supplierId, entry.productId, handleScan, pendingScanTick])
 
   const onQuickCreated = (created: QuickProductCreated) => {
     const units: SupplierProductLookupUnit[] = created.units.map((unit) => ({ unitDefinitionId: unit.unitDefinitionId, unitNameAr: unit.unitNameAr, unitsPerReferenceUnit: unit.unitsPerReferenceUnit, publicPrice: unit.priceText, priceKind: unit.priceKind, baseUnitDefinitionId: unit.baseUnitDefinitionId }))
@@ -389,6 +479,7 @@ export function PurchaseFormPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4" dir="rtl">
+      <GlobalBarcodeScannerCapture onScan={handleScan} enabled={!postedReadOnly && !isPending} />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-center gap-3">
           <Link to="/purchases"><Button variant="outline" size="sm" className="size-8 p-0" title="رجوع لفواتير الشراء"><ArrowRight className="size-4" /></Button></Link>

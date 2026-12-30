@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CalendarClock, Plus, Trash2 } from 'lucide-react'
 import { ApiError } from '@/common/api/api-error'
-import { Button, Combobox, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, Input } from '@/common/components'
+import { Button, Combobox, Dialog, DialogCancelButton, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FormField, GlobalBarcodeScannerCapture, Input } from '@/common/components'
+import { productsApi } from '../services/products.api'
 import { usePackagingUnits } from '../hooks/use-packaging'
 import { useQuickCreateProduct } from '../hooks/use-products'
 import { deriveUnitPriceText, manualPriceDiffersFromDerived, multiplyPackagingFactors } from '../utils/packaging-decimal'
@@ -142,8 +143,23 @@ export function QuickProductDialog({ open, onOpenChange, initialName = '', initi
     }
   }
 
+  const handleScan = async (scanned: string) => {
+    setBarcode(scanned)
+    try {
+      const resolution = await productsApi.resolve(scanned)
+      if (resolution.outcome === 'SINGLE_MATCH') {
+        setErrors([`الباركود ده مسجل قبل كده على صنف «${resolution.matches[0].nameAr}» — اقفل النافذة وابحث عنه بدل ما تضيفه تاني.`])
+      } else if (resolution.outcome === 'AMBIGUOUS_MATCHES') {
+        setErrors(['الباركود ده مرتبط بأكتر من صنف مسجل — راجع الأصناف قبل ما تضيف صنف جديد بيه.'])
+      }
+    } catch {
+      // The duplicate check on save remains authoritative.
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="2xl">
+      {open && <GlobalBarcodeScannerCapture scope="dialog" onScan={handleScan} />}
       <DialogHeader onClose={() => onOpenChange(false)}>
         <DialogTitle>إضافة صنف جديد بسرعة</DialogTitle>
         <DialogDescription>الصنف هيتحفظ ويرجع لنفس سطر الفاتورة اللي شغال عليها، من غير ما تخسر أي حاجة كتبتها.</DialogDescription>

@@ -12,11 +12,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  GlobalBarcodeScannerCapture,
   Input,
   MoneyDisplay,
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { formatFullDateTime } from '@/common/utils/date-formatter'
+import { productsApi } from '@/modules/products-catalog'
 import type { HeldSale } from '../types/sales.types'
 import { paymentMethodLabel } from '../utils/sales-workflow'
 
@@ -44,18 +46,41 @@ export function HeldSalesDialog({
   onRetry,
 }: HeldSalesDialogProps) {
   const [search, setSearch] = useState('')
+  const [scannedProductId, setScannedProductId] = useState<string | null>(null)
+  const [scannedProductName, setScannedProductName] = useState('')
+  const [scanError, setScanError] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState<HeldSale | null>(null)
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
-    if (!query) return [...heldSales]
-    return heldSales.filter((held) => [
+    const byScan = scannedProductId
+      ? heldSales.filter((held) => held.lines.some((line) => line.productId === scannedProductId))
+      : [...heldSales]
+    if (!query) return byScan
+    return byScan.filter((held) => [
       held.customerNameAr ?? '',
       held.notes ?? '',
       held.createdByNameAr ?? '',
       ...held.lines.map((line) => line.productNameAr),
     ].join(' ').toLowerCase().includes(query))
-  }, [heldSales, search])
+  }, [heldSales, search, scannedProductId])
+
+  const handleScan = async (barcode: string) => {
+    setScanError(null)
+    try {
+      const resolution = await productsApi.resolve(barcode)
+      if (resolution.outcome !== 'SINGLE_MATCH') {
+        setScanError(resolution.outcome === 'AMBIGUOUS_MATCHES'
+          ? 'الباركود ده مرتبط بأكتر من صنف — ابحث باسم الصنف.'
+          : `مش لاقي صنف بالباركود ده: ${barcode}`)
+        return
+      }
+      setScannedProductId(resolution.matches[0].productId)
+      setScannedProductName(resolution.matches[0].nameAr)
+    } catch {
+      setScanError('حصلت مشكلة واحنا بندور على الصنف، جرّب تمسح تاني.')
+    }
+  }
 
   const columns: ColumnDef<HeldSale>[] = [
     {
@@ -134,6 +159,7 @@ export function HeldSalesDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange} size="2xl">
+        {open && !cancelling && <GlobalBarcodeScannerCapture scope="dialog" onScan={handleScan} />}
         <DialogHeader onClose={() => onOpenChange(false)}>
           <DialogTitle className="flex items-center gap-2">
             <PauseCircle className="size-5 text-primary" />
@@ -144,6 +170,13 @@ export function HeldSalesDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogContent className="space-y-3">
+          {scanError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive-muted/40 p-3 font-bold text-destructive">{scanError}</p>}
+          {scannedProductId && (
+            <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary-muted/40 p-3 font-bold">
+              الفواتير اللي فيها «{scannedProductName}» بس.
+              <Button type="button" size="sm" variant="outline" onClick={() => { setScannedProductId(null); setScannedProductName('') }}>اعرض الكل</Button>
+            </p>
+          )}
           <div className="relative max-w-md">
             <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input

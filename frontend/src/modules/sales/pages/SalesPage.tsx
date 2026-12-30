@@ -32,6 +32,7 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  GlobalBarcodeScannerCapture,
   Input,
   MoneyDisplay,
   PageHeader,
@@ -1090,6 +1091,8 @@ export function SalesPage() {
 
   return (
     <div className="space-y-5" dir="rtl">
+      {/* Hidden scanner capture: scanning anywhere on this screen adds the item. */}
+      <GlobalBarcodeScannerCapture onScan={scan} enabled={Boolean(storeId) && !isCheckoutLocked} />
       <PageHeader
         title="شاشة البيع (كاشير)"
         subtitle={`مخزن البيع: ${context.data.storeNameAr} (${context.data.storeCode})`}

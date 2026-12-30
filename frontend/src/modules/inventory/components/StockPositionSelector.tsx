@@ -14,6 +14,7 @@ import {
   Combobox,
   ExpiryBadge,
   FormField,
+  GlobalBarcodeScannerCapture,
   PackQuantityDisplay,
 } from '@/common/components'
 import { useInventoryStockDetail, useInventoryStores, useStockIdentities } from '../hooks/use-inventory'
@@ -41,6 +42,8 @@ export interface StockPositionSelectorProps {
   readonly hint?: string
   readonly initialProductId?: string
   readonly disabledPositionId?: string
+  readonly globalScanner?: boolean
+  readonly scannerScope?: 'page' | 'dialog'
 }
 
 export function StockPositionSelector({
@@ -52,9 +55,12 @@ export function StockPositionSelector({
   hint,
   initialProductId,
   disabledPositionId,
+  globalScanner = false,
+  scannerScope = 'dialog',
 }: StockPositionSelectorProps) {
   const [selectedProductId, setSelectedProductId] = useState<string>(initialProductId ?? '')
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [scanError, setScanError] = useState<string | null>(null)
 
   // Query stores to map storeLocationId -> store name
   const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
@@ -152,6 +158,24 @@ export function StockPositionSelector({
     setSelectedProductId('')
   }
 
+  const handleScan = async (barcode: string) => {
+    setScanError(null)
+    try {
+      const res = await inventoryApi.stock({ search: barcode, pageSize: 20 })
+      const exact = res.items.filter((item) => item.primaryIdentifier?.trim().toLowerCase() === barcode.trim().toLowerCase())
+      const candidates = exact.length ? exact : res.items
+      const productIds = [...new Set(candidates.map((item) => item.productId))]
+      if (productIds.length !== 1) {
+        setScanError(productIds.length ? 'الباركود ده مرتبط بأكتر من صنف — اختار الصنف الصح من البحث بالاسم.' : `مش لاقي صنف بالباركود ده: ${barcode}`)
+        return
+      }
+      setSelectedProductId(productIds[0])
+      onChange('')
+    } catch {
+      setScanError('حصلت مشكلة واحنا بندور على الصنف، جرّب تمسح تاني.')
+    }
+  }
+
   const handleSearchMedicines = async (query: string) => {
     if (!query.trim()) return []
     try {
@@ -168,6 +192,8 @@ export function StockPositionSelector({
 
   return (
     <div className="space-y-2">
+      {globalScanner && !isDialogOpen && <GlobalBarcodeScannerCapture scope={scannerScope} onScan={handleScan} />}
+      {scanError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive-muted/40 p-3 text-xs font-bold text-destructive">{scanError}</p>}
       <div className="flex items-center justify-between">
         <label className="text-xs font-semibold text-slate-700">
           {label} {required && <span className="text-rose-500">*</span>}

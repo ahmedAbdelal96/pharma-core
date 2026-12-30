@@ -422,7 +422,9 @@ export function InventoryOpeningBalancesPage() {
                 setCreateError(null)
               }}
               required
-              hint="اختر موضع المخزون الذي سيتم ربط الرصيد الافتتاحي به"
+              globalScanner
+              scannerScope="dialog"
+              hint="امسح باركود الصنف من أي مكان في النافذة، أو اختر موضع المخزون الذي سيتم ربط الرصيد الافتتاحي به"
             />
 
             <FormField label="الكمية الافتتاحية" required hint="أدخل الكمية بالعبوة المعتمدة، مثال: 10 أو 5">

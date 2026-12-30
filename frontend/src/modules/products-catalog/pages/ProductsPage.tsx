@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, Tag } from 'lucide-react'
 import { ApiError } from '@/common/api/api-error'
-import { Badge, BarcodeScanInput, BidiText, Button, Card, Combobox, DataTable, FilterBar, PageHeader, Pagination, SearchField } from '@/common/components'
+import { Badge, BarcodeScanInput, BidiText, Button, Card, Combobox, DataTable, FilterBar, GlobalBarcodeScannerCapture, PageHeader, Pagination, SearchField } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
 import { useProducts, useResolveProductIdentifier } from '../hooks/use-products'
@@ -48,6 +48,7 @@ export function ProductsPage() {
   ]
 
   return <div className="space-y-5">
+    <GlobalBarcodeScannerCapture onScan={scan} />
     <PageHeader title="الأصناف" subtitle="ابحث في هوية الأصناف ومعرّفاتها من غير تخمين في الباركود أو تحويلات العبوة." primaryAction={canCreate ? { label: 'إضافة صنف جديد', icon: <Plus className="size-4" />, onClick: () => navigate('/products/new') } : undefined} secondaryActions={<span className="flex flex-wrap gap-2">{canCreate && <Button type="button" variant="outline" onClick={() => setQuickAddOpen(true)}>إضافة صنف سريعة</Button>}{canManageUnits && <Button type="button" variant="outline" onClick={() => navigate('/products/units')}>إدارة وحدات الأصناف</Button>}{canEditPrices && <Button type="button" variant="outline" onClick={() => setBulkPricesOpen(true)}>تحديث أسعار الجمهور</Button>}{canManageLabels && <Button type="button" variant="outline" onClick={() => setLabelQueueOpen(true)}>ليبل الأسعار</Button>}{canReviewDuplicates && <Button type="button" variant="outline" onClick={() => navigate('/duplicates?entityType=Product')}>تنضيف المكررات</Button>}</span>} />
     <Card className="border border-slate-200 bg-white p-4 shadow-xs">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">

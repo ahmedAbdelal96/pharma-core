@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, Check, PackagePlus } from 'lucide-react'
-import { Badge, Button, Card, Combobox, Input, PageHeader, Pagination, SearchField } from '@/common/components'
-import { useProducts } from '@/modules/products-catalog/hooks/use-products'
+import { Badge, Button, Card, Combobox, GlobalBarcodeScannerCapture, Input, PageHeader, Pagination, SearchField } from '@/common/components'
+import { productsApi, useProducts } from '@/modules/products-catalog'
 import { usePackagingDefinition } from '@/modules/products-catalog/hooks/use-packaging'
 import { useCurrentUser } from '@/modules/identity'
 import { useInventoryStores } from '../hooks/use-inventory'
@@ -20,6 +20,7 @@ export function InventoryShortagesPage() {
   const [target, setTarget] = useState('')
   const [requested, setRequested] = useState('1')
   const [notes, setNotes] = useState('')
+  const [scanError, setScanError] = useState('')
   const navigate = useNavigate()
   const user = useCurrentUser()
   const canManageMinimum = user.data?.permissions.includes('inventory.minimum-stock.manage') ?? false
@@ -33,6 +34,24 @@ export function InventoryShortagesPage() {
   const storeOptions = useMemo(() => [{ value: '', label: 'كل المخازن' }, ...(stores.data?.items ?? []).map(x => ({ value: x.id, label: x.nameAr }))], [stores.data])
   const productOptions = useMemo(() => (products.data?.items ?? []).map(x => ({ value: x.id, label: x.nameAr })), [products.data])
   const unitOptions = useMemo(() => (packaging.data?.levels.filter(x => x.sellable).map(x => ({ value: x.unit.id, label: x.unit.nameAr })) ?? []), [packaging.data])
+  const handleScan = async (barcode: string) => {
+    setScanError('')
+    try {
+      const resolution = await productsApi.resolve(barcode)
+      if (resolution.outcome === 'SINGLE_MATCH') {
+        const match = resolution.matches[0]
+        setProductSearch(match.nameAr)
+        setProductId(match.productId)
+        setUnitId('')
+      } else {
+        setScanError(resolution.outcome === 'AMBIGUOUS_MATCHES'
+          ? 'الباركود ده مرتبط بأكتر من صنف — اختار الصنف الصح من البحث بالاسم.'
+          : `مش لاقي صنف بالباركود ده: ${barcode}`)
+      }
+    } catch {
+      setScanError('حصلت مشكلة واحنا بندور على الصنف، جرّب تمسح تاني.')
+    }
+  }
   const submit = async () => {
     if (!productId || !unitId || !storeId) return
     if (minimum && canManageMinimum) await saveMinimum.mutateAsync({ productId, unitDefinitionId: unitId, storeId, minimumQuantityText: minimum, targetQuantityText: target || null })
@@ -40,6 +59,8 @@ export function InventoryShortagesPage() {
     setMinimum(''); setTarget(''); setRequested(''); setNotes('')
   }
   return <div className="space-y-5">
+    <GlobalBarcodeScannerCapture onScan={handleScan} />
+    {scanError && <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-2.5 text-xs font-medium text-rose-800">{scanError}</p>}
     <div className="flex flex-wrap items-start justify-between gap-3"><PageHeader title="النواقص" subtitle="الأصناف الأقل من حدها المحدد والطلبات اليدوية، حسب الرصيد القابل للبيع فقط." /><span className="flex flex-wrap gap-2"><Button asChild><Link to={`/purchase-orders/new${storeId?`?storeId=${storeId}`:''}`}>اعمل طلبية مجمعة</Link></Button><Button asChild variant="outline"><Link to="/purchase-orders">الطلبيات</Link></Button><Button asChild variant="outline"><Link to="/inventory/expiry">مراجعة الصلاحية</Link></Button></span></div>
     <Card className="space-y-3 p-4"><h2 className="font-bold">تحديد حد أو تسجيل صنف ناقص</h2><p className="text-sm text-muted-foreground">اختار صنف بوحدة معتمدة ومخزن. اكتب الحد الأدنى لتفعيل التنبيه؛ المنتجات من غير حد مش هتظهر تلقائيًا.</p>
       <div className="grid gap-3 md:grid-cols-3"><Input aria-label="بحث الصنف" placeholder="ابحث عن صنف" value={productSearch} onChange={e => setProductSearch(e.target.value)} /><Combobox options={productOptions} value={productId} onChange={value => { setProductId(value); setUnitId('') }} placeholder="اختار الصنف" /><Combobox options={unitOptions} value={unitId} onChange={setUnitId} placeholder="وحدة البيع المعتمدة" />

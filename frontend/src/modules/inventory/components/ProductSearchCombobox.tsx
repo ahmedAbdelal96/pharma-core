@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BarcodeScanInput, Combobox } from '@/common/components'
+import { BarcodeScanInput, Combobox, GlobalBarcodeScannerCapture } from '@/common/components'
 import { inventoryApi } from '../services/inventory.api'
 
 export interface ProductSearchSelection {
@@ -27,19 +27,66 @@ const searchProducts = async (query: string) => {
     }))
 }
 
+/** Resolves a scanned barcode to exactly one product, or an Arabic error. */
+export async function resolveScannedProduct(
+  barcode: string,
+): Promise<{ selection?: ProductSearchSelection; error?: string }> {
+  const res = await inventoryApi.stock({ search: barcode, page: 1, pageSize: 20 })
+  const exact = res.items.filter(
+    (item) => item.primaryIdentifier?.trim().toLowerCase() === barcode.trim().toLowerCase(),
+  )
+  const candidates = exact.length > 0 ? exact : res.items
+  const uniqueIds = [...new Set(candidates.map((item) => item.productId))]
+  if (uniqueIds.length === 1) {
+    const item = candidates[0]
+    return {
+      selection: {
+        catalogProductId: item.productId,
+        productNameAr: item.nameAr,
+        primaryIdentifier: item.primaryIdentifier,
+      },
+    }
+  }
+  return {
+    error: uniqueIds.length === 0
+      ? `مش لاقي صنف بالباركود ده: ${barcode}`
+      : 'الباركود ده طلع أكتر من صنف، اختار الصنف الصح من البحث بالاسم.',
+  }
+}
+
 export function ProductSearchCombobox({
   value,
   onSelect,
   placeholder = 'اكتب حرف أو اتنين من اسم الصنف...',
   disabled = false,
+  globalScanner = false,
+  onScanError,
 }: {
   readonly value?: string
   readonly onSelect: (selection: ProductSearchSelection) => void
   readonly placeholder?: string
   readonly disabled?: boolean
+  /** Capture scans from anywhere on the screen, not only this combobox. */
+  readonly globalScanner?: boolean
+  readonly onScanError?: (message: string) => void
 }) {
   const [labels, setLabels] = useState<Record<string, string>>({})
+  const handleGlobalScan = async (barcode: string) => {
+    try {
+      const { selection, error } = await resolveScannedProduct(barcode)
+      if (selection) {
+        setLabels((current) => ({ ...current, [selection.catalogProductId]: selection.productNameAr }))
+        onSelect(selection)
+      } else if (error) onScanError?.(error)
+    } catch {
+      onScanError?.('حصلت مشكلة واحنا بندور على الصنف، جرّب تمسح تاني.')
+    }
+  }
   return (
+    <>
+      {globalScanner && (
+        <GlobalBarcodeScannerCapture onScan={handleGlobalScan} enabled={!disabled} />
+      )}
     <Combobox
       value={value ?? ''}
       disabled={disabled}
@@ -62,6 +109,7 @@ export function ProductSearchCombobox({
       clearable={false}
       debounceMs={150}
     />
+    </>
   )
 }
 
@@ -86,26 +134,9 @@ export function CountProductSearch({
     setScanError(null)
     setIsScanning(true)
     try {
-      const res = await inventoryApi.stock({ search: barcode, page: 1, pageSize: 20 })
-      const exact = res.items.filter(
-        (item) => item.primaryIdentifier?.trim().toLowerCase() === barcode.trim().toLowerCase()
-      )
-      const candidates = exact.length > 0 ? exact : res.items
-      const uniqueIds = [...new Set(candidates.map((item) => item.productId))]
-      if (uniqueIds.length === 1) {
-        const item = candidates[0]
-        onSelect({
-          catalogProductId: item.productId,
-          productNameAr: item.nameAr,
-          primaryIdentifier: item.primaryIdentifier,
-        })
-        return
-      }
-      setScanError(
-        uniqueIds.length === 0
-          ? `مش لاقي صنف بالباركود ده: ${barcode}`
-          : 'الباركود ده طلع أكتر من صنف، اختار الصنف الصح من البحث بالاسم.'
-      )
+      const { selection, error } = await resolveScannedProduct(barcode)
+      if (selection) onSelect(selection)
+      else setScanError(error ?? 'مش لاقي صنف بالباركود ده.')
     } catch {
       setScanError('حصلت مشكلة واحنا بندور على الصنف، جرّب تمسح تاني.')
     } finally {
@@ -115,6 +146,8 @@ export function CountProductSearch({
 
   return (
     <div className="space-y-2">
+      {/* Hidden capture: scan from anywhere on the count screen. */}
+      <GlobalBarcodeScannerCapture onScan={handleScan} enabled={!disabled} />
       <div className="grid gap-3 md:grid-cols-2">
         <BarcodeScanInput
           key={searchKey}

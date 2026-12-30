@@ -196,6 +196,7 @@ export function SalesProductCombobox({
         <input
           ref={inputRef}
           type="text"
+          data-barcode-scan-clear="true"
           value={query}
           onChange={(e) => {
             keyboardSelectionIntentRef.current = false
@@ -250,7 +251,7 @@ export function SalesProductCombobox({
       {/* Helper text row */}
       <div className="flex min-h-5 items-center justify-between gap-3 text-xs">
         <span className="text-muted-foreground">
-          اكتب للبحث بالقائمة، أو اختر بالأسهم و Enter، أو امسح الباركود مباشرة
+          اكتب للبحث بالقائمة، أو اختر بالأسهم و Enter، أو امسح الباركود من أي مكان في الشاشة وهيتضاف على طول
         </span>
         {busy && (
           <span className="inline-flex items-center gap-1 font-semibold text-primary">

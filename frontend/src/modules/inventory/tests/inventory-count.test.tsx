@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '@/common/api/api-error'
 import { CountProductEditor } from '../components/CountProductEditor'
+import { CountProductSearch } from '../components/ProductSearchCombobox'
 import { InventoryCountsPage } from '../pages/InventoryCountsPage'
 import { InventoryMovementsPage } from '../pages/InventoryMovementsPage'
 import type { StockCountProductDetail } from '../types/inventory.types'
@@ -319,5 +320,44 @@ describe('InventoryMovementsPage product movement', () => {
     expect(host.textContent).toContain('تشغيلة: B1')
     expect(host.textContent).toContain('الوحدة: علبة')
     expect(host.textContent).toContain('جرد')
+  })
+})
+
+function dispatchScan(target: Element, value: string, start = 5000) {
+  ;[...value].forEach((char, index) => {
+    const event = new KeyboardEvent('keydown', { key: char, code: `Digit${char}`, bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'timeStamp', { value: start + index * 10 })
+    target.dispatchEvent(event)
+  })
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })
+  Object.defineProperty(enter, 'timeStamp', { value: start + value.length * 10 })
+  target.dispatchEvent(enter)
+}
+
+describe('CountProductSearch hidden scanner capture', () => {
+  it('scan with focus on a button selects the item for counting', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({
+        items: [{ productId: 'product-1', nameAr: 'بنادول إكسترا', primaryIdentifier: '622100000001' }],
+        page: 1, pageSize: 20, totalCount: 1,
+      }),
+    })))
+    const onSelect = vi.fn()
+    const host = await render(
+      <div>
+        <CountProductSearch onSelect={onSelect} />
+        <button type="button">حفظ الجرد</button>
+      </div>
+    )
+    const button = buttonByText(host, 'حفظ الجرد')
+    button.focus()
+    await act(async () => dispatchScan(button, '622100000001'))
+    await flush()
+    await flush()
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ catalogProductId: 'product-1' }))
   })
 })

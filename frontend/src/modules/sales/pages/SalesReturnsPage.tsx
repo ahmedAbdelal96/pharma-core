@@ -22,6 +22,7 @@ import {
   Combobox,
   type ComboboxOption,
   DataTable,
+  GlobalBarcodeScannerCapture,
   Input,
   MoneyDisplay,
   PageHeader,
@@ -133,8 +134,9 @@ export function SalesReturnsPage() {
     (account) => account.id === refundAccountId,
   )
 
-  const searchItem = async () => {
-    const query = itemSearch.trim()
+  const searchItem = async (scannedBarcode?: string) => {
+    const query = (scannedBarcode ?? itemSearch).trim()
+    if (scannedBarcode) setItemSearch(scannedBarcode)
     if (!query) {
       setErrorMessage('اكتب اسم الصنف أو امسح الباركود الأول.')
       return
@@ -608,6 +610,7 @@ export function SalesReturnsPage() {
 
   return (
     <div className="space-y-5" dir="rtl">
+      <GlobalBarcodeScannerCapture onScan={(barcode) => searchItem(barcode)} enabled={!createReturn.isPending} />
       <PageHeader
         title="مرتجع بيع"
         subtitle="امسح الصنف أو اكتب اسمه، اختر الفاتورة اللي اتباع فيها، أو اعمل المرتجع من غير فاتورة لو متأكد إنه من عندنا."

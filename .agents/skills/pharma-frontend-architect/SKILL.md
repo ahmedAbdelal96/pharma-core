@@ -294,6 +294,7 @@ Use `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRI
 - references/pharmacy-domain-safety.md: safety invariants to review for approved pharmacy workflows.
 - references/ux-laws.md: task-specific interaction and accessibility heuristics.
 - references/owner-requirements-detailed-ar.md: Ahmed's detailed Arabic requirements record, including his explanations verbatim, numeric acceptance examples, cross-rule links, and unresolved points. Read it before work on items, units, purchases, sales, returns, permissions, or related accounts; do not re-ask settled rules recorded there.
+- references/barcode-scanner-capture.md: the ONE reusable hidden barcode-scanner capture (`GlobalBarcodeScannerCapture` / `useGlobalBarcodeScanner`) — read before adding scan behavior to any screen; screens only pass `onScan`, never reimplement burst detection.
 - references/owner-ux-commercial-memory.md: Ahmed's mandatory rules for prefilled searchable comboboxes, supplier-item last price/discount memory, exact box/batch cost, returns, profit visibility, and hiding complexity from employees.
 - references/verticals/reports-analytics.md: approved reporting UX and implementation contract.
 - Other vertical references are conditional domain context; read them only for an approved task and never treat their example workflow as implemented requirements.

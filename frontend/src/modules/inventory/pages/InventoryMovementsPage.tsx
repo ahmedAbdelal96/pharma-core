@@ -80,6 +80,7 @@ export function InventoryMovementsPage() {
     () => searchParams.get('productName') ?? searchParams.get('search') ?? ''
   )
   const [page, setPage] = useState(1)
+  const [scanError, setScanError] = useState<string | null>(null)
 
   // Reversal dialog state
   const [reversingMovement, setReversingMovement] = useState<StockMovement | null>(null)
@@ -354,8 +355,11 @@ export function InventoryMovementsPage() {
             <div className="w-72">
               <ProductSearchCombobox
                 value={catalogProductId}
+                globalScanner
+                onScanError={setScanError}
                 placeholder="ابحث عن صنف عشان تشوف حركته..."
                 onSelect={(selection) => {
+                  setScanError(null)
                   setCatalogProductId(selection.catalogProductId)
                   setCatalogProductName(selection.productNameAr)
                   setSearchParams({
@@ -366,6 +370,7 @@ export function InventoryMovementsPage() {
                 }}
               />
             </div>
+            {scanError && <p role="alert" className="text-xs font-semibold text-rose-700">{scanError}</p>}
             {(catalogProductId || catalogProductName) && (
               <Badge variant="info" size="lg">
                 حركة: {catalogProductName || 'الصنف المختار'}

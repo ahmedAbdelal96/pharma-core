@@ -6,11 +6,13 @@ import {
   Card,
   Combobox,
   ExpiryBadge,
+  GlobalBarcodeScannerCapture,
   Input,
   PackQuantityDisplay,
   PageHeader,
 } from '@/common/components'
 import { useCurrentUser } from '@/modules/identity'
+import { productsApi } from '@/modules/products-catalog'
 import { useInventoryStock, useInventoryStockDetail, useInventoryStores, usePostMovement } from '../hooks/use-inventory'
 import { parseInventoryError } from '../utils/inventory-error'
 import { isValidPositiveQuantity } from '../utils/packaging-quantity'
@@ -46,13 +48,18 @@ export function InventoryAdjustmentsPage() {
     pageSize: 50,
   })
 
+  const [scannedOption, setScannedOption] = useState<{ value: string; label: string; description: string | undefined } | null>(null)
   const medicineOptions = useMemo(() => {
-    return (stockSearchQuery.data?.items ?? []).map((item) => ({
+    const options = (stockSearchQuery.data?.items ?? []).map((item) => ({
       value: item.productId,
       label: item.nameAr,
       description: item.primaryIdentifier ? `كود: ${item.primaryIdentifier}` : undefined,
     }))
-  }, [stockSearchQuery.data?.items])
+    if (scannedOption && !options.some((option) => option.value === scannedOption.value)) {
+      options.unshift(scannedOption)
+    }
+    return options
+  }, [stockSearchQuery.data?.items, scannedOption])
 
   // Fetch stores map
   const storesQuery = useInventoryStores({ page: 1, pageSize: 100 })
@@ -103,6 +110,23 @@ export function InventoryAdjustmentsPage() {
     setSelectedUnitId('')
     setError(null)
     setSuccessResult(null)
+  }
+
+  const handleScan = async (barcode: string) => {
+    try {
+      const resolution = await productsApi.resolve(barcode)
+      if (resolution.outcome === 'SINGLE_MATCH') {
+        const match = resolution.matches[0]
+        setScannedOption({ value: match.productId, label: match.nameAr, description: `كود: ${barcode}` })
+        handleSelectMedicine(match.productId)
+      } else {
+        setError(resolution.outcome === 'AMBIGUOUS_MATCHES'
+          ? 'الباركود ده مرتبط بأكتر من صنف — اختار الصنف الصح من البحث بالاسم.'
+          : `مش لاقي صنف بالباركود ده: ${barcode}`)
+      }
+    } catch {
+      setError('حصلت مشكلة واحنا بندور على الصنف، جرّب تمسح تاني.')
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -158,6 +182,7 @@ export function InventoryAdjustmentsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      <GlobalBarcodeScannerCapture onScan={handleScan} enabled={canAdjust} />
       <div className="flex items-center justify-between">
         <Button variant="ghost" size="sm" onClick={() => navigate('/inventory/stock')}>
           <ArrowLeft className="me-1.5 size-4" />
