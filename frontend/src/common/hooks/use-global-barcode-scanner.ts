@@ -131,6 +131,9 @@ function openDialog(): Element | null {
  * open, a keyboard-wedge scan is captured from body, buttons, selects, or
  * editable fields (quantity/price/discount/customer/...), the focused field
  * is restored untouched, and `onScan` receives the barcode exactly once.
+ * No Enter/Tab suffix configuration is required on the reader: a rapid burst
+ * followed by a short idle silence completes by itself, while Enter/Tab (when
+ * the reader does send one) completes immediately and is never double-counted.
  * Slow manual typing is never treated as a scan.
  *
  * Usage — a screen only passes its own handler:
@@ -165,6 +168,33 @@ export function useGlobalBarcodeScanner(options: GlobalBarcodeScannerOptions): v
 
     const scheduleFlush = () => {
       clearTimer()
+      if (detector.idleCandidate || detector.hasHeldSegment) {
+        // No-suffix completion: short silence after a qualified burst is the
+        // end of the scan. Enter/Tab arriving first completes immediately
+        // and clears this timer; arriving just after is suppressed once.
+        flushTimer = window.setTimeout(() => {
+          flushTimer = undefined
+          const result = detector.completeIdle()
+          if (result.type === 'scan') {
+            restoreField(snapshot)
+            snapshot = null
+            burstTarget = null
+            enqueue(result.value)
+          } else if (result.type === 'suppress') {
+        // Suffix of a scan that already completed on idle silence.
+        event.preventDefault()
+        event.stopPropagation()
+      } else if (result.type === 'release') {
+            replayCaptured(snapshot, result.captured)
+            snapshot = null
+            burstTarget = null
+          } else {
+            snapshot = null
+            burstTarget = null
+          }
+        }, detector.idleTimeoutMs)
+        return
+      }
       flushTimer = window.setTimeout(() => {
         const captured = detector.flush()
         if (captured) replayCaptured(snapshot, captured)
@@ -198,6 +228,7 @@ export function useGlobalBarcodeScanner(options: GlobalBarcodeScannerOptions): v
         snapshot = snapshotField(event.target)
         burstTarget = event.target
       } else if (burstTarget !== event.target) {
+        for (const value of detector.takeCompletedScans()) enqueue(value)
         const captured = detector.flush()
         if (captured) replayCaptured(snapshot, captured)
         snapshot = snapshotField(event.target)
@@ -208,6 +239,19 @@ export function useGlobalBarcodeScanner(options: GlobalBarcodeScannerOptions): v
       if (result.type === 'capture') {
         event.preventDefault()
         event.stopPropagation()
+        // A held previous box may have just been finalized by this segment
+        // proving itself; deliver it now, keep capturing the current box.
+        const completed = detector.takeCompletedScans()
+        if (completed.length) {
+          restoreField(snapshot)
+          for (const value of completed) enqueue(value)
+        }
+        scheduleFlush()
+      } else if (result.type === 'scan-and-capture') {
+        event.preventDefault()
+        event.stopPropagation()
+        restoreField(snapshot)
+        for (const value of result.values) enqueue(value)
         scheduleFlush()
       } else if (result.type === 'scan') {
         event.preventDefault()
@@ -216,7 +260,11 @@ export function useGlobalBarcodeScanner(options: GlobalBarcodeScannerOptions): v
         restoreField(snapshot)
         snapshot = null
         burstTarget = null
-        enqueue(result.value)
+        for (const value of result.values ?? [result.value]) enqueue(value)
+      } else if (result.type === 'suppress') {
+        // Suffix of a scan that already completed on idle silence.
+        event.preventDefault()
+        event.stopPropagation()
       } else if (result.type === 'release') {
         replayCaptured(snapshot, result.captured)
         snapshot = null

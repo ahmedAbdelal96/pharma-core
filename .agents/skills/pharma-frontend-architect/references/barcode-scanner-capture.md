@@ -37,13 +37,33 @@ and never lost.
 - **No focus needed.** Capture-phase listener works with focus on body, a
   button, a select, or any editable field (quantity, price, discount,
   customer/supplier combobox, expiry, notes).
-- **Manual typing is never stolen.** A scan is a rapid burst (average
-  inter-key ≤ 45 ms by default, ≥ 4 chars) ending in **Enter or Tab**. Slow
-  typing passes through untouched. The first two burst characters may briefly
-  enter the focused field; on a confirmed scan the field's original
-  value/selection is restored exactly. A fast burst with no terminator is
-  replayed into the focused field after a short flush delay — nothing typed
-  is lost.
+- **No reader configuration required.** A scan completes either immediately
+  on **Enter/Tab** (rapid burst, average inter-key ≤ 45 ms, ≥ 4 chars) **or**
+  by itself after **80 ms of idle silence** following a qualified burst
+  (≥ 6 chars, average inter-key ≤ 35 ms, no gap > 60 ms). Ahmed must never
+  have to configure the reader device to press Enter. A terminator arriving
+  just after idle completion (within 220 ms of the last character) is that
+  scan's suffix and is swallowed exactly once — never a double add, and it
+  does not trigger the focused button/form.
+- **Manual typing is never stolen.** Slow typing passes through untouched.
+  The first two burst characters may briefly enter the focused field; on a
+  confirmed scan the field's original value/selection is restored exactly.
+  A burst that does not qualify, or a qualified burst followed by a slower
+  manual key, is released and replayed into the focused field — nothing
+  typed is lost.
+- **Back-to-back boxes, no perceptible wait.** Scanning item after item
+  works with or without suffixes: a > 50 ms gap after a qualified burst
+  starts a possible next segment and holds the previous burst; when the
+  next segment proves itself a scan (≥ 6 rapid chars) the previous box
+  finalizes immediately and the current one keeps capturing — barcodes
+  never merge, repeated scans of the same item are never deduplicated
+  (they mean quantity), and an async handler slower than the scans still
+  receives them in scan order via the queue. If the next segment never
+  proves itself, it was manual continuation and everything is released.
+  Known ambiguity:
+  a human typing ≥ 6 characters at scanner pace (avg ≤ 35 ms) and then
+  pausing is indistinguishable from a no-suffix scan and will be treated as
+  one; likewise a key arriving at scanner pace joins the barcode.
 - **Visible search inputs** that should clear on a confirmed scan instead of
   restoring a partial query carry `data-barcode-scan-clear="true"`
   (`BarcodeScanInput` and the POS combobox already do).
@@ -65,11 +85,12 @@ and never lost.
   shows a clear Arabic error for unknown/ambiguous barcodes, and never adds
   the wrong item. Item code/ID is distinct from the barcode; the full-box
   (largest) unit is the default.
-- **Scanner configuration:** the physical scanner must send an Enter or Tab
-  suffix after the code (keyboard-wedge mode). A scanner with no suffix is
-  treated as fast typing and replayed, not scanned. Verify on the real
-  scanner in field acceptance (Settings → scanner test works from anywhere
-  on that screen).
+- **Scanner configuration:** none required beyond keyboard-wedge mode.
+  Enter/Tab suffix, no suffix, or a late suffix all complete exactly once.
+  Very short codes (< 6 chars) without a suffix are not idle-completed
+  (manual-typing protection); they still work with Enter/Tab or manual
+  entry. Verify on the real scanner in field acceptance (Settings →
+  scanner test works from anywhere on that screen).
 
 ## Wired contexts
 
