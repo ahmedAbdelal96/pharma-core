@@ -6287,6 +6287,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("date")
                         .HasColumnName("expiry_date_snapshot");
 
+                    b.Property<string>("ItemCodeSnapshot")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("item_code_snapshot");
+
                     b.Property<string>("PriceTextSnapshot")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -6325,6 +6330,15 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
+
+                    b.Property<string>("SupplierCodeSnapshot")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("supplier_code_snapshot");
+
+                    b.Property<Guid?>("SupplierIdSnapshot")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id_snapshot");
 
                     b.Property<Guid>("UnitDefinitionId")
                         .HasColumnType("uuid")
@@ -9072,11 +9086,29 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("BarcodeHeightMm")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10)
+                        .HasColumnName("barcode_height_mm");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int>("FontScalePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(100)
+                        .HasColumnName("font_scale_percent");
+
+                    b.Property<int>("LabelHeightMm")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(25)
+                        .HasColumnName("label_height_mm");
 
                     b.Property<string>("LabelPharmacyName")
                         .HasMaxLength(200)
@@ -9087,6 +9119,24 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("label_pharmacy_phone");
+
+                    b.Property<int>("LabelWidthMm")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(58)
+                        .HasColumnName("label_width_mm");
+
+                    b.Property<string>("LayoutFieldsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("layout_fields_json");
+
+                    b.Property<string>("MedicineNameLanguage")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Arabic")
+                        .HasColumnName("medicine_name_language");
 
                     b.Property<Guid>("PlatformInstallationId")
                         .HasColumnType("uuid")
@@ -9109,7 +9159,18 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("PlatformInstallationId")
                         .IsUnique();
 
-                    b.ToTable("barcode_label_configs", (string)null);
+                    b.ToTable("barcode_label_configs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_barcode_label_barcode_height", "barcode_height_mm BETWEEN 5 AND 40 AND barcode_height_mm < label_height_mm");
+
+                            t.HasCheckConstraint("ck_barcode_label_font_scale", "font_scale_percent BETWEEN 70 AND 160");
+
+                            t.HasCheckConstraint("ck_barcode_label_height", "label_height_mm BETWEEN 15 AND 100");
+
+                            t.HasCheckConstraint("ck_barcode_label_name_language", "medicine_name_language IN ('Arabic','English','Both')");
+
+                            t.HasCheckConstraint("ck_barcode_label_width", "label_width_mm BETWEEN 20 AND 60");
+                        });
                 });
 
             modelBuilder.Entity("PharmaCore.Api.Modules.SystemSettings.Entities.PharmacyProfile", b =>

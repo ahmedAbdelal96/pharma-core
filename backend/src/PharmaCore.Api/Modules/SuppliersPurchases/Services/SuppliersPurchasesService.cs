@@ -1846,7 +1846,11 @@ public sealed class SuppliersPurchasesService(
             {
                 Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = item.BaseUnitDefinitionId,
                 ProductSalePriceId = newBasePrice.Id, PriceTextSnapshot = basePublic.ToString("0.####", CultureInfo.InvariantCulture),
-                BarcodeValueSnapshot = labelIdentifier?.RawValue, BarcodeKind = labelIdentifier?.Kind, Quantity = 1,
+                BarcodeValueSnapshot = labelIdentifier?.RawValue, BarcodeKind = labelIdentifier?.Kind,
+                ItemCodeSnapshot = await PharmaCore.Api.Modules.ProductsCatalog.Services.ProductLabelCodes.ResolveItemCodeAsync(dbContext, product, cancellationToken),
+                SupplierIdSnapshot = supplierId,
+                SupplierCodeSnapshot = (await PharmaCore.Api.Modules.ProductsCatalog.Services.ProductLabelCodes.ResolveSupplierAsync(dbContext, supplierId, cancellationToken)).SupplierCode,
+                Quantity = 1,
                 Status = ProductLabelQueueStatus.Pending, Source = "Purchase",
                 SourceReferenceId = purchaseDocumentId?.ToString() ?? newBasePrice.Id.ToString(),
                 CreatedByUserId = currentUser.UserId!.Value, CreatedAtUtc = now,

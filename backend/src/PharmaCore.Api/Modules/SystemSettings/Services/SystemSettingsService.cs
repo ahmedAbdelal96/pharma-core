@@ -137,6 +137,7 @@ public sealed class SystemSettingsService(
 
     public async Task<BarcodeLabelConfigResponse> UpdateBarcodeLabelConfigAsync(UpdateBarcodeLabelConfigRequest request, CancellationToken cancellationToken = default)
     {
+        BarcodeLabelLayoutDefaults.Validate(request.Layout);
         var installationId = await InstallationIdAsync(cancellationToken);
         var config = await dbContext.BarcodeLabelConfigs.SingleOrDefaultAsync(item => item.PlatformInstallationId == installationId, cancellationToken);
         var isNew = config is null;
@@ -154,6 +155,9 @@ public sealed class SystemSettingsService(
         var before = isNew ? null : SafeEvidence(config);
         config.LabelPharmacyName = Clean(request.LabelPharmacyName);
         config.LabelPharmacyPhone = Clean(request.LabelPharmacyPhone);
+        // Null layout keeps the stored «تسطيرة» so older clients that only
+        // send name/phone never reset Ahmed's label layout.
+        if (request.Layout is not null) BarcodeLabelLayoutDefaults.Apply(config, request.Layout);
         config.UpdatedAtUtc = now;
         auditService.Record(new AuditEventData("SYSTEM_SETTINGS_BARCODE_UPDATED", "system-settings", "barcode_label_edit", "SUCCESS", ResourceType: "barcode_label_config", ResourceId: config.Id.ToString(), Before: before, After: SafeEvidence(config)));
         await SaveWithConcurrencyAsync(cancellationToken);
@@ -223,8 +227,8 @@ public sealed class SystemSettingsService(
 
     private PharmacyProfileResponse Map(PharmacyProfile item) => new(item.Id, item.NameAr, item.NameEn, item.OwnerName, item.ManagerName, item.Phone, item.Address, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue);
     private ReceiptPrintConfigResponse Map(ReceiptPrintConfig item) => new(item.Id, item.ReceiptPharmacyName, item.ReceiptPharmacyPhone, item.HeaderText, item.FooterText, item.CopiesPerTransaction, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue, item.PrintSalesInvoices);
-    private BarcodeLabelConfigResponse Map(BarcodeLabelConfig item) => new(item.Id, item.LabelPharmacyName, item.LabelPharmacyPhone, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue);
+    private BarcodeLabelConfigResponse Map(BarcodeLabelConfig item) => new(item.Id, item.LabelPharmacyName, item.LabelPharmacyPhone, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue, BarcodeLabelLayoutDefaults.FromEntity(item));
     private static AuditEvidence SafeEvidence(PharmacyProfile item) => AuditEvidence.Fields(("nameAr", item.NameAr), ("nameEn", item.NameEn), ("ownerName", item.OwnerName), ("managerName", item.ManagerName), ("phone", item.Phone), ("address", item.Address));
     private static AuditEvidence SafeEvidence(ReceiptPrintConfig item) => AuditEvidence.Fields(("receiptPharmacyName", item.ReceiptPharmacyName), ("receiptPharmacyPhone", item.ReceiptPharmacyPhone), ("headerText", item.HeaderText), ("footerText", item.FooterText), ("copiesPerTransaction", item.CopiesPerTransaction), ("printSalesInvoices", item.PrintSalesInvoices));
-    private static AuditEvidence SafeEvidence(BarcodeLabelConfig item) => AuditEvidence.Fields(("labelPharmacyName", item.LabelPharmacyName), ("labelPharmacyPhone", item.LabelPharmacyPhone));
+    private static AuditEvidence SafeEvidence(BarcodeLabelConfig item) => AuditEvidence.Fields(("labelPharmacyName", item.LabelPharmacyName), ("labelPharmacyPhone", item.LabelPharmacyPhone), ("labelWidthMm", item.LabelWidthMm), ("labelHeightMm", item.LabelHeightMm), ("fontScalePercent", item.FontScalePercent), ("barcodeHeightMm", item.BarcodeHeightMm), ("medicineNameLanguage", item.MedicineNameLanguage), ("layoutFieldsJson", item.LayoutFieldsJson));
 }

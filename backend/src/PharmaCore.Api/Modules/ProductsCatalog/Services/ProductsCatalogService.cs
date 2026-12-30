@@ -389,7 +389,8 @@ public sealed class ProductsCatalogService(
             {
                 Id = Guid.NewGuid(), CatalogProductId = productId, UnitDefinitionId = unit.Id, ProductSalePriceId = entity.Id,
                 PriceTextSnapshot = storedPrice.ToString("0.####", CultureInfo.InvariantCulture),
-                BarcodeValueSnapshot = identifier?.RawValue, BarcodeKind = identifier?.Kind, Quantity = 1,
+                BarcodeValueSnapshot = identifier?.RawValue, BarcodeKind = identifier?.Kind,
+                ItemCodeSnapshot = await ProductLabelCodes.ResolveItemCodeAsync(dbContext, product, cancellationToken), Quantity = 1,
                 Status = ProductLabelQueueStatus.Pending, Source = "SinglePrice", SourceReferenceId = entity.Id.ToString(),
                 CreatedByUserId = currentUser.UserId!.Value, CreatedAtUtc = clock.UtcNow
             });

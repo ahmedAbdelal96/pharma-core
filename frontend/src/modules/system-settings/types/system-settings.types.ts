@@ -1,3 +1,7 @@
+import type { BarcodeLabelLayout } from '@/common/printing/barcode-label'
+
+export type { BarcodeLabelLayout }
+
 export interface PharmacyProfile {
   id: string
   nameAr: string
@@ -46,6 +50,7 @@ export interface BarcodeLabelConfig {
   id: string
   labelPharmacyName?: string
   labelPharmacyPhone?: string
+  layout?: BarcodeLabelLayout
   updatedAtUtc: string
   concurrencyToken: number
 }
@@ -53,5 +58,6 @@ export interface BarcodeLabelConfig {
 export interface UpdateBarcodeLabelConfigRequest {
   labelPharmacyName?: string
   labelPharmacyPhone?: string
+  layout?: BarcodeLabelLayout
   concurrencyToken?: number
 }

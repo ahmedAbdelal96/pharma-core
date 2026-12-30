@@ -3,6 +3,7 @@ export interface PrintDocumentOptions {
   readonly content: string
   readonly direction?: 'rtl' | 'ltr'
   readonly pageSize?: string
+  readonly pageMargin?: string
 }
 
 const baseStyles = `
@@ -29,7 +30,7 @@ const baseStyles = `
   @media print { body { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 `
 
-export function openPrintDocument({ title, content, direction = 'rtl', pageSize = 'auto' }: PrintDocumentOptions): Window | null {
+export function openPrintDocument({ title, content, direction = 'rtl', pageSize = 'auto', pageMargin }: PrintDocumentOptions): Window | null {
   const iframe = document.createElement('iframe')
   iframe.title = title
   iframe.dataset.printDocument = 'true'
@@ -52,7 +53,7 @@ export function openPrintDocument({ title, content, direction = 'rtl', pageSize 
 
   const safeTitle = escapeHtml(title)
   printDocument.open()
-  printDocument.write(`<!doctype html><html lang="ar" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safeTitle}</title><style>${baseStyles}@page { size: ${pageSize}; }</style></head><body><main class="print-document">${content}</main></body></html>`)
+  printDocument.write(`<!doctype html><html lang="ar" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safeTitle}</title><style>${baseStyles}@page { size: ${pageSize};${pageMargin ? ` margin: ${pageMargin};` : ''} }</style></head><body><main class="print-document">${content}</main></body></html>`)
   printDocument.close()
   const print = () => {
     printWindow.focus()

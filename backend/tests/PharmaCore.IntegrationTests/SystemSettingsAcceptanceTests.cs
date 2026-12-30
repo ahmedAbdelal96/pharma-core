@@ -7,6 +7,7 @@ using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.DTOs;
 using PharmaCore.Api.Modules.Identity.Interfaces;
 using PharmaCore.Api.Modules.SystemSettings.DTOs;
+using PharmaCore.Api.Modules.SystemSettings.Services;
 
 namespace PharmaCore.IntegrationTests;
 
@@ -35,6 +36,34 @@ public sealed class SystemSettingsAcceptanceTests
         Assert.Equal(HttpStatusCode.OK, barcode.StatusCode);
         var barcodePayload = await barcode.Content.ReadFromJsonAsync<BarcodeLabelConfigResponse>();
         Assert.NotNull(barcodePayload);
+        Assert.Equal(58, barcodePayload.Layout!.WidthMm);
+        Assert.Equal("Arabic", barcodePayload.Layout.MedicineNameLanguage);
+
+        var layout = BarcodeLabelLayoutDefaults.Default with
+        {
+            WidthMm = 50, HeightMm = 30, MedicineNameLanguage = "Both",
+            Fields = BarcodeLabelLayoutDefaults.Default.Fields
+                .Select(x => x.Key == "batch" ? x with { Visible = true } : x).ToList()
+        };
+        var layoutUpdate = await client.PutAsJsonAsync("/api/system-settings/barcode-label",
+            new UpdateBarcodeLabelConfigRequest("النور", "01012345678", barcodePayload.ConcurrencyToken, layout));
+        Assert.Equal(HttpStatusCode.OK, layoutUpdate.StatusCode);
+        var layoutPayload = await layoutUpdate.Content.ReadFromJsonAsync<BarcodeLabelConfigResponse>();
+        Assert.Equal(50, layoutPayload!.Layout!.WidthMm);
+        Assert.Equal("Both", layoutPayload.Layout.MedicineNameLanguage);
+        Assert.True(layoutPayload.Layout.Fields.Single(x => x.Key == "batch").Visible);
+
+        // Older client sends no layout: stored «تسطيرة» is preserved, not reset.
+        var legacyUpdate = await client.PutAsJsonAsync("/api/system-settings/barcode-label",
+            new UpdateBarcodeLabelConfigRequest("النور الجديد", "01012345678", layoutPayload.ConcurrencyToken));
+        Assert.Equal(HttpStatusCode.OK, legacyUpdate.StatusCode);
+        var legacyPayload = await legacyUpdate.Content.ReadFromJsonAsync<BarcodeLabelConfigResponse>();
+        Assert.Equal(50, legacyPayload!.Layout!.WidthMm);
+
+        var invalid = await client.PutAsJsonAsync("/api/system-settings/barcode-label",
+            new UpdateBarcodeLabelConfigRequest("النور", "01012345678", legacyPayload.ConcurrencyToken,
+                layout with { WidthMm = 80 }));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
 
         var reloaded = await client.GetFromJsonAsync<PharmacyProfileResponse>("/api/system-settings/profile");
         Assert.Equal("د. منى", reloaded!.ManagerName);

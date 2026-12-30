@@ -46,7 +46,7 @@ test('receipt and label print documents contain only their intended content', as
   await expect(receipt.locator('[aria-label="أقسام إعدادات النظام"]')).toHaveCount(0)
 
   await page.goto('/settings/barcode')
-  await page.getByRole('button', { name: 'طلب طباعة الليبل' }).click()
+  await page.getByRole('button', { name: 'طباعة عينة' }).click()
   const label = page.frameLocator('iframe[data-print-document]')
   await expect(label.locator('[data-printable-kind="barcode-label"]')).toBeVisible()
   await expect(label.locator('[data-printable-kind="receipt"]')).toHaveCount(0)

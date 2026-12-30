@@ -42,17 +42,34 @@ public sealed record UpdateReceiptPrintConfigRequest(
     uint? ConcurrencyToken,
     bool? PrintSalesInvoices = null);
 
+public sealed record BarcodeLabelFieldLayout(
+    string Key,
+    bool Visible,
+    string Zone,
+    string Align,
+    int Order);
+
+public sealed record BarcodeLabelLayout(
+    int WidthMm,
+    int HeightMm,
+    int FontScalePercent,
+    int BarcodeHeightMm,
+    string MedicineNameLanguage,
+    IReadOnlyList<BarcodeLabelFieldLayout> Fields);
+
 public sealed record BarcodeLabelConfigResponse(
     Guid Id,
     string? LabelPharmacyName,
     string? LabelPharmacyPhone,
     DateTimeOffset UpdatedAtUtc,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    BarcodeLabelLayout? Layout = null);
 
 public sealed record UpdateBarcodeLabelConfigRequest(
     [param: StringLength(200)] string? LabelPharmacyName,
     [param: StringLength(50)] string? LabelPharmacyPhone,
-    uint? ConcurrencyToken);
+    uint? ConcurrencyToken,
+    BarcodeLabelLayout? Layout = null);
 
 public sealed record SystemSettingsSummaryResponse(
     string PharmacyNameAr,

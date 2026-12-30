@@ -88,6 +88,32 @@ public sealed class OwnerPriorities20261230Tests
             x => x.GetProperty("productId").GetGuid() == seed.ProductId &&
                  x.GetProperty("priceText").GetString() == "120");
 
+        // Purchase-context label snapshot carries item code + supplier code,
+        // distinct from the scannable barcode; layout rides along for printing.
+        await using (var seedScope = factory.Services.CreateAsyncScope())
+        {
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            seedDb.ProductIdentifiers.Add(new PharmaCore.Api.Modules.ProductsCatalog.Entities.ProductIdentifier
+            {
+                Id = Guid.NewGuid(), CatalogProductId = seed.ProductId, Kind = "ProductCode",
+                RawValue = "7758", NormalizedValue = "7758", Provenance = "LEGACY",
+                ReviewState = "APPROVED", CreatedAtUtc = DateTimeOffset.UtcNow, UpdatedAtUtc = DateTimeOffset.UtcNow
+            });
+            await seedDb.SaveChangesAsync();
+        }
+        var purchaseLabel = await client.PostAsJsonAsync("/api/products/label-queue", new
+        {
+            productId = seed.ProductId, unitDefinitionId = seed.UnitId, quantity = 1,
+            expiryDate = "2029-06-01", source = "Purchase", sourceReferenceId = "label-test-purchase",
+            supplierId = seed.SupplierId
+        });
+        Assert.Equal(HttpStatusCode.OK, purchaseLabel.StatusCode);
+        var purchaseLabelBody = await purchaseLabel.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("7758", purchaseLabelBody.GetProperty("itemCode").GetString());
+        Assert.Equal("OWNER-SUP", purchaseLabelBody.GetProperty("supplierCode").GetString());
+        Assert.Equal("622100000901", purchaseLabelBody.GetProperty("barcodeValue").GetString());
+        Assert.Equal(58, purchaseLabelBody.GetProperty("layout").GetProperty("widthMm").GetInt32());
+
         // CSV preview resolves by barcode and reports formula-like barcodes as row errors.
         using var csv = new MultipartFormDataContent();
         csv.Add(new StringContent("barcode,publicPrice\n622100000901,130\n=SUM(A1),10\n", Encoding.UTF8, "text/csv"), "file", "prices.csv");

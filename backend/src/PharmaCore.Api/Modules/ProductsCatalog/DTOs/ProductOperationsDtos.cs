@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using PharmaCore.Api.Modules.SystemSettings.DTOs;
 
 namespace PharmaCore.Api.Modules.ProductsCatalog.DTOs;
 
@@ -63,6 +64,8 @@ public sealed class EnqueueLabelRequest
     [StringLength(120)] public string? BatchReference { get; set; }
     [StringLength(30)] public string? Source { get; set; }
     [StringLength(200)] public string? SourceReferenceId { get; set; }
+    /// <summary>Known source supplier (purchase context). Supplier code is read server-side, never trusted from the client.</summary>
+    public Guid? SupplierId { get; set; }
 }
 
 public sealed class LabelQueueActionRequest
@@ -92,7 +95,10 @@ public sealed record ProductLabelQueueItemResponse(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? PrintedAtUtc,
     string? PharmacyName,
-    string? PharmacyPhone);
+    string? PharmacyPhone,
+    string? ItemCode = null,
+    string? SupplierCode = null,
+    BarcodeLabelLayout? Layout = null);
 
 public sealed class ActiveIngredientRequest
 {

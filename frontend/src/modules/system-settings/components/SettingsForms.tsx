@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '@/common/api/api-error'
 import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, FormActions, FormField, FormSection, Input, Textarea } from '@/common/components'
-import type { BarcodeLabelConfig, PharmacyProfile, ReceiptPrintConfig } from '../types/system-settings.types'
-import { useUpdateBarcodeLabelConfig, useUpdatePharmacyProfile, useUpdateReceiptPrintConfig } from '../hooks/use-system-settings'
-import { Building2, CheckCircle2, FileText, Info, Phone, Printer } from 'lucide-react'
-import { BarcodePreview } from './BarcodePreview'
+import type { PharmacyProfile, ReceiptPrintConfig } from '../types/system-settings.types'
+import { useUpdatePharmacyProfile, useUpdateReceiptPrintConfig } from '../hooks/use-system-settings'
+import { Building2, CheckCircle2, FileText, Info, Printer } from 'lucide-react'
 import { openPrintDocument } from '@/common/printing/print-document'
-import { buildBarcodeLabelMarkup, buildReceiptMarkup } from './print-markup'
+import { buildReceiptMarkup } from './print-markup'
 
 function mutationMessage(error: unknown) {
   if (error instanceof ApiError && error.status === 409) return 'البيانات اتغيرت من جهاز تاني. أعد تحميل الصفحة قبل الحفظ.'
@@ -91,17 +90,4 @@ function ReceiptPreview({ form, onClose, onPrint }: { readonly form: { receiptPh
   return <Dialog open onOpenChange={(open) => { if (!open) onClose() }} size="md"><DialogContent><DialogHeader><DialogTitle>معاينة فاتورة تجريبية</DialogTitle></DialogHeader><article className="print-receipt print-rtl mx-auto my-5 max-w-xs border border-dashed p-5 text-center text-sm"><h1 className="print-receipt__title">{form.receiptPharmacyName || 'اسم الصيدلية'}</h1><p className="print-receipt__phone print-ltr">{form.receiptPharmacyPhone || 'رقم التليفون'}</p><hr className="print-receipt__rule" /><p className="print-receipt__sample whitespace-pre-line">{form.headerText || 'أهلاً وسهلاً بكم'}<br />عينة فاتورة — ليست عملية بيع حقيقية<br />{form.footerText || 'شكراً لزيارتكم'}</p><p className="print-receipt__meta">عدد النسخ: <span className="print-ltr">{form.copiesPerTransaction}</span> · طباعة فواتير البيع: {form.printSalesInvoices ? 'مفعّلة' : 'غير مفعّلة'}</p></article><DialogFooter><Button type="button" variant="outline" onClick={onClose}>إلغاء</Button><Button type="button" onClick={onPrint}><Printer className="size-4" />طلب الطباعة</Button></DialogFooter></DialogContent></Dialog>
 }
 
-export function BarcodeLabelForm({ data, canEdit, onDirtyChange }: { readonly data?: BarcodeLabelConfig; readonly canEdit: boolean; readonly onDirtyChange?: (dirty: boolean) => void }) {
-  const mutation = useUpdateBarcodeLabelConfig()
-  const [form, setForm] = useState({ labelPharmacyName: '', labelPharmacyPhone: '' })
-  const [printRequested, setPrintRequested] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [dirty, setDirty] = useState(false)
-  useEffect(() => { if (!dirty) setForm({ labelPharmacyName: data?.labelPharmacyName ?? '', labelPharmacyPhone: data?.labelPharmacyPhone ?? '' }) }, [data, dirty])
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
-  const set = (key: keyof typeof form, value: string) => { setSaved(false); setDirty(true); setForm((current) => ({ ...current, [key]: value })) }
-  const doPrint = () => { setPrintRequested(true); const printWindow = openPrintDocument({ title: 'ليبل باركود تجريبي', content: buildBarcodeLabelMarkup(form.labelPharmacyName, form.labelPharmacyPhone), pageSize: 'auto' }); if (!printWindow) setPrintRequested(false) }
-  return <form onSubmit={(event) => { event.preventDefault(); setSaved(false); mutation.mutate({ ...form, concurrencyToken: data?.concurrencyToken }, { onSuccess: (result) => { setForm({ labelPharmacyName: result.labelPharmacyName ?? '', labelPharmacyPhone: result.labelPharmacyPhone ?? '' }); setDirty(false); setSaved(true) } }) }} className="grid gap-4 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"><div className="space-y-4"><FormSection title="بيانات الليبل" description="بيانات الصيدلية المسموح بعرضها على الليبل." icon={<BarcodePreviewIcon />}><FormField label="اسم الصيدلية على الليبل"><Input value={form.labelPharmacyName} maxLength={200} onChange={(event) => set('labelPharmacyName', event.target.value)} disabled={!canEdit || mutation.isPending} /></FormField><FormField label="تليفون الصيدلية على الليبل"><Input value={form.labelPharmacyPhone} maxLength={50} dir="ltr" onChange={(event) => set('labelPharmacyPhone', event.target.value)} disabled={!canEdit || mutation.isPending} /></FormField><div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" onClick={doPrint}><Printer className="size-4" />طلب طباعة الليبل</Button></div></FormSection>{mutation.error && <Alert variant="destructive"><AlertTitle>تعذر حفظ إعدادات الليبل</AlertTitle><AlertDescription>{mutationMessage(mutation.error)}</AlertDescription></Alert>}{saved && <Alert variant="success"><CheckCircle2 className="me-2 inline size-4" />تم حفظ إعدادات الليبل.</Alert>}{printRequested && <Alert variant="info">تم طلب مربع طباعة الليبل من المتصفح.</Alert>}{!canEdit && <Alert variant="info">أنت في وضع العرض فقط. يمكنك المعاينة وطلب مربع الطباعة، لكن الحفظ غير متاح.</Alert>}<FormActions submitLabel="حفظ إعدادات الليبل" isSubmitting={mutation.isPending} canSubmit={canEdit} sticky /></div><BarcodePreview pharmacyName={form.labelPharmacyName} pharmacyPhone={form.labelPharmacyPhone} /></form>
-}
-
-function BarcodePreviewIcon() { return <Phone className="size-4" /> }
+export { BarcodeLabelForm } from './BarcodeLabelForm'

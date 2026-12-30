@@ -32,7 +32,7 @@ test('real Chromium configures Settings through the API and PostgreSQL', async (
   await page.getByRole('button', { name: 'حفظ إعدادات الليبل' }).click()
   await expect(page.getByText('تم حفظ إعدادات الليبل.')).toBeVisible()
   await expect(page.locator('[data-symbology="CODE128"]')).toBeVisible()
-  await page.getByRole('button', { name: 'طلب طباعة الليبل' }).click()
+  await page.getByRole('button', { name: 'طباعة عينة' }).click()
   const label = page.frameLocator('iframe[data-print-document]')
   await expect(label.locator('[data-printable-kind="barcode-label"]')).toBeVisible()
   await expect(label.locator('[data-symbology="CODE128"]')).toBeVisible()

@@ -27,6 +27,11 @@ public sealed class ProductLabelPrintQueueItem
     public required string PriceTextSnapshot { get; set; }
     public string? BarcodeValueSnapshot { get; set; }
     public string? BarcodeKind { get; set; }
+    /// <summary>Item code/ID snapshot (legacy ProductCode/InternalCode or source ID). Never the barcode value.</summary>
+    public string? ItemCodeSnapshot { get; set; }
+    /// <summary>Supplier code snapshot when the pack source supplier is known; null otherwise, never invented.</summary>
+    public string? SupplierCodeSnapshot { get; set; }
+    public Guid? SupplierIdSnapshot { get; set; }
     public DateOnly? ExpiryDateSnapshot { get; set; }
     public string? BatchReferenceSnapshot { get; set; }
     public int Quantity { get; set; } = 1;

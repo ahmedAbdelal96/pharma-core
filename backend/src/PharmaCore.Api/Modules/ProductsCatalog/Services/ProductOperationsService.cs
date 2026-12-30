@@ -212,11 +212,19 @@ public sealed class ProductOperationsService(
                 existing.Quantity = Math.Min(1000, Math.Max(existing.Quantity, request.Quantity));
                 existing.ExpiryDateSnapshot = request.ExpiryDate ?? existing.ExpiryDateSnapshot;
                 existing.BatchReferenceSnapshot = Clean(request.BatchReference) ?? existing.BatchReferenceSnapshot;
+                existing.ItemCodeSnapshot ??= await ProductLabelCodes.ResolveItemCodeAsync(db, product, cancellationToken);
+                if (source == "Purchase" && existing.SupplierCodeSnapshot is null)
+                {
+                    var known = await ProductLabelCodes.ResolveSupplierAsync(db, request.SupplierId, cancellationToken);
+                    existing.SupplierIdSnapshot = known.SupplierId;
+                    existing.SupplierCodeSnapshot = known.SupplierCode;
+                }
                 created.Add(existing);
                 continue;
             }
             var item = await CreateLabelItemAsync(product, level.UnitDefinition, price, request.Quantity,
-                request.ExpiryDate, Clean(request.BatchReference), source, sourceReference, cancellationToken);
+                request.ExpiryDate, Clean(request.BatchReference), source, sourceReference, cancellationToken,
+                source == "Purchase" ? request.SupplierId : null);
             created.Add(item);
             audit.Record(new AuditEventData("PRODUCT_LABEL_QUEUED", "products", "label_queue_add", "SUCCESS",
                 ActorUserId: currentUser.UserId, ResourceType: "product_label_queue_item", ResourceId: item.Id.ToString(),
@@ -460,7 +468,8 @@ public sealed class ProductOperationsService(
 
     private async Task<ProductLabelPrintQueueItem> CreateLabelItemAsync(
         CatalogProduct product, UnitDefinition unit, ProductSalePrice price, int quantity,
-        DateOnly? expiry, string? batch, string source, string? sourceReference, CancellationToken ct)
+        DateOnly? expiry, string? batch, string source, string? sourceReference, CancellationToken ct,
+        Guid? supplierId = null)
     {
         var identifier = await db.ProductIdentifiers.AsNoTracking()
             .Where(x => x.CatalogProductId == product.Id && x.Kind == "PrintBarcode"
@@ -471,6 +480,9 @@ public sealed class ProductOperationsService(
             Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = unit.Id,
             ProductSalePriceId = price.Id, PriceTextSnapshot = price.Price.ToString("0.####", CultureInfo.InvariantCulture),
             BarcodeValueSnapshot = identifier?.RawValue, BarcodeKind = identifier?.Kind,
+            ItemCodeSnapshot = await ProductLabelCodes.ResolveItemCodeAsync(db, product, ct),
+            SupplierIdSnapshot = (await ProductLabelCodes.ResolveSupplierAsync(db, supplierId, ct)).SupplierId,
+            SupplierCodeSnapshot = (await ProductLabelCodes.ResolveSupplierAsync(db, supplierId, ct)).SupplierCode,
             ExpiryDateSnapshot = expiry, BatchReferenceSnapshot = batch, Quantity = quantity,
             Status = ProductLabelQueueStatus.Pending, Source = source, SourceReferenceId = sourceReference,
             CreatedByUserId = currentUser.UserId!.Value, CreatedAtUtc = clock.UtcNow
@@ -496,7 +508,8 @@ public sealed class ProductOperationsService(
             row.UnitDefinitionId, unit?.NameAr ?? "وحدة غير متاحة", row.ProductSalePriceId, row.PriceTextSnapshot,
             barcode, row.BarcodeKind, string.IsNullOrWhiteSpace(barcode), printable, row.ExpiryDateSnapshot,
             row.BatchReferenceSnapshot, row.Quantity, row.Status.ToString(), row.Source, row.SourceReferenceId,
-            row.CreatedAtUtc, row.PrintedAtUtc, identity.PharmacyName, identity.PharmacyPhone);
+            row.CreatedAtUtc, row.PrintedAtUtc, identity.PharmacyName, identity.PharmacyPhone,
+            row.ItemCodeSnapshot, row.SupplierCodeSnapshot, identity.Layout);
     }
 
     private static ProductAlternativeDataResponse MapAlternativeData(CatalogProduct product, uint token) => new(

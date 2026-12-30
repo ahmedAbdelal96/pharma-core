@@ -66,6 +66,9 @@ public sealed class ProductLabelPrintQueueItemConfiguration : IEntityTypeConfigu
         b.Property(x => x.PriceTextSnapshot).HasColumnName("price_text_snapshot").HasMaxLength(60).IsRequired();
         b.Property(x => x.BarcodeValueSnapshot).HasColumnName("barcode_value_snapshot").HasMaxLength(120);
         b.Property(x => x.BarcodeKind).HasColumnName("barcode_kind").HasMaxLength(40);
+        b.Property(x => x.ItemCodeSnapshot).HasColumnName("item_code_snapshot").HasMaxLength(120);
+        b.Property(x => x.SupplierCodeSnapshot).HasColumnName("supplier_code_snapshot").HasMaxLength(120);
+        b.Property(x => x.SupplierIdSnapshot).HasColumnName("supplier_id_snapshot");
         b.Property(x => x.ExpiryDateSnapshot).HasColumnName("expiry_date_snapshot");
         b.Property(x => x.BatchReferenceSnapshot).HasColumnName("batch_reference_snapshot").HasMaxLength(120);
         b.Property(x => x.Quantity).HasColumnName("quantity").IsRequired();

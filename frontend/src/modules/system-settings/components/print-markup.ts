@@ -1,5 +1,5 @@
-import JsBarcode from 'jsbarcode'
 import { escapeHtml, escapeHtmlWithBreaks } from '@/common/printing/print-document'
+import { buildBarcodeLabelLayoutMarkup, renderBarcodeSvg, type BarcodeLabelLayout } from '@/common/printing/barcode-label'
 
 export const DEMO_BARCODE_SYMBOLOGY = 'CODE128'
 export const DEMO_BARCODE_VALUE = 'PHARMA-TEST-001'
@@ -14,39 +14,17 @@ export function validateDemoBarcodeValue(value: string): string | undefined {
 export function renderDemoBarcodeSvg(value: string = DEMO_BARCODE_VALUE): string {
   const error = validateDemoBarcodeValue(value)
   if (error) throw new Error(error)
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  drawDemoBarcode(svg, value)
-  return svg.outerHTML
+  const svg = renderBarcodeSvg(value)
+  return svg.replace('</svg>', `<text x="50%" y="92%" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" direction="ltr">${escapeHtml(value)}</text></svg>`)
 }
 
 export function drawDemoBarcode(svg: SVGSVGElement, value: string = DEMO_BARCODE_VALUE): void {
   const error = validateDemoBarcodeValue(value)
   if (error) throw new Error(error)
-  JsBarcode(svg, value, {
-    format: DEMO_BARCODE_SYMBOLOGY,
-    displayValue: false,
-    width: 1.8,
-    height: 52,
-    margin: 4,
-    fontSize: 12,
-    textMargin: 4,
-    lineColor: '#0f172a',
-    background: '#ffffff',
-  })
-  const width = Number(svg.getAttribute('width') ?? 0)
-  svg.setAttribute('height', '76')
-  const text = document.createElementNS('http://www.w3.org/2000/svg', 'text')
-  text.setAttribute('x', String(width / 2))
-  text.setAttribute('y', '70')
-  text.setAttribute('text-anchor', 'middle')
-  text.setAttribute('font-family', 'Arial, sans-serif')
-  text.setAttribute('font-size', '12')
-  text.setAttribute('direction', 'ltr')
-  text.textContent = value
-  svg.appendChild(text)
-  svg.setAttribute('role', 'img')
-  svg.setAttribute('aria-label', `باركود ${value}`)
-  svg.setAttribute('data-symbology', DEMO_BARCODE_SYMBOLOGY)
+  const template = document.createElement('template')
+  template.innerHTML = renderDemoBarcodeSvg(value)
+  const rendered = template.content.firstElementChild
+  if (rendered) svg.replaceWith(rendered)
 }
 
 export interface ReceiptPrintFormValues {
@@ -68,7 +46,24 @@ export function buildReceiptMarkup(form: ReceiptPrintFormValues): string {
   ).join('')
 }
 
-export function buildBarcodeLabelMarkup(pharmacyName = '', pharmacyPhone = '', barcodeValue = DEMO_BARCODE_VALUE): string {
-  const barcodeSvg = renderDemoBarcodeSvg(barcodeValue)
-  return `<article data-printable-kind="barcode-label" class="print-label print-rtl"><h1 class="print-label__title">${escapeHtml(pharmacyName || 'اسم الصيدلية')}</h1><p class="print-label__phone print-ltr">${escapeHtml(pharmacyPhone || 'رقم التليفون')}</p><p class="print-label__product">باراسيتامول 500 مجم — عينة</p>${barcodeSvg}<p class="print-label__meta">الصلاحية: <span class="print-ltr">10/2027</span> · السعر: <span class="print-ltr">15.00</span> ج.م</p></article>`
+export function buildBarcodeLabelMarkup(
+  pharmacyName = '',
+  pharmacyPhone = '',
+  barcodeValue = DEMO_BARCODE_VALUE,
+  layout?: BarcodeLabelLayout | null,
+): string {
+  return buildBarcodeLabelLayoutMarkup({
+    pharmacyName: pharmacyName || 'اسم الصيدلية',
+    pharmacyPhone: pharmacyPhone || '0100 000 0000',
+    barcodeValue,
+    barcodePrintable: true,
+    supplierCode: '1',
+    itemCode: '7758',
+    productNameAr: 'ليبيل 4 مجم 14 كيس',
+    productNameEn: 'Lipil 4 mg 14 sachets',
+    unitNameAr: 'علبة',
+    priceText: '93.00',
+    expiryDate: '2029-06-01',
+    batchReference: 'B-001',
+  }, layout, 'barcode-label')
 }
