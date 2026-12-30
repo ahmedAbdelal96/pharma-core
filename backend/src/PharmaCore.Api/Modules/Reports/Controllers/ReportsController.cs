@@ -238,6 +238,36 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
     [HttpGet("stock-availability"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.StockAvailabilityResponse> StockAvailability([FromQuery] DTOs.StockAvailabilityRequest request, CancellationToken ct) => reports.StockAvailabilityAsync(request, ct);
 
+    [HttpGet("inventory/expiry"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
+    public Task<DTOs.ExpiryReportResponse> ExpiryReport([FromQuery] DTOs.ExpiryReportRequest request, CancellationToken ct)
+    {
+        var permissions = CurrentPermissions();
+        return reports.ExpiryReportAsync(request, permissions.Contains("reports.cost.view"), permissions.Contains("suppliers.view"), ct);
+    }
+
+    [HttpGet("inventory/expiry/export.csv"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportExpiry([FromQuery] DTOs.ExpiryReportRequest request, CancellationToken ct)
+    {
+        var permissions = CurrentPermissions();
+        return ExportAsync("inventory.expiry", reports.ExportExpiryCsvAsync(request, permissions.Contains("reports.cost.view"), permissions.Contains("suppliers.view"), ct), ct);
+    }
+
+    [HttpGet("inventory/expiry/export.xlsx"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public Task<IActionResult> ExportExpiryXlsx([FromQuery] DTOs.ExpiryReportRequest request, CancellationToken ct)
+    {
+        var permissions = CurrentPermissions();
+        return ExportExcelAsync("inventory.expiry", "تقرير الصلاحية والتشغيلات", reports.ExportExpiryCsvAsync(request, permissions.Contains("reports.cost.view"), permissions.Contains("suppliers.view"), ct), ct);
+    }
+
+    [HttpGet("inventory/expiry/export.pdf"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view"), RequirePermission("reports.export.standard")]
+    public async Task<IActionResult> ExportExpiryPdf([FromQuery] DTOs.ExpiryReportRequest request, CancellationToken ct)
+    {
+        var permissions = CurrentPermissions();
+        var bytes = await reports.ExportExpiryPdfAsync(request, permissions.Contains("reports.cost.view"), permissions.Contains("suppliers.view"), ct);
+        await audit.RecordAndSaveAsync(new AuditEventData("REPORT_EXPORTED", "reports", "inventory.expiry_pdf_export", "SUCCESS", ResourceType: "report", ResourceId: "inventory.expiry"), ct);
+        return File(bytes, "application/pdf", $"pharmacore-inventory-expiry-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.pdf");
+    }
+
     [HttpGet("stock-availability/groups"), RequirePermission("reports.operational.view"), RequirePermission("inventory.stock.view"), RequirePermission("inventory.stores.view")]
     public Task<DTOs.InventoryGroupedResponse> InventoryGroups([FromQuery] DTOs.InventoryGroupedRequest request, CancellationToken ct) => reports.InventoryGroupsAsync(request, ct);
 
@@ -344,7 +374,8 @@ public sealed class ReportsController(IReportsService reports, IAuditService aud
             ["from"] = "من", ["to"] = "إلى", ["storeId"] = "المخزن", ["customerId"] = "العميل",
             ["status"] = "حالة الرصيد", ["expiringAfter"] = "الصلاحية من", ["expiringBefore"] = "الصلاحية إلى",
             ["insertedFrom"] = "إدخال المصدر من", ["insertedTo"] = "إدخال المصدر إلى", ["sourceTable"] = "نوع المستند",
-            ["search"] = "بحث", ["groupBy"] = "التجميع", ["productId"] = "الصنف"
+            ["search"] = "بحث", ["groupBy"] = "التجميع", ["productId"] = "الصنف",
+            ["bucket"] = "حالة الصلاحية", ["horizonDays"] = "قرب الانتهاء خلال (يوم)", ["expiryFrom"] = "الصلاحية من", ["expiryTo"] = "الصلاحية إلى", ["includeZero"] = "شامل المثبت بصفر"
         };
         var appliedFilters = Request.Query.Where(pair => filterLabels.ContainsKey(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
             .Select(pair => $"{filterLabels[pair.Key]}: {pair.Value}").ToArray();

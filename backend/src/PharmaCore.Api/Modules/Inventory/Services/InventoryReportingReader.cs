@@ -438,6 +438,151 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
             positionTotals?.Available ?? 0, positionTotals?.Sellable ?? 0, positionTotals?.Zero ?? 0, positionTotals?.Missing ?? 0);
     }
 
+    public async Task<InventoryExpiryPage> ReadExpiryAsync(InventoryExpiryQuery request, CancellationToken ct = default)
+    {
+        var businessDate = calendar.GetBusinessDate(clock.UtcNow);
+        if (request.HorizonDays is < 0 or > 3650)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["horizonDays"] = ["فترة قرب الانتهاء لازم تكون من صفر إلى 3650 يوم."] });
+        if (request.ExpiryFrom.HasValue && request.ExpiryTo.HasValue && request.ExpiryFrom > request.ExpiryTo)
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["expiry"] = ["فترة الصلاحية لازم تكون صحيحة: من قبل إلى."] });
+        if (request.Bucket == InventoryExpiryBucket.UnknownExpiry && (request.ExpiryFrom.HasValue || request.ExpiryTo.HasValue))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["expiry"] = ["الأصناف بدون تاريخ صلاحية مثبت لا تُفلتر بفترة تاريخ؛ امسح الفترة أو غيّر الحالة."] });
+        var horizonEnd = request.ExpiryTo ?? businessDate.AddDays(request.HorizonDays ?? 180);
+
+        // Scope: expiry-tracked products, plus any position that carries a recorded expiry date.
+        // Non-tracked stock without a date is not an expiry risk and never appears as "unknown".
+        var scope = from balance in db.StockBalances.AsNoTracking()
+                    join identity in db.StockIdentities.AsNoTracking() on balance.StockIdentityId equals identity.Id
+                    join product in db.CatalogProducts.AsNoTracking() on identity.CatalogProductId equals product.Id
+                    join store in db.StoreLocations.AsNoTracking() on identity.StoreLocationId equals store.Id
+                    join unit in db.UnitDefinitions.AsNoTracking() on identity.UnitDefinitionId equals unit.Id
+                    where balance.Status == InventoryStockStatus.Available
+                       || (request.IncludeZero && balance.Status == InventoryStockStatus.EstablishedZero)
+                    where product.IsExpiryTracked || identity.ExpiryDate != null
+                    select new InventoryRow { Balance = balance, Identity = identity, Product = product, Store = store, Unit = unit };
+        if (request.StoreId.HasValue) scope = scope.Where(x => x.Identity.StoreLocationId == request.StoreId.Value);
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var pattern = $"%{request.Search.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
+            scope = scope.Where(x => EF.Functions.ILike(x.Product.NameAr, pattern, "\\")
+                || (x.Product.NameEn != null && EF.Functions.ILike(x.Product.NameEn, pattern, "\\"))
+                || (x.Identity.BatchReference != null && EF.Functions.ILike(x.Identity.BatchReference, pattern, "\\"))
+                || db.ProductIdentifiers.Any(identifier => identifier.CatalogProductId == x.Product.Id && EF.Functions.ILike(identifier.NormalizedValue, pattern, "\\")));
+        }
+        // Explicit owner period (from/to) bounds dated positions; unknown-expiry rows stay visible
+        // in the All bucket so a missing date is never silently dropped by a date filter.
+        if (request.ExpiryFrom is { } from)
+            scope = scope.Where(x => x.Identity.ExpiryDate == null || x.Identity.ExpiryDate >= from);
+        if (request.ExpiryTo is { } to)
+            scope = scope.Where(x => x.Identity.ExpiryDate == null || x.Identity.ExpiryDate <= to);
+
+        var expiredCount = await scope.CountAsync(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate < businessDate, ct);
+        var nearCount = await scope.CountAsync(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate >= businessDate && x.Identity.ExpiryDate <= horizonEnd, ct);
+        var unknownCount = await scope.CountAsync(x => x.Identity.ExpiryDate == null, ct);
+        var validCount = await scope.CountAsync(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate > horizonEnd, ct);
+
+        var filtered = request.Bucket switch
+        {
+            InventoryExpiryBucket.Expired => scope.Where(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate < businessDate),
+            InventoryExpiryBucket.NearExpiry => scope.Where(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate >= businessDate && x.Identity.ExpiryDate <= horizonEnd),
+            InventoryExpiryBucket.UnknownExpiry => scope.Where(x => x.Identity.ExpiryDate == null),
+            InventoryExpiryBucket.Valid => scope.Where(x => x.Identity.ExpiryDate != null && x.Identity.ExpiryDate > horizonEnd),
+            _ => scope
+        };
+        var total = await filtered.CountAsync(ct);
+
+        var costByIdentity = db.InventoryCostLayers.AsNoTracking()
+            .Where(layer => layer.RemainingQuantityNumerator != "0")
+            .GroupBy(layer => layer.StockIdentityId)
+            .Select(group => new
+            {
+                StockIdentityId = group.Key,
+                KnownValue = group.Where(layer => layer.Status == InventoryCostStatus.Verified || layer.Status == InventoryCostStatus.VerifiedZero)
+                    .Sum(layer => (decimal?)layer.RemainingValue),
+                KnownCount = group.Count(layer => layer.Status == InventoryCostStatus.Verified || layer.Status == InventoryCostStatus.VerifiedZero),
+                UnknownCount = group.Count(layer => layer.Status != InventoryCostStatus.Verified && layer.Status != InventoryCostStatus.VerifiedZero)
+            });
+
+        string? knownCostText = null;
+        var knownCostCount = 0; var partialCostCount = 0; var unknownCostCount = 0;
+        if (request.IncludeCost)
+        {
+            // Aggregate only identities that actually have cost layers; the rest are unknown-cost.
+            var filteredIds = filtered.Select(row => row.Identity.Id);
+            var costRows = await costByIdentity.Where(cost => filteredIds.Contains(cost.StockIdentityId)).ToListAsync(ct);
+            knownCostCount = costRows.Count(row => row.KnownCount > 0 && row.UnknownCount == 0);
+            partialCostCount = costRows.Count(row => row.KnownCount > 0 && row.UnknownCount > 0);
+            unknownCostCount = total - knownCostCount - partialCostCount;
+            // Known subtotal only; unknown cost is never folded in as zero. Null when nothing is known.
+            knownCostText = knownCostCount + partialCostCount == 0
+                ? null
+                : costRows.Sum(row => row.KnownValue ?? 0m).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var ordered = request.SortBy?.Trim().ToLowerInvariant() switch
+        {
+            "product" => descending
+                ? filtered.OrderByDescending(x => x.Product.NameAr).ThenBy(x => x.Identity.Id)
+                : filtered.OrderBy(x => x.Product.NameAr).ThenBy(x => x.Identity.Id),
+            "quantity" => descending
+                ? filtered.OrderByDescending(x => x.Balance.Quantity).ThenBy(x => x.Identity.Id)
+                : filtered.OrderBy(x => x.Balance.Quantity).ThenBy(x => x.Identity.Id),
+            // Default and explicit expiry sort: soonest first, unknown dates always last.
+            _ => descending
+                ? filtered.OrderBy(x => x.Identity.ExpiryDate == null).ThenByDescending(x => x.Identity.ExpiryDate).ThenBy(x => x.Product.NameAr).ThenBy(x => x.Identity.Id)
+                : filtered.OrderBy(x => x.Identity.ExpiryDate == null).ThenBy(x => x.Identity.ExpiryDate).ThenBy(x => x.Product.NameAr).ThenBy(x => x.Identity.Id)
+        };
+        var page = new PageRequest(request.Page, request.PageSize);
+        var sourceRows = await ordered.Skip(page.Skip).Take(page.PageSize).Select(row => new
+        {
+            IdentityId = row.Identity.Id, ProductId = row.Product.Id, row.Product.NameAr, row.Product.NameEn,
+            StoreId = row.Store.Id, StoreNameAr = row.Store.NameAr, row.Store.Lifecycle,
+            UnitId = row.Unit.Id, UnitNameAr = row.Unit.NameAr,
+            row.Balance.Quantity, row.Balance.ExactQuantityNumerator, row.Balance.ExactQuantityDenominator,
+            BalanceStatus = row.Balance.Status, row.Identity.ExpiryDate, row.Identity.BatchReference,
+            row.Identity.BatchIdentityStatus, row.Identity.Provenance
+        }).ToListAsync(ct);
+        var pageCost = request.IncludeCost
+            ? (await costByIdentity.Where(cost => sourceRows.Select(row => row.IdentityId).Contains(cost.StockIdentityId)).ToListAsync(ct))
+                .ToDictionary(cost => cost.StockIdentityId)
+            : null;
+        var items = sourceRows.Select(row =>
+        {
+            var eligibility = GetSellability(row.BalanceStatus, row.Lifecycle, row.ExpiryDate,
+                row.BatchIdentityStatus, row.Provenance, businessDate);
+            var bucket = row.ExpiryDate is null ? "UnknownExpiry"
+                : row.ExpiryDate < businessDate ? "Expired"
+                : row.ExpiryDate <= horizonEnd ? "NearExpiry" : "Valid";
+            var cost = pageCost is not null && pageCost.TryGetValue(row.IdentityId, out var found) ? found : null;
+            var costStatus = !request.IncludeCost ? null
+                : cost is { KnownCount: > 0, UnknownCount: 0 } ? "Known"
+                : cost is { KnownCount: > 0 } ? "Partial" : "Unknown";
+            return new InventoryExpiryPosition(
+                row.IdentityId, row.ProductId, row.NameAr, row.NameEn,
+                row.StoreId, row.StoreNameAr, row.UnitId, row.UnitNameAr,
+                row.Quantity is { } quantity ? NormalizeDecimalText(quantity) : null,
+                row.ExactQuantityNumerator, row.ExactQuantityDenominator,
+                row.ExpiryDate,
+                row.ExpiryDate is { } expiry ? expiry.DayNumber - businessDate.DayNumber : null,
+                bucket, row.BatchReference, row.BatchIdentityStatus.ToString(),
+                row.BalanceStatus.ToString(), eligibility.Sellable, eligibility.Reason,
+                costStatus,
+                request.IncludeCost && cost is { KnownCount: > 0 }
+                    ? (cost.KnownValue ?? 0m).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)
+                    : null);
+        }).ToArray();
+        return new InventoryExpiryPage(items, page.Page, page.PageSize, businessDate, horizonEnd,
+            new InventoryExpirySummary(total, expiredCount, nearCount, unknownCount, validCount,
+                knownCostText, knownCostCount, partialCostCount, unknownCostCount));
+    }
+
+    private static string NormalizeDecimalText(decimal value)
+    {
+        var text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return text.Contains('.') ? text.TrimEnd('0').TrimEnd('.') : text;
+    }
+
     private IQueryable<InventoryRow> BuildQuery(InventoryReportingQuery request)
     {
         var query = from balance in db.StockBalances.AsNoTracking()

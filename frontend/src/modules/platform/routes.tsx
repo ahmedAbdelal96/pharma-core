@@ -3,10 +3,17 @@ import { RequirePermission } from '@/common/guards/auth-guards'
 import { lazyRoutePage } from '@/common/components/LazyRoutePage'
 
 const PlatformLogsPage = lazyRoutePage(() => import('./pages/PlatformLogsPage').then((module) => ({ default: module.PlatformLogsPage })))
-const TemplateShowcasePage = lazyRoutePage(() => import('./pages/TemplateShowcasePage').then((module) => ({ default: module.TemplateShowcasePage })))
+const TemplateShowcasePage = import.meta.env.DEV
+  ? lazyRoutePage(() => import('./pages/TemplateShowcasePage').then((module) => ({ default: module.TemplateShowcasePage })))
+  : null
 
+// The component showcase contains demo/sample data. It is a development aid
+// only: production builds must not register the route (or ship the page), so
+// an owner/admin can never mistake sample figures for pharmacy data.
 export const platformRoutes: RouteObject[] = [
   { path: '/platform', element: <Navigate to="/reports" replace /> },
   { path: '/platform/logs', element: <RequirePermission permission="identity.audit.view"><PlatformLogsPage /></RequirePermission> },
-  { path: '/template', element: <RequirePermission permission="settings.admin.manage"><TemplateShowcasePage /></RequirePermission> },
+  ...(import.meta.env.DEV
+    ? [{ path: '/template', element: <RequirePermission permission="settings.admin.manage">{TemplateShowcasePage ? <TemplateShowcasePage /> : null}</RequirePermission> }]
+    : []),
 ]

@@ -190,6 +190,17 @@ public sealed class IdentityCatalogSeeder(PharmaCoreDbContext dbContext)
                 permission.UpdatedAtUtc = now;
             }
         }
+        // A permission removed from the catalog must stop granting access on
+        // existing databases too: deactivate it (rows are kept for audit/FK
+        // history; PermissionService already ignores inactive permissions,
+        // including direct user overrides). Without this the seeder was
+        // additive-only and a withdrawn permission lived forever.
+        var catalogCodes = IdentityCatalog.Permissions.Select(item => item.Code).ToHashSet(StringComparer.Ordinal);
+        foreach (var stale in existingPermissions.Values.Where(item => !catalogCodes.Contains(item.Code) && item.IsActive))
+        {
+            stale.IsActive = false;
+            stale.UpdatedAtUtc = now;
+        }
         await dbContext.SaveChangesAsync(cancellationToken);
         var permissions = await dbContext.Permissions.ToDictionaryAsync(item => item.Code, StringComparer.Ordinal, cancellationToken);
         var roleNames = new Dictionary<string, (string Ar, string En)>
@@ -215,12 +226,20 @@ public sealed class IdentityCatalogSeeder(PharmaCoreDbContext dbContext)
         foreach (var roleDefinition in IdentityCatalog.Roles)
         {
             var role = existingRoles[roleDefinition.Key];
-            var current = await dbContext.RolePermissions.Where(item => item.RoleId == role.Id).Select(item => item.PermissionId).ToHashSetAsync(cancellationToken);
-            foreach (var code in roleDefinition.Value)
-            {
-                var permission = permissions[code];
-                if (!current.Contains(permission.Id)) dbContext.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = permission.Id, GrantedAtUtc = now });
-            }
+            // System roles are catalog-owned (there is no role-editing API), so
+            // reconcile them exactly: add what the catalog grants AND remove
+            // what it no longer grants. The previous additive-only seeding
+            // meant e.g. a MANAGER who once received sales.return.others kept
+            // it forever after the catalog withdrew it. Custom (non-catalog)
+            // roles and explicit per-user overrides are not touched here;
+            // those remain an owner review item in the operations runbook.
+            var desiredIds = roleDefinition.Value.Select(code => permissions[code].Id).ToHashSet();
+            var currentLinks = await dbContext.RolePermissions.Where(item => item.RoleId == role.Id).ToListAsync(cancellationToken);
+            var currentIds = currentLinks.Select(item => item.PermissionId).ToHashSet();
+            foreach (var staleLink in currentLinks.Where(item => !desiredIds.Contains(item.PermissionId)))
+                dbContext.RolePermissions.Remove(staleLink);
+            foreach (var permissionId in desiredIds.Where(id => !currentIds.Contains(id)))
+                dbContext.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = permissionId, GrantedAtUtc = now });
         }
         await dbContext.SaveChangesAsync(cancellationToken);
     }

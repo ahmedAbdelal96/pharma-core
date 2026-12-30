@@ -33,7 +33,7 @@ public class CreatePurchaseRequest
     [JsonConverter(typeof(ExactDecimalJsonConverter))] public decimal ChargesTotal { get; set; }
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
     [StringLength(1000)] public string? Notes { get; set; }
-    [MinLength(1)] public List<CreatePurchaseLineRequest> Lines { get; set; } = [];
+    [MinLength(1), MaxLength(1000)] public List<CreatePurchaseLineRequest> Lines { get; set; } = [];
 }
 
 public sealed class UpdatePurchaseRequest : CreatePurchaseRequest
@@ -72,7 +72,7 @@ public sealed class CreatePurchaseLineRequest
 public sealed class CreateReceiptRequest
 {
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
-    [MinLength(1)] public List<CreateReceiptLineRequest> Lines { get; set; } = [];
+    [MinLength(1), MaxLength(1000)] public List<CreateReceiptLineRequest> Lines { get; set; } = [];
     public Guid? CashDrawerAccountId { get; set; }
     [StringLength(120)] public string? PaymentAmountText { get; set; }
 }
@@ -90,7 +90,7 @@ public sealed class CreateReturnRequest
 {
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
     [Required, StringLength(1000)] public string Reason { get; set; } = string.Empty;
-    [MinLength(1)] public List<CreateReturnLineRequest> Lines { get; set; } = [];
+    [MinLength(1), MaxLength(1000)] public List<CreateReturnLineRequest> Lines { get; set; } = [];
 }
 
 public sealed class CreateReturnLineRequest

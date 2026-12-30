@@ -26,8 +26,23 @@ public interface IInventoryCoreService
     Task<OpeningBaselineResponse> ActivateOpeningBaselineAsync(Guid baselineId, uint concurrencyToken, string reason, CancellationToken cancellationToken = default);
     Task<PagedResult<StockMovementResponse>> QueryMovementsAsync(QueryStockMovementsRequest request, CancellationToken cancellationToken = default);
     Task<StockMovementResponse> PostMovementAsync(PostStockMovementRequest request, CancellationToken cancellationToken = default);
-    Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default);
-    Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Posts one purchase-receipt stock movement. With
+    /// <paramref name="useExistingTransaction"/> the movement, balance and
+    /// audit join the caller's transaction on the shared DbContext (the
+    /// one-button purchase save), so a later failure rolls the stock back
+    /// with everything else; otherwise Inventory owns its transaction.
+    /// </summary>
+    Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default, bool useExistingTransaction = false);
+    /// <summary>
+    /// Posts one purchase-return stock movement. With
+    /// <paramref name="useExistingTransaction"/> the movement, balance and
+    /// audit join the caller's transaction on the shared DbContext (atomic
+    /// purchase return / posted-purchase edit), so a later failure rolls
+    /// the stock back with everything else; otherwise Inventory owns its
+    /// transaction.
+    /// </summary>
+    Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default, bool useExistingTransaction = false);
     Task<StockMovementResponse> PostSaleAsync(InventorySalePostingRequest request, CancellationToken cancellationToken = default);
     Task LockSaleStockIdentitiesAsync(IReadOnlyCollection<Guid> stockIdentityIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<StockMovementResponse>> PostSalesAsync(IReadOnlyCollection<InventorySalePostingRequest> requests, CancellationToken cancellationToken = default);

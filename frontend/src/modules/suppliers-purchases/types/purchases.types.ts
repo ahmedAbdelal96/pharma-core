@@ -39,6 +39,8 @@ export interface SupplierAssociation {
   readonly id: string
   readonly supplierId: string
   readonly catalogProductId: string
+  /** Product Arabic name resolved by the server (no client-side page join). */
+  readonly productNameAr?: string | null
   readonly supplierProductCode?: string | null
   readonly lastBuyPrice?: number | null
   readonly notes?: string | null
@@ -105,7 +107,10 @@ export interface PurchaseLine {
   readonly quantityText: string
   readonly bonusQuantityText?: string | null
   readonly unitCost: number
+  /** Exact decimal text for unit cost / line total; prefer over the numeric compatibility fields. */
+  readonly unitCostText?: string | null
   readonly lineTotal: number
+  readonly lineTotalText?: string | null
   readonly expiryDate?: string | null
   readonly batchReference?: string | null
   readonly packagingDefinitionId?: string | null
@@ -196,7 +201,8 @@ export interface CreatePurchaseLineRequest {
   packagingVersionNumber?: number | null
   quantityText: string
   bonusQuantityText?: string | null
-  unitCost: number
+  /** Exact decimal text (max 6 decimal places); never a JS float. */
+  unitCost: string
   packagingSnapshotJson?: string | null
   expiryDate?: string | null
   batchReference?: string | null

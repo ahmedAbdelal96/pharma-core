@@ -133,6 +133,9 @@ export function normalizeSupplierStatement(raw: unknown): SupplierStatement {
     totalDueText,
     creditDueText,
     maxPayableLimit: textValue(record, ['maxPayableLimit', 'maxPayableLimitText', 'payableLimitText', 'limitText', 'limit']),
+    totalItemCount: typeof record.totalItemCount === 'number' ? record.totalItemCount : (Array.isArray(record.items) ? record.items.length : 0),
+    page: typeof record.page === 'number' ? record.page : 1,
+    pageSize: typeof record.pageSize === 'number' ? record.pageSize : 25,
     items: Array.isArray(record.items) ? (record.items as SupplierStatement['items']) : [],
   }
 }

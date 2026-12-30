@@ -1,4 +1,4 @@
 export { PlatformLogsPage } from './pages/PlatformLogsPage'
-export { TemplateShowcasePage } from './pages/TemplateShowcasePage'
+// TemplateShowcasePage is dev-only demo data and is intentionally not exported.
 export { platformRoutes } from './routes'
 export { usePharmacyTime } from './hooks/usePlatformStatus'

@@ -6,7 +6,8 @@ import { FormActions } from '@/common/components/forms/form-actions'
 import { useAddSupplierAssociation, useUpdateSupplierAssociation } from '../hooks/usePurchases'
 import type { SupplierAssociation } from '../types/purchases.types'
 import { ApiError } from '@/common/api/api-error'
-import { useProducts } from '@/modules/products-catalog'
+import { productsApi, useProducts } from '@/modules/products-catalog'
+import { Combobox } from '@/common/components'
 
 interface SupplierAssociationDialogProps {
   readonly open: boolean
@@ -116,20 +117,16 @@ export function SupplierAssociationDialog({
 
           {!isEditing ? (
             <FormField label="الدواء / الصنف" required>
-              <select
-                value={catalogProductId}
-                onChange={(e) => setCatalogProductId(e.target.value)}
-                disabled={isLoadingProducts}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                required
-              >
-                <option value="">-- اختر الدواء من الكتالوج --</option>
-                {productsData?.items.map((prod) => (
-                  <option key={prod.id} value={prod.id}>
-                    {prod.nameAr}
-                  </option>
-                ))}
-              </select>
+              {/* Server search: the first 100 products are only a starting
+                  list; typing reaches every product in the catalog. */}
+              <Combobox
+                value={catalogProductId || null}
+                onChange={(value) => setCatalogProductId(value ?? '')}
+                options={(productsData?.items ?? []).map((prod) => ({ value: prod.id, label: prod.nameAr }))}
+                asyncSearch={async (query) => (await productsApi.list({ page: 1, pageSize: 100, search: query.trim() || undefined })).items.map((prod) => ({ value: prod.id, label: prod.nameAr }))}
+                placeholder={isLoadingProducts ? 'جاري تحميل الأصناف…' : '-- اختر الدواء من الكتالوج --'}
+                searchPlaceholder="ابحث باسم الصنف أو الباركود"
+              />
             </FormField>
           ) : null}
 

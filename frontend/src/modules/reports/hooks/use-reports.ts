@@ -35,3 +35,4 @@ export function useUpdateReportPreferences() {
   const client = useQueryClient()
   return useMutation({ mutationFn: reportsApi.updatePreferences, onSuccess: value => { client.setQueryData(['reports', 'preferences'], value) } })
 }
+export function useExpiryReport(filters: ReportFilters, enabled = true) { return useQuery({ queryKey: ['reports', 'inventory-expiry', filters], queryFn: ({ signal }) => reportsApi.expiryReport(filters, signal), enabled, placeholderData: keepPreviousData, staleTime: 15_000 }) }

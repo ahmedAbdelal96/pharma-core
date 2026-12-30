@@ -42,3 +42,39 @@ limit/before/resulting numbers and instructs hold → raise limit → save; a
 null maximum means open/unlimited. Receiving never trusts a client-supplied
 stock identity: Inventory re-derives product/store/unit/expiry/batch from the
 persisted purchase/receipt lines.
+
+## Legacy draft/review/approve/receive path (kept intentionally)
+
+The Draft → Review → Approve → Receive endpoints (`POST /api/purchases`,
+`/{id}/submit|approve|receive|recover|cancel`, receipt recovery) are kept
+on purpose as an **administrative/recovery option**, not the normal
+employee path: existing drafts created before the one-save flow still need
+to be reviewed, approved, received, or cancelled, and a receipt that
+failed mid-posting (`PostingFailed`) must remain resumable with the same
+idempotency key instead of being abandoned. The normal daily path stays
+`save` / `hold` / `updatePosted` above; the frontend only opens the legacy
+editor for an already-existing legacy draft (`mode === 'legacy'`).
+
+Guardrails that keep it from bypassing the normal path:
+
+- Every step is permission-gated (`purchases.create`, `purchases.edit`,
+  `purchases.review`, `purchases.approve`, `purchases.receive`,
+  `purchases.recover`, `purchases.cancel`); approval and receipt are
+  separate permissions, so a creator cannot silently self-approve/receive
+  unless granted those permissions too.
+- Line counts are bounded (`Lines` max 1000 on create, receipt, return,
+  and one-save) so a single request cannot post an unbounded document.
+- Money precision is exact text at the boundary: `unitCost` is sent as a
+  decimal string (max 6 decimal places, matching `numeric(20,6)` storage;
+  more precision is rejected, never silently rounded), and responses carry
+  `unitCostText`/`lineTotalText` (full precision) alongside the numeric
+  compatibility fields. Clients must prefer the text fields and never send
+  a JS float.
+- Atomicity differs by design: one-save, posted-invoice edit, and purchase
+  return are all-or-nothing in a single transaction (a failure persists
+  nothing and the same idempotency key retries cleanly). The legacy
+  receipt keeps its recoverable `PostingFailed` lifecycle because a
+  receipt can span supplier delivery paperwork that must stay resumable;
+  posted lines are skipped on resume and the payable/payment effects are
+  idempotent. Do not convert the receipt lifecycle to all-or-nothing
+  without a migration plan for already-persisted `PostingFailed` receipts.

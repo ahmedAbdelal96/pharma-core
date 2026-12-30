@@ -315,14 +315,17 @@ const TOP_NAV_MODULE_DEFINITIONS: readonly TopNavModule[] = [
             icon: Activity,
             permission: 'identity.audit.view',
           },
-          {
-            id: 'platform-template',
-            title: 'دليل المكونات والواجهات',
-            path: '/template',
-            description: 'معاينة عناصر التصميم القياسية للنظام',
-            icon: LayoutDashboard,
-            permission: 'settings.admin.manage',
-          },
+          // Dev-only component showcase (demo data); never in production nav.
+          ...(import.meta.env.DEV
+            ? [{
+                id: 'platform-template',
+                title: 'دليل المكونات والواجهات',
+                path: '/template',
+                description: 'معاينة عناصر التصميم القياسية للنظام',
+                icon: LayoutDashboard,
+                permission: 'settings.admin.manage',
+              }]
+            : []),
           {
             id: 'legacy-import',
             title: 'فحص النسخة القديمة',

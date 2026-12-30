@@ -18,3 +18,23 @@ For R4 operating reporting, this module exposes read-only classified expense and
 - Supplier statement returns signed `balanceText`/`direction` and `maxPayableLimitText` (null = open). Supplier payment overpayment stays as له عند الصيدلية (negative payable) instead of blocking; posting a purchase payable enforces the optional limit with limit/before/resulting numbers.
 - Shifts are flexible observations, not accounting entries: opening a shift closes any previous open shift on the drawer as `ClosedWithoutCount` (audited), the opening count is whatever the next cashier found, closing without a count is allowed, and variance is owner information (`Closed`), not a forced `NeedsReview`. `RequireCashierShift` defaults to false and only blocks when the owner explicitly enables it on a drawer.
 - Expenses are one step: `POST /api/cash-financial/documents` with `postImmediately=true` (the default) saves and posts together; category may be identified by `categoryId` or `categoryCode`, `description` defaults to the category name, and `businessDate` defaults to the pharmacy business date. Category creation generates the code when omitted. `GET /api/cash-financial/accounts/options` and `GET /api/cash-financial/categories` provide combobox data (drawer/الخزنة/إنستاباي/فودافون كاش labels) to expense recorders.
+
+## Statement pagination and printing (2026-12-30 gap closure)
+
+- Account statement display pages at 15, but printing never prints just
+  the visible page: `GET .../accounts/{id}/statement/print` returns the
+  complete filtered period from one RepeatableRead snapshot, bounded at
+  10,000 rows; beyond the bound it rejects with a clear Arabic validation
+  error instead of truncating, while totals always cover the full period.
+- Supplier statement (`GET .../suppliers/{id}/statement`) is server-paged
+  (`page`/`pageSize`, max 100, optional `search` on invoice/document
+  reference) and returns `totalItemCount`; totals (`totalDueText`,
+  `creditDueText`, signed balance) always cover the whole account, not the
+  page. There is no silent 200-row cap.
+- Supplier/customer statement printing in the UI pages through the API
+  (100/page) and prints **all** matching rows under the same 10,000-row
+  bound, refusing beyond it with an Arabic message rather than printing a
+  partial statement. The printed sheet states the row count and that
+  totals cover the full account.
+- `GET .../accounts` accepts `search` (name contains) so account pickers
+  can reach accounts beyond the first API page (100) by typing.

@@ -42,7 +42,7 @@ public sealed class CashFinancialController(ICashFinancialService service, IFina
     [HttpGet("checkout-context/{storeLocationId:guid}"), RequirePermission("sales.pos.access")]
     public Task<CheckoutFinancialContext> CheckoutContext(Guid storeLocationId, CancellationToken cancellationToken) => service.GetCheckoutContextAsync(storeLocationId, cancellationToken);
     [HttpGet("accounts"), RequirePermission("cash.balances.view")]
-    public Task<PagedResult<FinancialAccountResponse>> Accounts([FromQuery] Guid? storeLocationId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => service.QueryAccountsAsync(storeLocationId, page, pageSize, cancellationToken);
+    public Task<PagedResult<FinancialAccountResponse>> Accounts([FromQuery] Guid? storeLocationId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, [FromQuery] string? search = null, CancellationToken cancellationToken = default) => service.QueryAccountsAsync(storeLocationId, page, pageSize, search, cancellationToken);
     [HttpGet("movements"), RequirePermission("cash.summary.view")]
     public Task<PagedResult<AccountMovementResponse>> Movements([FromQuery] Guid? accountId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => service.QueryMovementsAsync(accountId, page, pageSize, cancellationToken);
     [HttpGet("accounts/{accountId:guid}/statement"), RequirePermission("cash.balances.view")]
@@ -91,7 +91,7 @@ public sealed class CashFinancialController(ICashFinancialService service, IFina
     [HttpPost("movements/{movementId:guid}/reverse"), RequirePermission("cash.adjustment.approve")]
     public Task<CashMovementResult> ReverseMovement(Guid movementId, ReverseCashMovementRequest request, CancellationToken cancellationToken) => service.ReverseCashMovementAsync(movementId, request, cancellationToken);
     [HttpGet("suppliers/{supplierId:guid}/statement"), RequirePermission("purchases.financial.view")]
-    public Task<SupplierStatementResponse> SupplierStatement(Guid supplierId, CancellationToken cancellationToken) => service.GetSupplierStatementAsync(supplierId, cancellationToken);
+    public Task<SupplierStatementResponse> SupplierStatement(Guid supplierId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, [FromQuery] string? search = null, CancellationToken cancellationToken = default) => service.GetSupplierStatementAsync(supplierId, page, pageSize, search, cancellationToken);
     [HttpPost("suppliers/{supplierId:guid}/payments"), RequirePermission("cash.payment.record")]
     public Task<SupplierSettlementResult> PaySupplier(Guid supplierId, SupplierPaymentRequest request, CancellationToken cancellationToken) => service.PaySupplierAsync(supplierId, request, cancellationToken);
     [HttpPost("supplier-payments/{movementId:guid}/reverse"), RequirePermission("cash.adjustment.approve")]

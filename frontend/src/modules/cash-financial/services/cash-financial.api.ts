@@ -43,7 +43,7 @@ const qs = (params: Record<string, string | number | boolean | undefined>) =>
 export const cashFinancialApi = {
   checkoutContext: (storeLocationId: string) =>
     apiClient.get<CheckoutFinancialContext>(`/cash-financial/checkout-context/${storeLocationId}`),
-  accounts: (params?: { storeLocationId?: string; page?: number; pageSize?: number }) =>
+  accounts: (params?: { storeLocationId?: string; page?: number; pageSize?: number; search?: string }) =>
     apiClient.get<BackendPagedResult<FinancialAccount>>(`/cash-financial/accounts?${qs(params ?? {})}`),
 
   movements: (params?: { accountId?: string; page?: number; pageSize?: number }) =>
@@ -73,7 +73,7 @@ export const cashFinancialApi = {
   reviewLegacyEvidence: (id: string, request: ReviewLegacyFinancialEvidenceRequest) => apiClient.put<LegacyFinancialEvidenceDetail>(`/cash-financial/legacy/evidence/${id}/review`, request),
   postMovement: (request: CashMovementRequest) => apiClient.post<{ movementIds: string[]; amountText: string; operation: string }>('/cash-financial/movements', request),
   customerBalance: async (id: string): Promise<CustomerBalance> => normalizeCustomerBalance(await apiClient.get<unknown>(`/cash-financial/customers/${id}/balance`), id),
-  supplierStatement: async (id: string): Promise<SupplierStatement> => normalizeSupplierStatement(await apiClient.get<unknown>(`/cash-financial/suppliers/${id}/statement`)),
+  supplierStatement: async (id: string, params?: { page?: number; pageSize?: number; search?: string }): Promise<SupplierStatement> => normalizeSupplierStatement(await apiClient.get<unknown>(`/cash-financial/suppliers/${id}/statement?${qs(params ?? {})}`)),
   paySupplier: (id: string, request: { storeLocationId: string; method: 'CashDrawer' | 'InstaPay' | 'VodafoneCash' | 'Wallet'; accountId?: string; amountText: string; idempotencyKey: string }) => apiClient.post('/cash-financial/suppliers/' + id + '/payments', request),
   openingBalances: (status?: string) => apiClient.get<FinancialOpeningBalance[]>(`/cash-financial/opening-balances?${qs({ status })}`),
   createOpeningBalance: (request: CreateOpeningBalanceRequest) => apiClient.post<FinancialOpeningBalance>('/cash-financial/opening-balances', request),

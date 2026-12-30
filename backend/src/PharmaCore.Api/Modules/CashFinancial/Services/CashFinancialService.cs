@@ -28,9 +28,9 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         return new CheckoutFinancialContext(accounts, "EGP", "المبالغ المالية تقبل حتى 4 منازل عشرية، ولا يتم التقريب تلقائيًا.");
     }
 
-    public async Task<PagedResult<FinancialAccountResponse>> QueryAccountsAsync(Guid? storeLocationId, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<FinancialAccountResponse>> QueryAccountsAsync(Guid? storeLocationId, int page, int pageSize, string? search = null, CancellationToken cancellationToken = default)
     {
-        Require("cash.balances.view"); var p = new PageRequest(page, pageSize); var query = db.FinancialAccounts.AsNoTracking(); if (storeLocationId.HasValue) query = query.Where(x => x.StoreLocationId == storeLocationId.Value); var total = await query.CountAsync(cancellationToken); var items = await query.OrderBy(x => x.StoreLocationId).ThenBy(x => x.Type).ThenBy(x => x.Name).Skip(p.Skip).Take(p.PageSize).ToListAsync(cancellationToken); var ids = items.Select(x => x.Id).ToArray(); var balances = await db.AccountMovements.AsNoTracking().Where(x => ids.Contains(x.AccountId)).GroupBy(x => x.AccountId).Select(g => new { g.Key, Balance = g.Sum(x => x.Amount) }).ToDictionaryAsync(x => x.Key, x => x.Balance, cancellationToken); var tokens = await db.FinancialAccounts.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken); return new PagedResult<FinancialAccountResponse>(items.Select(x => Map(x, balances.GetValueOrDefault(x.Id), tokens.GetValueOrDefault(x.Id))).ToList(), p.Page, p.PageSize, total);
+        Require("cash.balances.view"); var p = new PageRequest(page, pageSize); var query = db.FinancialAccounts.AsNoTracking(); if (storeLocationId.HasValue) query = query.Where(x => x.StoreLocationId == storeLocationId.Value); var term = Clean(search); if (term is not null) query = query.Where(x => x.Name.Contains(term)); var total = await query.CountAsync(cancellationToken); var items = await query.OrderBy(x => x.StoreLocationId).ThenBy(x => x.Type).ThenBy(x => x.Name).Skip(p.Skip).Take(p.PageSize).ToListAsync(cancellationToken); var ids = items.Select(x => x.Id).ToArray(); var balances = await db.AccountMovements.AsNoTracking().Where(x => ids.Contains(x.AccountId)).GroupBy(x => x.AccountId).Select(g => new { g.Key, Balance = g.Sum(x => x.Amount) }).ToDictionaryAsync(x => x.Key, x => x.Balance, cancellationToken); var tokens = await db.FinancialAccounts.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken); return new PagedResult<FinancialAccountResponse>(items.Select(x => Map(x, balances.GetValueOrDefault(x.Id), tokens.GetValueOrDefault(x.Id))).ToList(), p.Page, p.PageSize, total);
     }
 
     public async Task<FinancialAccountResponse> CreateAccountAsync(CreateFinancialAccountRequest request, CancellationToken cancellationToken = default)
@@ -490,7 +490,7 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         return new(ids, amount.ToString("0.####", CultureInfo.InvariantCulture), request.Operation.ToString());
     }
 
-    public async Task<SupplierStatementResponse> GetSupplierStatementAsync(Guid supplierId, CancellationToken cancellationToken = default)
+    public async Task<SupplierStatementResponse> GetSupplierStatementAsync(Guid supplierId, int page = 1, int pageSize = 25, string? search = null, CancellationToken cancellationToken = default)
     {
         Require("purchases.financial.view");
         var supplier = await db.Suppliers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == supplierId, cancellationToken)
@@ -498,12 +498,44 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         var due = await db.SupplierPayables.AsNoTracking().Where(x => x.SupplierId == supplierId && x.OutstandingAmount > 0).SumAsync(x => (decimal?)x.OutstandingAmount, cancellationToken) ?? 0m;
         var credit = await db.SupplierPayables.AsNoTracking().Where(x => x.SupplierId == supplierId && x.OutstandingAmount < 0).SumAsync(x => (decimal?)-x.OutstandingAmount, cancellationToken) ?? 0m;
         var signed = due - credit;
-        var rows = await db.SupplierPayables.AsNoTracking().Where(x => x.SupplierId == supplierId).OrderByDescending(x => x.BusinessDate).ThenByDescending(x => x.CreatedAtUtc).Take(200).ToListAsync(cancellationToken);
+        // Server-paged rows with an explicit total: the previous silent
+        // Take(200) hid older payables while the totals covered them all.
+        var pageRequest = new PageRequest(page, pageSize);
+        var query = db.SupplierPayables.AsNoTracking().Where(x => x.SupplierId == supplierId);
+        var term = Clean(search);
+        if (term is not null)
+        {
+            // Search reaches the invoice numbers the employee knows, not
+            // only the internal source-document id stored on the payable.
+            var matchingSources = (await db.PurchaseDocuments.AsNoTracking()
+                .Where(x => x.SupplierId == supplierId &&
+                    (x.InvoiceNumber.Contains(term) || (x.SupplierInvoiceNumber != null && x.SupplierInvoiceNumber.Contains(term))))
+                .Select(x => x.Id).ToListAsync(cancellationToken))
+                .Select(x => x.ToString()).ToList();
+            query = query.Where(x => x.SourceDocumentId.Contains(term) || matchingSources.Contains(x.SourceDocumentId));
+        }
+        var totalItemCount = await query.CountAsync(cancellationToken);
+        var rows = await query.OrderByDescending(x => x.BusinessDate).ThenByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
+            .Skip(pageRequest.Skip).Take(pageRequest.PageSize).ToListAsync(cancellationToken);
+        var rowPurchaseIds = rows.Select(x => Guid.TryParse(x.SourceDocumentId, out var id) ? id : Guid.Empty)
+            .Where(x => x != Guid.Empty).Distinct().ToList();
+        var invoices = await db.PurchaseDocuments.AsNoTracking()
+            .Where(x => rowPurchaseIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.InvoiceNumber, x.SupplierInvoiceNumber, x.InvoiceDate })
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
         var (direction, directionText) = SupplierDirection(signed);
         return new(supplierId, supplier.NameAr, Format(due), Format(credit),
-            rows.Select(x => new SupplierPayableResponse(x.Id, x.SupplierId, x.SourceDocumentId, null, x.BusinessDate, x.OriginalAmountText, x.OutstandingAmountText, x.CreatedAtUtc)).ToList(),
+            rows.Select(x =>
+            {
+                var invoice = Guid.TryParse(x.SourceDocumentId, out var purchaseId) && invoices.TryGetValue(purchaseId, out var found) ? found : null;
+                return new SupplierPayableResponse(x.Id, x.SupplierId, x.SourceDocumentId,
+                    invoice?.SupplierInvoiceNumber ?? invoice?.InvoiceNumber,
+                    invoice?.InvoiceDate ?? x.BusinessDate,
+                    x.OriginalAmountText, x.OutstandingAmountText, x.CreatedAtUtc);
+            }).ToList(),
             Format(signed), direction, directionText,
-            supplier.MaxPayableLimit.HasValue ? Format(supplier.MaxPayableLimit.Value) : null);
+            supplier.MaxPayableLimit.HasValue ? Format(supplier.MaxPayableLimit.Value) : null,
+            totalItemCount, pageRequest.Page, pageRequest.PageSize);
     }
 
     public async Task<SupplierSettlementResult> PaySupplierAsync(Guid supplierId, SupplierPaymentRequest request, CancellationToken cancellationToken = default)
@@ -621,14 +653,17 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
     public async Task<IReadOnlyList<CashBalanceReconciliationResponse>> QueryReconciliationsAsync(Guid? accountId, CancellationToken cancellationToken = default)
     { Require("cash.reconcile"); var query = db.CashBalanceReconciliations.AsNoTracking(); if (accountId.HasValue) query = query.Where(x => x.AccountId == accountId.Value); return await query.OrderByDescending(x => x.BusinessDate).ThenByDescending(x => x.CreatedAtUtc).Take(100).Select(x => new CashBalanceReconciliationResponse(x.Id,x.AccountId,x.BusinessDate,x.BookBalanceText,x.CountedBalanceText,x.VarianceText,"RecordedForReview",x.Reason,x.ActorUserId,x.CreatedAtUtc)).ToListAsync(cancellationToken); }
 
-    public async Task PostReceivedPurchasePayableAsync(Guid purchaseId, Guid supplierId, DateOnly businessDate, decimal amount, CancellationToken cancellationToken = default)
+    public async Task PostReceivedPurchasePayableAsync(Guid purchaseId, Guid supplierId, DateOnly businessDate, decimal amount, CancellationToken cancellationToken = default, decimal immediatePaymentAmount = 0m)
     {
         if (amount <= 0 || amount != decimal.Round(amount, 4, MidpointRounding.ToZero)) throw new ApplicationConflictException("إجمالي الشراء لا يمكن تمثيله بدقة حسابية معتمدة من غير تقريب.");
+        if (immediatePaymentAmount < 0 || immediatePaymentAmount > amount) throw new ApplicationConflictException("الدفعة الفورية لا يمكن أن تتجاوز إجمالي الفاتورة.");
         var source = purchaseId.ToString(); if (await db.SupplierPayables.AnyAsync(x => x.SourceDocumentId == source, cancellationToken)) return;
         var supplier = await db.Suppliers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == supplierId, cancellationToken)
             ?? throw new ApplicationNotFoundException("المورد غير موجود.");
         var balanceBefore = await SupplierSignedBalanceAsync(supplierId, cancellationToken);
-        var balanceAfter = balanceBefore + amount;
+        // The limit caps what stays owed after the invoice, so a payment made
+        // with the invoice itself (cash/partial) counts before the check.
+        var balanceAfter = balanceBefore + amount - immediatePaymentAmount;
         // Optional limit: null = open/unlimited, never blocks.
         if (supplier.MaxPayableLimit.HasValue && balanceAfter > supplier.MaxPayableLimit.Value)
             throw new ApplicationBlockedException($"الفاتورة ستعدّي حد المورد: حدّه {Format(supplier.MaxPayableLimit.Value)} جنيه، رصيده قبل الفاتورة {Format(balanceBefore)} جنيه ({SupplierDirection(balanceBefore).DirectionText})، وسيصبح {Format(balanceAfter)} جنيه. علّق الفاتورة وارفع حد المورد من ملفه.", ["SUPPLIER-PAYABLE-LIMIT"]);
@@ -636,7 +671,7 @@ public sealed class CashFinancialService(PharmaCoreDbContext db, ICurrentUserCon
         db.SupplierPayables.Add(new SupplierPayable { Id = Guid.NewGuid(), SupplierId = supplierId, SourceDocumentId = source, OriginalAmount = amount, OutstandingAmount = amount, OriginalAmountText = value, OutstandingAmountText = value, IdempotencyKey = "purchase:" + source, BusinessDate = businessDate, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow });
         audit.Record(new AuditEventData("SUPPLIER_PAYABLE_POSTED", "cash-financial", "supplier_payable_post", "SUCCESS", ResourceType: "supplier", ResourceId: supplierId.ToString(), SourceReference: $"Purchase:{purchaseId}",
             Before: AuditEvidence.Fields(("balanceText", Format(balanceBefore)), ("direction", SupplierDirection(balanceBefore).Direction)),
-            After: AuditEvidence.Fields(("amountText", value), ("balanceText", Format(balanceAfter)), ("direction", SupplierDirection(balanceAfter).Direction), ("maxPayableLimitText", supplier.MaxPayableLimit.HasValue ? Format(supplier.MaxPayableLimit.Value) : null))));
+            After: AuditEvidence.Fields(("amountText", value), ("immediatePaymentText", Format(immediatePaymentAmount)), ("balanceText", Format(balanceAfter)), ("direction", SupplierDirection(balanceAfter).Direction), ("maxPayableLimitText", supplier.MaxPayableLimit.HasValue ? Format(supplier.MaxPayableLimit.Value) : null))));
         await db.SaveChangesAsync(cancellationToken);
     }
 

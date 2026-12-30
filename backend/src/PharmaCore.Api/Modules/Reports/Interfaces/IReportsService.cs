@@ -31,6 +31,9 @@ public interface IReportsService
     Task<SalesGroupedResponse> SalesGroupsAsync(SalesGroupedRequest request, CancellationToken ct, bool includeCustomerIdentity, bool includeEmployeeIdentity);
     Task<SalesGroupDetailsResponse> SalesGroupDetailsAsync(SalesGroupDetailsRequest request, CancellationToken ct, bool includeCustomerIdentity, bool includeEmployeeIdentity);
     Task<StockAvailabilityResponse> StockAvailabilityAsync(StockAvailabilityRequest request, CancellationToken ct);
+    Task<ExpiryReportResponse> ExpiryReportAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct);
+    Task<string> ExportExpiryCsvAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct);
+    Task<byte[]> ExportExpiryPdfAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct);
     Task<SlowMovingResponse> SlowMovingAsync(SlowMovingRequest request, CancellationToken ct);
     Task<InventoryGroupedResponse> InventoryGroupsAsync(InventoryGroupedRequest request, CancellationToken ct);
     Task<StockAvailabilityResponse> InventoryGroupDetailsAsync(InventoryGroupDetailsRequest request, CancellationToken ct);

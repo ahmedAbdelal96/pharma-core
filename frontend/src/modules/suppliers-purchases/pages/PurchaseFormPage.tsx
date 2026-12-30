@@ -155,7 +155,7 @@ export function PurchaseFormPage() {
       bonusQuantityText: line.bonusQuantityText ?? '',
       expiryDate: line.expiryDate ?? '',
       batchReference: line.batchReference ?? '',
-      publicPrice: line.publicPrice ?? String(line.unitCost),
+      publicPrice: line.publicPrice ?? line.unitCostText ?? String(line.unitCost),
       discountPercent: line.discountPercent ?? '0',
     })))
   }, [existing, hydratedId])
@@ -357,7 +357,7 @@ export function PurchaseFormPage() {
             supplierId: supplierId!, storeLocationId, invoiceNumber: supplierInvoiceNumber.trim() || existing.invoiceNumber, invoiceDate,
             discountTotal: existing.discountTotal, chargesTotal: existing.chargesTotal, idempotencyKey: sessionKey, notes: notes.trim() || null,
             concurrencyToken: existing.concurrencyToken,
-            lines: collected.map((line) => ({ catalogProductId: line.catalogProductId, unitDefinitionId: line.unitDefinitionId, quantityText: line.quantityText, bonusQuantityText: line.bonusQuantityText || null, unitCost: Number(netUnitPriceText(line.publicPrice, line.discountPercent || '0') ?? '0'), expiryDate: line.expiryDate || null, batchReference: line.batchReference || null })),
+            lines: collected.map((line) => ({ catalogProductId: line.catalogProductId, unitDefinitionId: line.unitDefinitionId, quantityText: line.quantityText, bonusQuantityText: line.bonusQuantityText || null, unitCost: netUnitPriceText(line.publicPrice, line.discountPercent || '0') ?? '0', expiryDate: line.expiryDate || null, batchReference: line.batchReference || null })),
           },
         })
         navigate(`/purchases/${existing.id}`)

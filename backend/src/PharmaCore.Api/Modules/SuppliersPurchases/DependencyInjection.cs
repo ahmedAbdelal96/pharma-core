@@ -10,6 +10,7 @@ public static class DependencyInjection
         services.AddScoped<ISuppliersPurchasesService, SuppliersPurchasesService>();
         services.AddScoped<ILegacySupplierImporter, LegacySupplierImporter>();
         services.AddScoped<ILegacyPurchaseImporter, LegacyPurchaseImporter>();
+        services.AddScoped<IPurchasesReportingReader, PurchasesReportingReader>();
         return services;
     }
 }

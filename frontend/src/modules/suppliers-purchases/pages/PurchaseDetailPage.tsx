@@ -364,7 +364,7 @@ export function PurchaseDetailPage() {
                     </td>
                     <td className="p-2.5 text-center font-mono font-bold">{line.quantityText}</td>
                     <td className="p-2.5 text-center font-mono text-emerald-600 font-bold">{line.bonusQuantityText || '—'}</td>
-                    <td className="p-2.5 text-center font-mono"><MoneyDisplay value={line.unitCost} /></td>
+                    <td className="p-2.5 text-center font-mono"><MoneyDisplay value={line.unitCostText ?? line.unitCost} /></td>
                     <td className="p-2.5 text-center font-bold font-mono"><MoneyDisplay value={line.lineTotal} /></td>
                     <td className="p-2.5 text-center font-mono font-bold text-emerald-700">{received}</td>
                     <td className="p-2.5 text-center font-mono font-bold text-primary">{outstanding}</td>

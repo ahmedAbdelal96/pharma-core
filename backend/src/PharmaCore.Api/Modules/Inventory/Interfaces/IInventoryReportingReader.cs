@@ -32,4 +32,35 @@ public interface IInventoryReportingReader
     Task<InventoryCostPeriodActivity> ReadCostPeriodActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
     Task<InventoryCostLayerPage> ReadCostLayersAsync(InventoryCostLayerQuery query, CancellationToken cancellationToken = default);
     Task<InventoryLossReport> ReadLossesAsync(InventoryLossQuery query, CancellationToken cancellationToken = default);
+    Task<InventoryExpiryPage> ReadExpiryAsync(InventoryExpiryQuery query, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Expiry bucket for the dedicated expiry report. Unknown means expiry-tracked stock with no verified expiry date.</summary>
+public enum InventoryExpiryBucket { All, Expired, NearExpiry, UnknownExpiry, Valid }
+
+/// <summary>
+/// Dedicated expiry-report scope. The horizon is expressed either as HorizonDays from the pharmacy
+/// business date or as an explicit inclusive ExpiryFrom/ExpiryTo range (owner rule: period from/to).
+/// Cost fields are projected only when IncludeCost is true; the caller owns the cost permission check.
+/// </summary>
+public sealed record InventoryExpiryQuery(
+    string? Search, Guid? StoreId, InventoryExpiryBucket Bucket, int? HorizonDays,
+    DateOnly? ExpiryFrom, DateOnly? ExpiryTo, bool IncludeZero, bool IncludeCost,
+    string? SortBy, string? SortDirection, int Page, int PageSize);
+
+public sealed record InventoryExpiryPosition(
+    Guid StockIdentityId, Guid ProductId, string ProductNameAr, string? ProductNameEn,
+    Guid StoreId, string StoreNameAr, Guid UnitId, string UnitNameAr,
+    string? QuantityText, string? ExactNumerator, string? ExactDenominator,
+    DateOnly? ExpiryDate, int? DaysRemaining, string Bucket,
+    string? BatchReference, string BatchStatus, string StockStatus,
+    bool Sellable, string? NonSellableReason,
+    string? CostStatus, string? KnownCostValueText);
+
+public sealed record InventoryExpirySummary(
+    int TotalCount, int ExpiredCount, int NearExpiryCount, int UnknownExpiryCount, int ValidCount,
+    string? KnownCostValueText, int KnownCostCount, int PartialCostCount, int UnknownCostCount);
+
+public sealed record InventoryExpiryPage(
+    IReadOnlyList<InventoryExpiryPosition> Items, int Page, int PageSize,
+    DateOnly BusinessDate, DateOnly HorizonEndDate, InventoryExpirySummary Summary);

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Download, FileSpreadsheet, Printer } from 'lucide-react'
+import { ChevronDown, Download, FileSpreadsheet, FileText, Printer } from 'lucide-react'
 import { Button } from '@/common/components'
 
-export function ReportOutputMenu({ onCsv, onExcel, onPrint, disabled = false }: { onCsv?: () => void; onExcel?: () => void; onPrint?: () => void; disabled?: boolean }) {
+export function ReportOutputMenu({ onCsv, onExcel, onPdf, onPrint, disabled = false }: { onCsv?: () => void; onExcel?: () => void; onPdf?: () => void; onPrint?: () => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -18,6 +18,7 @@ export function ReportOutputMenu({ onCsv, onExcel, onPrint, disabled = false }: 
     {open && <div role="menu" aria-label="مخرجات التقرير" className="absolute end-0 top-full z-40 mt-1 grid min-w-48 gap-1 rounded-md border border-border bg-card p-1.5 shadow-md">
       {onCsv && <Button role="menuitem" type="button" variant="ghost" size="sm" className="justify-start" onClick={action(onCsv)}><Download className="me-2 size-4"/>تصدير CSV</Button>}
       {onExcel && <Button role="menuitem" type="button" variant="ghost" size="sm" className="justify-start" onClick={action(onExcel)}><FileSpreadsheet className="me-2 size-4"/>تصدير Excel</Button>}
+      {onPdf && <Button role="menuitem" type="button" variant="ghost" size="sm" className="justify-start" onClick={action(onPdf)}><FileText className="me-2 size-4"/>تصدير PDF</Button>}
       {onPrint && <Button role="menuitem" type="button" variant="ghost" size="sm" className="justify-start" onClick={action(onPrint)}><Printer className="me-2 size-4"/>طباعة التقرير كاملًا</Button>}
     </div>}
   </div>

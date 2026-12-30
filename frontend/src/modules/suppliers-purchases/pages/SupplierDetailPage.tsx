@@ -10,7 +10,6 @@ import type { SupplierAssociation } from '../types/purchases.types'
 import { SupplierDialog } from '../components/SupplierDialog'
 import { SupplierAssociationDialog } from '../components/SupplierAssociationDialog'
 import { useCurrentUser } from '@/modules/identity'
-import { useProducts } from '@/modules/products-catalog'
 import { MoneyDisplay } from '@/common/components/pharmacy/money-display'
 import { cn } from '@/common/utils/cn'
 
@@ -28,11 +27,9 @@ export function SupplierDetailPage() {
 
   const { data: supplier, isLoading: isLoadingSupplier } = useSupplier(id)
   const { data: associationsData, isLoading: isLoadingAssociations } = useSupplierAssociations(id, { page, pageSize })
-  const { data: productsData } = useProducts({ page: 1, pageSize: 200, search: '' })
-
-  const getProductName = (catalogProductId: string) => {
-    return productsData?.items.find((p) => p.id === catalogProductId)?.nameAr ?? 'صنف غير معروف'
-  }
+  // Product names come from the server join (productNameAr); a client-side
+  // first-page product fetch would hide names beyond page 1.
+  const getProductName = (row: SupplierAssociation) => row.productNameAr ?? 'صنف غير معروف'
 
   const columns: ColumnDef<SupplierAssociation>[] = [
     {
@@ -41,7 +38,7 @@ export function SupplierDetailPage() {
       cell: ({ row }) => (
         <div className="flex items-center gap-2">
           <Package className="size-4 text-primary shrink-0" />
-          <span className="text-xs font-bold text-foreground">{getProductName(row.catalogProductId)}</span>
+          <span className="text-xs font-bold text-foreground">{getProductName(row)}</span>
         </div>
       ),
     },

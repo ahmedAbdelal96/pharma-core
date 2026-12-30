@@ -128,7 +128,8 @@ public sealed class SuppliersPurchasesService(
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(x => x.CatalogProductId).ThenBy(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
         var tokens = await dbContext.SupplierProductAssociations.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.Id)).Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken);
-        return new PagedResult<SupplierAssociationResponse>(items.Select(x => MapAssociation(x, tokens[x.Id])).ToList(), page.Page, page.PageSize, total);
+        var productNames = await dbContext.CatalogProducts.AsNoTracking().Where(x => items.Select(i => i.CatalogProductId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.NameAr, cancellationToken);
+        return new PagedResult<SupplierAssociationResponse>(items.Select(x => MapAssociation(x, tokens[x.Id], productNames.GetValueOrDefault(x.CatalogProductId))).ToList(), page.Page, page.PageSize, total);
     }
 
     public async Task<SupplierAssociationResponse> UpdateAssociationAsync(Guid supplierId, Guid associationId, UpdateSupplierAssociationRequest request, CancellationToken cancellationToken = default)
@@ -303,11 +304,27 @@ public sealed class SuppliersPurchasesService(
         return MapPurchase(item);
     }
 
-    public async Task<ReceiptResponse> ReceiveAsync(Guid purchaseId, CreateReceiptRequest request, CancellationToken cancellationToken = default)
+    public Task<ReceiptResponse> ReceiveAsync(Guid purchaseId, CreateReceiptRequest request, CancellationToken cancellationToken = default)
+        => ReceiveCoreAsync(purchaseId, request, atomicSave: false, cancellationToken);
+
+    // atomicSave is the one-button «حفظ» path: the caller (SavePurchaseAsync)
+    // owns ONE transaction on the shared DbContext covering the document,
+    // stock, payable/payment, supplier-item memory and audit. In that mode
+    // receipt failures propagate (no persisted PostingFailed half-state) and
+    // the caller posts the payable/payment itself, so nothing here commits
+    // or swallows a failure. The standalone administrative receive keeps its
+    // recoverable PostingFailed lifecycle unchanged.
+    private async Task<ReceiptResponse> ReceiveCoreAsync(Guid purchaseId, CreateReceiptRequest request, bool atomicSave, CancellationToken cancellationToken)
     {
         Require("purchases.receive");
         var key = Required(request.IdempotencyKey, "idempotencyKey");
-        await using var lockHandle = await AcquirePurchaseLockAsync(purchaseId, cancellationToken);
+        // Atomic save already serializes on its idempotency/held + supplier
+        // transaction locks, and no other caller can address the document
+        // mid-save; taking the separate session lock there would only add a
+        // lock-ordering hazard against administrative receive/edit.
+        await using var lockHandle = atomicSave
+            ? (IAsyncDisposable?)null
+            : await AcquirePurchaseLockAsync(purchaseId, cancellationToken);
         var purchase = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
         if (purchase.Status == PurchaseDocumentStatus.PostingFailed) Require("purchases.recovery");
         var existing = await dbContext.GoodsReceipts.Include(x => x.Lines).SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
@@ -366,7 +383,7 @@ public sealed class SuppliersPurchasesService(
             try
             {
                 var purchaseLine = purchase.Lines.Single(x => x.Id == line.PurchaseLineId);
-                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, purchase.Id, line.PurchaseLineId, receipt.Id, line.Id, 1, $"purchase-receipt:{receipt.Id}:{line.Id}", $"استلام فاتورة {purchase.InvoiceNumber}", line.BonusQuantityText, GetAllocatedAcquisitionUnitCost(purchase, purchaseLine)), cancellationToken);
+                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, purchase.Id, line.PurchaseLineId, receipt.Id, line.Id, 1, $"purchase-receipt:{receipt.Id}:{line.Id}", $"استلام فاتورة {purchase.InvoiceNumber}", line.BonusQuantityText, GetAllocatedAcquisitionUnitCost(purchase, purchaseLine)), cancellationToken, useExistingTransaction: atomicSave);
                 line.InventoryMovementId = movement.Id;
                 line.CostStatus = movement.CostStatus.ToString();
                 line.CostAmount = movement.CostAmountText is null ? null : decimal.Parse(movement.CostAmountText, CultureInfo.InvariantCulture);
@@ -374,6 +391,7 @@ public sealed class SuppliersPurchasesService(
             }
             catch (ApplicationForbiddenException)
             {
+                if (atomicSave) throw;
                 receipt.LastPostingError = "ليس لديك صلاحية ترحيل حركة استلام المشتريات.";
                 receipt.Status = GoodsReceiptStatus.PostingFailed;
                 purchase.Status = PurchaseDocumentStatus.PostingFailed;
@@ -384,6 +402,7 @@ public sealed class SuppliersPurchasesService(
             }
             catch (Exception ex)
             {
+                if (atomicSave) throw;
                 line.PostingError = ex.Message;
                 receipt.LastPostingError = ex.Message;
                 receipt.Status = GoodsReceiptStatus.PostingFailed;
@@ -404,12 +423,19 @@ public sealed class SuppliersPurchasesService(
             if (!received.Equals(ordered)) { allPosted = false; break; }
         }
         purchase.Status = allPosted ? PurchaseDocumentStatus.Posted : PurchaseDocumentStatus.Receiving;
-        if (allPosted)
+        // In atomic-save mode the caller posts payable + payment in the same
+        // transaction right after this returns; FinancialStatus stays
+        // FinancialPostingPending until it does, and any failure there rolls
+        // this receipt and its stock movements back with everything else.
+        if (allPosted && !atomicSave)
         {
             await using var financialTransaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
             try
             {
-                await cashFinancial.PostReceivedPurchasePayableAsync(purchase.Id, purchase.SupplierId, purchase.InvoiceDate, purchase.GrandTotal, cancellationToken);
+                var immediatePayment = !string.IsNullOrWhiteSpace(request.PaymentAmountText)
+                    && decimal.TryParse(request.PaymentAmountText, System.Globalization.NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsedPayment)
+                    ? parsedPayment : 0m;
+                await cashFinancial.PostReceivedPurchasePayableAsync(purchase.Id, purchase.SupplierId, purchase.InvoiceDate, purchase.GrandTotal, cancellationToken, immediatePayment);
                 if (!string.IsNullOrWhiteSpace(request.PaymentAmountText))
                 {
                     if (!request.CashDrawerAccountId.HasValue || !decimal.TryParse(request.PaymentAmountText, System.Globalization.NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var paid) || paid <= 0 || paid > purchase.GrandTotal || decimal.GetBits(paid)[3] >> 16 > 4) throw Validation("paymentAmountText", "قيمة الدفعة غير صالحة أو أكبر من إجمالي الفاتورة.");
@@ -502,93 +528,103 @@ public sealed class SuppliersPurchasesService(
         var key = Required(request.IdempotencyKey, "idempotencyKey");
         var reason = Required(request.Reason, "reason");
         await using var lockHandle = await AcquirePurchaseLockAsync(purchaseId, cancellationToken);
-        var purchase = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
-        var existing = await dbContext.PurchaseReturnDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
-        if (existing is not null)
+        // All-or-nothing, same pattern as the one-button purchase save:
+        // return document + stock movements + supplier credit + audit
+        // commit together or not at all. A legacy PostingFailed document
+        // (persisted by the pre-atomic path) still resumes in place:
+        // posted lines are skipped and the credit key is idempotent.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var committed = false;
+        try
         {
-            if (!MatchesReturn(existing, request, reason)) throw new ApplicationConflictException("مفتاح المرتجع مستخدم بطلب مختلف.");
-            if (existing.Status != PurchaseReturnStatus.PostingFailed) return MapReturn(existing);
-        }
-        if (request.Lines.Count == 0) throw Validation("lines", "المرتجع يحتاج سطرًا واحدًا على الأقل.");
-        var document = existing ?? new PurchaseReturnDocument { Id = Guid.NewGuid(), PurchaseDocumentId = purchase.Id, SupplierId = purchase.SupplierId, StoreLocationId = purchase.StoreLocationId, IdempotencyKey = key, Reason = reason, Status = PurchaseReturnStatus.Posting, CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow };
-        if (existing is null)
-        {
-            foreach (var input in request.Lines)
+            var purchase = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken) ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+            var existing = await dbContext.PurchaseReturnDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.IdempotencyKey == key, cancellationToken);
+            if (existing is not null)
             {
-                var line = purchase.Lines.SingleOrDefault(x => x.Id == input.OriginalPurchaseLineId) ?? throw new ApplicationNotFoundException("سطر الشراء الأصلي غير موجود.");
-                var receiptLine = await dbContext.GoodsReceiptLines.Include(x => x.GoodsReceipt).SingleOrDefaultAsync(x => x.Id == input.OriginalReceiptLineId && x.PurchaseLineId == line.Id && x.GoodsReceipt.Status == GoodsReceiptStatus.Posted, cancellationToken) ?? throw new ApplicationBlockedException("المرتجع يحتاج سطر استلام أصليًا ومرحّلًا.", ["PUR-D05"]);
-                if (receiptLine.InventoryMovementId is null) throw new ApplicationBlockedException("سطر الاستلام لا يملك حركة مخزون موثقة.", ["PUR-D05"]);
-                if (receiptLine.StockIdentityId != input.StockIdentityId || receiptLine.UnitDefinitionId != input.UnitDefinitionId) throw new ApplicationBlockedException("المرتجع لا يطابق هوية ووحدة الاستلام الأصلية.", ["PUR-D05"]);
-                var quantity = ParsePositive(input.QuantityText, "quantityText");
-                var alreadyReturned = await SumReturnQuantityAsync(receiptLine.Id, cancellationToken);
-                var received = ParsePositive(receiptLine.QuantityText, "quantityText").Add(ParseNonNegative(receiptLine.BonusQuantityText, "bonusQuantityText"));
-                var next = alreadyReturned.Add(quantity);
-                if (next.Subtract(received).IsNegative is false && !next.Subtract(received).IsZero) throw new ApplicationConflictException("كمية المرتجع تتجاوز كمية الاستلام الأصلي.");
-                document.Lines.Add(new PurchaseReturnLine { Id = Guid.NewGuid(), OriginalPurchaseLineId = line.Id, OriginalReceiptLineId = receiptLine.Id, StockIdentityId = input.StockIdentityId, UnitDefinitionId = input.UnitDefinitionId, QuantityText = input.QuantityText.Trim(), OriginalInventoryMovementId = receiptLine.InventoryMovementId });
+                if (!MatchesReturn(existing, request, reason)) throw new ApplicationConflictException("مفتاح المرتجع مستخدم بطلب مختلف.");
+                if (existing.Status != PurchaseReturnStatus.PostingFailed) return MapReturn(existing);
             }
-            dbContext.PurchaseReturnDocuments.Add(document);
-        }
-        document.Status = PurchaseReturnStatus.Posting; document.LastPostingError = null; document.UpdatedAtUtc = clock.UtcNow;
-        await dbContext.SaveChangesAsync(cancellationToken);
-        foreach (var line in document.Lines)
-        {
-            if (line.InventoryMovementId.HasValue) continue;
-            try
+            if (request.Lines.Count == 0) throw Validation("lines", "المرتجع يحتاج سطرًا واحدًا على الأقل.");
+            var document = existing ?? new PurchaseReturnDocument { Id = Guid.NewGuid(), PurchaseDocumentId = purchase.Id, SupplierId = purchase.SupplierId, StoreLocationId = purchase.StoreLocationId, IdempotencyKey = key, Reason = reason, Status = PurchaseReturnStatus.Posting, CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow };
+            if (existing is null)
             {
-                var movement = await inventory.PostPurchaseReturnAsync(new InventoryPurchaseReturnPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, document.Id, line.Id, line.OriginalInventoryMovementId!.Value, line.OriginalReceiptLineId, 1, $"purchase-return:{document.Id}:{line.Id}", reason), cancellationToken);
+                foreach (var input in request.Lines)
+                {
+                    var line = purchase.Lines.SingleOrDefault(x => x.Id == input.OriginalPurchaseLineId) ?? throw new ApplicationNotFoundException("سطر الشراء الأصلي غير موجود.");
+                    var receiptLine = await dbContext.GoodsReceiptLines.Include(x => x.GoodsReceipt).SingleOrDefaultAsync(x => x.Id == input.OriginalReceiptLineId && x.PurchaseLineId == line.Id && x.GoodsReceipt.Status == GoodsReceiptStatus.Posted, cancellationToken) ?? throw new ApplicationBlockedException("المرتجع يحتاج سطر استلام أصليًا ومرحّلًا.", ["PUR-D05"]);
+                    if (receiptLine.InventoryMovementId is null) throw new ApplicationBlockedException("سطر الاستلام لا يملك حركة مخزون موثقة.", ["PUR-D05"]);
+                    if (receiptLine.StockIdentityId != input.StockIdentityId || receiptLine.UnitDefinitionId != input.UnitDefinitionId) throw new ApplicationBlockedException("المرتجع لا يطابق هوية ووحدة الاستلام الأصلية.", ["PUR-D05"]);
+                    var quantity = ParsePositive(input.QuantityText, "quantityText");
+                    var alreadyReturned = await SumReturnQuantityAsync(receiptLine.Id, cancellationToken);
+                    var received = ParsePositive(receiptLine.QuantityText, "quantityText").Add(ParseNonNegative(receiptLine.BonusQuantityText, "bonusQuantityText"));
+                    var next = alreadyReturned.Add(quantity);
+                    if (next.Subtract(received).IsNegative is false && !next.Subtract(received).IsZero) throw new ApplicationConflictException("كمية المرتجع تتجاوز كمية الاستلام الأصلي.");
+                    document.Lines.Add(new PurchaseReturnLine { Id = Guid.NewGuid(), OriginalPurchaseLineId = line.Id, OriginalReceiptLineId = receiptLine.Id, StockIdentityId = input.StockIdentityId, UnitDefinitionId = input.UnitDefinitionId, QuantityText = input.QuantityText.Trim(), OriginalInventoryMovementId = receiptLine.InventoryMovementId });
+                }
+                dbContext.PurchaseReturnDocuments.Add(document);
+            }
+            document.Status = PurchaseReturnStatus.Posting; document.LastPostingError = null; document.UpdatedAtUtc = clock.UtcNow;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            foreach (var line in document.Lines)
+            {
+                if (line.InventoryMovementId.HasValue) continue;
+                // Inside the return transaction: a failure on any line rolls
+                // back the document, earlier stock movements and the supplier
+                // credit together. Retrying the same idempotency key then
+                // starts clean and posts exactly once; no PostingFailed
+                // half-state is persisted for new returns.
+                var movement = await inventory.PostPurchaseReturnAsync(new InventoryPurchaseReturnPostingRequest(line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, document.Id, line.Id, line.OriginalInventoryMovementId!.Value, line.OriginalReceiptLineId, 1, $"purchase-return:{document.Id}:{line.Id}", reason), cancellationToken, useExistingTransaction: true);
                 line.InventoryMovementId = movement.Id;
             }
-            catch (ApplicationForbiddenException)
+            document.Status = PurchaseReturnStatus.Posted; document.PostedAtUtc = clock.UtcNow; document.FinancialStatus = "FinancialPostingPending"; document.UpdatedAtUtc = clock.UtcNow;
+            var purchaseLines = await dbContext.PurchaseLines.Where(x => x.PurchaseDocumentId == document.PurchaseDocumentId).ToDictionaryAsync(x => x.Id, cancellationToken);
+            var purchaseDocument = await dbContext.PurchaseDocuments.SingleAsync(item => item.Id == document.PurchaseDocumentId, cancellationToken);
+            decimal returnValue = 0m;
+            foreach (var returnLine in document.Lines)
             {
-                document.LastPostingError = "ليس لديك صلاحية ترحيل حركة مرتجع المشتريات.";
-                document.Status = PurchaseReturnStatus.PostingFailed;
-                document.UpdatedAtUtc = clock.UtcNow;
-                await dbContext.SaveChangesAsync(cancellationToken);
-                throw;
+                var line = purchaseLines[returnLine.OriginalPurchaseLineId];
+                var quantity = ParsePositive(returnLine.QuantityText, "quantityText");
+                if (!quantity.TryToPostgresDecimal(out var quantityValue)) { returnValue = 0m; document.FinancialStatus = "FinancialReviewRequired"; document.LastPostingError = "كمية المرتجع لا يمكن تمثيلها بدقة مالية من غير تقريب."; break; }
+                // Credit per returned unit spreads the payable over paid + bonus
+                // units, so returning bonus units never credits money not paid:
+                // buy 10 + 2 bonus for 800 => each returned unit credits 800/12.
+                var paidQuantity = ParsePositive(line.QuantityText, "quantityText");
+                var bonusQuantity = string.IsNullOrWhiteSpace(line.BonusQuantityText) ? ExactRational.Zero : ParseNonNegative(line.BonusQuantityText, "bonusQuantityText");
+                var totalQuantity = paidQuantity.Add(bonusQuantity);
+                if (!totalQuantity.TryToPostgresDecimal(out var totalQuantityValue) || totalQuantityValue == 0) { returnValue = 0m; document.FinancialStatus = "FinancialReviewRequired"; document.LastPostingError = "كمية الشراء والبونص لا يمكن تمثيلها بدقة مالية من غير تقريب."; break; }
+                var allocatedValue = GetAllocatedAcquisitionUnitCost(purchaseDocument, line) * (paidQuantity.TryToPostgresDecimal(out var paidValue) ? paidValue : 0m);
+                returnValue += quantityValue * allocatedValue / totalQuantityValue;
             }
-            catch (Exception ex)
+            returnValue = decimal.Round(returnValue, 4, MidpointRounding.AwayFromZero);
+            if (returnValue > 0)
             {
-                line.PostingError = ex.Message; document.LastPostingError = ex.Message; document.Status = PurchaseReturnStatus.PostingFailed; document.UpdatedAtUtc = clock.UtcNow; await dbContext.SaveChangesAsync(cancellationToken); return MapReturn(document);
+                try
+                {
+                    await cashFinancial.PostPurchaseReturnCreditAsync(document.PurchaseDocumentId, document.SupplierId, document.Id, pharmacyCalendar.GetBusinessDate(clock.UtcNow), returnValue, cancellationToken);
+                    document.FinancialStatus = "SupplierCreditPosted";
+                }
+                catch (ApplicationConflictException ex)
+                {
+                    document.FinancialStatus = "FinancialReviewRequired";
+                    document.LastPostingError = ex.Message;
+                }
             }
+            auditService.Record(new AuditEventData("PURCHASE_RETURN_POSTED", "purchases", "purchase_return", "SUCCESS", ResourceType: "purchase_return_document", ResourceId: document.Id.ToString(), Reason: reason));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            committed = true;
+            return MapReturn(document);
         }
-        document.Status = PurchaseReturnStatus.Posted; document.PostedAtUtc = clock.UtcNow; document.FinancialStatus = "FinancialPostingPending"; document.UpdatedAtUtc = clock.UtcNow;
-        var purchaseLines = await dbContext.PurchaseLines.Where(x => x.PurchaseDocumentId == document.PurchaseDocumentId).ToDictionaryAsync(x => x.Id, cancellationToken);
-        var purchaseDocument = await dbContext.PurchaseDocuments.SingleAsync(item => item.Id == document.PurchaseDocumentId, cancellationToken);
-        decimal returnValue = 0m;
-        foreach (var returnLine in document.Lines)
+        catch
         {
-            var line = purchaseLines[returnLine.OriginalPurchaseLineId];
-            var quantity = ParsePositive(returnLine.QuantityText, "quantityText");
-            if (!quantity.TryToPostgresDecimal(out var quantityValue)) { returnValue = 0m; document.FinancialStatus = "FinancialReviewRequired"; document.LastPostingError = "كمية المرتجع لا يمكن تمثيلها بدقة مالية من غير تقريب."; break; }
-            // Credit per returned unit spreads the payable over paid + bonus
-            // units, so returning bonus units never credits money not paid:
-            // buy 10 + 2 bonus for 800 => each returned unit credits 800/12.
-            var paidQuantity = ParsePositive(line.QuantityText, "quantityText");
-            var bonusQuantity = string.IsNullOrWhiteSpace(line.BonusQuantityText) ? ExactRational.Zero : ParseNonNegative(line.BonusQuantityText, "bonusQuantityText");
-            var totalQuantity = paidQuantity.Add(bonusQuantity);
-            if (!totalQuantity.TryToPostgresDecimal(out var totalQuantityValue) || totalQuantityValue == 0) { returnValue = 0m; document.FinancialStatus = "FinancialReviewRequired"; document.LastPostingError = "كمية الشراء والبونص لا يمكن تمثيلها بدقة مالية من غير تقريب."; break; }
-            var allocatedValue = GetAllocatedAcquisitionUnitCost(purchaseDocument, line) * (paidQuantity.TryToPostgresDecimal(out var paidValue) ? paidValue : 0m);
-            returnValue += quantityValue * allocatedValue / totalQuantityValue;
-        }
-        returnValue = decimal.Round(returnValue, 4, MidpointRounding.AwayFromZero);
-        await using var returnFinancialTransaction = returnValue > 0 ? await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken) : null;
-        if (returnValue > 0)
-        {
-            try
+            if (!committed)
             {
-                await cashFinancial.PostPurchaseReturnCreditAsync(document.PurchaseDocumentId, document.SupplierId, document.Id, pharmacyCalendar.GetBusinessDate(clock.UtcNow), returnValue, cancellationToken);
-                document.FinancialStatus = "SupplierCreditPosted";
+                try { await transaction.RollbackAsync(CancellationToken.None); }
+                catch { /* connection already broken: PostgreSQL rolls back on close */ }
+                dbContext.ChangeTracker.Clear();
             }
-            catch (ApplicationConflictException ex)
-            {
-                document.FinancialStatus = "FinancialReviewRequired";
-                document.LastPostingError = ex.Message;
-            }
+            throw;
         }
-        auditService.Record(new AuditEventData("PURCHASE_RETURN_POSTED", "purchases", "purchase_return", "SUCCESS", ResourceType: "purchase_return_document", ResourceId: document.Id.ToString(), Reason: reason));
-        await dbContext.SaveChangesAsync(cancellationToken);
-        if (returnFinancialTransaction is not null) await returnFinancialTransaction.CommitAsync(cancellationToken);
-        return MapReturn(document);
     }
 
     public async Task<PurchaseReturnResponse> GetReturnAsync(Guid purchaseId, Guid returnId, CancellationToken cancellationToken = default)
@@ -900,6 +936,18 @@ public sealed class SuppliersPurchasesService(
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
+    // «حفظ» is ONE all-or-nothing transaction on the shared DbContext:
+    // purchase document + lines, stock identities/movements/balances/cost,
+    // supplier payable + immediate payment, supplier-item last price/discount
+    // memory (+ catalog price refresh) and every audit row either all commit
+    // or all roll back. SaveChanges calls inside only flush within the
+    // transaction. A failure therefore leaves no stock, no payable/payment,
+    // no memory change, no partial audit and no false Posted state: a new
+    // invoice simply does not exist yet and a held invoice stays held, so
+    // retrying with the same idempotency key (or the same held id) is safe
+    // and posts exactly once. Advisory transaction locks serialize retries
+    // of the same key / held invoice and saves against the same supplier
+    // (balance + limit + memory), in that fixed order.
     public async Task<PurchaseResponse> SavePurchaseAsync(SavePurchaseRequest request, CancellationToken cancellationToken = default)
     {
         if (!currentUser.HasPermission("purchases.create") && !currentUser.HasPermission("purchases.edit"))
@@ -910,477 +958,542 @@ public sealed class SuppliersPurchasesService(
         if (request.Lines.Count == 0) throw Validation("lines", "فاتورة الشراء تحتاج صنفًا واحدًا على الأقل قبل الحفظ.");
 
         var idempotency = Clean(request.IdempotencyKey);
-        if (idempotency is not null && !request.Id.HasValue)
-        {
-            var existing = await dbContext.PurchaseDocuments.AsNoTracking().SingleOrDefaultAsync(x => x.IdempotencyKey == idempotency, cancellationToken);
-            if (existing is not null)
-            {
-                if (existing.Status == PurchaseDocumentStatus.Posted)
-                    return await DetailWithBalancesAsync(existing.Id, null, null, [], cancellationToken);
-                throw new ApplicationConflictException("مفتاح حفظ الفاتورة مستخدم بالفعل لفاتورة غير مرحلة.");
-            }
-        }
-
-        var supplier = await RequireActiveSupplierAsync(request.SupplierId, cancellationToken);
-        var store = await ResolveStoreAsync(request.StoreLocationId, cancellationToken);
-        var built = await BuildOwnerLinesAsync(request.Lines, supplier.Id, enforceExpiry: true, allowIncomplete: false, cancellationToken);
-        var subtotal = built.Sum(x => x.Line.LineTotal);
-        ValidateDocumentAdjustments(subtotal, request.DiscountTotal, request.ChargesTotal);
-        var grandTotal = subtotal - request.DiscountTotal + request.ChargesTotal;
-        if (grandTotal <= 0) throw Validation("lines", "إجمالي الفاتورة لازم يكون أكبر من صفر عشان تترحل على حساب المورد.");
-        var (paymentMode, paidAmount) = ResolvePayment(request.PaymentMode, request.PaidAmount, grandTotal);
-        var balanceBefore = await SupplierBalanceAsync(supplier.Id, cancellationToken);
-        var balanceAfter = balanceBefore + grandTotal - paidAmount;
-        CheckSupplierLimit(supplier, balanceBefore, grandTotal - paidAmount, balanceAfter);
-        FinancialAccount? paymentAccount = null;
-        if (paidAmount > 0)
-        {
-            if (!currentUser.HasPermission("cash.payment.record"))
-                throw new ApplicationForbiddenException("يلزم صلاحية تسجيل دفعة مورد عشان تحفظ فاتورة كاش أو جزئي.");
-            paymentAccount = await ResolvePaymentAccountAsync(store.Id, request.CashDrawerAccountId ?? request.PaymentAccountId, cancellationToken);
-        }
-
-        PurchaseDocument document;
-        if (request.Id.HasValue)
-        {
-            document = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == request.Id.Value, cancellationToken)
-                ?? throw new ApplicationNotFoundException("الفاتورة المعلقة غير موجودة.");
-            if (document.Status == PurchaseDocumentStatus.Posted)
-                return await DetailWithBalancesAsync(document.Id, null, null, [], cancellationToken);
-            if (document.Status != PurchaseDocumentStatus.Held)
-                throw new ApplicationConflictException("الحفظ المباشر متاح لفاتورة جديدة أو معلقة فقط.");
-            CheckConcurrency(document, request.ConcurrencyToken);
-            dbContext.PurchaseLines.RemoveRange(document.Lines);
-            document.Lines = [];
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        else
-        {
-            document = new PurchaseDocument
-            {
-                Id = Guid.NewGuid(), InvoiceNumber = string.Empty,
-                IdempotencyKey = idempotency ?? $"owner-save:{Guid.NewGuid():N}",
-                CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow
-            };
-            dbContext.PurchaseDocuments.Add(document);
-        }
-        ApplyOwnerHeader(document, request, supplier.Id, store.Id);
-        document.PaymentMode = paymentMode;
-        document.PaidAmount = 0m;
-        // Internal receiving path requires Approved; the employee sees one «حفظ».
-        document.Status = PurchaseDocumentStatus.Approved;
-        document.ApprovedByUserId = currentUser.UserId;
-        document.ApprovedAtUtc = clock.UtcNow;
-        foreach (var line in built) { line.Line.PurchaseDocumentId = document.Id; line.Line.PurchaseDocument = document; dbContext.PurchaseLines.Add(line.Line); }
-        document.Lines = built.Select(x => x.Line).ToList();
-        ApplyTotals(document, built, request);
-        await EnsureInvoiceNumberUniqueAsync(document, cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
+        Guid? replayPurchaseId = null;
+        Guid savedPurchaseId = Guid.Empty;
+        decimal? balanceBefore = null;
+        decimal? balanceAfter = null;
         var warnings = new List<string>();
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var committed = false;
         try
         {
-            var receiptLines = new List<CreateReceiptLineRequest>();
-            foreach (var line in built)
+            if (request.Id.HasValue)
+                await AdvisoryTransactionLockAsync($"pharmacore:owner-save-held:{request.Id.Value:N}", cancellationToken);
+            else if (idempotency is not null)
+                await AdvisoryTransactionLockAsync($"pharmacore:owner-save:{idempotency}", cancellationToken);
+
+            PurchaseDocument? heldDocument = null;
+            if (request.Id.HasValue)
             {
-                // Stock identity is derived server-side from product/store/unit/
-                // expiry/batch; the client never supplies StockIdentityId here.
-                var identity = await inventory.CreatePurchaseReceivingStockIdentityAsync(
-                    new InventoryPurchaseStockIdentityRequest(document.Id, line.Line.Id, line.Line.ExpiryDate, line.Line.BatchReference), cancellationToken);
-                receiptLines.Add(new CreateReceiptLineRequest
+                heldDocument = await dbContext.PurchaseDocuments.Include(x => x.Lines)
+                    .SingleOrDefaultAsync(x => x.Id == request.Id.Value, cancellationToken)
+                    ?? throw new ApplicationNotFoundException("الفاتورة المعلقة غير موجودة.");
+                if (heldDocument.Status == PurchaseDocumentStatus.Posted)
                 {
-                    PurchaseLineId = line.Line.Id, StockIdentityId = identity.Id,
-                    UnitDefinitionId = line.Line.UnitDefinitionId, QuantityText = line.Line.QuantityText,
-                    BonusQuantityText = line.Line.BonusQuantityText ?? "0"
-                });
+                    // Retry of an already-saved held invoice: return the
+                    // original posting, never post it twice.
+                    if (heldDocument.SupplierId != request.SupplierId)
+                        throw new ApplicationConflictException("الفاتورة دي اتحفظت واترحلت بالفعل لمورد مختلف؛ راجعها من قائمة المشتريات.");
+                    replayPurchaseId = heldDocument.Id;
+                }
+                else if (heldDocument.Status != PurchaseDocumentStatus.Held)
+                    throw new ApplicationConflictException("الحفظ المباشر متاح لفاتورة جديدة أو معلقة فقط.");
             }
-            var receipt = await ReceiveAsync(document.Id, new CreateReceiptRequest
+            else if (idempotency is not null)
             {
-                IdempotencyKey = $"owner-save-receipt:{document.Id:N}", Lines = receiptLines
-            }, cancellationToken);
-            if (receipt.Status == GoodsReceiptStatus.PostingFailed)
-                throw new ApplicationConflictException($"الفاتورة اتسجلت لكن ترحيل المخزون وقف: {receipt.LastPostingError} راجع الفاتورة وحاول الاسترداد من مسار المشتريات.");
-            if (receipt.FinancialStatus == "FinancialReviewRequired")
-                warnings.Add($"المخزون دخل، لكن ترحيل حساب المورد يحتاج مراجعة: {receipt.LastPostingError}");
+                var existing = await dbContext.PurchaseDocuments.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.IdempotencyKey == idempotency, cancellationToken);
+                if (existing is not null)
+                {
+                    if (existing.Status != PurchaseDocumentStatus.Posted)
+                        throw new ApplicationConflictException("مفتاح حفظ الفاتورة مستخدم بالفعل لفاتورة غير مرحلة.");
+                    if (existing.SupplierId != request.SupplierId
+                        || (request.StoreLocationId.HasValue && existing.StoreLocationId != request.StoreLocationId.Value))
+                        throw new ApplicationConflictException("مفتاح حفظ الفاتورة مستخدم بالفعل لفاتورة مختلفة؛ استخدم مفتاحًا جديدًا لفاتورة جديدة.");
+                    replayPurchaseId = existing.Id;
+                }
+            }
+
+            if (replayPurchaseId is null)
+            {
+                var supplier = await RequireActiveSupplierAsync(request.SupplierId, cancellationToken);
+                await AdvisoryTransactionLockAsync($"pharmacore:supplier-purchase-save:{supplier.Id:N}", cancellationToken);
+                var store = await ResolveStoreAsync(request.StoreLocationId, cancellationToken);
+                var built = await BuildOwnerLinesAsync(request.Lines, supplier.Id, enforceExpiry: true, allowIncomplete: false, cancellationToken);
+                var subtotal = built.Sum(x => x.Line.LineTotal);
+                ValidateDocumentAdjustments(subtotal, request.DiscountTotal, request.ChargesTotal);
+                var grandTotal = subtotal - request.DiscountTotal + request.ChargesTotal;
+                if (grandTotal <= 0) throw Validation("lines", "إجمالي الفاتورة لازم يكون أكبر من صفر عشان تترحل على حساب المورد.");
+                var (paymentMode, paidAmount) = ResolvePayment(request.PaymentMode, request.PaidAmount, grandTotal);
+                balanceBefore = await SupplierBalanceAsync(supplier.Id, cancellationToken);
+                balanceAfter = balanceBefore + grandTotal - paidAmount;
+                CheckSupplierLimit(supplier, balanceBefore.Value, grandTotal - paidAmount, balanceAfter.Value);
+                FinancialAccount? paymentAccount = null;
+                if (paidAmount > 0)
+                {
+                    if (!currentUser.HasPermission("cash.payment.record"))
+                        throw new ApplicationForbiddenException("يلزم صلاحية تسجيل دفعة مورد عشان تحفظ فاتورة كاش أو جزئي.");
+                    paymentAccount = await ResolvePaymentAccountAsync(store.Id, request.CashDrawerAccountId ?? request.PaymentAccountId, cancellationToken);
+                }
+
+                PurchaseDocument document;
+                if (heldDocument is not null)
+                {
+                    document = heldDocument;
+                    CheckConcurrency(document, request.ConcurrencyToken);
+                    dbContext.PurchaseLines.RemoveRange(document.Lines);
+                    document.Lines = [];
+                    // Flush only: still inside the transaction, so a later
+                    // failure restores the held invoice exactly as it was.
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+                else
+                {
+                    document = new PurchaseDocument
+                    {
+                        Id = Guid.NewGuid(), InvoiceNumber = string.Empty,
+                        IdempotencyKey = idempotency ?? $"owner-save:{Guid.NewGuid():N}",
+                        CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow
+                    };
+                    dbContext.PurchaseDocuments.Add(document);
+                }
+                ApplyOwnerHeader(document, request, supplier.Id, store.Id);
+                document.PaymentMode = paymentMode;
+                document.PaidAmount = 0m;
+                // Internal receiving path requires Approved; the employee sees one «حفظ».
+                document.Status = PurchaseDocumentStatus.Approved;
+                document.ApprovedByUserId = currentUser.UserId;
+                document.ApprovedAtUtc = clock.UtcNow;
+                foreach (var line in built) { line.Line.PurchaseDocumentId = document.Id; line.Line.PurchaseDocument = document; dbContext.PurchaseLines.Add(line.Line); }
+                document.Lines = built.Select(x => x.Line).ToList();
+                ApplyTotals(document, built, request);
+                await EnsureInvoiceNumberUniqueAsync(document, cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
+
+                var receiptLines = new List<CreateReceiptLineRequest>();
+                foreach (var line in built)
+                {
+                    // Stock identity is derived server-side from product/store/unit/
+                    // expiry/batch; the client never supplies StockIdentityId here.
+                    var identity = await inventory.CreatePurchaseReceivingStockIdentityAsync(
+                        new InventoryPurchaseStockIdentityRequest(document.Id, line.Line.Id, line.Line.ExpiryDate, line.Line.BatchReference), cancellationToken);
+                    receiptLines.Add(new CreateReceiptLineRequest
+                    {
+                        PurchaseLineId = line.Line.Id, StockIdentityId = identity.Id,
+                        UnitDefinitionId = line.Line.UnitDefinitionId, QuantityText = line.Line.QuantityText,
+                        BonusQuantityText = line.Line.BonusQuantityText ?? "0"
+                    });
+                }
+                var receipt = await ReceiveCoreAsync(document.Id, new CreateReceiptRequest
+                {
+                    IdempotencyKey = $"owner-save-receipt:{document.Id:N}", Lines = receiptLines
+                }, atomicSave: true, cancellationToken);
+                if (receipt.Status != GoodsReceiptStatus.Posted)
+                    throw new ApplicationConflictException($"ترحيل مخزون الفاتورة لم يكتمل: {receipt.LastPostingError}");
+
+                // Payable + immediate payment, still the same transaction.
+                // The supplier limit is checked net of the immediate payment,
+                // so a cash invoice never trips a limit it does not increase.
+                await cashFinancial.PostReceivedPurchasePayableAsync(
+                    document.Id, supplier.Id, document.InvoiceDate, document.GrandTotal, cancellationToken, paidAmount);
+                if (paidAmount > 0 && paymentAccount is not null)
+                {
+                    var payable = await dbContext.SupplierPayables
+                        .SingleOrDefaultAsync(x => x.SourceDocumentId == document.Id.ToString(), cancellationToken)
+                        ?? throw new ApplicationConflictException("رصيد الفاتورة على حساب المورد لم يظهر؛ لم يتم حفظ الفاتورة، حاول مرة أخرى.");
+                    await cashFinancial.PaySupplierAsync(supplier.Id, new SupplierPaymentRequest(
+                        store.Id, paymentAccount.Type, paymentAccount.Id,
+                        paidAmount.ToString("0.####", CultureInfo.InvariantCulture),
+                        $"owner-save-payment:{document.Id:N}", document.SupplierInvoiceNumber ?? document.InvoiceNumber,
+                        [new SupplierPaymentAllocationRequest(payable.Id, paidAmount.ToString("0.####", CultureInfo.InvariantCulture))]), cancellationToken);
+                    document.PaidAmount = paidAmount;
+                }
+                var receiptEntity = await dbContext.GoodsReceipts.SingleAsync(x => x.Id == receipt.Id, cancellationToken);
+                receiptEntity.FinancialStatus = "PayablePosted";
+                receiptEntity.UpdatedAtUtc = clock.UtcNow;
+
+                warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken));
+
+                document.Status = PurchaseDocumentStatus.Posted;
+                document.PostedByUserId = currentUser.UserId;
+                document.PostedAtUtc = clock.UtcNow;
+                document.UpdatedByUserId = currentUser.UserId;
+                document.UpdatedAtUtc = clock.UtcNow;
+                document.LastPostingError = null;
+                auditService.Record(new AuditEventData("PURCHASE_SAVED_POSTED", "purchases", "purchase_save", "SUCCESS",
+                    ResourceType: "purchase_document", ResourceId: document.Id.ToString(),
+                    After: Evidence(("supplierId", supplier.Id), ("grandTotal", document.GrandTotal), ("paymentMode", paymentMode),
+                        ("paidAmount", document.PaidAmount), ("supplierBalanceBefore", balanceBefore), ("supplierBalanceAfter", balanceAfter))));
+                await dbContext.SaveChangesAsync(cancellationToken);
+                savedPurchaseId = document.Id;
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            committed = true;
         }
-        catch (Exception) when (document.Status == PurchaseDocumentStatus.Approved)
+        catch
         {
-            // Keep the invoice recoverable instead of losing the entered lines.
-            document.Status = PurchaseDocumentStatus.PostingFailed;
-            document.UpdatedAtUtc = clock.UtcNow;
-            await dbContext.SaveChangesAsync(cancellationToken);
+            if (!committed)
+            {
+                // Roll back every flushed stage; the change tracker must not
+                // resurrect rolled-back entities on a later SaveChanges.
+                try { await transaction.RollbackAsync(CancellationToken.None); }
+                catch { /* connection already broken: PostgreSQL rolls back on close */ }
+                dbContext.ChangeTracker.Clear();
+            }
             throw;
         }
 
-        if (paidAmount > 0 && paymentAccount is not null && !warnings.Any(x => x.Contains("حساب المورد يحتاج مراجعة")))
-        {
-            var payable = await dbContext.SupplierPayables.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.SourceDocumentId == document.Id.ToString(), cancellationToken);
-            if (payable is null)
-            {
-                warnings.Add("المخزون وحساب المورد اترحلوا، لكن الدفعة لم تتسجل لأن رصيد الفاتورة غير ظاهر بعد؛ سجلها من حسابات الموردين.");
-            }
-            else
-            {
-                await cashFinancial.PaySupplierAsync(supplier.Id, new SupplierPaymentRequest(
-                    store.Id, paymentAccount.Type, paymentAccount.Id,
-                    paidAmount.ToString("0.####", CultureInfo.InvariantCulture),
-                    $"owner-save-payment:{document.Id:N}", document.SupplierInvoiceNumber ?? document.InvoiceNumber,
-                    [new SupplierPaymentAllocationRequest(payable.Id, paidAmount.ToString("0.####", CultureInfo.InvariantCulture))]), cancellationToken);
-                document.PaidAmount = paidAmount;
-            }
-        }
-        else if (paidAmount > 0)
-        {
-            warnings.Add("الدفعة لم تتسجل لأن ترحيل حساب المورد يحتاج مراجعة أولًا.");
-        }
-
-        try
-        {
-            warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken));
-        }
-        catch (Exception ex)
-        {
-            warnings.Add($"الفاتورة اترحلت، لكن تحديث ذاكرة آخر سعر وخصم للمورد لم يكتمل: {ex.Message}");
-        }
-        document.PostedByUserId = currentUser.UserId;
-        document.PostedAtUtc = clock.UtcNow;
-        document.UpdatedByUserId = currentUser.UserId;
-        document.UpdatedAtUtc = clock.UtcNow;
-        auditService.Record(new AuditEventData("PURCHASE_SAVED_POSTED", "purchases", "purchase_save", "SUCCESS",
-            ResourceType: "purchase_document", ResourceId: document.Id.ToString(),
-            After: Evidence(("supplierId", supplier.Id), ("grandTotal", document.GrandTotal), ("paymentMode", paymentMode),
-                ("paidAmount", document.PaidAmount), ("supplierBalanceBefore", balanceBefore), ("supplierBalanceAfter", balanceAfter))));
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return await DetailWithBalancesAsync(document.Id, balanceBefore, balanceAfter, warnings, cancellationToken);
+        return await DetailWithBalancesAsync(replayPurchaseId ?? savedPurchaseId, balanceBefore, balanceAfter, warnings, cancellationToken);
     }
+
+    private async Task AdvisoryTransactionLockAsync(string key, CancellationToken cancellationToken)
+        => await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
 
     public async Task<PurchaseResponse> UpdatePostedPurchaseAsync(Guid purchaseId, UpdatePostedPurchaseRequest request, CancellationToken cancellationToken = default)
     {
         Require("purchases.edit");
         await using var lockHandle = await AcquirePurchaseLockAsync(purchaseId, cancellationToken);
-        var document = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken)
-            ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
-        if (document.Status != PurchaseDocumentStatus.Posted)
-            throw new ApplicationConflictException("التعديل المباشر ده للفواتير المحفوظة المرحلة فقط؛ المعلقة تتعدل من التعليق.");
-        if (request.ConcurrencyToken is null or 0) throw Validation("concurrencyToken", "رمز التزامن مطلوب لتعديل فاتورة مرحلة.");
-        dbContext.Entry(document).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken.Value;
-        if (request.SupplierId != document.SupplierId)
-            throw new ApplicationConflictException("لا يمكن تغيير المورد في فاتورة مرحلة؛ اعمل مرتجع للمورد الأصلي وفاتورة جديدة للمورد الصحيح.");
-        if (request.StoreLocationId.HasValue && request.StoreLocationId.Value != document.StoreLocationId)
-            throw new ApplicationConflictException("لا يمكن تغيير مخزن فاتورة مرحلة.");
-        if (request.Lines.Count == 0) throw Validation("lines", "فاتورة الشراء تحتاج صنفًا واحدًا على الأقل.");
-        if (await dbContext.PurchaseReturnDocuments.AsNoTracking().AnyAsync(x => x.PurchaseDocumentId == purchaseId && x.Status == PurchaseReturnStatus.Posted, cancellationToken))
-            throw new ApplicationConflictException("الفاتورة عليها مرتجع مرحل؛ عدّل عن طريق مرتجع أو فاتورة جديدة عشان الحسابات متتلخبطش.");
-
-        var supplier = await RequireActiveSupplierAsync(document.SupplierId, cancellationToken);
-        var built = await BuildOwnerLinesAsync(request.Lines, supplier.Id, enforceExpiry: true, allowIncomplete: false, cancellationToken);
-        var subtotal = built.Sum(x => x.Line.LineTotal);
-        ValidateDocumentAdjustments(subtotal, request.DiscountTotal, request.ChargesTotal);
-        var newGrandTotal = subtotal - request.DiscountTotal + request.ChargesTotal;
-        if (newGrandTotal <= 0) throw Validation("lines", "إجمالي الفاتورة بعد التعديل لازم يكون أكبر من صفر.");
-        var (paymentMode, newPaidAmount) = ResolvePayment(request.PaymentMode ?? document.PaymentMode, request.PaidAmount, newGrandTotal);
-        if (newPaidAmount < document.PaidAmount)
-            throw new ApplicationConflictException($"الدفعة المسجلة {Money(document.PaidAmount)} جنيه أكبر من الدفعة بعد التعديل {Money(newPaidAmount)} جنيه؛ رد الفرق من حسابات الموردين الأول.");
-        var balanceBefore = await SupplierBalanceAsync(supplier.Id, cancellationToken);
-        var unpaidDelta = (newGrandTotal - newPaidAmount) - (document.GrandTotal - document.PaidAmount);
-        var balanceAfter = balanceBefore + unpaidDelta;
-        CheckSupplierLimit(supplier, balanceBefore, unpaidDelta, balanceAfter);
-        var payable = await dbContext.SupplierPayables.SingleOrDefaultAsync(x => x.SourceDocumentId == document.Id.ToString(), cancellationToken)
-            ?? throw new ApplicationConflictException("رصيد الفاتورة على حساب المورد غير موجود؛ راجع الحسابات قبل تعديل الفاتورة.");
-        FinancialAccount? paymentAccount = null;
-        var paidDelta = newPaidAmount - document.PaidAmount;
-        if (paidDelta > 0)
+        // All-or-nothing, same pattern as the one-button purchase save:
+        // compensating stock movements, supplier-payable adjustment,
+        // extra payment, edited document/lines, supplier memory and
+        // audit commit together or not at all. Idempotency keys are
+        // derived from the concurrency token, so a retry after a
+        // rollback replays cleanly and a retry after commit is stopped
+        // by the stale-token conflict.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var committed = false;
+        try
         {
-            if (!currentUser.HasPermission("cash.payment.record"))
-                throw new ApplicationForbiddenException("يلزم صلاحية تسجيل دفعة مورد لزيادة دفعة فاتورة مرحلة.");
-            paymentAccount = await ResolvePaymentAccountAsync(document.StoreLocationId, request.CashDrawerAccountId ?? request.PaymentAccountId, cancellationToken);
-        }
+            var document = await dbContext.PurchaseDocuments.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == purchaseId, cancellationToken)
+                ?? throw new ApplicationNotFoundException("فاتورة الشراء غير موجودة.");
+            if (document.Status != PurchaseDocumentStatus.Posted)
+                throw new ApplicationConflictException("التعديل المباشر ده للفواتير المحفوظة المرحلة فقط؛ المعلقة تتعدل من التعليق.");
+            if (request.ConcurrencyToken is null or 0) throw Validation("concurrencyToken", "رمز التزامن مطلوب لتعديل فاتورة مرحلة.");
+            dbContext.Entry(document).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken.Value;
+            if (request.SupplierId != document.SupplierId)
+                throw new ApplicationConflictException("لا يمكن تغيير المورد في فاتورة مرحلة؛ اعمل مرتجع للمورد الأصلي وفاتورة جديدة للمورد الصحيح.");
+            if (request.StoreLocationId.HasValue && request.StoreLocationId.Value != document.StoreLocationId)
+                throw new ApplicationConflictException("لا يمكن تغيير مخزن فاتورة مرحلة.");
+            if (request.Lines.Count == 0) throw Validation("lines", "فاتورة الشراء تحتاج صنفًا واحدًا على الأقل.");
+            if (await dbContext.PurchaseReturnDocuments.AsNoTracking().AnyAsync(x => x.PurchaseDocumentId == purchaseId && x.Status == PurchaseReturnStatus.Posted, cancellationToken))
+                throw new ApplicationConflictException("الفاتورة عليها مرتجع مرحل؛ عدّل عن طريق مرتجع أو فاتورة جديدة عشان الحسابات متتلخبطش.");
 
-        // Match new lines to posted lines by id, else product+unit+expiry+batch.
-        var oldLines = document.Lines.OrderBy(x => x.LineNumber).ToList();
-        var matchedOldIds = new HashSet<Guid>();
-        var plans = new List<PostedEditPlan>();
-        foreach (var item in built)
-        {
-            var old = (item.InputId.HasValue ? oldLines.SingleOrDefault(x => x.Id == item.InputId.Value && !matchedOldIds.Contains(x.Id)) : null)
-                ?? oldLines.FirstOrDefault(x => !matchedOldIds.Contains(x.Id)
-                    && x.CatalogProductId == item.Line.CatalogProductId && x.UnitDefinitionId == item.Line.UnitDefinitionId
-                    && x.ExpiryDate == item.Line.ExpiryDate && x.BatchReference == item.Line.BatchReference);
-            if (old is not null)
+            var supplier = await RequireActiveSupplierAsync(document.SupplierId, cancellationToken);
+            var built = await BuildOwnerLinesAsync(request.Lines, supplier.Id, enforceExpiry: true, allowIncomplete: false, cancellationToken);
+            var subtotal = built.Sum(x => x.Line.LineTotal);
+            ValidateDocumentAdjustments(subtotal, request.DiscountTotal, request.ChargesTotal);
+            var newGrandTotal = subtotal - request.DiscountTotal + request.ChargesTotal;
+            if (newGrandTotal <= 0) throw Validation("lines", "إجمالي الفاتورة بعد التعديل لازم يكون أكبر من صفر.");
+            var (paymentMode, newPaidAmount) = ResolvePayment(request.PaymentMode ?? document.PaymentMode, request.PaidAmount, newGrandTotal);
+            if (newPaidAmount < document.PaidAmount)
+                throw new ApplicationConflictException($"الدفعة المسجلة {Money(document.PaidAmount)} جنيه أكبر من الدفعة بعد التعديل {Money(newPaidAmount)} جنيه؛ رد الفرق من حسابات الموردين الأول.");
+            var balanceBefore = await SupplierBalanceAsync(supplier.Id, cancellationToken);
+            var unpaidDelta = (newGrandTotal - newPaidAmount) - (document.GrandTotal - document.PaidAmount);
+            var balanceAfter = balanceBefore + unpaidDelta;
+            CheckSupplierLimit(supplier, balanceBefore, unpaidDelta, balanceAfter);
+            var payable = await dbContext.SupplierPayables.SingleOrDefaultAsync(x => x.SourceDocumentId == document.Id.ToString(), cancellationToken)
+                ?? throw new ApplicationConflictException("رصيد الفاتورة على حساب المورد غير موجود؛ راجع الحسابات قبل تعديل الفاتورة.");
+            FinancialAccount? paymentAccount = null;
+            var paidDelta = newPaidAmount - document.PaidAmount;
+            if (paidDelta > 0)
             {
-                matchedOldIds.Add(old.Id);
-                if (old.CatalogProductId != item.Line.CatalogProductId || old.UnitDefinitionId != item.Line.UnitDefinitionId
-                    || old.ExpiryDate != item.Line.ExpiryDate || old.BatchReference != item.Line.BatchReference)
-                    throw new ApplicationConflictException($"سطر «{item.ProductNameAr}»: تغيير الصنف أو الوحدة أو الصلاحية أو التشغيلة في فاتورة مرحلة يتم بحذف السطر وإضافة سطر جديد، مش بتعديل نفس السطر.");
+                if (!currentUser.HasPermission("cash.payment.record"))
+                    throw new ApplicationForbiddenException("يلزم صلاحية تسجيل دفعة مورد لزيادة دفعة فاتورة مرحلة.");
+                paymentAccount = await ResolvePaymentAccountAsync(document.StoreLocationId, request.CashDrawerAccountId ?? request.PaymentAccountId, cancellationToken);
             }
-            plans.Add(new PostedEditPlan(old, item));
-        }
-        foreach (var removed in oldLines.Where(x => !matchedOldIds.Contains(x.Id) && ParseQuantityOrZero(x.QuantityText).IsZero == false))
-            plans.Add(new PostedEditPlan(removed, null));
 
-        foreach (var plan in plans)
-        {
-            var oldQty = plan.Old is null ? ExactRational.Zero : TotalQuantity(plan.Old);
-            var newQty = plan.New is null ? ExactRational.Zero : TotalQuantity(plan.New.Line);
-            plan.QuantityDelta = newQty.Subtract(oldQty);
-            plan.ValueDelta = (plan.New?.Line.LineTotal ?? 0m) - (plan.Old?.LineTotal ?? 0m);
-            if (!plan.QuantityDelta.IsZero && plan.ValueDelta != 0
-                && plan.QuantityDelta.IsNegative != (plan.ValueDelta < 0))
-                throw new ApplicationConflictException("تعديل بيغيّر الكمية والقيمة في اتجاهين عكس بعض في نفس السطر؛ قسّمه على تعديلين عشان تكلفة المخزون تفضل مظبوطة.");
-        }
-
-        if (plans.Any(x => !x.QuantityDelta.IsZero && !x.QuantityDelta.IsNegative)
-            && !currentUser.HasPermission("inventory.purchase.receive"))
-            throw new ApplicationForbiddenException("ليس لديك صلاحية ترحيل استلام المشتريات للمخزون.");
-        if (plans.Any(x => x.QuantityDelta.IsNegative)
-            && !currentUser.HasPermission("inventory.purchase.return"))
-            throw new ApplicationForbiddenException("ليس لديك صلاحية ترحيل مرتجع المشتريات من المخزون.");
-        // Pre-check stock for decreases before posting anything.
-        var receiptLines = await dbContext.GoodsReceiptLines.Include(x => x.GoodsReceipt)
-            .Where(x => oldLines.Select(l => l.Id).Contains(x.PurchaseLineId) && x.GoodsReceipt.Status == GoodsReceiptStatus.Posted)
-            .OrderByDescending(x => x.GoodsReceipt.CreatedAtUtc).ToListAsync(cancellationToken);
-        foreach (var plan in plans.Where(x => x.QuantityDelta.IsNegative))
-        {
-            var receiptLine = receiptLines.FirstOrDefault(x => x.PurchaseLineId == plan.Old!.Id && x.InventoryMovementId.HasValue)
-                ?? throw new ApplicationConflictException("سطر مرحل بدون حركة مخزون موثقة؛ لا يمكن تقليله بأمان.");
-            plan.ReceiptLine = receiptLine;
-            var balance = await dbContext.StockBalances.AsNoTracking().SingleOrDefaultAsync(x => x.StockIdentityId == receiptLine.StockIdentityId, cancellationToken);
-            var available = balance is null ? ExactRational.Zero
-                : ExactRational.TryCreate(System.Numerics.BigInteger.Parse(balance.ExactQuantityNumerator ?? "0", CultureInfo.InvariantCulture),
-                    System.Numerics.BigInteger.Parse(balance.ExactQuantityDenominator ?? "1", CultureInfo.InvariantCulture), out var exact)
-                    ? exact : ExactRational.FromDecimal(balance.Quantity ?? 0m);
-            var decrease = plan.QuantityDelta.Multiply(ExactRational.FromDecimal(-1m));
-            if (available.Subtract(decrease).IsNegative)
-                throw new ApplicationConflictException($"المخزون المتاح من «{plan.ProductName}» أقل من الكمية المطلوب تقليلها؛ غالبًا اتباع جزء منها. اعمل مرتجع أو جرد بدل التعديل المباشر.");
-        }
-
-        var beforeEvidence = Evidence(("grandTotal", document.GrandTotal), ("paidAmount", document.PaidAmount),
-            ("lines", oldLines.Select(x => $"{x.CatalogProductId}:{x.QuantityText}+{x.BonusQuantityText ?? "0"}:{x.LineTotal.ToString(CultureInfo.InvariantCulture)}").ToArray()));
-        var reason = Clean(request.Reason) ?? "تعديل فاتورة مشتريات مرحلة";
-        var editKey = $"purchase-edit:{document.Id:N}:{request.ConcurrencyToken.Value}";
-
-        // Stock increases: additional receipt movement(s).
-        var increases = plans.Where(x => !x.QuantityDelta.IsZero && !x.QuantityDelta.IsNegative).ToList();
-        if (increases.Count > 0)
-        {
-            Require("purchases.receive");
-            // Internal receiving state so stock identities derive server-side;
-            // restored to Posted when the edit persists.
-            document.Status = PurchaseDocumentStatus.Receiving;
-            document.UpdatedAtUtc = clock.UtcNow;
-            // Added lines must exist before server-side identity derivation.
-            foreach (var plan in increases.Where(x => x.Old is null))
+            // Match new lines to posted lines by id, else product+unit+expiry+batch.
+            var oldLines = document.Lines.OrderBy(x => x.LineNumber).ToList();
+            var matchedOldIds = new HashSet<Guid>();
+            var plans = new List<PostedEditPlan>();
+            foreach (var item in built)
             {
-                plan.New!.Line.PurchaseDocumentId = document.Id;
-                plan.New.Line.PurchaseDocument = document;
-                dbContext.PurchaseLines.Add(plan.New.Line);
-            }
-            await dbContext.SaveChangesAsync(cancellationToken);
-            var receipt = new GoodsReceipt
-            {
-                Id = Guid.NewGuid(), PurchaseDocumentId = document.Id, IdempotencyKey = $"{editKey}:receipt",
-                Status = GoodsReceiptStatus.Posting, FinancialStatus = "AdjustmentPosted",
-                CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow
-            };
-            foreach (var plan in increases)
-            {
-                var targetLine = plan.Old ?? plan.New!.Line;
-                var identity = await inventory.CreatePurchaseReceivingStockIdentityAsync(
-                    new InventoryPurchaseStockIdentityRequest(document.Id, targetLine.Id, targetLine.ExpiryDate, targetLine.BatchReference), cancellationToken);
-                plan.StockIdentityId = identity.Id;
-                var deltaPaid = PaidQuantity(plan.New!.Line).Subtract(plan.Old is null ? ExactRational.Zero : PaidQuantity(plan.Old));
-                var deltaBonus = BonusQuantity(plan.New.Line).Subtract(plan.Old is null ? ExactRational.Zero : BonusQuantity(plan.Old));
-                string paidText, bonusText;
-                decimal unitCost;
-                if (!deltaPaid.IsZero && !deltaPaid.IsNegative && !deltaBonus.IsNegative)
+                var old = (item.InputId.HasValue ? oldLines.SingleOrDefault(x => x.Id == item.InputId.Value && !matchedOldIds.Contains(x.Id)) : null)
+                    ?? oldLines.FirstOrDefault(x => !matchedOldIds.Contains(x.Id)
+                        && x.CatalogProductId == item.Line.CatalogProductId && x.UnitDefinitionId == item.Line.UnitDefinitionId
+                        && x.ExpiryDate == item.Line.ExpiryDate && x.BatchReference == item.Line.BatchReference);
+                if (old is not null)
                 {
-                    paidText = FormatQuantity(deltaPaid); bonusText = FormatQuantity(deltaBonus);
-                    unitCost = deltaPaid.TryToPostgresDecimal(out var paidValue) && paidValue != 0 ? plan.ValueDelta / paidValue : 0m;
+                    matchedOldIds.Add(old.Id);
+                    if (old.CatalogProductId != item.Line.CatalogProductId || old.UnitDefinitionId != item.Line.UnitDefinitionId
+                        || old.ExpiryDate != item.Line.ExpiryDate || old.BatchReference != item.Line.BatchReference)
+                        throw new ApplicationConflictException($"سطر «{item.ProductNameAr}»: تغيير الصنف أو الوحدة أو الصلاحية أو التشغيلة في فاتورة مرحلة يتم بحذف السطر وإضافة سطر جديد، مش بتعديل نفس السطر.");
                 }
-                else
-                {
-                    paidText = FormatQuantity(plan.QuantityDelta); bonusText = "0";
-                    unitCost = plan.QuantityDelta.TryToPostgresDecimal(out var totalValue) && totalValue != 0 ? plan.ValueDelta / totalValue : 0m;
-                }
-                var receiptLine = new GoodsReceiptLine
-                {
-                    Id = Guid.NewGuid(), GoodsReceiptId = receipt.Id, PurchaseLineId = targetLine.Id,
-                    StockIdentityId = identity.Id, UnitDefinitionId = targetLine.UnitDefinitionId,
-                    QuantityText = paidText, BonusQuantityText = bonusText, CostStatus = "Unknown"
-                };
-                receipt.Lines.Add(receiptLine);
-                plan.AdditionalReceiptLine = receiptLine;
-                plan.AdditionalUnitCost = unitCost;
+                plans.Add(new PostedEditPlan(old, item));
             }
-            dbContext.GoodsReceipts.Add(receipt);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            foreach (var plan in increases)
-            {
-                var receiptLine = plan.AdditionalReceiptLine!;
-                var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(
-                    receiptLine.StockIdentityId, receiptLine.UnitDefinitionId, receiptLine.QuantityText,
-                    document.Id, receiptLine.PurchaseLineId, receipt.Id, receiptLine.Id, 1,
-                    $"{editKey}:receipt:{receiptLine.Id:N}", reason, receiptLine.BonusQuantityText, plan.AdditionalUnitCost), cancellationToken);
-                receiptLine.InventoryMovementId = movement.Id;
-                receiptLine.CostStatus = movement.CostStatus.ToString();
-            }
-            receipt.Status = GoodsReceiptStatus.Posted;
-            receipt.PostedAtUtc = clock.UtcNow;
-            receipt.UpdatedAtUtc = clock.UtcNow;
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+            foreach (var removed in oldLines.Where(x => !matchedOldIds.Contains(x.Id) && ParseQuantityOrZero(x.QuantityText).IsZero == false))
+                plans.Add(new PostedEditPlan(removed, null));
 
-        // Stock decreases: compensating return movement(s), credit handled once below.
-        var decreases = plans.Where(x => x.QuantityDelta.IsNegative).ToList();
-        if (decreases.Count > 0)
-        {
-            Require("purchases.return");
-            var returnDocument = new PurchaseReturnDocument
+            foreach (var plan in plans)
             {
-                Id = Guid.NewGuid(), PurchaseDocumentId = document.Id, SupplierId = document.SupplierId,
-                StoreLocationId = document.StoreLocationId, IdempotencyKey = $"{editKey}:return", Reason = reason,
-                Status = PurchaseReturnStatus.Posting, FinancialStatus = "AdjustmentPosted",
-                CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow
-            };
-            foreach (var plan in decreases)
+                var oldQty = plan.Old is null ? ExactRational.Zero : TotalQuantity(plan.Old);
+                var newQty = plan.New is null ? ExactRational.Zero : TotalQuantity(plan.New.Line);
+                plan.QuantityDelta = newQty.Subtract(oldQty);
+                plan.ValueDelta = (plan.New?.Line.LineTotal ?? 0m) - (plan.Old?.LineTotal ?? 0m);
+                if (!plan.QuantityDelta.IsZero && plan.ValueDelta != 0
+                    && plan.QuantityDelta.IsNegative != (plan.ValueDelta < 0))
+                    throw new ApplicationConflictException("تعديل بيغيّر الكمية والقيمة في اتجاهين عكس بعض في نفس السطر؛ قسّمه على تعديلين عشان تكلفة المخزون تفضل مظبوطة.");
+            }
+
+            if (plans.Any(x => !x.QuantityDelta.IsZero && !x.QuantityDelta.IsNegative)
+                && !currentUser.HasPermission("inventory.purchase.receive"))
+                throw new ApplicationForbiddenException("ليس لديك صلاحية ترحيل استلام المشتريات للمخزون.");
+            if (plans.Any(x => x.QuantityDelta.IsNegative)
+                && !currentUser.HasPermission("inventory.purchase.return"))
+                throw new ApplicationForbiddenException("ليس لديك صلاحية ترحيل مرتجع المشتريات من المخزون.");
+            // Pre-check stock for decreases before posting anything.
+            var receiptLines = await dbContext.GoodsReceiptLines.Include(x => x.GoodsReceipt)
+                .Where(x => oldLines.Select(l => l.Id).Contains(x.PurchaseLineId) && x.GoodsReceipt.Status == GoodsReceiptStatus.Posted)
+                .OrderByDescending(x => x.GoodsReceipt.CreatedAtUtc).ToListAsync(cancellationToken);
+            foreach (var plan in plans.Where(x => x.QuantityDelta.IsNegative))
             {
+                var receiptLine = receiptLines.FirstOrDefault(x => x.PurchaseLineId == plan.Old!.Id && x.InventoryMovementId.HasValue)
+                    ?? throw new ApplicationConflictException("سطر مرحل بدون حركة مخزون موثقة؛ لا يمكن تقليله بأمان.");
+                plan.ReceiptLine = receiptLine;
+                var balance = await dbContext.StockBalances.AsNoTracking().SingleOrDefaultAsync(x => x.StockIdentityId == receiptLine.StockIdentityId, cancellationToken);
+                var available = balance is null ? ExactRational.Zero
+                    : ExactRational.TryCreate(System.Numerics.BigInteger.Parse(balance.ExactQuantityNumerator ?? "0", CultureInfo.InvariantCulture),
+                        System.Numerics.BigInteger.Parse(balance.ExactQuantityDenominator ?? "1", CultureInfo.InvariantCulture), out var exact)
+                        ? exact : ExactRational.FromDecimal(balance.Quantity ?? 0m);
                 var decrease = plan.QuantityDelta.Multiply(ExactRational.FromDecimal(-1m));
-                returnDocument.Lines.Add(new PurchaseReturnLine
-                {
-                    Id = Guid.NewGuid(), OriginalPurchaseLineId = plan.Old!.Id,
-                    OriginalReceiptLineId = plan.ReceiptLine!.Id, StockIdentityId = plan.ReceiptLine.StockIdentityId,
-                    UnitDefinitionId = plan.Old.UnitDefinitionId, QuantityText = FormatQuantity(decrease),
-                    OriginalInventoryMovementId = plan.ReceiptLine.InventoryMovementId
-                });
+                if (available.Subtract(decrease).IsNegative)
+                    throw new ApplicationConflictException($"المخزون المتاح من «{plan.ProductName}» أقل من الكمية المطلوب تقليلها؛ غالبًا اتباع جزء منها. اعمل مرتجع أو جرد بدل التعديل المباشر.");
             }
-            dbContext.PurchaseReturnDocuments.Add(returnDocument);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            foreach (var line in returnDocument.Lines)
-            {
-                var movement = await inventory.PostPurchaseReturnAsync(new InventoryPurchaseReturnPostingRequest(
-                    line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, returnDocument.Id, line.Id,
-                    line.OriginalInventoryMovementId!.Value, line.OriginalReceiptLineId, 1,
-                    $"{editKey}:return:{line.Id:N}", reason), cancellationToken);
-                line.InventoryMovementId = movement.Id;
-            }
-            returnDocument.Status = PurchaseReturnStatus.Posted;
-            returnDocument.PostedAtUtc = clock.UtcNow;
-            returnDocument.UpdatedAtUtc = clock.UtcNow;
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
 
-        // Supplier account adjustment. CashFinancial exposes no adjustment API
-        // yet and its adjustment rows are credit-only (amount > 0), so a
-        // decrease mirrors its return-credit shape and an increase posts an
-        // additional payable row linked to this document + edit key.
-        SupplierPayable? extraPayable = null;
-        if (unpaidDelta < 0)
-        {
-            var adjustmentKey = $"{editKey}:payable";
-            if (!await dbContext.SupplierPayableAdjustments.AnyAsync(x => x.IdempotencyKey == adjustmentKey, cancellationToken))
+            var beforeEvidence = Evidence(("grandTotal", document.GrandTotal), ("paidAmount", document.PaidAmount),
+                ("lines", oldLines.Select(x => $"{x.CatalogProductId}:{x.QuantityText}+{x.BonusQuantityText ?? "0"}:{x.LineTotal.ToString(CultureInfo.InvariantCulture)}").ToArray()));
+            var reason = Clean(request.Reason) ?? "تعديل فاتورة مشتريات مرحلة";
+            var editKey = $"purchase-edit:{document.Id:N}:{request.ConcurrencyToken.Value}";
+
+            // Stock increases: additional receipt movement(s).
+            var increases = plans.Where(x => !x.QuantityDelta.IsZero && !x.QuantityDelta.IsNegative).ToList();
+            if (increases.Count > 0)
             {
-                var credit = -unpaidDelta;
-                dbContext.SupplierPayableAdjustments.Add(new SupplierPayableAdjustment
+                Require("purchases.receive");
+                // Internal receiving state so stock identities derive server-side;
+                // restored to Posted when the edit persists.
+                document.Status = PurchaseDocumentStatus.Receiving;
+                document.UpdatedAtUtc = clock.UtcNow;
+                // Added lines must exist before server-side identity derivation.
+                foreach (var plan in increases.Where(x => x.Old is null))
                 {
-                    Id = Guid.NewGuid(), SupplierPayableId = payable.Id, SourceDocumentId = document.Id.ToString(),
-                    Amount = credit, AmountText = credit.ToString("0.####", CultureInfo.InvariantCulture),
-                    IdempotencyKey = adjustmentKey, Reason = reason, CreatedAtUtc = clock.UtcNow
-                });
-                payable.OutstandingAmount += unpaidDelta;
-                payable.OutstandingAmountText = payable.OutstandingAmount.ToString("0.####", CultureInfo.InvariantCulture);
-                payable.UpdatedAtUtc = clock.UtcNow;
+                    plan.New!.Line.PurchaseDocumentId = document.Id;
+                    plan.New.Line.PurchaseDocument = document;
+                    dbContext.PurchaseLines.Add(plan.New.Line);
+                }
                 await dbContext.SaveChangesAsync(cancellationToken);
-            }
-        }
-        else if (unpaidDelta > 0)
-        {
-            var extraSource = $"{document.Id}:edit:{request.ConcurrencyToken.Value}";
-            extraPayable = await dbContext.SupplierPayables.SingleOrDefaultAsync(x => x.SourceDocumentId == extraSource, cancellationToken);
-            if (extraPayable is null)
-            {
-                extraPayable = new SupplierPayable
+                var receipt = new GoodsReceipt
                 {
-                    Id = Guid.NewGuid(), SupplierId = supplier.Id, SourceDocumentId = extraSource,
-                    OriginalAmount = unpaidDelta, OutstandingAmount = unpaidDelta,
-                    OriginalAmountText = unpaidDelta.ToString("0.####", CultureInfo.InvariantCulture),
-                    OutstandingAmountText = unpaidDelta.ToString("0.####", CultureInfo.InvariantCulture),
-                    IdempotencyKey = $"{editKey}:payable", BusinessDate = document.InvoiceDate,
-                    CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow
+                    Id = Guid.NewGuid(), PurchaseDocumentId = document.Id, IdempotencyKey = $"{editKey}:receipt",
+                    Status = GoodsReceiptStatus.Posting, FinancialStatus = "AdjustmentPosted",
+                    CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow
                 };
-                dbContext.SupplierPayables.Add(extraPayable);
+                foreach (var plan in increases)
+                {
+                    var targetLine = plan.Old ?? plan.New!.Line;
+                    var identity = await inventory.CreatePurchaseReceivingStockIdentityAsync(
+                        new InventoryPurchaseStockIdentityRequest(document.Id, targetLine.Id, targetLine.ExpiryDate, targetLine.BatchReference), cancellationToken);
+                    plan.StockIdentityId = identity.Id;
+                    var deltaPaid = PaidQuantity(plan.New!.Line).Subtract(plan.Old is null ? ExactRational.Zero : PaidQuantity(plan.Old));
+                    var deltaBonus = BonusQuantity(plan.New.Line).Subtract(plan.Old is null ? ExactRational.Zero : BonusQuantity(plan.Old));
+                    string paidText, bonusText;
+                    decimal unitCost;
+                    if (!deltaPaid.IsZero && !deltaPaid.IsNegative && !deltaBonus.IsNegative)
+                    {
+                        paidText = FormatQuantity(deltaPaid); bonusText = FormatQuantity(deltaBonus);
+                        unitCost = deltaPaid.TryToPostgresDecimal(out var paidValue) && paidValue != 0 ? plan.ValueDelta / paidValue : 0m;
+                    }
+                    else
+                    {
+                        paidText = FormatQuantity(plan.QuantityDelta); bonusText = "0";
+                        unitCost = plan.QuantityDelta.TryToPostgresDecimal(out var totalValue) && totalValue != 0 ? plan.ValueDelta / totalValue : 0m;
+                    }
+                    var receiptLine = new GoodsReceiptLine
+                    {
+                        Id = Guid.NewGuid(), GoodsReceiptId = receipt.Id, PurchaseLineId = targetLine.Id,
+                        StockIdentityId = identity.Id, UnitDefinitionId = targetLine.UnitDefinitionId,
+                        QuantityText = paidText, BonusQuantityText = bonusText, CostStatus = "Unknown"
+                    };
+                    receipt.Lines.Add(receiptLine);
+                    plan.AdditionalReceiptLine = receiptLine;
+                    plan.AdditionalUnitCost = unitCost;
+                }
+                dbContext.GoodsReceipts.Add(receipt);
+                await dbContext.SaveChangesAsync(cancellationToken);
+                foreach (var plan in increases)
+                {
+                    var receiptLine = plan.AdditionalReceiptLine!;
+                    var movement = await inventory.PostPurchaseReceiptAsync(new InventoryPurchaseReceiptPostingRequest(
+                        receiptLine.StockIdentityId, receiptLine.UnitDefinitionId, receiptLine.QuantityText,
+                        document.Id, receiptLine.PurchaseLineId, receipt.Id, receiptLine.Id, 1,
+                        $"{editKey}:receipt:{receiptLine.Id:N}", reason, receiptLine.BonusQuantityText, plan.AdditionalUnitCost), cancellationToken, useExistingTransaction: true);
+                    receiptLine.InventoryMovementId = movement.Id;
+                    receiptLine.CostStatus = movement.CostStatus.ToString();
+                }
+                receipt.Status = GoodsReceiptStatus.Posted;
+                receipt.PostedAtUtc = clock.UtcNow;
+                receipt.UpdatedAtUtc = clock.UtcNow;
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
-        }
-        if (paidDelta > 0 && paymentAccount is not null)
-        {
-            var allocations = new List<SupplierPaymentAllocationRequest>();
-            var remaining = paidDelta;
-            foreach (var row in new[] { payable, extraPayable }.Where(x => x is not null).Cast<SupplierPayable>())
-            {
-                var take = Math.Min(remaining, Math.Max(0m, row.OutstandingAmount));
-                if (take > 0) allocations.Add(new SupplierPaymentAllocationRequest(row.Id, take.ToString("0.####", CultureInfo.InvariantCulture)));
-                remaining -= take;
-                if (remaining == 0) break;
-            }
-            if (remaining != 0)
-                throw new ApplicationConflictException("رصيد الفاتورة على حساب المورد لا يكفي لتوزيع الدفعة الإضافية.");
-            await cashFinancial.PaySupplierAsync(supplier.Id, new SupplierPaymentRequest(
-                document.StoreLocationId, paymentAccount.Type, paymentAccount.Id,
-                paidDelta.ToString("0.####", CultureInfo.InvariantCulture), $"{editKey}:payment",
-                document.SupplierInvoiceNumber ?? document.InvoiceNumber, allocations), cancellationToken);
-        }
 
-        // Persist edited document/lines. Removed lines stay as zero-quantity
-        // rows because receipt history references them.
-        var finalLines = new List<PurchaseLine>();
-        var lineNumber = 1;
-        foreach (var plan in plans)
-        {
-            if (plan.New is null)
+            // Stock decreases: compensating return movement(s), credit handled once below.
+            var decreases = plans.Where(x => x.QuantityDelta.IsNegative).ToList();
+            if (decreases.Count > 0)
             {
-                var removed = plan.Old!;
-                removed.LineNumber = lineNumber++;
-                removed.QuantityText = "0";
-                removed.BonusQuantityText = null;
-                removed.LineTotal = 0m;
-                removed.Notes = Clean($"{removed.Notes} أُلغي بتعديل مرحل: {reason}");
-                finalLines.Add(removed);
-                continue;
+                Require("purchases.return");
+                var returnDocument = new PurchaseReturnDocument
+                {
+                    Id = Guid.NewGuid(), PurchaseDocumentId = document.Id, SupplierId = document.SupplierId,
+                    StoreLocationId = document.StoreLocationId, IdempotencyKey = $"{editKey}:return", Reason = reason,
+                    Status = PurchaseReturnStatus.Posting, FinancialStatus = "AdjustmentPosted",
+                    CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow
+                };
+                foreach (var plan in decreases)
+                {
+                    var decrease = plan.QuantityDelta.Multiply(ExactRational.FromDecimal(-1m));
+                    returnDocument.Lines.Add(new PurchaseReturnLine
+                    {
+                        Id = Guid.NewGuid(), OriginalPurchaseLineId = plan.Old!.Id,
+                        OriginalReceiptLineId = plan.ReceiptLine!.Id, StockIdentityId = plan.ReceiptLine.StockIdentityId,
+                        UnitDefinitionId = plan.Old.UnitDefinitionId, QuantityText = FormatQuantity(decrease),
+                        OriginalInventoryMovementId = plan.ReceiptLine.InventoryMovementId
+                    });
+                }
+                dbContext.PurchaseReturnDocuments.Add(returnDocument);
+                await dbContext.SaveChangesAsync(cancellationToken);
+                foreach (var line in returnDocument.Lines)
+                {
+                    var movement = await inventory.PostPurchaseReturnAsync(new InventoryPurchaseReturnPostingRequest(
+                        line.StockIdentityId, line.UnitDefinitionId, line.QuantityText, returnDocument.Id, line.Id,
+                        line.OriginalInventoryMovementId!.Value, line.OriginalReceiptLineId, 1,
+                        $"{editKey}:return:{line.Id:N}", reason), cancellationToken, useExistingTransaction: true);
+                    line.InventoryMovementId = movement.Id;
+                }
+                returnDocument.Status = PurchaseReturnStatus.Posted;
+                returnDocument.PostedAtUtc = clock.UtcNow;
+                returnDocument.UpdatedAtUtc = clock.UtcNow;
+                await dbContext.SaveChangesAsync(cancellationToken);
             }
-            var target = plan.Old ?? plan.New.Line;
-            if (plan.Old is not null) CopyPurchaseLine(target, plan.New.Line);
-            target.LineNumber = lineNumber++;
-            target.PurchaseDocumentId = document.Id;
-            target.PurchaseDocument = document;
-            if (plan.Old is null && dbContext.Entry(target).State == EntityState.Detached) dbContext.PurchaseLines.Add(target);
-            finalLines.Add(target);
+
+            // Supplier account adjustment. CashFinancial exposes no adjustment API
+            // yet and its adjustment rows are credit-only (amount > 0), so a
+            // decrease mirrors its return-credit shape and an increase posts an
+            // additional payable row linked to this document + edit key.
+            SupplierPayable? extraPayable = null;
+            if (unpaidDelta < 0)
+            {
+                var adjustmentKey = $"{editKey}:payable";
+                if (!await dbContext.SupplierPayableAdjustments.AnyAsync(x => x.IdempotencyKey == adjustmentKey, cancellationToken))
+                {
+                    var credit = -unpaidDelta;
+                    dbContext.SupplierPayableAdjustments.Add(new SupplierPayableAdjustment
+                    {
+                        Id = Guid.NewGuid(), SupplierPayableId = payable.Id, SourceDocumentId = document.Id.ToString(),
+                        Amount = credit, AmountText = credit.ToString("0.####", CultureInfo.InvariantCulture),
+                        IdempotencyKey = adjustmentKey, Reason = reason, CreatedAtUtc = clock.UtcNow
+                    });
+                    payable.OutstandingAmount += unpaidDelta;
+                    payable.OutstandingAmountText = payable.OutstandingAmount.ToString("0.####", CultureInfo.InvariantCulture);
+                    payable.UpdatedAtUtc = clock.UtcNow;
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+            }
+            else if (unpaidDelta > 0)
+            {
+                var extraSource = $"{document.Id}:edit:{request.ConcurrencyToken.Value}";
+                extraPayable = await dbContext.SupplierPayables.SingleOrDefaultAsync(x => x.SourceDocumentId == extraSource, cancellationToken);
+                if (extraPayable is null)
+                {
+                    extraPayable = new SupplierPayable
+                    {
+                        Id = Guid.NewGuid(), SupplierId = supplier.Id, SourceDocumentId = extraSource,
+                        OriginalAmount = unpaidDelta, OutstandingAmount = unpaidDelta,
+                        OriginalAmountText = unpaidDelta.ToString("0.####", CultureInfo.InvariantCulture),
+                        OutstandingAmountText = unpaidDelta.ToString("0.####", CultureInfo.InvariantCulture),
+                        IdempotencyKey = $"{editKey}:payable", BusinessDate = document.InvoiceDate,
+                        CreatedAtUtc = clock.UtcNow, UpdatedAtUtc = clock.UtcNow
+                    };
+                    dbContext.SupplierPayables.Add(extraPayable);
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+            }
+            if (paidDelta > 0 && paymentAccount is not null)
+            {
+                var allocations = new List<SupplierPaymentAllocationRequest>();
+                var remaining = paidDelta;
+                foreach (var row in new[] { payable, extraPayable }.Where(x => x is not null).Cast<SupplierPayable>())
+                {
+                    var take = Math.Min(remaining, Math.Max(0m, row.OutstandingAmount));
+                    if (take > 0) allocations.Add(new SupplierPaymentAllocationRequest(row.Id, take.ToString("0.####", CultureInfo.InvariantCulture)));
+                    remaining -= take;
+                    if (remaining == 0) break;
+                }
+                if (remaining != 0)
+                    throw new ApplicationConflictException("رصيد الفاتورة على حساب المورد لا يكفي لتوزيع الدفعة الإضافية.");
+                await cashFinancial.PaySupplierAsync(supplier.Id, new SupplierPaymentRequest(
+                    document.StoreLocationId, paymentAccount.Type, paymentAccount.Id,
+                    paidDelta.ToString("0.####", CultureInfo.InvariantCulture), $"{editKey}:payment",
+                    document.SupplierInvoiceNumber ?? document.InvoiceNumber, allocations), cancellationToken);
+            }
+
+            // Persist edited document/lines. Removed lines stay as zero-quantity
+            // rows because receipt history references them.
+            var finalLines = new List<PurchaseLine>();
+            var lineNumber = 1;
+            foreach (var plan in plans)
+            {
+                if (plan.New is null)
+                {
+                    var removed = plan.Old!;
+                    removed.LineNumber = lineNumber++;
+                    removed.QuantityText = "0";
+                    removed.BonusQuantityText = null;
+                    removed.LineTotal = 0m;
+                    removed.Notes = Clean($"{removed.Notes} أُلغي بتعديل مرحل: {reason}");
+                    finalLines.Add(removed);
+                    continue;
+                }
+                var target = plan.Old ?? plan.New.Line;
+                if (plan.Old is not null) CopyPurchaseLine(target, plan.New.Line);
+                target.LineNumber = lineNumber++;
+                target.PurchaseDocumentId = document.Id;
+                target.PurchaseDocument = document;
+                if (plan.Old is null && dbContext.Entry(target).State == EntityState.Detached) dbContext.PurchaseLines.Add(target);
+                finalLines.Add(target);
+            }
+            document.Lines = finalLines;
+            document.SupplierInvoiceNumber = Clean(request.SupplierInvoiceNumber) ?? document.SupplierInvoiceNumber;
+            document.InvoiceDate = request.InvoiceDate ?? document.InvoiceDate;
+            document.Notes = Clean(request.Notes) ?? document.Notes;
+            document.PaymentMode = paymentMode;
+            document.PaidAmount = newPaidAmount;
+            document.Subtotal = subtotal;
+            document.DiscountTotal = request.DiscountTotal;
+            document.ChargesTotal = request.ChargesTotal;
+            document.GrandTotal = newGrandTotal;
+            document.Status = PurchaseDocumentStatus.Posted;
+            document.UpdatedByUserId = currentUser.UserId;
+            document.UpdatedAtUtc = clock.UtcNow;
+            var warnings = new List<string>();
+            // Inside the edit transaction like the purchase save: if the
+            // supplier-memory/catalog refresh fails, the whole edit rolls
+            // back instead of committing stock/finance without the memory.
+            warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken));
+            auditService.Record(new AuditEventData("PURCHASE_POSTED_EDITED", "purchases", "purchase_edit_posted", "SUCCESS",
+                ResourceType: "purchase_document", ResourceId: document.Id.ToString(), Reason: reason,
+                Before: beforeEvidence,
+                After: Evidence(("grandTotal", document.GrandTotal), ("paidAmount", document.PaidAmount),
+                    ("supplierBalanceBefore", balanceBefore), ("supplierBalanceAfter", balanceAfter),
+                    ("lines", finalLines.Select(x => $"{x.CatalogProductId}:{x.QuantityText}+{x.BonusQuantityText ?? "0"}:{x.LineTotal.ToString(CultureInfo.InvariantCulture)}").ToArray()))));
+            try { await dbContext.SaveChangesAsync(cancellationToken); }
+            catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("الفاتورة اتعدلت من مستخدم آخر. أعد تحميلها وحاول مرة أخرى."); }
+            await transaction.CommitAsync(cancellationToken);
+            committed = true;
+            return await DetailWithBalancesAsync(document.Id, balanceBefore, balanceAfter, warnings, cancellationToken);
         }
-        document.Lines = finalLines;
-        document.SupplierInvoiceNumber = Clean(request.SupplierInvoiceNumber) ?? document.SupplierInvoiceNumber;
-        document.InvoiceDate = request.InvoiceDate ?? document.InvoiceDate;
-        document.Notes = Clean(request.Notes) ?? document.Notes;
-        document.PaymentMode = paymentMode;
-        document.PaidAmount = newPaidAmount;
-        document.Subtotal = subtotal;
-        document.DiscountTotal = request.DiscountTotal;
-        document.ChargesTotal = request.ChargesTotal;
-        document.GrandTotal = newGrandTotal;
-        document.Status = PurchaseDocumentStatus.Posted;
-        document.UpdatedByUserId = currentUser.UserId;
-        document.UpdatedAtUtc = clock.UtcNow;
-        var warnings = new List<string>();
-        try { warnings.AddRange(await UpdateSupplierMemoryAndCatalogAsync(supplier.Id, built, cancellationToken)); }
-        catch (Exception ex) { warnings.Add($"التعديل اترحل، لكن تحديث ذاكرة آخر سعر وخصم لم يكتمل: {ex.Message}"); }
-        auditService.Record(new AuditEventData("PURCHASE_POSTED_EDITED", "purchases", "purchase_edit_posted", "SUCCESS",
-            ResourceType: "purchase_document", ResourceId: document.Id.ToString(), Reason: reason,
-            Before: beforeEvidence,
-            After: Evidence(("grandTotal", document.GrandTotal), ("paidAmount", document.PaidAmount),
-                ("supplierBalanceBefore", balanceBefore), ("supplierBalanceAfter", balanceAfter),
-                ("lines", finalLines.Select(x => $"{x.CatalogProductId}:{x.QuantityText}+{x.BonusQuantityText ?? "0"}:{x.LineTotal.ToString(CultureInfo.InvariantCulture)}").ToArray()))));
-        try { await dbContext.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("الفاتورة اتعدلت من مستخدم آخر. أعد تحميلها وحاول مرة أخرى."); }
-        return await DetailWithBalancesAsync(document.Id, balanceBefore, balanceAfter, warnings, cancellationToken);
+        catch
+        {
+            if (!committed)
+            {
+                try { await transaction.RollbackAsync(CancellationToken.None); }
+                catch { /* connection already broken: PostgreSQL rolls back on close */ }
+                dbContext.ChangeTracker.Clear();
+            }
+            throw;
+        }
     }
 
     private sealed class PostedEditPlan(PurchaseLine? old, BuiltOwnerLine? @new)
@@ -1783,6 +1896,10 @@ public sealed class SuppliersPurchasesService(
         }
         if (input.DiscountPercent.HasValue)
             throw Validation("publicPrice", "اكتب سعر الجمهور مع نسبة الخصم عشان النظام يحسب سعر الشراء.");
+        // Stored unit cost is numeric(20,6): reject finer input instead
+        // of letting the database round it silently.
+        if (decimal.GetBits(input.UnitCost)[3] >> 16 > 6)
+            throw Validation("unitCost", "سعر الشراء يقبل 6 خانات عشرية كحد أقصى؛ اكتبه بدقة أقل أو استخدم سعر الجمهور والخصم.");
         if (!quantity.TryToPostgresDecimal(out var quantityDecimal))
             throw new ApplicationBlockedException("الكمية لا يمكن تمثيلها ككمية تشغيلية بدون تقريب.", ["PUR-D04"]);
         var lineTotal = quantityDecimal * input.UnitCost;
@@ -1812,6 +1929,9 @@ public sealed class SuppliersPurchasesService(
             : value.ToString();
     private static string Money(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
     private static string? Text(decimal? value) => value?.ToString("0.####", CultureInfo.InvariantCulture);
+    // Full stored precision (unit cost can carry 6 places); never the
+    // 4-place money display format above.
+    private static string ExactText(decimal value) => value.ToString("G29", CultureInfo.InvariantCulture);
 
 
     private void Require(string permission) { if (!currentUser.HasPermission(permission)) throw new ApplicationForbiddenException("ليس لديك الصلاحية المطلوبة."); }
@@ -1929,7 +2049,7 @@ public sealed class SuppliersPurchasesService(
     }
 
     private static SupplierResponse MapSupplier(Supplier x, uint token = 0, int associationCount = 0) => new(x.Id, x.Code, x.NameAr, x.NameEn, x.Phone, x.Address, x.Lifecycle, x.CreatedAtUtc, x.UpdatedAtUtc, token, associationCount, x.Mobile, x.Telephone, x.CompanyCode, x.LegacySourceId, x.LegacyActiveRaw, x.LegacyDeletedRaw, x.LegacyReviewReason, Text(x.MaxPayableLimit), null, Text(x.MaxPayableLimit), x.MaxPayableLimit);
-    private static SupplierAssociationResponse MapAssociation(SupplierProductAssociation x, uint token = 0) => new(x.Id, x.SupplierId, x.CatalogProductId, x.SupplierProductCode, x.LastBuyPrice, x.Notes, x.IsActive, x.UpdatedAtUtc, token, x.LegacySourceId, x.LegacyBuyPriceRaw, x.LegacyTaxPriceRaw, x.LegacySellPriceRaw, x.LegacyDiscount1Raw, x.LegacyDiscount2Raw, x.LegacyDiscount3Raw, x.LegacyReviewReason, x.LastPublicPrice, x.LastDiscountPercent, x.LastTermsAtUtc, x.LastPurchaseLineId, Text(x.LastPublicPrice), Text(x.LastDiscountPercent));
+    private static SupplierAssociationResponse MapAssociation(SupplierProductAssociation x, uint token = 0, string? productNameAr = null) => new(x.Id, x.SupplierId, x.CatalogProductId, x.SupplierProductCode, x.LastBuyPrice, x.Notes, x.IsActive, x.UpdatedAtUtc, token, x.LegacySourceId, x.LegacyBuyPriceRaw, x.LegacyTaxPriceRaw, x.LegacySellPriceRaw, x.LegacyDiscount1Raw, x.LegacyDiscount2Raw, x.LegacyDiscount3Raw, x.LegacyReviewReason, x.LastPublicPrice, x.LastDiscountPercent, x.LastTermsAtUtc, x.LastPurchaseLineId, Text(x.LastPublicPrice), Text(x.LastDiscountPercent), productNameAr);
     private static PurchaseLineResponse MapLine(PurchaseLine line, string? received = null, string? outstanding = null, string? returnable = null, string? productNameAr = null, string? unitNameAr = null, bool isExpiryTracked = false)
     {
         decimal? publicLineTotal = null;
@@ -1937,7 +2057,7 @@ public sealed class SuppliersPurchasesService(
             && ExactRational.TryParseDecimal(line.QuantityText, out var quantity)
             && ExactRational.TryParseDecimal(string.IsNullOrWhiteSpace(line.BonusQuantityText) ? "0" : line.BonusQuantityText, out var bonus))
             publicLineTotal = ProductPricingCalculator.LineTotal(quantity.Add(bonus), ExactRational.FromDecimal(line.PublicPrice.Value));
-        return new PurchaseLineResponse(line.Id, line.LineNumber, line.CatalogProductId, line.UnitDefinitionId, line.QuantityText, line.BonusQuantityText, line.UnitCost, line.LineTotal, line.ExpiryDate, line.BatchReference, line.PackagingDefinitionId, line.PackagingVersionNumber, received, outstanding, returnable, line.PackagingSnapshotJson, Text(line.PublicPrice), Text(line.DiscountPercent), publicLineTotal, productNameAr, unitNameAr, isExpiryTracked, line.PublicPrice, line.DiscountPercent);
+        return new PurchaseLineResponse(line.Id, line.LineNumber, line.CatalogProductId, line.UnitDefinitionId, line.QuantityText, line.BonusQuantityText, line.UnitCost, line.LineTotal, line.ExpiryDate, line.BatchReference, line.PackagingDefinitionId, line.PackagingVersionNumber, received, outstanding, returnable, line.PackagingSnapshotJson, Text(line.PublicPrice), Text(line.DiscountPercent), publicLineTotal, productNameAr, unitNameAr, isExpiryTracked, line.PublicPrice, line.DiscountPercent, ExactText(line.UnitCost), ExactText(line.LineTotal));
     }
     private static PurchaseResponse MapPurchase(PurchaseDocument x) => MapPurchase(x, x.Lines.OrderBy(l => l.LineNumber).Select(l => MapLine(l)).ToList(), 0, x.Lines.Count);
     private static PurchaseResponse MapPurchase(PurchaseDocument x, IReadOnlyList<PurchaseLineResponse> lines, uint token, int lineCount, int receiptCount = 0, int returnCount = 0, string? supplierNameAr = null)

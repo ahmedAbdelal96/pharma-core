@@ -18,8 +18,11 @@ using PharmaCore.Api.Modules.Employees.Interfaces;
 namespace PharmaCore.Api.Modules.Reports.Services;
 
 /// <summary>Read-only PostgreSQL projection over owning-module facts. Never posts or mutates business records.</summary>
-public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader, PharmaCore.Api.Modules.CashFinancial.Interfaces.ICashFinancialReportingReader cashFinancialReportingReader, IEmployeeReportingReader employeeReportingReader) : IReportsService
+public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader, PharmaCore.Api.Modules.CashFinancial.Interfaces.ICashFinancialReportingReader cashFinancialReportingReader, IEmployeeReportingReader employeeReportingReader, PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.IPurchasesReportingReader? purchasesReportingReader = null) : IReportsService
 {
+    private PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.IPurchasesReportingReader PurchasesReader =>
+        purchasesReportingReader ?? new PharmaCore.Api.Modules.SuppliersPurchases.Services.PurchasesReportingReader(db);
+
     private static readonly JsonSerializerOptions PreferenceJsonOptions = new(JsonSerializerDefaults.Web);
 
     private sealed record PersistedPreferences(string[] FavoriteReportIds, string[] RecentReportIds, SavedReportViewRequest[] SavedViews, Dictionary<string, string[]>? DefaultColumnsByReport = null);
@@ -203,6 +206,132 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
                 item.UnitId, item.UnitNameAr, item.QuantityText, item.ExactNumerator, item.ExactDenominator, item.ExpiryDate,
                 item.BatchStatus, item.StockStatus, item.EvidenceSource, item.Sellable, item.NonSellableReason)).ToArray(), result.Page, result.PageSize,
             result.TotalCount, result.AvailableCount, result.SellableCount, result.EstablishedZeroCount, result.NotEstablishedCount, clock.UtcNow);
+    }
+
+    public async Task<ExpiryReportResponse> ExpiryReportAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct)
+    {
+        var bucket = ParseExpiryBucket(request.Bucket);
+        var result = await inventoryReportingReader.ReadExpiryAsync(new(
+            NormalizeSearch(request.Search), request.StoreId, bucket, request.HorizonDays,
+            request.ExpiryFrom, request.ExpiryTo, request.IncludeZero, includeCost,
+            request.SortBy, request.SortDirection, request.Page, request.PageSize), ct);
+        var suppliers = includeSupplier
+            ? await PurchasesReader.ReadSuppliersByStockIdentityAsync(result.Items.Select(item => item.StockIdentityId).ToArray(), ct)
+            : null;
+        var items = result.Items.Select(item =>
+        {
+            PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.StockIdentitySupplier? supplier = null;
+            suppliers?.TryGetValue(item.StockIdentityId, out supplier);
+            return new ExpiryReportRow(item.StockIdentityId, item.ProductId, item.ProductNameAr, item.ProductNameEn,
+                item.StoreId, item.StoreNameAr, item.UnitId, item.UnitNameAr, item.QuantityText,
+                item.ExactNumerator, item.ExactDenominator, item.ExpiryDate, item.DaysRemaining, item.Bucket,
+                item.BatchReference, item.BatchStatus, item.StockStatus, item.Sellable, item.NonSellableReason,
+                includeCost ? item.CostStatus : null, includeCost ? item.KnownCostValueText : null,
+                supplier?.SupplierId, supplier?.SupplierNameAr, supplier?.SupplierCount);
+        }).ToArray();
+        return new(items, result.Page, result.PageSize, result.BusinessDate, result.HorizonEndDate,
+            pharmacyCalendar.TimeZoneId, includeCost, includeSupplier,
+            new(result.Summary.TotalCount, result.Summary.ExpiredCount, result.Summary.NearExpiryCount,
+                result.Summary.UnknownExpiryCount, result.Summary.ValidCount,
+                includeCost ? result.Summary.KnownCostValueText : null,
+                includeCost ? result.Summary.KnownCostCount : null,
+                includeCost ? result.Summary.PartialCostCount : null,
+                includeCost ? result.Summary.UnknownCostCount : null),
+            clock.UtcNow);
+    }
+
+    public async Task<string> ExportExpiryCsvAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct)
+    {
+        var rows = await ReadAllExpiryRowsAsync(request, includeCost, includeSupplier, ct);
+        var headers = ExpiryExportHeaders(includeCost, includeSupplier);
+        return Csv(string.Join(',', headers), rows.Select(row => string.Join(',', ExpiryExportCells(row, includeCost, includeSupplier).Select(CsvText))));
+    }
+
+    public async Task<byte[]> ExportExpiryPdfAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct)
+    {
+        var first = await ExpiryReportAsync(request with { Page = 1, PageSize = 100 }, includeCost, includeSupplier, ct);
+        if (first.Summary.TotalCount > 10000) throw ExportLimit("نتائج تقرير الصلاحية أكبر من الحد الآمن للتصدير (10,000 سجل). ضيّق البحث أو الفترة.");
+        var rows = new List<ExpiryReportRow>(first.Items);
+        for (var page = 2; rows.Count < first.Summary.TotalCount; page++)
+            rows.AddRange((await ExpiryReportAsync(request with { Page = page, PageSize = 100 }, includeCost, includeSupplier, ct)).Items);
+        var filters = ExpiryFilterSummary(request, first);
+        var summary = $"منتهية: {first.Summary.ExpiredCount} · قربت تنتهي حتى {first.HorizonEndDate:yyyy-MM-dd}: {first.Summary.NearExpiryCount} · بدون تاريخ مثبت: {first.Summary.UnknownExpiryCount} · سارية بعد الفترة: {first.Summary.ValidCount}"
+            + (includeCost ? $" · قيمة التكلفة المعروفة: {first.Summary.KnownCostValueText ?? "غير محسومة"} ج.م (معروفة {first.Summary.KnownCostCount}، جزئية {first.Summary.PartialCostCount}، غير محسومة {first.Summary.UnknownCostCount})" : "");
+        return ExpiryReportPdfBuilder.Build("تقرير الصلاحية والتشغيلات", filters, summary,
+            ExpiryExportHeaders(includeCost, includeSupplier),
+            rows.Select(row => ExpiryExportCells(row, includeCost, includeSupplier)).ToArray());
+    }
+
+    private async Task<IReadOnlyList<ExpiryReportRow>> ReadAllExpiryRowsAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var first = await ExpiryReportAsync(request with { Page = 1, PageSize = 100 }, includeCost, includeSupplier, ct);
+        if (first.Summary.TotalCount > 10000) throw ExportLimit("نتائج تقرير الصلاحية أكبر من الحد الآمن للتصدير (10,000 سجل). ضيّق البحث أو الفترة.");
+        var rows = new List<ExpiryReportRow>(first.Items);
+        for (var page = 2; rows.Count < first.Summary.TotalCount; page++)
+            rows.AddRange((await ExpiryReportAsync(request with { Page = page, PageSize = 100 }, includeCost, includeSupplier, ct)).Items);
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        return rows;
+    }
+
+    private static PharmaCore.Api.Modules.Inventory.Interfaces.InventoryExpiryBucket ParseExpiryBucket(string? bucket) =>
+        string.IsNullOrWhiteSpace(bucket) || string.Equals(bucket, "All", StringComparison.OrdinalIgnoreCase)
+            ? PharmaCore.Api.Modules.Inventory.Interfaces.InventoryExpiryBucket.All
+            : Enum.TryParse<PharmaCore.Api.Modules.Inventory.Interfaces.InventoryExpiryBucket>(bucket, true, out var parsed)
+                ? parsed
+                : throw InvalidField("bucket", "حالة الصلاحية غير معروفة.");
+
+    private static string ExpiryFilterSummary(ExpiryReportRequest request, ExpiryReportResponse report)
+    {
+        var bucket = request.Bucket switch
+        {
+            "Expired" => "منتهية الصلاحية",
+            "NearExpiry" => "قربت تنتهي",
+            "UnknownExpiry" => "بدون تاريخ صلاحية مثبت",
+            "Valid" => "سارية بعد الفترة",
+            _ => "كل الحالات"
+        };
+        var parts = new List<string> { $"الحالة: {bucket}", $"تاريخ العمل: {report.BusinessDate:yyyy-MM-dd} ({report.TimeZoneId})", $"نهاية فترة قرب الانتهاء: {report.HorizonEndDate:yyyy-MM-dd}" };
+        if (request.ExpiryFrom.HasValue) parts.Add($"الصلاحية من: {request.ExpiryFrom:yyyy-MM-dd}");
+        if (request.ExpiryTo.HasValue) parts.Add($"الصلاحية إلى: {request.ExpiryTo:yyyy-MM-dd}");
+        if (request.StoreId.HasValue) parts.Add("مخزن محدد");
+        if (!string.IsNullOrWhiteSpace(request.Search)) parts.Add($"بحث: {request.Search.Trim()}");
+        if (request.IncludeZero) parts.Add("شامل الأرصدة المثبتة بصفر");
+        return string.Join(" · ", parts);
+    }
+
+    private static string[] ExpiryExportHeaders(bool includeCost, bool includeSupplier)
+    {
+        var headers = new List<string> { "الصنف", "المخزن", "الكمية", "الوحدة", "تاريخ الصلاحية", "المتبقي (يوم)", "حالة الصلاحية", "رقم التشغيلة", "حالة البيع" };
+        if (includeSupplier) headers.Add("المورد (آخر استلام مرحّل)");
+        if (includeCost) { headers.Add("حالة التكلفة"); headers.Add("قيمة التكلفة المعروفة (ج.م)"); }
+        return headers.ToArray();
+    }
+
+    private static string[] ExpiryExportCells(ExpiryReportRow row, bool includeCost, bool includeSupplier)
+    {
+        var quantity = row.ExactNumerator is not null && row.ExactDenominator is not null && row.ExactDenominator != "1"
+            ? $"{row.ExactNumerator}/{row.ExactDenominator}"
+            : row.QuantityText ?? "غير معتمد";
+        var cells = new List<string>
+        {
+            row.ProductNameAr, row.StoreNameAr, quantity, row.UnitNameAr,
+            row.ExpiryDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "غير مثبت",
+            row.DaysRemaining?.ToString(CultureInfo.InvariantCulture) ?? "غير معروف",
+            row.Bucket switch { "Expired" => "منتهية", "NearExpiry" => "قربت تنتهي", "UnknownExpiry" => "بدون تاريخ مثبت", _ => "سارية" },
+            row.BatchReference ?? "غير مسجلة",
+            row.Sellable ? "قابل للبيع" : "غير قابل للبيع"
+        };
+        if (includeSupplier)
+            cells.Add(row.SupplierNameAr is null ? "غير مثبت من استلام مرحّل"
+                : row.SupplierCount is > 1 ? $"{row.SupplierNameAr} (و{row.SupplierCount - 1} مورد آخر)" : row.SupplierNameAr);
+        if (includeCost)
+        {
+            cells.Add(row.CostStatus switch { "Known" => "معروفة", "Partial" => "جزئية", _ => "غير محسومة" });
+            cells.Add(row.KnownCostValueText ?? "غير محسومة");
+        }
+        return cells.ToArray();
     }
 
     public async Task<InventoryGroupedResponse> InventoryGroupsAsync(InventoryGroupedRequest request, CancellationToken ct)
@@ -1062,7 +1191,8 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
     private static string EscapeLike(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
     private static string CsvText(string value)
     {
-        var safe = value.StartsWith('=') || value.StartsWith('+') || value.StartsWith('-') || value.StartsWith('@') || value.StartsWith('\t') || value.StartsWith('\r') ? "'" + value : value;
+        var isPlainNumber = System.Text.RegularExpressions.Regex.IsMatch(value, @"^-?\d+(\.\d+)?$");
+        var safe = !isPlainNumber && (value.StartsWith('=') || value.StartsWith('+') || value.StartsWith('-') || value.StartsWith('@') || value.StartsWith('\t') || value.StartsWith('\r')) ? "'" + value : value;
         return "\"" + safe.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     }
     private static string Csv(string header, IEnumerable<string> rows) => "\uFEFF" + header + "\r\n" + string.Join("\r\n", rows);

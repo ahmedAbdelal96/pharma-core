@@ -124,8 +124,13 @@ public sealed record SupplierSettlementResult(Guid MovementId, string AmountText
 public sealed record SupplierPaymentAllocationResponse(Guid SupplierPayableId, string AmountText, string SourceDocumentId, string? InvoiceNumber, DateOnly? InvoiceDate);
 public sealed record SupplierPayableResponse(Guid Id, Guid SupplierId, string SourceDocumentId, string? InvoiceNumber, DateOnly? InvoiceDate, string OriginalAmountText, string OutstandingAmountText, DateTimeOffset CreatedAtUtc);
 /// <summary>Signed supplier balance: positive = على الصيدلية للمورد, negative = للمورد رصيد عند الصيدلية (overpayment/return credit), zero = خالص. MaxPayableLimitText null = open/unlimited.</summary>
+/// <summary>Items is one server page (Page/PageSize, API max 100) of the
+/// filtered payable rows; TotalItemCount is the full filtered count and the
+/// balance totals always cover every row, never just the page. Print/export
+/// must page through all TotalItemCount rows under the 10,000-row bound.</summary>
 public sealed record SupplierStatementResponse(Guid SupplierId, string SupplierNameAr, string TotalDueText, string CreditDueText, IReadOnlyList<SupplierPayableResponse> Items,
-    string BalanceText = "0", string Direction = "SETTLED", string DirectionText = "خالص", string? MaxPayableLimitText = null);
+    string BalanceText = "0", string Direction = "SETTLED", string DirectionText = "خالص", string? MaxPayableLimitText = null,
+    int TotalItemCount = 0, int Page = 1, int PageSize = 25);
 
 public sealed record CreateFinancialOpeningBalanceRequest(FinancialOpeningBalanceTargetType TargetType, Guid TargetId, string AmountText, DateOnly EffectiveDate, string Reason, string IdempotencyKey, IReadOnlyList<Guid>? SourceEvidenceIds = null);
 public sealed record ReviewFinancialOpeningBalanceRequest(string Decision, string? ReviewNote = null);

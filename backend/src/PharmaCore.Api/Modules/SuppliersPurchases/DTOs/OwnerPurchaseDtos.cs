@@ -62,6 +62,7 @@ public class SavePurchaseRequest
 
     public uint? ConcurrencyToken { get; set; }
 
+    [MaxLength(1000)]
     public List<SavePurchaseLineRequest> Lines { get; set; } = [];
 }
 

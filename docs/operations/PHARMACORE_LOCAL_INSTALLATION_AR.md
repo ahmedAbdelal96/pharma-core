@@ -62,10 +62,10 @@
 اختر مسارًا محميًا، والأفضل قرصًا منفصلًا أو وجهة نسخ احتياطي محمية أخرى:
 
 ```powershell
-Set-PharmaCoreDailyBackup.ps1 -BackupDirectory 'E:\PharmaCoreBackups' -RetentionDays 30 -DailyTime '02:00'
+Set-PharmaCoreDailyBackup.ps1 -BackupDirectory 'E:\PharmaCoreBackups' -OffsiteDirectory '\\NAS\PharmaCoreBackups' -RetentionDays 30 -OffsiteRetentionDays 90 -DailyTime '02:00'
 ```
 
-يُستخدم اتصال دور النسخ المحفوظ أثناء الإعداد الأول، ولا يُطلب ثانية. تُقيّد ACL للمجلد، ويعمل Scheduled Task يوميًا. آخر أرشيف صالح لا يُحذف. راجع `backup-status.json` و`backup-runs.log` داخل مجلد بيانات PharmaCore. للنسخ اليدوي استخدم `Backup-Postgres.ps1` مع إدخال سرّي إلى `PHARMACORE_BACKUP_CONNECTION_STRING`، ثم تحقق من hash ونجاح `pg_restore --list`.
+يُستخدم اتصال دور النسخ المحفوظ أثناء الإعداد الأول، ولا يُطلب ثانية. تُقيّد ACL للمجلدين، ويعمل Scheduled Task يوميًا. كل نسخة لها ملف هاش مرافق `.sha256` وبيان `.manifest.json`، وفشل نسخة Offsite أو هاشها يجعل التشغيل فاشلًا كله. الاحتفاظ لا يحذف آخر نسختين صالحتين أبدًا. راجع `backup-status.json` و`backup-runs.log` داخل مجلد بيانات PharmaCore، وافحص أي نسخة بـ `Test-PharmaCoreBackup.ps1`. التفاصيل وبروفا الاستعادة والنقل في `PHARMACORE_OPERATIONS_RUNBOOK_AR.md`.
 
 نسخة على SSD نفسه لا تحمي من تعطل القرص. انقل نسخة إلى وسيط منفصل وفق سياسة الصيدلية، ولا تضعها داخل مجلد البرنامج أو الويب أو المستودع.
 
@@ -77,7 +77,7 @@ Set-PharmaCoreDailyBackup.ps1 -BackupDirectory 'E:\PharmaCoreBackups' -Retention
 Restore-Postgres-Isolated.ps1 -BackupPath '<مسار النسخة>' -TargetDatabase 'pharmacore_restore_drill'
 ```
 
-بعدها تحقق من قائمة الترحيلات، عدد السجلات، `/health`، وتسجيل الدخول. إذا تعطلت قاعدة التشغيل: أوقف عمليات البيع والاستلام والتحصيل، افحص الاتصال والمساحة والأقفال، واستعد إلى هدف منفصل أولًا. لا تبدّل اتصال التشغيل حتى يراجع المالك المطابقة والحركات التي حدثت بعد النسخة.
+السكربت نفسه يتحقق من هاش النسخة ومخطط PharmaCore قبل الإنشاء، ومن هوية القاعدة المستعادة وسجلات الترحيل وجداول الهوية بعد الاستعادة؛ لا نجاح بلا `RESTORE=PASS ... verified=...`. بعدها تحقق من `/health` وتسجيل الدخول على نسخة تجريبية. إذا تعطلت قاعدة التشغيل: أوقف عمليات البيع والاستلام والتحصيل، افحص الاتصال والمساحة والأقفال، واستعد إلى هدف منفصل أولًا. لا تبدّل اتصال التشغيل حتى يراجع المالك المطابقة والحركات التي حدثت بعد النسخة.
 
 ## تحديث إصدار
 

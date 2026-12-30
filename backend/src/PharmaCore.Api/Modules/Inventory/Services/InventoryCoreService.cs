@@ -567,6 +567,14 @@ public sealed partial class InventoryCoreService(
 
         var key = BuildIdentityKey(line.CatalogProductId, purchase.StoreLocationId, line.UnitDefinitionId, expiryDate, batchStatus, batchReference);
 
+        // Inside the atomic purchase-save transaction, serialize identity
+        // creation per identity key so two concurrent saves of the same
+        // product/expiry reuse one identity instead of one failing on the
+        // unique index and rolling its whole invoice back.
+        if (dbContext.Database.CurrentTransaction is not null)
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({$"pharmacore:stock-identity:{key}"}, 0))", cancellationToken);
+
         var existing = await dbContext.StockIdentities
             .Include(item => item.Balance)
             .SingleOrDefaultAsync(item => item.Provenance == "MODERN" && item.StockIdentityKey == key, cancellationToken);
@@ -830,7 +838,7 @@ public sealed partial class InventoryCoreService(
         return PostMovementCoreAsync(request, allowFirstPurchaseReceipt: false, cancellationToken);
     }
 
-    public async Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default)
+    public async Task<StockMovementResponse> PostPurchaseReceiptAsync(InventoryPurchaseReceiptPostingRequest request, CancellationToken cancellationToken = default, bool useExistingTransaction = false)
     {
         Require("inventory.purchase.receive");
         if (!ExactRational.TryParseDecimal(request.QuantityText, out var paid) || paid.IsZero || paid.IsNegative)
@@ -866,11 +874,11 @@ public sealed partial class InventoryCoreService(
             ExpectedBatchReference = expected.BatchReference,
             ExpectedBatchSpecified = expected.BatchSpecified,
             ExpectedBatchIdentityStatus = expected.BatchIdentityStatus
-        }, allowFirstPurchaseReceipt: true, cancellationToken, receiptCost: costInput,
+        }, allowFirstPurchaseReceipt: true, cancellationToken, useExistingTransaction: useExistingTransaction, receiptCost: costInput,
             expiryTrackedByProduct: new Dictionary<Guid, bool> { [expected.CatalogProductId] = expected.IsExpiryTracked });
     }
 
-    public async Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default)
+    public async Task<StockMovementResponse> PostPurchaseReturnAsync(InventoryPurchaseReturnPostingRequest request, CancellationToken cancellationToken = default, bool useExistingTransaction = false)
     {
         Require("inventory.purchase.return");
         var expected = await ResolvePurchaseReturnExpectationAsync(request, cancellationToken);
@@ -897,7 +905,7 @@ public sealed partial class InventoryCoreService(
             ExpectedBatchReference = expected.BatchReference,
             ExpectedBatchSpecified = expected.BatchSpecified,
             ExpectedBatchIdentityStatus = expected.BatchIdentityStatus
-        }, allowFirstPurchaseReceipt: false, cancellationToken,
+        }, allowFirstPurchaseReceipt: false, cancellationToken, useExistingTransaction: useExistingTransaction,
             expiryTrackedByProduct: new Dictionary<Guid, bool> { [expected.CatalogProductId] = expected.IsExpiryTracked });
     }
 

@@ -20,6 +20,7 @@ function Get-PharmaCorePostgresConnectionInfo([string]$ConnectionString) {
 
 function Find-PharmaCorePostgresTool([string]$Name,[int]$Major = 0) {
     $command = Get-Command ($Name + '.exe') -ErrorAction SilentlyContinue
+    if (-not $command) { $command = Get-Command $Name -ErrorAction SilentlyContinue }
     if ($command -and $Major -eq 0) { return $command.Source }
     $majors = if ($Major) {@($Major)} else {@(18,17)}
     foreach ($version in $majors) {
@@ -27,4 +28,21 @@ function Find-PharmaCorePostgresTool([string]$Name,[int]$Major = 0) {
         if (Test-Path -LiteralPath $path) { return $path }
     }
     throw "PostgreSQL client tool $Name.exe is required. Install PostgreSQL 17 command-line tools."
+}
+
+# Runs one scalar query through psql. The password travels only through the
+# PGPASSWORD environment variable (cleared afterwards), never on the command
+# line or in output. This deliberately avoids loading the application's
+# Npgsql.dll into PowerShell: that assembly targets the application's .NET
+# version, which need not match the PowerShell host's runtime, so Add-Type
+# can silently fail to expose its types on a correctly installed machine.
+function Invoke-PharmaCorePsqlScalar($Info, [string]$Database, [string]$Sql) {
+    $psql = Find-PharmaCorePostgresTool 'psql'
+    $previous = $env:PGPASSWORD
+    $env:PGPASSWORD = $Info.Password
+    try {
+        $output = & $psql --host $Info.Host --port $Info.Port --username $Info.Username --dbname $Database --no-password --tuples-only --no-align --set ON_ERROR_STOP=1 --command $Sql 2>$null
+        if ($LASTEXITCODE -ne 0) { throw 'POSTGRES_QUERY_FAILED' }
+        return ([string]($output | Select-Object -First 1)).Trim()
+    } finally { $env:PGPASSWORD = $previous }
 }

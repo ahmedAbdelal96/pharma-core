@@ -24,10 +24,19 @@ $runtimeSecure = ConvertTo-SecureString -String ((Get-Content -LiteralPath (Join
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($runtimeSecure)
 try { $runtimeText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $runtimeSecure.Dispose() }
-$npgsql = Join-Path $api 'Npgsql.dll'
-Add-Type -Path $npgsql
-$migrationDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($migrationText)
-$runtimeDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($runtimeText)
+# Parse/probe via Postgres-Connection.ps1 + psql, not the application's
+# Npgsql.dll (its .NET target need not match the PowerShell host runtime,
+# so Add-Type can fail to expose its types on a correctly installed PC).
+# Passwords travel only through PGPASSWORD inside the helper, never on a
+# command line or in output.
+$connectionHelper = @(
+    (Join-Path $PSScriptRoot 'Postgres-Connection.ps1'),
+    (Join-Path $PSScriptRoot '..\..\scripts\release\Postgres-Connection.ps1')
+) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $connectionHelper) { throw 'Postgres-Connection.ps1 helper is missing next to this script.' }
+. $connectionHelper
+$migrationDb = Get-PharmaCorePostgresConnectionInfo $migrationText
+$runtimeDb = Get-PharmaCorePostgresConnectionInfo $runtimeText
 if ($migrationDb.Host -ne $runtimeDb.Host -or $migrationDb.Port -ne $runtimeDb.Port -or $migrationDb.Database -ne $runtimeDb.Database) { throw 'Migration and runtime connections must identify the same operational database.' }
 if ($runtimeDb.Database -eq 'pharmacore_dev' -or $runtimeDb.Database -match '^pharmacore_(test|restore)_') { throw 'Fresh installation cannot target a development, test, or restore database.' }
 try {

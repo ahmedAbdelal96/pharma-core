@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Banknote, CreditCard, WalletCards } from 'lucide-react'
+import { Banknote, CreditCard, Printer, WalletCards } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/common/api/api-error'
 import {
@@ -34,6 +34,7 @@ import {
 import { customersApi } from '../services/customers.api'
 import { useCustomerReceivables } from '../hooks/use-customers'
 import type { Customer, CustomerCollectionMethod, CustomerReceivable } from '../types/customers.types'
+import { escapeHtml, openPrintDocument } from '@/common/printing/print-document'
 
 interface Props {
   readonly open: boolean
@@ -59,6 +60,8 @@ export function CustomerReceivablesDialog({ open, customer, storeId, onOpenChang
   const [allocations, setAllocations] = useState<Record<string, string>>({})
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  const [printError, setPrintError] = useState('')
   const idempotencyKeyRef = useRef(crypto.randomUUID())
 
   const balance = useCustomerBalance(customer?.id, open)
@@ -102,6 +105,35 @@ export function CustomerReceivablesDialog({ open, customer, storeId, onOpenChang
   const setAllocationForInvoice = (receivableId: string, value: string) => {
     setAllocations((prev) => ({ ...prev, [receivableId]: value }))
     setMessage(null)
+  }
+
+  // Print every receivable row, not just the visible page (25): page
+  // through the API (100/page) under the shared 10,000-row print bound
+  // and refuse beyond it instead of silently truncating the statement.
+  const printStatement = async () => {
+    if (!customer) return
+    setPrinting(true)
+    setPrintError('')
+    try {
+      const totalCount = receivables.data?.totalCount ?? 0
+      if (totalCount > 10_000) throw new Error('كشف العميل أكبر من حد الطباعة الآمن (10,000 سجل). راجع الحسابات.')
+      const rows: CustomerReceivable[] = []
+      for (let nextPage = 1; rows.length < totalCount; nextPage++) {
+        const result = await customersApi.receivables(customer.id, nextPage, 100)
+        if (result.totalCount !== totalCount) throw new Error('حساب العميل اتغير أثناء تجهيز الطباعة. حاول تاني.')
+        rows.push(...result.items)
+        if (result.items.length === 0) break
+      }
+      if (rows.length !== totalCount) throw new Error('حساب العميل اتغير أثناء تجهيز الطباعة. حاول تاني.')
+      const cell = (value: string) => `<td>${escapeHtml(value)}</td>`
+      const body = rows.map((row) => `<tr>${cell(row.sourceDocumentId)}${cell(row.createdAtUtc.slice(0, 10))}${cell(row.originalAmountText)}${cell(row.outstandingAmountText)}</tr>`).join('')
+      const content = `<header><strong>PharmaCore</strong><span>إدارة الصيدلية</span></header><h1>كشف حساب عميل</h1><p>العميل: <b>${escapeHtml(customer.nameAr)}</b> · كود: ${escapeHtml(customer.code)}</p><p>عدد السجلات: ${totalCount}</p><section><p>الحساب: ${escapeHtml(before.text)}</p>${creditLimitText ? `<p>أقصى مبلغ عليه: ${escapeHtml(creditLimitText)} ج.م</p>` : ''}</section><table><thead><tr><th>الفاتورة / المستند</th><th>التاريخ</th><th>أصل المبلغ</th><th>المتبقي</th></tr></thead><tbody>${body}</tbody></table><footer>وقت الطباعة UTC: ${escapeHtml(new Date().toISOString())}</footer><style>header{display:flex;justify-content:space-between;border-bottom:2px solid #0f766e;padding:0 0 8px}h1{font-size:20px;margin:16px 0 8px}section{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;border-block:1px solid #cbd5e1;padding:8px 0;margin:12px 0}section p{margin:0;font-size:11px}table{width:100%;border-collapse:collapse;font-size:10px}th,td{padding:6px 4px;border-bottom:1px solid #cbd5e1;text-align:right;vertical-align:top}th{background:#f1f5f9}thead{display:table-header-group}tr{break-inside:avoid}footer{margin-top:12px;color:#475569;font-size:10px}@page{size:A4 portrait;margin:12mm}</style>`
+      openPrintDocument({ title: `كشف حساب ${customer.nameAr}`, content, pageSize: 'A4 portrait' })
+    } catch (error) {
+      setPrintError(error instanceof Error ? error.message : 'تعذرت طباعة كشف العميل. حاول تاني.')
+    } finally {
+      setPrinting(false)
+    }
   }
 
   const columns: ColumnDef<CustomerReceivable>[] = [
@@ -396,7 +428,14 @@ export function CustomerReceivablesDialog({ open, customer, storeId, onOpenChang
 
         <div className="space-y-2">
           <div>
-            <h3 className="text-sm font-black">الفواتير الآجلة المفتوحة</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-black">الفواتير الآجلة المفتوحة</h3>
+              <Button type="button" variant="outline" size="sm" disabled={printing || !receivables.data} onClick={() => void printStatement()}>
+                <Printer className="me-2 size-4" />{printing ? 'جاري تجهيز الطباعة…' : 'طباعة الكشف كامل'}
+              </Button>
+            </div>
+            {printError && <p role="alert" className="mt-1 text-sm text-destructive">{printError}</p>}
+            <p className="text-xs text-muted-foreground">معروض {receivables.data?.items.length ?? 0} من {receivables.data?.totalCount ?? 0} سجل؛ الطباعة بتشمل كل السجلات مش الصفحة دي بس.</p>
             <p className="text-xs text-muted-foreground">
               التوزيع على فواتير معينة اختياري. سيب خانات التوزيع فاضية والمبلغ هيتنزل على حساب العميل على طول، والزيادة عن اللي عليه هتبقى له في حسابه.
             </p>

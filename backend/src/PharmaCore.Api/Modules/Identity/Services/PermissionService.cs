@@ -21,9 +21,10 @@ public sealed class PermissionService(PharmaCoreDbContext dbContext) : IPermissi
 
         var rolePermissions = await (
             from userRole in dbContext.UserRoles.AsNoTracking()
+            join role in dbContext.Roles.AsNoTracking() on userRole.RoleId equals role.Id
             join rolePermission in dbContext.RolePermissions.AsNoTracking() on userRole.RoleId equals rolePermission.RoleId
             join permission in dbContext.Permissions.AsNoTracking() on rolePermission.PermissionId equals permission.Id
-            where userRole.UserAccountId == userId && permission.IsActive
+            where userRole.UserAccountId == userId && role.IsActive && permission.IsActive
             select permission.Code).Distinct().ToListAsync(cancellationToken);
 
         var overrides = await (
@@ -64,9 +65,10 @@ public sealed class PermissionService(PharmaCoreDbContext dbContext) : IPermissi
         var permissions = await dbContext.Permissions.AsNoTracking().Where(item => item.IsActive).OrderBy(item => item.Module).ThenBy(item => item.Code).ToListAsync(cancellationToken);
         var roleCodes = await (
             from userRole in dbContext.UserRoles.AsNoTracking()
+            join role in dbContext.Roles.AsNoTracking() on userRole.RoleId equals role.Id
             join rolePermission in dbContext.RolePermissions.AsNoTracking() on userRole.RoleId equals rolePermission.RoleId
             join permission in dbContext.Permissions.AsNoTracking() on rolePermission.PermissionId equals permission.Id
-            where userRole.UserAccountId == userId && permission.IsActive
+            where userRole.UserAccountId == userId && role.IsActive && permission.IsActive
             select permission.Code).Distinct().ToListAsync(cancellationToken);
         var overrides = await (
             from item in dbContext.UserPermissionOverrides.AsNoTracking()

@@ -31,13 +31,22 @@ if (Test-Path -LiteralPath $destination) { throw 'The target release directory a
 $required = [long](($manifest.Files | Measure-Object -Property Bytes -Sum).Sum * 1.5)
 $volume = Get-Volume -DriveLetter ([IO.Path]::GetPathRoot($root).Substring(0,1))
 if ($volume.SizeRemaining -lt $required) { throw "Insufficient update space. Required at least $required bytes free." }
-$npgsqlPath = Join-Path $oldRelease 'api\Npgsql.dll'
-Add-Type -Path $npgsqlPath
+# Parse/probe via Postgres-Connection.ps1 + psql, not the application's
+# Npgsql.dll (its .NET target need not match the PowerShell host runtime,
+# so Add-Type can fail to expose its types on a correctly installed PC).
+# Passwords travel only through PGPASSWORD inside the helper, never on a
+# command line or in output.
+$connectionHelper = @(
+    (Join-Path $PSScriptRoot 'Postgres-Connection.ps1'),
+    (Join-Path $PSScriptRoot '..\..\scripts\release\Postgres-Connection.ps1')
+) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $connectionHelper) { throw 'Postgres-Connection.ps1 helper is missing next to this script.' }
+. $connectionHelper
 $runtimeSecure = ConvertTo-SecureString -String ((Get-Content -LiteralPath (Join-Path $data 'runtime.connection.dpapi') -Raw).Trim())
 $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($runtimeSecure)
 try { $runtimeText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer); $runtimeSecure.Dispose() }
-$runtimeDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($runtimeText)
+$runtimeDb = Get-PharmaCorePostgresConnectionInfo $runtimeText
 
 if (-not $BackupDirectory) {
     $policyPath = Join-Path $data 'backup-policy.json'
@@ -53,15 +62,15 @@ $backupPath = Join-Path $data 'backup.connection.dpapi'
 $backupSecure = if ($BackupConnectionStringSecure) { $BackupConnectionStringSecure } elseif (Test-Path -LiteralPath $backupPath -PathType Leaf) { ConvertTo-SecureString -String ((Get-Content -LiteralPath $backupPath -Raw).Trim()) } else { throw 'Backup role is not configured. Run Set-PharmaCoreConfiguration.ps1 once before updating.' }
 try { $backupText = Read-SecureText $backupSecure }
 finally { if (-not $BackupConnectionStringSecure) { $backupSecure.Dispose() } }
-$backupDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($backupText)
+$backupDb = Get-PharmaCorePostgresConnectionInfo $backupText
 if ($backupDb.Host -ne $runtimeDb.Host -or $backupDb.Port -ne $runtimeDb.Port -or $backupDb.Database -ne $runtimeDb.Database) { throw 'Backup connection target does not match the installed runtime database.' }
-$probe = [Npgsql.NpgsqlConnection]::new($backupDb.ConnectionString); $probe.Open(); $probe.Dispose()
+if ((Invoke-PharmaCorePsqlScalar $backupDb $backupDb.Database 'select current_database()') -ne $runtimeDb.Database) { throw 'Backup connection database identity did not match the installed runtime database.' }
 
 $migrationPath = Join-Path $data 'migration.connection.dpapi'
 $migrationSecure = if ($MigrationConnectionStringSecure) { $MigrationConnectionStringSecure } elseif (Test-Path -LiteralPath $migrationPath -PathType Leaf) { ConvertTo-SecureString -String ((Get-Content -LiteralPath $migrationPath -Raw).Trim()) } else { throw 'Migration role is not configured. Run Set-PharmaCoreConfiguration.ps1 once before updating.' }
 try { $migrationText = Read-SecureText $migrationSecure }
 finally { if (-not $MigrationConnectionStringSecure) { $migrationSecure.Dispose() } }
-$migrationDb = [Npgsql.NpgsqlConnectionStringBuilder]::new($migrationText)
+$migrationDb = Get-PharmaCorePostgresConnectionInfo $migrationText
 if ($migrationDb.Host -ne $runtimeDb.Host -or $migrationDb.Port -ne $runtimeDb.Port -or $migrationDb.Database -ne $runtimeDb.Database) { throw 'Migration connection target does not match the installed runtime database.' }
 
 $oldEnvironment = $env:PHARMACORE_BACKUP_CONNECTION_STRING
