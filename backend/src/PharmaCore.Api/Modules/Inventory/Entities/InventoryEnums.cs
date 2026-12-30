@@ -106,6 +106,20 @@ public enum ReconciliationStatus
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum StockCountKind
+{
+    Random,
+    Full
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum StockCountItemStatus
+{
+    Posted,
+    Superseded
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum StockCountSessionStatus
 {
     Draft,

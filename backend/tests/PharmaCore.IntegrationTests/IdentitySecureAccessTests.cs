@@ -128,7 +128,7 @@ public sealed class IdentitySecureAccessTests
     }
 
     [Fact]
-    public async Task Cashier_role_can_open_pos_but_cannot_manage_financials_or_issue_returns()
+    public async Task Cashier_role_can_open_pos_and_return_own_sales_but_cannot_manage_financials()
     {
         var factory = await CreateFactoryWithOwnerAsync();
         await using var _ = factory;
@@ -157,9 +157,12 @@ public sealed class IdentitySecureAccessTests
             Assert.Equal(HttpStatusCode.Forbidden, financialAccounts.StatusCode);
         }
 
+        // Owner rule: a cashier returns his own sales by default, so the
+        // returns endpoint is reachable; an empty body fails validation,
+        // not authorization. Returning others' sales stays a separate grant.
         using (var refund = await cashier.PostAsJsonAsync("/api/sales/returns", new { }))
         {
-            Assert.Equal(HttpStatusCode.Forbidden, refund.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, refund.StatusCode);
         }
     }
 

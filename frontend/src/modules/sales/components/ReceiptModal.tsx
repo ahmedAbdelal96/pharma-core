@@ -13,24 +13,11 @@ import {
   DialogTitle,
   MoneyDisplay,
 } from '@/common/components'
-import { escapeHtml, escapeHtmlWithBreaks, openPrintDocument } from '@/common/printing/print-document'
 import { salesApi } from '../services/sales.api'
 import { compareExact } from '../utils/exact-money'
+import { printSaleReceipt } from '../utils/receipt-print'
+import { normalizeAdditionalCharges, paymentMethodLabel, saleProfitText } from '../utils/sales-workflow'
 import type { SaleCheckoutResponse } from '../types/sales.types'
-
-function readReceiptSnapshot(value: string): { receiptPharmacyName?: string; receiptPharmacyPhone?: string; headerText?: string; footerText?: string } {
-  try {
-    const parsed = JSON.parse(value) as Record<string, unknown>
-    return {
-      receiptPharmacyName: typeof parsed.receiptPharmacyName === 'string' ? parsed.receiptPharmacyName : undefined,
-      receiptPharmacyPhone: typeof parsed.receiptPharmacyPhone === 'string' ? parsed.receiptPharmacyPhone : undefined,
-      headerText: typeof parsed.headerText === 'string' ? parsed.headerText : undefined,
-      footerText: typeof parsed.footerText === 'string' ? parsed.footerText : undefined,
-    }
-  } catch {
-    return {}
-  }
-}
 
 interface ReceiptModalProps {
   readonly open: boolean
@@ -48,52 +35,29 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
   const handlePrint = async () => {
     setIsPrinting(true)
     try {
-      const snapshot = readReceiptSnapshot(sale.receiptSnapshotJson)
-      const pharmacyName = snapshot.receiptPharmacyName?.trim() || 'اسم الصيدلية غير مضبوط'
-      const content = `
-        <section class="print-receipt" dir="rtl" style="font-family: sans-serif; padding: 12px; max-width: 300px; margin: 0 auto; text-align: center;">
-          <h2 style="font-size: 16px; margin: 0 0 4px 0;">${escapeHtml(pharmacyName)}</h2>
-          ${snapshot.receiptPharmacyPhone ? `<p style="font-size: 11px; margin: 0 0 4px 0;">${escapeHtml(snapshot.receiptPharmacyPhone)}</p>` : ''}
-          ${snapshot.headerText ? `<p style="font-size: 11px; margin: 0 0 8px 0; white-space: pre-line;">${escapeHtmlWithBreaks(snapshot.headerText)}</p>` : ''}
-          <p style="font-size: 12px; margin: 0 0 8px 0; color: #555;">فاتورة بيع رقم: <strong>#${escapeHtml(String(sale.documentNumber))}</strong></p>
-          <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;" />
-          <div style="font-size: 11px; text-align: right; line-height: 1.6;">
-            ${escapeHtmlWithBreaks(
-              sale.lines
-                .map(
-                  (line) =>
-                    `• ${line.productNameAr} [${line.quantityText} ${line.unitNameAr}] = ${line.lineTotalText} ${sale.currency}`
-                )
-                .join('\n')
-            )}
-          </div>
-          <hr style="border: 0; border-top: 1px dashed #ccc; margin: 8px 0;" />
-          <p style="font-size: 14px; font-weight: bold; margin: 8px 0;">الإجمالي: ${escapeHtml(sale.totalText)} ${escapeHtml(sale.currency)}</p>
-          <p style="font-size: 10px; color: #777; margin: 4px 0 0 0;">${escapeHtml(snapshot.footerText?.trim() || 'شكراً لتعاملكم معنا')}</p>
-        </section>
-      `
-      const printed = openPrintDocument({
-        title: `فاتورة بيع ${sale.documentNumber}`,
-        content,
-      })
-
-      await salesApi.printAttempt(
+      const printed = printSaleReceipt(sale)
+      // Recording the attempt is audit only; its failure must not look like
+      // the sale or the print itself failed.
+      void salesApi.printAttempt(
         sale.id,
         printed ? 'PRINT_REQUESTED' : 'PRINT_UNAVAILABLE',
-        `pos:${crypto.randomUUID()}`
-      )
-      setPrintStatus('تم فتح أمر الطباعة وتسجيل العملية.')
-    } catch {
-      setPrintStatus('تعذر تسجيل أمر الطباعة في الخادم.')
+        `pos:${crypto.randomUUID()}`,
+      ).catch(() => undefined)
+      setPrintStatus(printed
+        ? 'تم فتح أمر الطباعة.'
+        : 'المتصفح ما قدرش يفتح الطباعة. الفاتورة محفوظة عادي، جرّب تاني لما الطابعة تبقى جاهزة.')
     } finally {
       setIsPrinting(false)
     }
   }
 
+  const additionalCharges = normalizeAdditionalCharges(sale.additionalCharges ?? sale.additionalChargesJson)
+  const profitText = saleProfitText(sale)
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="lg">
       <DialogHeader onClose={() => onOpenChange(false)}>
-        <DialogTitle>تم اعتماد البيع — فاتورة رقم #{sale.documentNumber}</DialogTitle>
+        <DialogTitle>فاتورة بيع رقم #{sale.documentNumber}</DialogTitle>
         <DialogDescription>
           تاريخ العملية: {formatFullDateTime(sale.postedAtUtc)}
         </DialogDescription>
@@ -152,25 +116,26 @@ export function ReceiptModal({ open, sale, onOpenChange, onNewSale }: ReceiptMod
             {sale.subtotalText && sale.subtotalText !== sale.totalText && <div className="text-[11px] text-muted-foreground">قبل الخصم: {sale.subtotalText} ج.م</div>}
             {sale.lineDiscountTotalText && sale.lineDiscountTotalText !== '0' && <div className="text-[11px] text-emerald-700">خصم السطور: {sale.lineDiscountTotalText} ج.م</div>}
             {sale.invoiceDiscountAmountText && sale.invoiceDiscountAmountText !== '0' && <div className="text-[11px] text-emerald-700">خصم الفاتورة: {sale.invoiceDiscountAmountText} ج.م</div>}
+            {additionalCharges.map((charge, index) => (
+              <div key={`${charge.description}-${index}`} className="text-[11px] text-slate-600">
+                {charge.description}: {charge.amountText} ج.م
+              </div>
+            ))}
+            {profitText && (
+              <div className="text-[11px] font-bold text-emerald-700">ربح الفاتورة: {profitText} ج.م</div>
+            )}
             <div className="flex flex-wrap gap-1.5 pt-1">
               {sale.allocations && sale.allocations.length > 0 ? (
                 sale.allocations.map((alloc, idx) => (
                   <Badge key={idx} variant="info" className="text-[11px]">
-                    {alloc.method === 'CashDrawer'
-                      ? 'نقدي'
-                      : alloc.method === 'InstaPay'
-                      ? 'إنستا باي'
-                      : alloc.method === 'Wallet'
-                      ? 'محفظة'
-                      : 'آجل'}{' '}
-                    · {alloc.amountText} ج.م
+                    {paymentMethodLabel(alloc.method)}{alloc.accountName ? ` — ${alloc.accountName}` : ''} · {alloc.amountText} ج.م
                     {compareExact(alloc.customerFeeAmountText ?? '0', '0') > 0 && <span> · رسوم العميل {alloc.customerFeeAmountText} ج.م</span>}
                     {compareExact(alloc.pharmacyFeeAmountText ?? '0', '0') > 0 && <span> · رسوم على الصيدلية {alloc.pharmacyFeeAmountText} ج.م</span>}
                   </Badge>
                 ))
               ) : (
                 <Badge variant="success" className="text-[11px]">
-                  نقدي بالكامل · {sale.totalText} ج.م
+                  درج النقدية · {sale.totalText} ج.م
                 </Badge>
               )}
             </div>

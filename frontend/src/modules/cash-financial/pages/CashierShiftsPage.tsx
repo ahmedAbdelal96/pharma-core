@@ -1,9 +1,10 @@
-import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, Card, CardContent, Combobox, FormField, Input, PageHeader } from '@/common/components'
+import { Badge, Button, Card, CardContent, Combobox, FormField, Input, MoneyDisplay, PageHeader } from '@/common/components'
+import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useCurrentUser } from '@/modules/identity'
 import { cashFinancialApi } from '../services/cash-financial.api'
+import { financialAccountOptionDescription, isNonNegativeMoneyText, previousShiftClosedWithoutCount, shiftClosedWithoutCount } from '../utils/financial-labels'
 
 export function CashierShiftsPage() {
   const cache = useQueryClient()
@@ -11,59 +12,195 @@ export function CashierShiftsPage() {
   const permissions = new Set(user.data?.permissions ?? [])
   const canOpen = permissions.has('cash.shift.open')
   const canClose = permissions.has('cash.shift.close')
-  const canReview = permissions.has('cash.shift.review')
-  const canHandover = canClose && canReview
   const [accountId, setAccountId] = useState('')
   const [openingCount, setOpeningCount] = useState('')
   const [closingCounts, setClosingCounts] = useState<Record<string, string>>({})
-  const [reasons, setReasons] = useState<Record<string, string>>({})
-  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({})
+  const [notes, setNotes] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
+  const [isError, setIsError] = useState(false)
+
   const accounts = useQuery({ queryKey: ['cash-financial', 'shift-accounts'], queryFn: () => cashFinancialApi.accounts({ page: 1, pageSize: 100 }) })
   const shifts = useQuery({ queryKey: ['cash-financial', 'shifts'], queryFn: () => cashFinancialApi.shifts() })
-  const invalidate = async () => { await cache.invalidateQueries({ queryKey: ['cash-financial', 'shifts'] }); await cache.invalidateQueries({ queryKey: ['cash-financial', 'accounts'] }) }
-  const open = useMutation({ mutationFn: () => cashFinancialApi.openShift({ accountId, openingCountText: openingCount }), onSuccess: async () => { setOpeningCount(''); setMessage('اتفتحت الوردية على الرصيد المعدود.'); await invalidate() }, onError: (error) => setMessage(error instanceof Error ? error.message : 'تعذر فتح الوردية.') })
-  const close = useMutation({ mutationFn: ({ id, countedClosingText, reason }: { id: string; countedClosingText: string; reason: string }) => cashFinancialApi.closeShift(id, { countedClosingText, reason }), onSuccess: async (shift) => { setMessage(shift.status === 'NeedsReview' ? `الوردية اتقفلت وبها فرق ${shift.varianceText} ج.م؛ راجع الفرق قبل التسوية.` : 'الوردية اتقفلت من غير فرق.'); await invalidate() }, onError: (error) => setMessage(error instanceof Error ? error.message : 'تعذر تقفيل الوردية.') })
-  const handover = useMutation({ mutationFn: ({ id, newCashierUserId, countedClosingText, reason }: { id: string; newCashierUserId: string; countedClosingText: string; reason: string }) => cashFinancialApi.handoverShift(id, newCashierUserId, { countedClosingText, reason }), onSuccess: async () => { setMessage('اتسلمت الوردية واتفتحت للمستخدم المستلم بنفس العد الفعلي.'); await invalidate() }, onError: (error) => setMessage(error instanceof Error ? error.message : 'تعذر تسليم الوردية.') })
-  const review = useMutation({ mutationFn: ({ id, note }: { id: string; note: string }) => cashFinancialApi.reviewShift(id, note), onSuccess: async () => { setMessage('اتسجلت مراجعة الفرق بدون تغيير رصيد الدرج.'); await invalidate() }, onError: (error) => setMessage(error instanceof Error ? error.message : 'تعذرت مراجعة الفرق.') })
+  const invalidate = async () => {
+    await cache.invalidateQueries({ queryKey: ['cash-financial', 'shifts'] })
+    await cache.invalidateQueries({ queryKey: ['cash-financial', 'accounts'] })
+  }
+
+  const open = useMutation({
+    mutationFn: () => cashFinancialApi.openShift({ accountId, openingCountText: openingCount.trim() }),
+    onSuccess: async () => {
+      setOpeningCount('')
+      setIsError(false)
+      setMessage('اتفتحت الوردية واتسجلت فلوس الدرج اللي لقيتها.')
+      await invalidate()
+    },
+    onError: (error) => {
+      setIsError(true)
+      setMessage(error instanceof Error ? error.message : 'تعذر فتح الوردية.')
+    },
+  })
+
+  const close = useMutation({
+    mutationFn: ({ id, countedClosingText, reason }: { id: string; countedClosingText: string | null; reason: string }) =>
+      cashFinancialApi.closeShift(id, { countedClosingText, reason: reason.trim() || undefined }),
+    onSuccess: async (_shift, variables) => {
+      setIsError(false)
+      setMessage(
+        variables.countedClosingText
+          ? 'اتقفلت الوردية واتسجلت فلوس الدرج اللي سيبتها.'
+          : 'اتقفلت الوردية من غير ما تكتب سيبت كام في الدرج. ده هيظهر للمالك، والشغل مكمل عادي.',
+      )
+      await invalidate()
+    },
+    onError: (error) => {
+      setIsError(true)
+      setMessage(error instanceof Error ? error.message : 'تعذر تقفيل الوردية.')
+    },
+  })
+
   const drawerAccounts = (accounts.data?.items ?? []).filter((item) => item.type === 'CashDrawer' && item.isActive)
+  const previousWithoutCount = previousShiftClosedWithoutCount(shifts.data ?? [], accountId)
+  const openingIsValid = isNonNegativeMoneyText(openingCount)
 
-  return <div dir="rtl" className="space-y-4">
-    <PageHeader title="ورديات الكاشير" subtitle="سجل بداية الوردية وقفلتها على العد الفعلي، مع مراجعة أي فرق من غير تعديل رصيد الدرج." />
-    {message && <div role="status" className="rounded-lg border p-3 text-sm">{message}</div>}
-    {canOpen && <Card><CardContent className="grid gap-3 p-4 md:grid-cols-[minmax(220px,1fr)_180px_auto] md:items-end">
-      <FormField label="درج النقدية"><Combobox value={accountId} onChange={(value) => setAccountId(value ?? '')} options={drawerAccounts.map((item) => ({ value: item.id, label: item.name, description: item.requireCashierShift ? 'الوردية مطلوبة' : 'الوردية اختيارية' }))} /></FormField>
-      <FormField label="النقدية المعدودة عند الفتح"><Input inputMode="decimal" value={openingCount} onChange={(event) => setOpeningCount(event.target.value)} /></FormField>
-      <Button disabled={!accountId || !openingCount || open.isPending} onClick={() => open.mutate()}>فتح وردية</Button>
-    </CardContent></Card>}
-    <div className="grid gap-3">
-      {(shifts.data ?? []).map((shift) => <Card key={shift.id}><CardContent className="grid gap-3 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><div className="font-bold">{shift.accountName} <span className="font-normal text-muted-foreground">· {shift.cashierDisplayName}</span></div><div className="mt-1 text-xs text-muted-foreground">{shift.businessDate} · بدأت {formatFullDateTime(shift.openedAtUtc)}</div></div>
-          <Badge variant={shift.status === 'Open' ? 'info' : shift.status === 'NeedsReview' ? 'destructive' : 'success'}>{shift.status === 'Open' ? 'مفتوحة' : shift.status === 'NeedsReview' ? 'تحتاج مراجعة فرق' : shift.status === 'Reviewed' ? 'اتراجعت' : 'مقفولة'}</Badge>
+  return (
+    <div dir="rtl" className="space-y-4">
+      <PageHeader
+        title="وردية درج الشغل"
+        subtitle="عند الفتح اكتب فلوس الدرج اللي لقيتها، وعند التقفيل اكتب اللي هتسيبه. الأرقام دي للمراجعة بس ومش بتغير رصيد الدرج."
+      />
+      {message && (
+        <div role={isError ? 'alert' : 'status'} className={`rounded-lg border p-3 text-sm font-bold ${isError ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-success/30 bg-success/10 text-success'}`}>
+          {message}
         </div>
-        <div className="grid gap-2 text-sm sm:grid-cols-3"><div>بداية الوردية: <b dir="ltr">{shift.openingCountText} ج.م</b></div>{shift.expectedClosingText && <div>المتوقع حسب الحركات: <b dir="ltr">{shift.expectedClosingText} ج.م</b></div>}{shift.countedClosingText && <div>المعدود عند القفل: <b dir="ltr">{shift.countedClosingText} ج.م</b></div>}{shift.varianceText && <div className="font-bold">الفرق: <b dir="ltr">{shift.varianceText} ج.م</b></div>}</div>
-        {shift.status === 'Open' && canClose && <div className="grid gap-2 sm:grid-cols-[160px_minmax(200px,1fr)_auto]"><Input aria-label="النقدية المعدودة عند التقفيل" placeholder="المعدود عند التقفيل" inputMode="decimal" value={closingCounts[shift.id] ?? ''} onChange={(event) => setClosingCounts((current) => ({ ...current, [shift.id]: event.target.value }))} /><Input aria-label="سبب أو ملاحظة التقفيل" placeholder="ملاحظة اختيارية" value={reasons[shift.id] ?? ''} onChange={(event) => setReasons((current) => ({ ...current, [shift.id]: event.target.value }))} /><Button disabled={!closingCounts[shift.id] || close.isPending} onClick={() => close.mutate({ id: shift.id, countedClosingText: closingCounts[shift.id]!, reason: reasons[shift.id] ?? '' })}>تقفيل الوردية</Button></div>}
-        {shift.status === 'Open' && canHandover && <ShiftHandoverControls shift={shift} countedClosingText={closingCounts[shift.id] ?? ''} reason={reasons[shift.id] ?? ''} pending={handover.isPending} onHandover={(newCashierUserId) => handover.mutate({ id: shift.id, newCashierUserId, countedClosingText: closingCounts[shift.id]!, reason: reasons[shift.id] ?? '' })} />}
-        {shift.status === 'NeedsReview' && canReview && <div className="grid gap-2 sm:grid-cols-[minmax(220px,1fr)_auto]"><Input aria-label="ملاحظة مراجعة الفرق" placeholder="اكتب نتيجة مراجعة الفرق" value={reviewNotes[shift.id] ?? ''} onChange={(event) => setReviewNotes((current) => ({ ...current, [shift.id]: event.target.value }))} /><Button disabled={!reviewNotes[shift.id]?.trim() || review.isPending} onClick={() => review.mutate({ id: shift.id, note: reviewNotes[shift.id]! })}>تسجيل المراجعة</Button></div>}
-        {shift.closeReason && <p className="text-xs text-muted-foreground">ملاحظة التقفيل: {shift.closeReason}</p>}{shift.reviewNote && <p className="text-xs text-muted-foreground">مراجعة: {shift.reviewNote}</p>}
-      </CardContent></Card>)}
-      {shifts.isLoading && <Card><CardContent className="p-6 text-sm text-muted-foreground">جاري تحميل الورديات…</CardContent></Card>}
-      {shifts.isError && <Card><CardContent className="p-6 text-sm text-destructive">تعذر تحميل سجل الورديات.</CardContent></Card>}
-      {!shifts.isLoading && !shifts.isError && (shifts.data?.length ?? 0) === 0 && <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">لسه مفيش ورديات مسجلة.</CardContent></Card>}
-    </div>
-  </div>
-}
+      )}
 
-function ShiftHandoverControls({ shift, countedClosingText, reason, pending, onHandover }: { shift: { id: string; accountId: string; cashierUserId: string }; countedClosingText: string; reason: string; pending: boolean; onHandover: (userId: string) => void }) {
-  const [userId, setUserId] = useState('')
-  const cashiers = useQuery({ queryKey: ['cash-financial', 'shift-cashiers', shift.accountId], queryFn: () => cashFinancialApi.shiftCashiers(shift.accountId) })
-  const options = (cashiers.data ?? []).filter((user) => user.userId !== shift.cashierUserId).map((user) => ({ value: user.userId, label: user.displayName }))
-  return <div className="grid gap-2 sm:grid-cols-[minmax(220px,1fr)_auto]">
-    <FormField label="تسليم الوردية لكاشير"><Combobox value={userId} onChange={(value) => setUserId(value ?? '')} options={options} placeholder={cashiers.isLoading ? 'جاري تحميل الكاشيرين…' : 'اختار الكاشير المستلم'} /></FormField>
-    <Button className="self-end" variant="outline" disabled={!userId || !countedClosingText || pending || cashiers.isError} onClick={() => onHandover(userId)}>تسليم وفتح الوردية</Button>
-    {cashiers.isError && <p role="alert" className="text-xs text-destructive sm:col-span-2">تعذر تحميل الكاشيرين المؤهلين للتسليم.</p>}
-    {!cashiers.isLoading && !cashiers.isError && options.length === 0 && <p className="text-xs text-muted-foreground sm:col-span-2">مفيش كاشير تاني عنده صلاحية فتح وتقفيل الوردية على الدرج ده.</p>}
-    {reason.trim() && <p className="text-xs text-muted-foreground sm:col-span-2">ملاحظة التقفيل هتتحفظ مع سجل الوردية.</p>}
-  </div>
+      {canOpen && (
+        <Card>
+          <CardContent className="space-y-3 p-4">
+            <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_200px_auto] md:items-end">
+              <FormField label="درج الشغل">
+                <Combobox
+                  value={accountId || null}
+                  onChange={(value) => setAccountId(value ?? '')}
+                  options={drawerAccounts.map((item) => ({ value: item.id, label: item.name, description: financialAccountOptionDescription(item) }))}
+                  placeholder="اختار الدرج"
+                />
+              </FormField>
+              <FormField label="فلوس الدرج اللي لقيتها بالجنيه">
+                <Input inputMode="decimal" dir="ltr" placeholder="مثال: 1000" value={openingCount} onChange={(event) => setOpeningCount(event.target.value)} />
+              </FormField>
+              <Button disabled={!accountId || !openingIsValid || open.isPending} onClick={() => open.mutate()}>
+                {open.isPending ? 'جاري الفتح…' : 'فتح الوردية'}
+              </Button>
+            </div>
+            {previousWithoutCount && (
+              <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm font-bold">
+                الوردية اللي فاتت على الدرج ده ({previousWithoutCount.cashierDisplayName}) اتقفلت من غير ما يتكتب ساب كام في الدرج.
+                اكتب اللي لقيته وافتح عادي — الشغل مش هيقف.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid gap-3">
+        {(shifts.data ?? []).map((shift) => {
+          const closingValue = closingCounts[shift.id] ?? ''
+          const closingIsValid = closingValue.trim() === '' || isNonNegativeMoneyText(closingValue)
+          return (
+            <Card key={shift.id}>
+              <CardContent className="grid gap-3 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="font-bold">
+                      {shift.accountName} <span className="font-normal text-muted-foreground">· {shift.cashierDisplayName}</span>
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {shift.businessDate} · بدأت {formatFullDateTime(shift.openedAtUtc)}
+                      {shift.closedAtUtc ? ` · اتقفلت ${formatFullDateTime(shift.closedAtUtc)}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant={shift.status === 'Open' ? 'info' : 'success'}>{shift.status === 'Open' ? 'مفتوحة' : 'مقفولة'}</Badge>
+                    {shiftClosedWithoutCount(shift) && <Badge variant="destructive">اتقفلت من غير عدّ</Badge>}
+                  </div>
+                </div>
+
+                <div className="grid gap-2 text-sm sm:grid-cols-2">
+                  <div>
+                    لقي في الدرج عند الفتح: <MoneyDisplay value={shift.openingCountText} currency="EGP" size="sm" />
+                  </div>
+                  {shift.status !== 'Open' && (
+                    <div>
+                      {shift.countedClosingText ? (
+                        <>ساب في الدرج عند التقفيل: <MoneyDisplay value={shift.countedClosingText} currency="EGP" size="sm" /></>
+                      ) : (
+                        <span className="font-bold text-destructive">ما كتبش ساب كام في الدرج عند التقفيل</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {shift.status === 'Open' && canClose && (
+                  <div className="space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-[200px_minmax(200px,1fr)_auto] sm:items-end">
+                      <FormField label="فلوس الدرج اللي هتسيبها (اختياري)">
+                        <Input
+                          aria-label="فلوس الدرج اللي هتسيبها"
+                          placeholder="مثال: 1000"
+                          inputMode="decimal"
+                          dir="ltr"
+                          value={closingValue}
+                          onChange={(event) => setClosingCounts((current) => ({ ...current, [shift.id]: event.target.value }))}
+                        />
+                      </FormField>
+                      <FormField label="ملاحظة (اختياري)">
+                        <Input
+                          aria-label="ملاحظة التقفيل"
+                          placeholder="أي ملاحظة للمالك"
+                          value={notes[shift.id] ?? ''}
+                          onChange={(event) => setNotes((current) => ({ ...current, [shift.id]: event.target.value }))}
+                        />
+                      </FormField>
+                      <Button
+                        disabled={!closingIsValid || close.isPending}
+                        onClick={() =>
+                          close.mutate({
+                            id: shift.id,
+                            countedClosingText: closingValue.trim() ? closingValue.trim() : null,
+                            reason: notes[shift.id] ?? '',
+                          })
+                        }
+                      >
+                        تقفيل الوردية
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      لو مش هتكتب المبلغ، قفّل عادي وهيظهر للمالك إن التقفيل كان من غير عدّ. التقفيل مش هيتمنع.
+                    </p>
+                    {!closingIsValid && <p role="alert" className="text-xs font-bold text-destructive">اكتب مبلغ صح أو سيب الخانة فاضية وقفّل من غير عدّ.</p>}
+                  </div>
+                )}
+                {shift.closeReason && <p className="text-xs text-muted-foreground">ملاحظة التقفيل: {shift.closeReason}</p>}
+              </CardContent>
+            </Card>
+          )
+        })}
+        {shifts.isLoading && (
+          <Card><CardContent className="p-6 text-sm text-muted-foreground">جاري تحميل الورديات…</CardContent></Card>
+        )}
+        {shifts.isError && (
+          <Card>
+            <CardContent className="flex items-center justify-between gap-3 p-6 text-sm text-destructive">
+              تعذر تحميل سجل الورديات.
+              <Button type="button" size="sm" variant="outline" onClick={() => void shifts.refetch()}>إعادة المحاولة</Button>
+            </CardContent>
+          </Card>
+        )}
+        {!shifts.isLoading && !shifts.isError && (shifts.data?.length ?? 0) === 0 && (
+          <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">لسه مفيش ورديات متسجلة.</CardContent></Card>
+        )}
+      </div>
+    </div>
+  )
 }

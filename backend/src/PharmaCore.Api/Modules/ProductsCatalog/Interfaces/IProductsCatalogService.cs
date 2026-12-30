@@ -11,6 +11,8 @@ public interface IProductsCatalogService
 
     Task<ProductResponse> CreateAsync(CreateProductRequest request, CancellationToken cancellationToken = default);
 
+    Task<QuickCreateProductResponse> QuickCreateAsync(QuickCreateProductRequest request, CancellationToken cancellationToken = default);
+
     Task<ProductResponse> UpdateAsync(Guid productId, UpdateProductRequest request, CancellationToken cancellationToken = default);
 
     Task<ProductResponse> RetireAsync(Guid productId, ChangeProductLifecycleRequest request, CancellationToken cancellationToken = default);

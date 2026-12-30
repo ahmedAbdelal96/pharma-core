@@ -20,6 +20,9 @@ public sealed class CatalogProduct
 
     public ProductLifecycle Lifecycle { get; set; } = ProductLifecycle.Active;
 
+    // Operational expiry switch. Legacy raw evidence below remains untouched.
+    public bool IsExpiryTracked { get; set; } = true;
+
     // Legacy values are evidence only. They are intentionally not mapped to Lifecycle.
     public string? LegacyActiveRaw { get; set; }
 

@@ -12,6 +12,7 @@ import {
   Input,
 } from '@/common/components'
 import { useUpdateCustomer } from '../hooks/use-customers'
+import { isNonNegativeMoneyText } from '@/modules/cash-financial/public'
 import type { Customer } from '../types/customers.types'
 
 interface CustomerEditDialogProps {
@@ -47,7 +48,11 @@ export function CustomerEditDialog({ customer, onOpenChange }: CustomerEditDialo
     setError(null)
 
     if (!nameAr.trim()) {
-      setError('اسم العميل مطلوب.')
+      setError('اكتب اسم العميل.')
+      return
+    }
+    if (creditLimitText.trim() && !isNonNegativeMoneyText(creditLimitText)) {
+      setError('أقصى مبلغ يبقى على العميل لازم يكون رقم صح، أو سيب الخانة فاضية لو مفيش حد.')
       return
     }
 
@@ -59,7 +64,7 @@ export function CustomerEditDialog({ customer, onOpenChange }: CustomerEditDialo
           phone: phone.trim() || null,
           isActive,
           creditEligible,
-          creditLimitText: creditEligible && creditLimitText.trim() ? creditLimitText.trim() : null,
+          creditLimitText: creditLimitText.trim() ? creditLimitText.trim() : null,
           concurrencyToken: customer.concurrencyToken,
         },
       })
@@ -73,7 +78,7 @@ export function CustomerEditDialog({ customer, onOpenChange }: CustomerEditDialo
     <Dialog open={Boolean(customer)} onOpenChange={onOpenChange} size="md">
       <DialogHeader onClose={() => onOpenChange(false)}>
         <DialogTitle>تعديل بيانات العميل: {customer.nameAr}</DialogTitle>
-        <DialogDescription>كود العميل: {customer.code} — تعديل الاسم ورقم الهاتف وصلاحية البيع الآجل.</DialogDescription>
+        <DialogDescription>كود العميل: {customer.code} — تعديل الاسم ورقم الهاتف والآجل وأقصى مبلغ يبقى عليه.</DialogDescription>
       </DialogHeader>
       <form onSubmit={handleSubmit}>
         <DialogContent className="space-y-4">
@@ -122,21 +127,30 @@ export function CustomerEditDialog({ customer, onOpenChange }: CustomerEditDialo
                 onChange={(e) => setCreditEligible(e.target.checked)}
                 className="rounded border-slate-300 text-primary focus:ring-primary size-4"
               />
-              <span>السماح بالبيع الآجل للعميل (Credit Eligible)</span>
+              <span>يسمح ياخد آجل</span>
             </label>
 
-            {creditEligible && (
-              <div className="space-y-1 text-xs font-bold text-slate-800 dark:text-slate-200 ps-6">
-                <label htmlFor="customer-credit-limit">الحد الائتماني (اختياري بالجنيه)</label>
+            <div className="space-y-1 text-xs font-bold text-slate-800 dark:text-slate-200">
+              <label htmlFor="customer-credit-limit">أقصى مبلغ يبقى عليه (اختياري بالجنيه)</label>
+              <div className="flex gap-2">
                 <Input
                   id="customer-credit-limit"
                   value={creditLimitText}
                   onChange={(e) => setCreditLimitText(e.target.value)}
-                  placeholder="مثال: 5000"
+                  placeholder="مثال: 10000 — أو سيبها فاضية"
                   inputMode="decimal"
+                  dir="ltr"
                 />
+                {creditLimitText && (
+                  <Button type="button" variant="outline" onClick={() => setCreditLimitText('')}>
+                    مسح الحد
+                  </Button>
+                )}
               </div>
-            )}
+              <p className="text-[11px] font-semibold text-muted-foreground">
+                سيب الخانة فاضية لو مش عايز حد — حساب العميل يفضل مفتوح من غير سقف.
+              </p>
+            </div>
           </div>
         </DialogContent>
         <DialogFooter className="gap-2">

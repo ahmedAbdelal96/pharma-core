@@ -21,6 +21,7 @@ public sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         b.Property(x => x.Address).HasMaxLength(500);
         b.Property(x => x.CompanyCode).HasMaxLength(80);
         b.Property(x => x.Lifecycle).HasConversion<string>().HasMaxLength(20).IsRequired();
+        b.Property(x => x.MaxPayableLimit).HasPrecision(20, 4);
         b.Property(x => x.Provenance).HasMaxLength(30).IsRequired();
         b.Property(x => x.LegacySourceFingerprint).HasMaxLength(64);
         b.Property(x => x.LegacyActiveRaw).HasMaxLength(50);
@@ -44,6 +45,8 @@ public sealed class SupplierProductAssociationConfiguration : IEntityTypeConfigu
         b.HasKey(x => x.Id);
         b.Property(x => x.SupplierProductCode).HasMaxLength(120);
         b.Property(x => x.LastBuyPrice).HasPrecision(20, 6);
+        b.Property(x => x.LastPublicPrice).HasPrecision(20, 4);
+        b.Property(x => x.LastDiscountPercent).HasPrecision(9, 4);
         b.Property(x => x.Notes).HasMaxLength(500);
         b.Property(x => x.Provenance).HasMaxLength(30).IsRequired();
         b.Property(x => x.LegacySourceSystem).HasMaxLength(120);
@@ -72,6 +75,9 @@ public sealed class PurchaseDocumentConfiguration : IEntityTypeConfiguration<Pur
         b.ToTable("purchase_documents", t => t.HasCheckConstraint("ck_purchase_documents_totals_non_negative", "\"Subtotal\" >= 0 AND \"DiscountTotal\" >= 0 AND \"ChargesTotal\" >= 0 AND \"GrandTotal\" >= 0"));
         b.HasKey(x => x.Id);
         b.Property(x => x.InvoiceNumber).HasMaxLength(120).IsRequired();
+        b.Property(x => x.SupplierInvoiceNumber).HasMaxLength(120);
+        b.Property(x => x.PaymentMode).HasMaxLength(20).HasDefaultValue("Credit").IsRequired();
+        b.Property(x => x.PaidAmount).HasPrecision(20, 4).HasDefaultValue(0m).IsRequired();
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
         b.Property(x => x.Subtotal).HasPrecision(20, 6);
         b.Property(x => x.DiscountTotal).HasPrecision(20, 6);
@@ -96,6 +102,8 @@ public sealed class PurchaseLineConfiguration : IEntityTypeConfiguration<Purchas
         b.Property(x => x.QuantityText).HasMaxLength(120).IsRequired();
         b.Property(x => x.BonusQuantityText).HasMaxLength(120);
         b.Property(x => x.PackagingSnapshotJson).HasColumnType("jsonb");
+        b.Property(x => x.PublicPrice).HasPrecision(20, 4);
+        b.Property(x => x.DiscountPercent).HasPrecision(9, 4);
         b.Property(x => x.UnitCost).HasPrecision(20, 6);
         b.Property(x => x.LineTotal).HasPrecision(20, 6);
         b.Property(x => x.BatchReference).HasMaxLength(120);

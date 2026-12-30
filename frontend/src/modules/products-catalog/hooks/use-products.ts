@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { productsApi } from '../services/products.api'
-import type { ProductRequest, UpdateProductRequest } from '../types/products.types'
+import type { ProductRequest, QuickProductRequest, UpdateProductRequest } from '../types/products.types'
 
 export const productKeys = {
   all: ['products'] as const,
@@ -27,14 +27,14 @@ export function useProductPrices(id?: string, enabled = true) {
 
 export function useCreateProductPrice() {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: ({ id, request }: { id: string; request: { unitDefinitionId: string; priceText: string } }) => productsApi.createPrice(id, request), onSuccess: (_result, variables) => queryClient.invalidateQueries({ queryKey: ['products', 'prices', variables.id] }) })
+  return useMutation({ mutationFn: ({ id, request }: { id: string; request: { unitDefinitionId: string; priceText: string; priceKind?: 'Derived' | 'Manual'; baseUnitDefinitionId?: string | null } }) => productsApi.createPrice(id, request), onSuccess: (_result, variables) => queryClient.invalidateQueries({ queryKey: ['products', 'prices', variables.id] }) })
 }
 
 export function useDuplicateCandidates(nameAr: string, nameEn: string, excludeId?: string, enabled = false) {
   return useQuery({ queryKey: ['products', 'duplicates', nameAr, nameEn, excludeId], queryFn: () => productsApi.duplicates(nameAr, nameEn, excludeId), enabled })
 }
 
-function useProductMutation<T>(mutationFn: (value: T) => Promise<unknown>) {
+function useProductMutation<T, TResult = unknown>(mutationFn: (value: T) => Promise<TResult>) {
   const queryClient = useQueryClient()
   return useMutation({ mutationFn, onSuccess: () => queryClient.invalidateQueries({ queryKey: productKeys.all }) })
 }
@@ -45,3 +45,5 @@ export function useRetireProduct() { return useProductMutation(({ id, concurrenc
 export function useRestoreProduct() { return useProductMutation(({ id, concurrencyToken, reason }: { id: string; concurrencyToken: number; reason: string }) => productsApi.restore(id, concurrencyToken, reason)) }
 export function useActivateProduct() { return useProductMutation(({ id, concurrencyToken, reason }: { id: string; concurrencyToken: number; reason: string }) => productsApi.activate(id, concurrencyToken, reason)) }
 export function useResolveProductIdentifier() { return useMutation({ mutationFn: ({ value, kind }: { value: string; kind?: string }) => productsApi.resolve(value, kind) }) }
+
+export function useQuickCreateProduct() { return useProductMutation((request: QuickProductRequest) => productsApi.quickCreate(request)) }

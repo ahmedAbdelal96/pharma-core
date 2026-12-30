@@ -3,7 +3,9 @@ import type { BackendPagedResult } from '@/common/types/grid.types'
 export type PagedResult<T> = BackendPagedResult<T>
 
 export type SupplierLifecycle = 'Active' | 'Inactive' | 'Blocked'
-export type PurchaseDocumentStatus = 'Draft' | 'Review' | 'Approved' | 'Receiving' | 'Posted' | 'PostingFailed' | 'Rejected' | 'Cancelled'
+export type PurchaseDocumentStatus = 'Draft' | 'Review' | 'Approved' | 'Receiving' | 'Posted' | 'PostingFailed' | 'Rejected' | 'Cancelled' | 'Held'
+/** Credit = آجل (default), Cash = كاش بالكامل, Partial = جزء كاش والباقي آجل. */
+export type PurchasePaymentMode = 'Credit' | 'Cash' | 'Partial'
 export type GoodsReceiptStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed' | 'FinancialPostingPending' | 'Rejected'
 export type PurchaseReturnStatus = 'Draft' | 'Posting' | 'Posted' | 'PostingFailed' | 'FinancialPostingPending' | 'Rejected' | 'Cancelled'
 
@@ -26,6 +28,11 @@ export interface SupplierSummary {
   readonly legacyActiveRaw?: string | null
   readonly legacyDeletedRaw?: string | null
   readonly legacyReviewReason?: string | null
+  /** Optional cap on what we may owe this supplier, exact decimal text. Null/absent = no limit. */
+  readonly maxPayableLimit?: string | null
+  /** What we currently owe this supplier, exact decimal text. */
+  readonly payableBalance?: string | null
+  readonly currentPayableBalance?: string | null
 }
 
 export interface SupplierAssociation {
@@ -61,6 +68,7 @@ export interface CreateSupplierRequest {
   nameEn?: string | null
   phone?: string | null
   address?: string | null
+  maxPayableLimit?: string | null
 }
 
 export interface UpdateSupplierRequest extends CreateSupplierRequest {
@@ -106,6 +114,13 @@ export interface PurchaseLine {
   readonly outstandingQuantityText?: string | null
   readonly returnableQuantityText?: string | null
   readonly packagingSnapshotJson?: string | null
+  readonly productNameAr?: string | null
+  readonly unitNameAr?: string | null
+  readonly isExpiryTracked?: boolean
+  /** Public (جمهور) price of the purchased unit, exact decimal text. */
+  readonly publicPrice?: string | null
+  /** Supplier discount percent for this supplier-item pair, exact decimal text. */
+  readonly discountPercent?: string | null
 }
 
 export interface PurchaseDocument {
@@ -126,6 +141,11 @@ export interface PurchaseDocument {
   readonly concurrencyToken: number
   readonly receiptCount: number
   readonly returnCount: number
+  readonly supplierNameAr?: string | null
+  readonly supplierInvoiceNumber?: string | null
+  readonly paymentMode?: PurchasePaymentMode | null
+  /** Amount paid now (cash part), exact decimal text. */
+  readonly paidAmount?: string | null
   readonly lastPostingError?: string | null
 }
 
@@ -288,4 +308,74 @@ export interface CreateReturnRequest {
   idempotencyKey: string
   reason: string
   lines: CreateReturnLineRequest[]
+}
+
+/** One purchasable unit of a lookup item, with its public price. */
+export interface SupplierProductLookupUnit {
+  readonly unitDefinitionId: string
+  readonly unitNameAr: string
+  readonly unitsPerReferenceUnit: string
+  readonly publicPrice?: string | null
+  readonly priceKind?: 'Derived' | 'Manual'
+  readonly baseUnitDefinitionId?: string | null
+}
+
+/**
+ * GET /api/purchases/supplier-product-lookup?supplierId=&search=
+ * Search matches name or barcode. Each item already carries the public price
+ * and the last discount percent for this exact supplier-item pair.
+ */
+export interface SupplierProductLookupItem {
+  readonly catalogProductId: string
+  readonly nameAr: string
+  readonly nameEn?: string | null
+  readonly barcode?: string | null
+  readonly isExpiryTracked: boolean
+  readonly publicPrice?: string | null
+  readonly lastDiscountPercent?: string | null
+  readonly unitDefinitionId?: string | null
+  readonly unitNameAr?: string | null
+  readonly units?: readonly SupplierProductLookupUnit[]
+}
+
+export interface SupplierProductLookupResponse {
+  readonly supplierId: string
+  /** What we owed the supplier before this invoice, exact decimal text. */
+  readonly supplierBalance?: string | null
+  readonly maxPayableLimit?: string | null
+  readonly items: readonly SupplierProductLookupItem[]
+}
+
+export interface SavePurchaseLineRequest {
+  catalogProductId: string
+  unitDefinitionId: string
+  quantityText: string
+  bonusQuantityText?: string | null
+  expiryDate?: string | null
+  batchReference?: string | null
+  /** Public (جمهور) price of the purchased unit, exact decimal text. */
+  publicPrice: string
+  /** Discount percent for this supplier-item pair, exact decimal text. */
+  discountPercent: string
+}
+
+/**
+ * POST /api/purchases/save (posts stock + supplier account in one step),
+ * POST /api/purchases/hold (no stock/account effect), and
+ * PUT /api/purchases/{id}/posted (permissioned edit of a posted invoice).
+ * `id` is set when saving a previously held invoice.
+ */
+export interface SavePurchaseRequest {
+  id?: string | null
+  supplierId: string
+  storeLocationId: string
+  supplierInvoiceNumber?: string | null
+  invoiceDate: string
+  paymentMode: PurchasePaymentMode
+  /** Cash paid now, exact decimal text. "0" for pure credit. */
+  paidAmount: string
+  idempotencyKey: string
+  notes?: string | null
+  concurrencyToken?: number
+  lines: SavePurchaseLineRequest[]
 }

@@ -321,6 +321,7 @@ const TOP_NAV_MODULE_DEFINITIONS: readonly TopNavModule[] = [
             path: '/template',
             description: 'معاينة عناصر التصميم القياسية للنظام',
             icon: LayoutDashboard,
+            permission: 'settings.admin.manage',
           },
           {
             id: 'legacy-import',

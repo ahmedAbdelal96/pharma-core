@@ -16,6 +16,8 @@ public sealed class ReceiptPrintConfig
 
     public int CopiesPerTransaction { get; set; }
 
+    public bool PrintSalesInvoices { get; set; }
+
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; }

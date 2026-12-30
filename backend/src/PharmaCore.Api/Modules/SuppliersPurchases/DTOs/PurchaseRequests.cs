@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+using PharmaCore.Api.Modules.ProductsCatalog.DTOs;
 using PharmaCore.Api.Common.Pagination;
 
 namespace PharmaCore.Api.Modules.SuppliersPurchases.DTOs;
@@ -18,10 +20,17 @@ public class CreatePurchaseRequest
     [Required] public Guid StoreLocationId { get; set; }
     [Required, StringLength(120)] public string InvoiceNumber { get; set; } = string.Empty;
     [Required] public DateOnly InvoiceDate { get; set; }
+    [StringLength(120)] public string? SupplierInvoiceNumber { get; set; }
+    /// <summary>Credit (default, آجل) | Cash (كاش) | Partial (جزئي).</summary>
+    [StringLength(20)] public string? PaymentMode { get; set; }
+    [Range(typeof(decimal), "0", "9999999999999999")]
+    [JsonConverter(typeof(ExactDecimalJsonConverter))] public decimal PaidAmount { get; set; }
     /// <summary>Document-level supplier discount allocated by line net value.</summary>
-    [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal DiscountTotal { get; set; }
+    [Range(typeof(decimal), "0", "79228162514264337593543950335")]
+    [JsonConverter(typeof(ExactDecimalJsonConverter))] public decimal DiscountTotal { get; set; }
     /// <summary>Verified freight/other acquisition cost allocated by line net value.</summary>
-    [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal ChargesTotal { get; set; }
+    [Range(typeof(decimal), "0", "79228162514264337593543950335")]
+    [JsonConverter(typeof(ExactDecimalJsonConverter))] public decimal ChargesTotal { get; set; }
     [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
     [StringLength(1000)] public string? Notes { get; set; }
     [MinLength(1)] public List<CreatePurchaseLineRequest> Lines { get; set; } = [];
@@ -46,7 +55,13 @@ public sealed class CreatePurchaseLineRequest
     public int? PackagingVersionNumber { get; set; }
     [Required, StringLength(120)] public string QuantityText { get; set; } = string.Empty;
     [StringLength(120)] public string? BonusQuantityText { get; set; }
-    [Range(typeof(decimal), "0", "79228162514264337593543950335")] public decimal UnitCost { get; set; }
+    [Range(typeof(decimal), "0", "79228162514264337593543950335")]
+    [JsonConverter(typeof(ExactDecimalJsonConverter))] public decimal UnitCost { get; set; }
+    /// <summary>Public price of the selected unit; with DiscountPercent the server computes net cost.</summary>
+    [Range(typeof(decimal), "0", "9999999999999999")]
+    [JsonConverter(typeof(NullableExactDecimalJsonConverter))] public decimal? PublicPrice { get; set; }
+    [Range(typeof(decimal), "0", "100")]
+    [JsonConverter(typeof(NullableExactDecimalJsonConverter))] public decimal? DiscountPercent { get; set; }
     [StringLength(500)] public string? PackagingSnapshotJson { get; set; }
     public DateOnly? ExpiryDate { get; set; }
     [StringLength(120)] public string? BatchReference { get; set; }

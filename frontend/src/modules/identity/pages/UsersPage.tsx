@@ -23,6 +23,7 @@ import {
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCreateUser, useUsers } from '../hooks/use-identity'
 import type { CreateUserRequest, UserResponse } from '../types/identity.types'
+import { discountLimitsSummary, validateDiscountLimits } from '../components/DiscountLimitsForm'
 
 function statusLabel(status: string) {
   return status === 'Active' ? 'نشط' : status === 'Suspended' ? 'موقوف' : 'غير مفعل'
@@ -70,6 +71,13 @@ export function UsersPage() {
       ),
     },
     {
+      id: 'discountLimits',
+      header: 'حدود خصم البيع',
+      cell: ({ row }) => (
+        <span className="text-xs font-medium text-slate-700">{discountLimitsSummary(row)}</span>
+      ),
+    },
+    {
       id: 'actions',
       header: 'إجراءات',
       align: 'end',
@@ -94,7 +102,7 @@ export function UsersPage() {
     <div className="space-y-5">
       <PageHeader
         title="المستخدمون"
-        subtitle="إدارة حسابات العاملين، الأدوار، والتفويضات المباشرة."
+        subtitle="حسابات العاملين وأدوارهم وحدود خصم البيع لكل واحد فيهم."
         primaryAction={{
           label: 'مستخدم جديد',
           icon: <Plus className="size-4" />,
@@ -174,6 +182,9 @@ function CreateUserDialog({
 }) {
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [maxDiscountPercent, setMaxDiscountPercent] = useState('')
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState('')
+  const discountError = validateDiscountLimits(maxDiscountPercent, maxDiscountAmount)
   return (
     <Dialog open={open} onOpenChange={onClose} size="md">
       <DialogHeader onClose={onClose}>
@@ -200,6 +211,16 @@ function CreateUserDialog({
               placeholder="مثال: د. أحمد محمد"
             />
           </FormField>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="أقصى خصم بالنسبة % (اختياري)">
+              <Input value={maxDiscountPercent} onChange={(event) => setMaxDiscountPercent(event.target.value)} placeholder="مثال: 10" inputMode="decimal" dir="ltr" />
+            </FormField>
+            <FormField label="أقصى خصم بالجنيه (اختياري)">
+              <Input value={maxDiscountAmount} onChange={(event) => setMaxDiscountAmount(event.target.value)} placeholder="مثال: 50" inputMode="decimal" dir="ltr" />
+            </FormField>
+          </div>
+          <p className="text-[11px] text-muted-foreground">سيب خانات الخصم فاضية لو مش عايز تحدد حد دلوقتي؛ تقدر تحددها بعدين من ملف المستخدم.</p>
+          {discountError && <p role="alert" className="text-xs font-bold text-destructive">{discountError}</p>}
           {error && (
             <p className="text-xs text-destructive">
               تعذر إنشاء الحساب. راجع البيانات أو اسم المستخدم وحاول مرة أخرى.
@@ -212,8 +233,8 @@ function CreateUserDialog({
           إلغاء
         </DialogCancelButton>
         <Button
-          disabled={isPending || !username.trim() || !displayName.trim()}
-          onClick={() => onCreate({ username, displayName })}
+          disabled={isPending || !username.trim() || !displayName.trim() || Boolean(discountError)}
+          onClick={() => onCreate({ username, displayName, maxSalesDiscountPercent: maxDiscountPercent.trim() || null, maxSalesDiscountAmount: maxDiscountAmount.trim() || null })}
           className="bg-emerald-600 hover:bg-emerald-700"
         >
           {isPending ? 'جاري الإنشاء...' : 'إنشاء الحساب'}

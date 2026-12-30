@@ -74,3 +74,34 @@ function greatestCommonDivisor(left: bigint, right: bigint): bigint {
   while (b !== 0n) [a, b] = [b, a % b]
   return a
 }
+
+/**
+ * Smaller-unit public price derived from the base-unit public price:
+ * basePrice / unitsPerReferenceUnit, exact BigInt rational arithmetic,
+ * rounded half-up to 4 decimal places for display/entry (100 EGP box of
+ * 3 strips -> "33.3333", of 30 tablets -> "3.3333"). The server keeps the
+ * exact value; payable line totals round to the piaster there.
+ */
+export function deriveUnitPriceText(basePriceText: string, unitsPerReferenceUnitText: string): string | null {
+  const base = parseDecimal(basePriceText)
+  const factor = parseDecimal(unitsPerReferenceUnitText)
+  if (!base || !factor || base.coefficient <= 0n || factor.coefficient <= 0n) return null
+  // value = (base.coefficient / 10^base.scale) / (factor.coefficient / 10^factor.scale)
+  const numerator = base.coefficient * 10n ** BigInt(factor.scale)
+  const denominator = factor.coefficient * 10n ** BigInt(base.scale)
+  const scaled = numerator * 10_000n
+  let rounded = scaled / denominator
+  if ((scaled % denominator) * 2n >= denominator) rounded += 1n
+  return formatDecimal({ coefficient: rounded, scale: 4 })
+}
+
+/** True when a manually typed smaller-unit price differs from the derived one (owner warning). */
+export function manualPriceDiffersFromDerived(manualPriceText: string, basePriceText: string, unitsPerReferenceUnitText: string): boolean {
+  const derived = deriveUnitPriceText(basePriceText, unitsPerReferenceUnitText)
+  const manual = parseDecimal(manualPriceText)
+  if (!derived || !manual) return false
+  const derivedParts = parseDecimal(derived)
+  if (!derivedParts) return false
+  const scale = Math.max(manual.scale, derivedParts.scale)
+  return manual.coefficient * 10n ** BigInt(scale - manual.scale) !== derivedParts.coefficient * 10n ** BigInt(scale - derivedParts.scale)
+}

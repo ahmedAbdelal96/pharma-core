@@ -25,11 +25,14 @@ describe('System Settings print previews', () => {
       headerText: 'أهلاً\nبكم',
       footerText: 'شكراً',
       copiesPerTransaction: 2,
+      printSalesInvoices: true,
     })
     const label = buildBarcodeLabelMarkup('صيدلية النور', '01012345678')
 
     expect(receipt).toContain('&lt;صيدلية&gt;')
     expect(receipt).toContain('data-printable-kind="receipt"')
+    expect(receipt.match(/data-printable-kind="receipt"/g)).toHaveLength(2)
+    expect(receipt).toContain('طباعة فواتير البيع تلقائيًا: مفعّلة')
     expect(label).toContain('data-printable-kind="barcode-label"')
     expect(label).toContain(`data-symbology="${DEMO_BARCODE_SYMBOLOGY}"`)
   })

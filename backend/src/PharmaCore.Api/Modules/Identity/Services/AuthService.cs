@@ -106,7 +106,7 @@ public sealed class AuthService(
         await successTransaction.CommitAsync(cancellationToken);
 
         return new LoginResult(
-            new LoginResponse(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.Credential?.MustChangeOnNextLogin == true, permissions.OrderBy(item => item).ToArray(), session.ExpiresAtUtc),
+            new LoginResponse(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.Credential?.MustChangeOnNextLogin == true, permissions.OrderBy(item => item).ToArray(), session.ExpiresAtUtc, FormatLimit(account.MaxSalesDiscountPercent), FormatLimit(account.MaxSalesDiscountAmount)),
             rawToken);
     }
 
@@ -130,7 +130,7 @@ public sealed class AuthService(
             ?? throw new ApplicationUnauthorizedException(IdentityErrors.InvalidCredentials);
         var roles = await dbContext.UserRoles.AsNoTracking().Where(item => item.UserAccountId == userId).Join(dbContext.Roles.AsNoTracking(), item => item.RoleId, role => role.Id, (_, role) => new { role.Id, role.Code, role.NameAr, role.NameEn }).OrderBy(item => item.Code).Select(item => new RoleSummaryResponse(item.Id, item.Code, item.NameAr, item.NameEn)).ToListAsync(cancellationToken);
         var permissions = await permissionService.ResolveEffectivePermissionsAsync(userId, cancellationToken: cancellationToken);
-        return new MeResponse(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.Credential?.MustChangeOnNextLogin == true, permissions.OrderBy(item => item).ToArray(), roles);
+        return new MeResponse(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.Credential?.MustChangeOnNextLogin == true, permissions.OrderBy(item => item).ToArray(), roles, FormatLimit(account.MaxSalesDiscountPercent), FormatLimit(account.MaxSalesDiscountAmount));
     }
 
     public async Task<MeResponse> ChangePasswordAsync(Guid userId, Guid sessionId, ChangePasswordRequest request, HttpContext httpContext, CancellationToken cancellationToken = default)
@@ -217,4 +217,6 @@ public sealed class AuthService(
     public static string NormalizeUsername(string username) => username.Trim().ToUpperInvariant();
 
     public static bool IsPasswordStrong(string password) => password.Length >= 8 && password.Any(char.IsLetter) && password.Any(char.IsDigit);
+    private static string? FormatLimit(decimal? value) => value?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+
 }

@@ -37,4 +37,20 @@ public sealed class SalesController(ISalesService service, ILegacySalesArchive l
     public Task<ReturnEligibilityResponse> ReturnEligibility(Guid saleId, CancellationToken cancellationToken) => service.GetReturnEligibilityAsync(saleId, cancellationToken);
     [HttpPost("{saleId:guid}/print-attempts"), RequirePermission("sales.receipt.reprint")]
     public Task<PrintAttemptRequest> PrintAttempt(Guid saleId, PrintAttemptRequest request, CancellationToken cancellationToken) => service.RecordPrintAttemptAsync(saleId, request, cancellationToken);
+    [HttpGet("held"), RequirePermission("sales.pos.access")]
+    public Task<PagedResult<HeldSaleSummaryResponse>> QueryHeld([FromQuery] QueryHeldSalesRequest request, CancellationToken cancellationToken) => service.QueryHeldSalesAsync(request, cancellationToken);
+    [HttpPost("held"), RequirePermission("sales.create")]
+    public Task<HeldSaleResponse> CreateHeld(HeldSaleRequest request, CancellationToken cancellationToken) => service.CreateHeldSaleAsync(request, cancellationToken);
+    [HttpGet("held/{heldSaleId:guid}"), RequirePermission("sales.pos.access")]
+    public Task<HeldSaleResponse> GetHeld(Guid heldSaleId, CancellationToken cancellationToken) => service.GetHeldSaleAsync(heldSaleId, cancellationToken);
+    [HttpPut("held/{heldSaleId:guid}"), RequirePermission("sales.create")]
+    public Task<HeldSaleResponse> UpdateHeld(Guid heldSaleId, HeldSaleRequest request, CancellationToken cancellationToken) => service.UpdateHeldSaleAsync(heldSaleId, request, cancellationToken);
+    [HttpDelete("held/{heldSaleId:guid}"), RequirePermission("sales.create")]
+    public Task<HeldSaleResponse> CancelHeld(Guid heldSaleId, CancellationToken cancellationToken) => service.CancelHeldSaleAsync(heldSaleId, cancellationToken);
+    [HttpPost("held/{heldSaleId:guid}/complete"), RequirePermission("sales.confirm")]
+    public Task<SaleCheckoutResponse> CompleteHeld(Guid heldSaleId, CompleteHeldSaleRequest request, CancellationToken cancellationToken) => service.CompleteHeldSaleAsync(heldSaleId, request, cancellationToken);
+    [HttpGet("returns/search"), RequirePermission("sales.return")]
+    public Task<PagedResult<ReturnSearchSaleResponse>> SearchReturnSales([FromQuery] QueryReturnSearchRequest request, CancellationToken cancellationToken) => service.SearchReturnSalesAsync(request, cancellationToken);
+    [HttpGet("returns"), RequirePermission("sales.return")]
+    public Task<PagedResult<SalesReturnSummaryResponse>> QueryReturns([FromQuery] QuerySalesReturnsRequest request, CancellationToken cancellationToken) => service.QueryReturnsAsync(request, cancellationToken);
 }

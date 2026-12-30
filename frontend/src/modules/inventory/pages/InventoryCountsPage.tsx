@@ -1,6 +1,6 @@
 import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
-import { ClipboardCheck, Plus } from 'lucide-react'
+import { ClipboardCheck, ListChecks, Plus, Shuffle } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import {
   Badge,
@@ -25,7 +25,7 @@ import {
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
 import { useCountSessions, useCreateCountSession, useInventoryStores } from '../hooks/use-inventory'
-import type { StockCountSession, StockCountSessionStatus } from '../types/inventory.types'
+import type { StockCountKind, StockCountSession, StockCountSessionStatus } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
 
 const statusOptions = [
@@ -50,6 +50,7 @@ export function InventoryCountsPage() {
   // Create session dialog state
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [createStoreId, setCreateStoreId] = useState('')
+  const [createKind, setCreateKind] = useState<StockCountKind>('Random')
   const [createScope, setCreateScope] = useState('')
   const [createReason, setCreateReason] = useState('')
   const [createError, setCreateError] = useState<string | null>(null)
@@ -92,13 +93,14 @@ export function InventoryCountsPage() {
     setCreateError(null)
 
     if (!createStoreId) {
-      setCreateError('يرجى اختيار المخزن المراد جرده.')
+      setCreateError('اختار المخزن اللي هتجرده الأول.')
       return
     }
 
     try {
       const session = await createMutation.mutateAsync({
         storeLocationId: createStoreId,
+        kind: createKind,
         scopeReference: createScope.trim() || null,
         reason: createReason.trim() || null,
       })
@@ -115,7 +117,7 @@ export function InventoryCountsPage() {
     {
       id: 'store',
       header: 'المخزن',
-      cell: ({ row }) => <span className="font-semibold text-slate-800">{row.storeLocationId}</span>,
+      cell: ({ row }) => <span className="font-semibold text-slate-800">{row.storeNameAr ?? row.storeLocationId}</span>,
     },
     {
       id: 'status',
@@ -143,13 +145,27 @@ export function InventoryCountsPage() {
       },
     },
     {
-      id: 'scope',
-      header: 'نطاق الجرد',
-      cell: ({ row }) => <span className="text-xs text-slate-700">{row.scopeReference || 'جرد شامل للمخزن'}</span>,
+      id: 'kind',
+      header: 'نوع الجرد',
+      cell: ({ row }) => (
+        <div className="space-y-1">
+          <Badge variant={row.kind === 'Full' ? 'info' : 'secondary'}>
+            {row.kind === 'Full' ? 'جرد كامل' : 'جرد عشوائي'}
+          </Badge>
+          {row.kind === 'Full' && row.progress && (
+            <p className="text-[11px] text-slate-500">
+              جردت <BidiText className="font-mono">{row.progress.countedProductCount}</BidiText> من{' '}
+              <BidiText className="font-mono">{row.progress.totalProductCount}</BidiText> · لسه{' '}
+              <BidiText className="font-mono">{row.progress.remainingProductCount}</BidiText>
+            </p>
+          )}
+          {row.scopeReference && <p className="text-[11px] text-slate-500">{row.scopeReference}</p>}
+        </div>
+      ),
     },
     {
       id: 'lines',
-      header: 'عدد الأصناف المسجلة',
+      header: 'الأصناف اللي اتجردت',
       cell: ({ row }) => (
         <span className="font-mono text-xs font-semibold text-slate-800">
           <BidiText>{row.lineCount}</BidiText> صنف
@@ -190,7 +206,7 @@ export function InventoryCountsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <PageHeader
           title="جرد الصيدلية"
-          subtitle="إنشاء ومتابعة جلسات الجرد الفعلي، تسجيل الأرصدة المعدودة، واعتماد الفروق وترحيلها."
+          subtitle="جرد عشوائي لأصناف معينة أو جرد كامل للصيدلية، وكل صنف تحفظه بيعدل رصيده على طول والبيع شغال."
         />
         {canPerform && (
           <Button
@@ -198,6 +214,10 @@ export function InventoryCountsPage() {
             onClick={() => {
               setIsCreateOpen(true)
               setCreateError(null)
+              setCreateKind('Random')
+              const active = (storesQuery.data?.items ?? []).filter((store) => store.lifecycle === 'Active')
+              const preferred = active.find((store) => store.isPrimary) ?? active[0]
+              if (preferred) setCreateStoreId(preferred.id)
             }}
           >
             <Plus className="me-1.5 size-4" />
@@ -244,7 +264,7 @@ export function InventoryCountsPage() {
         isFiltered={activeFilterCount > 0}
         onResetFilters={resetFilters}
         emptyTitle="لا توجد جلسات جرد"
-        emptyDescription="يمكنك بدء جلسة جرد جديدة للصيدلية من خلال زر الإضافة."
+        emptyDescription="ابدأ جلسة جرد عشوائي أو كامل من زر بدء جلسة جرد جديدة."
         onRowClick={(row) => navigate(`/inventory/counts/${row.id}`)}
       />
 
@@ -264,7 +284,7 @@ export function InventoryCountsPage() {
               بدء جلسة جرد جديدة
             </DialogTitle>
             <DialogDescription>
-              حدد المخزن ونطاق الجرد للبدء في مسح الأدوية وتسجيل الكميات الفعلية.
+              اختار نوع الجرد والمخزن، وبعدها امسح باركود العلبة أو ابحث باسم الصنف وعدّ اللي على الرف.
             </DialogDescription>
           </DialogHeader>
 
@@ -275,7 +295,51 @@ export function InventoryCountsPage() {
               </div>
             )}
 
-            <FormField label="المخزن المراد جرده" required hint="يجب أن يكون مخزناً نشطاً">
+
+            <FormField label="نوع الجرد" required>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="نوع الجرد">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={createKind === 'Random'}
+                  onClick={() => setCreateKind('Random')}
+                  className={`rounded-xl border p-3 text-start transition-colors ${
+                    createKind === 'Random'
+                      ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <Shuffle className="size-4 text-emerald-600" />
+                    جرد عشوائي
+                  </span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-slate-500">
+                    أصناف معينة تختارها أو تمسحها، وكل صنف يتحفظ لوحده على طول.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={createKind === 'Full'}
+                  onClick={() => setCreateKind('Full')}
+                  className={`rounded-xl border p-3 text-start transition-colors ${
+                    createKind === 'Full'
+                      ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <ListChecks className="size-4 text-emerald-600" />
+                    جرد كامل
+                  </span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-slate-500">
+                    كل أصناف الصيدلية، وهنوريك تقدمك والأصناف اللي لسه ما اتجردتش.
+                  </span>
+                </button>
+              </div>
+            </FormField>
+
+            <FormField label="المخزن اللي هتجرده" required hint="لازم يكون مخزن شغال">
               <Combobox
                 options={activeStoreOptions}
                 value={createStoreId}
@@ -284,7 +348,7 @@ export function InventoryCountsPage() {
               />
             </FormField>
 
-            <FormField label="نطاق الجرد (اختياري)" hint="مثال: رف أدوية الضغط، الثلاجة، جرد دوري...">
+            <FormField label="ملحوظة على الجرد (اختياري)" hint="مثال: رف أدوية الضغط، الثلاجة، جرد آخر الشهر...">
               <Input
                 value={createScope}
                 onChange={(e) => setCreateScope(e.target.value)}
@@ -296,7 +360,7 @@ export function InventoryCountsPage() {
               <Input
                 value={createReason}
                 onChange={(e) => setCreateReason(e.target.value)}
-                placeholder="مثال: جرد نهاية الشهر / استلام شيفت..."
+                placeholder="مثال: جرد آخر الشهر / استلام شيفت..."
               />
             </FormField>
 

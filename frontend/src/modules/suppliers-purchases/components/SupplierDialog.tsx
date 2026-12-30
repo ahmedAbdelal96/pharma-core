@@ -19,6 +19,7 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
   const [nameEn, setNameEn] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
+  const [maxPayableLimit, setMaxPayableLimit] = useState('')
   const [lifecycle, setLifecycle] = useState<SupplierLifecycle>('Active')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -34,6 +35,7 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
       setNameEn(supplier.nameEn ?? '')
       setPhone(supplier.phone ?? '')
       setAddress(supplier.address ?? '')
+      setMaxPayableLimit(supplier.maxPayableLimit ?? '')
       setLifecycle(supplier.lifecycle)
     } else {
       setCode('')
@@ -41,6 +43,7 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
       setNameEn('')
       setPhone('')
       setAddress('')
+      setMaxPayableLimit('')
       setLifecycle('Active')
     }
     setErrorMessage(null)
@@ -58,6 +61,10 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
       setErrorMessage('اسم شركة التوزيع / المورد بالعربية مطلوب.')
       return
     }
+    if (maxPayableLimit.trim() && !/^\d+(?:\.\d{1,2})?$/.test(maxPayableLimit.trim())) {
+      setErrorMessage('حد المديونية لازم يكون رقم صحيح، أو سيبه فاضي لو مش عايز حد أقصى.')
+      return
+    }
 
     try {
       if (isEditing && supplier) {
@@ -69,6 +76,7 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
             nameEn: nameEn.trim() || null,
             phone: phone.trim() || null,
             address: address.trim() || null,
+            maxPayableLimit: maxPayableLimit.trim() || null,
             lifecycle,
             concurrencyToken: supplier.concurrencyToken,
           },
@@ -80,6 +88,7 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
           nameEn: nameEn.trim() || null,
           phone: phone.trim() || null,
           address: address.trim() || null,
+          maxPayableLimit: maxPayableLimit.trim() || null,
         })
       }
       onOpenChange(false)
@@ -146,6 +155,10 @@ export function SupplierDialog({ open, onOpenChange, supplier }: SupplierDialogP
               />
             </FormField>
           </div>
+
+          <FormField label="أقصى مديونية للمورد (اختياري)" hint="سيبه فاضي لو مش عايز حد أقصى. لو الفاتورة هتعدي الحد، الحفظ هيقف وتقدر تعلّق الفاتورة وترفع الحد من هنا.">
+            <Input value={maxPayableLimit} onChange={(e) => setMaxPayableLimit(e.target.value)} inputMode="decimal" dir="ltr" placeholder="مثال: 100000 — فاضي يعني بدون حد" />
+          </FormField>
 
           <FormField label="العنوان ومقر التوزيع">
             <Input

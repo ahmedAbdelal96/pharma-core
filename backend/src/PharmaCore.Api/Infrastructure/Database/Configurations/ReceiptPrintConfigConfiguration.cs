@@ -20,6 +20,7 @@ public sealed class ReceiptPrintConfigConfiguration : IEntityTypeConfiguration<R
         builder.Property(item => item.HeaderText).HasColumnName("header_text").HasMaxLength(200);
         builder.Property(item => item.FooterText).HasColumnName("footer_text").HasMaxLength(200);
         builder.Property(item => item.CopiesPerTransaction).HasColumnName("copies_per_transaction").HasDefaultValue(1).IsRequired();
+        builder.Property(item => item.PrintSalesInvoices).HasColumnName("print_sales_invoices").HasDefaultValue(false).IsRequired();
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.Property(item => item.UpdatedAtUtc).HasColumnName("updated_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();

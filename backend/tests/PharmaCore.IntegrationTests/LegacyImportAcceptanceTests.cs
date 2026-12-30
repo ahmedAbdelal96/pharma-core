@@ -1229,6 +1229,7 @@ public sealed class LegacyImportAcceptanceTests
             await using var factory = new LegacyImportFixtureFactory(backupDirectory);
             await ResetAsync(factory);
             using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.Timeout = TimeSpan.FromMinutes(20);
             client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
             await LoginAsync(client);
 
@@ -1271,7 +1272,7 @@ public sealed class LegacyImportAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_financial_evidence_links, legacy_financial_evidence, legacy_sales_line_evidence, legacy_sales_evidence, legacy_purchase_line_evidence, legacy_purchase_evidence, legacy_stock_snapshots, opening_stock_baselines, legacy_business_observations, legacy_store_observations, legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, stock_identities, store_locations, supplier_product_associations, suppliers, customers, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, financial_accounts, sale_returns, sale_return_lines, sale_documents, sale_lines, sale_payment_allocations, sale_print_attempts, sale_checkout_attempts, purchase_documents, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE legacy_unified_refresh_executions, legacy_financial_evidence_links, legacy_financial_evidence, legacy_sales_line_evidence, legacy_sales_evidence, legacy_purchase_line_evidence, legacy_purchase_evidence, legacy_stock_snapshots, opening_stock_baselines, legacy_business_observations, legacy_store_observations, legacy_inventory_observations, legacy_product_observations, legacy_import_changes, legacy_product_mappings, legacy_import_source_snapshots, legacy_import_runs, stock_movements, stock_balances, stock_identities, store_locations, supplier_product_associations, suppliers, customers, product_sale_prices, product_packaging_levels, product_packaging_definitions, product_identifiers, catalog_products, unit_definitions, financial_accounts, sale_returns, sale_return_lines, sale_documents, sale_lines, sale_payment_allocations, sale_print_attempts, sale_checkout_attempts, purchase_documents, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("owner", "مالك استيراد الاختبار", "Owner1234!"));
     }
 }

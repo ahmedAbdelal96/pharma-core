@@ -25,6 +25,7 @@ public sealed class CatalogProductConfiguration : IEntityTypeConfiguration<Catal
         builder.Property(item => item.NameEn).HasColumnName("name_en").HasMaxLength(200);
         builder.Property(item => item.ScientificNameCandidate).HasColumnName("scientific_name_candidate").HasMaxLength(200);
         builder.Property(item => item.Notes).HasColumnName("notes").HasMaxLength(2000);
+        builder.Property(item => item.IsExpiryTracked).HasColumnName("is_expiry_tracked").HasDefaultValue(true).IsRequired();
         builder.Property(item => item.Lifecycle).HasColumnName("lifecycle").HasConversion<string>().HasMaxLength(20).HasDefaultValue(ProductLifecycle.Active).HasSentinel(ProductLifecycle.Active).IsRequired();
         builder.Property(item => item.LegacyActiveRaw).HasColumnName("legacy_active_raw").HasMaxLength(50);
         builder.Property(item => item.LegacyDeletedRaw).HasColumnName("legacy_deleted_raw").HasMaxLength(50);

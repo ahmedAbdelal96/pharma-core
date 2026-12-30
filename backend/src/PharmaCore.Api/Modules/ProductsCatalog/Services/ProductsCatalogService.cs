@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using PharmaCore.Api.Common.Auditing;
 using PharmaCore.Api.Common.Exceptions;
 using PharmaCore.Api.Common.Pagination;
+using PharmaCore.Api.Common.Quantities;
 using PharmaCore.Api.Common.Time;
 using PharmaCore.Api.Infrastructure.Database;
 using PharmaCore.Api.Modules.Identity.DTOs;
@@ -80,10 +81,10 @@ public sealed class ProductsCatalogService(
         => MapReference(await GetAsync(productId, cancellationToken));
 
     private static ProductCatalogReferenceResponse MapReference(ProductListResponse product)
-        => new(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.UnitEvidenceStatus, UnitEvidenceMessage(product.UnitEvidenceStatus), product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier);
+        => new(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.UnitEvidenceStatus, UnitEvidenceMessage(product.UnitEvidenceStatus), product.PrimaryIdentifier, product.IdentifierCount, product.HasAmbiguousIdentifier, product.IsExpiryTracked);
 
     private static ProductCatalogReferenceResponse MapReference(ProductResponse product)
-        => new(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.UnitEvidence.Status, product.UnitEvidence.Message, product.Identifiers.FirstOrDefault()?.RawValue, product.Identifiers.Count, product.Identifiers.Any(item => item.ConflictStatus == "AMBIGUOUS"));
+        => new(product.Id, product.NameAr, product.NameEn, product.Lifecycle, product.UnitEvidence.Status, product.UnitEvidence.Message, product.Identifiers.FirstOrDefault()?.RawValue, product.Identifiers.Count, product.Identifiers.Any(item => item.ConflictStatus == "AMBIGUOUS"), product.IsExpiryTracked);
 
     private static string UnitEvidenceMessage(UnitEvidenceStatus status)
         => status == UnitEvidenceStatus.Approved ? "وصف العبوة معتمد للاستخدام المحدد فقط." : "وحدة الصنف غير محسومة؛ لا يمكن اعتماد رصيد أو تحويل.";
@@ -106,6 +107,7 @@ public sealed class ProductsCatalogService(
             ScientificNameCandidate = Clean(request.ScientificNameCandidate),
             Notes = Clean(request.Notes),
             Lifecycle = request.Lifecycle,
+            IsExpiryTracked = request.IsExpiryTracked,
             CreatedByUserId = currentUser.UserId,
             UpdatedByUserId = currentUser.UserId,
             CreatedAtUtc = now,
@@ -137,6 +139,7 @@ public sealed class ProductsCatalogService(
         product.NameEn = Clean(request.NameEn);
         product.ScientificNameCandidate = Clean(request.ScientificNameCandidate);
         product.Notes = Clean(request.Notes);
+        if (request.IsExpiryTracked.HasValue) product.IsExpiryTracked = request.IsExpiryTracked.Value;
         product.UpdatedByUserId = currentUser.UserId;
         product.UpdatedAtUtc = clock.UtcNow;
         IReadOnlyList<ProductIdentifier> afterIdentifiers = existingIdentifiers;
@@ -222,35 +225,36 @@ public sealed class ProductsCatalogService(
     {
         _ = await dbContext.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == productId, cancellationToken)
             ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
-        return await dbContext.ProductSalePrices.AsNoTracking()
-            .Include(x => x.UnitDefinition)
+        var prices = await dbContext.ProductSalePrices.AsNoTracking().Include(x => x.UnitDefinition)
             .Where(x => x.CatalogProductId == productId)
-            .OrderBy(x => x.UnitDefinitionId)
-            .ThenByDescending(x => x.EffectiveFromUtc)
-            .Select(x => new ProductSalePriceResponse(x.Id, x.CatalogProductId, x.UnitDefinitionId, x.UnitDefinition.NameAr,
-                x.Price.ToString("0.####", CultureInfo.InvariantCulture), x.Currency, x.Status, x.EffectiveFromUtc, x.EffectiveToUtc,
-                x.CreatedByUserId, x.CreatedAtUtc, EF.Property<uint>(x, "xmin")))
+            .OrderBy(x => x.UnitDefinitionId).ThenByDescending(x => x.EffectiveFromUtc)
             .ToListAsync(cancellationToken);
+        var tokens = await dbContext.ProductSalePrices.AsNoTracking().Where(x => x.CatalogProductId == productId)
+            .Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") })
+            .ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken);
+        var definition = await LoadApprovedDefinitionAsync(productId, cancellationToken);
+        return prices.Select(price => MapPrice(price, tokens[price.Id], definition, prices)).ToList();
     }
 
     public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProductSalePriceResponse>>> GetPricesAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
     {
         var ids = productIds.Distinct().ToArray();
         if (ids.Length == 0) return new Dictionary<Guid, IReadOnlyList<ProductSalePriceResponse>>();
-
-        var prices = await dbContext.ProductSalePrices.AsNoTracking()
-            .Include(x => x.UnitDefinition)
+        var prices = await dbContext.ProductSalePrices.AsNoTracking().Include(x => x.UnitDefinition)
             .Where(x => ids.Contains(x.CatalogProductId))
-            .OrderBy(x => x.CatalogProductId)
-            .ThenBy(x => x.UnitDefinitionId)
-            .ThenByDescending(x => x.EffectiveFromUtc)
-            .Select(x => new ProductSalePriceResponse(x.Id, x.CatalogProductId, x.UnitDefinitionId, x.UnitDefinition.NameAr,
-                x.Price.ToString("0.####", CultureInfo.InvariantCulture), x.Currency, x.Status, x.EffectiveFromUtc, x.EffectiveToUtc,
-                x.CreatedByUserId, x.CreatedAtUtc, EF.Property<uint>(x, "xmin")))
+            .OrderBy(x => x.CatalogProductId).ThenBy(x => x.UnitDefinitionId).ThenByDescending(x => x.EffectiveFromUtc)
             .ToListAsync(cancellationToken);
-
-        var grouped = prices.GroupBy(x => x.ProductId).ToDictionary(x => x.Key, x => (IReadOnlyList<ProductSalePriceResponse>)x.ToList());
-        return ids.ToDictionary(id => id, id => grouped.TryGetValue(id, out var values) ? values : Array.Empty<ProductSalePriceResponse>());
+        var tokens = await dbContext.ProductSalePrices.AsNoTracking().Where(x => ids.Contains(x.CatalogProductId))
+            .Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") })
+            .ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken);
+        var definitions = await dbContext.ProductPackagingDefinitions.AsNoTracking()
+            .Include(x => x.Levels).ThenInclude(x => x.UnitDefinition)
+            .Where(x => ids.Contains(x.CatalogProductId) && x.Status == PackagingDefinitionStatus.Approved)
+            .ToDictionaryAsync(x => x.CatalogProductId, cancellationToken);
+        var byProduct = prices.GroupBy(x => x.CatalogProductId).ToDictionary(x => x.Key, x => x.ToList());
+        return ids.ToDictionary(id => id, id => (IReadOnlyList<ProductSalePriceResponse>)(byProduct.TryGetValue(id, out var rows)
+            ? rows.Select(price => MapPrice(price, tokens[price.Id], definitions.GetValueOrDefault(id), rows)).ToList()
+            : []));
     }
 
     public async Task<IReadOnlyDictionary<Guid, string>> GetProductNamesAsync(IReadOnlyCollection<Guid> productIds, CancellationToken cancellationToken = default)
@@ -289,7 +293,7 @@ public sealed class ProductsCatalogService(
             if (!packaging.TryGetValue(lookup.ProductId, out var definition)) throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد لهذا الصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
             var level = definition.Levels.SingleOrDefault(item => item.UnitDefinitionId == lookup.UnitDefinitionId && item.Sellable) ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["unitDefinitionId"] = ["الوحدة ليست وحدة بيع معتمدة للصنف."] });
             var price = prices.Where(item => item.CatalogProductId == lookup.ProductId && item.UnitDefinitionId == lookup.UnitDefinitionId && item.EffectiveFromUtc <= now && (item.EffectiveToUtc is null || item.EffectiveToUtc > now) && (!lookup.PriceId.HasValue || item.Id == lookup.PriceId.Value)).OrderByDescending(item => item.EffectiveFromUtc).FirstOrDefault() ?? throw new ApplicationBlockedException("لا يوجد سعر بيع معتمد للوحدة المختارة.", ["PRODUCT-PRICE-MISSING"]);
-            result.Add(new SellablePriceReferenceResponse(price.Id, lookup.ProductId, lookup.UnitDefinitionId, level.UnitDefinition.NameAr, price.Price.ToString("0.####", CultureInfo.InvariantCulture), price.Currency, definition.Id, definition.VersionNumber));
+            result.Add(MapSellablePrice(price, definition, prices.Where(item => item.CatalogProductId == lookup.ProductId).ToList()));
         }
         return result;
     }
@@ -297,23 +301,92 @@ public sealed class ProductsCatalogService(
     public async Task<ProductSalePriceResponse> CreatePriceAsync(Guid productId, CreateProductSalePriceRequest request, CancellationToken cancellationToken = default)
     {
         if (!currentUser.HasPermission("products.prices.edit")) throw new ApplicationForbiddenException();
-        if (!TryParseMoney(request.PriceText, out var price)) throw Validation("priceText", "السعر يجب أن يكون رقمًا عشريًا موجبًا حتى 4 منازل، من غير تقريب.");
+        if (!TryParseMoney(request.PriceText, out var enteredPrice)) throw Validation("priceText", "السعر يجب أن يكون رقمًا عشريًا موجبًا حتى 4 منازل، من غير تقريب.");
         if (!string.Equals(request.Currency?.Trim(), "EGP", StringComparison.OrdinalIgnoreCase)) throw Validation("currency", "العملة التشغيلية المعتمدة حاليًا هي الجنيه المصري فقط.");
         var product = await dbContext.CatalogProducts.SingleOrDefaultAsync(x => x.Id == productId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
         var unit = await dbContext.UnitDefinitions.SingleOrDefaultAsync(x => x.Id == request.UnitDefinitionId, cancellationToken) ?? throw new ApplicationNotFoundException("الوحدة غير موجودة.");
-        var packaging = await dbContext.ProductPackagingDefinitions.Include(x => x.Levels).Where(x => x.CatalogProductId == productId && x.Status == PackagingDefinitionStatus.Approved).SingleOrDefaultAsync(cancellationToken)
+        var packaging = await LoadApprovedDefinitionAsync(productId, cancellationToken, tracked: true)
             ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد لهذا الصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
-        if (!packaging.Levels.Any(x => x.UnitDefinitionId == unit.Id && x.Sellable)) throw Validation("unitDefinitionId", "الوحدة ليست وحدة بيع معتمدة للصنف.");
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var level = packaging.Levels.SingleOrDefault(x => x.UnitDefinitionId == unit.Id && x.Sellable)
+            ?? throw Validation("unitDefinitionId", "الوحدة ليست وحدة بيع معتمدة للصنف.");
+        var baseLevel = packaging.Levels.OrderBy(x => x.LevelOrder).First();
+        if (request.BaseUnitDefinitionId.HasValue && request.BaseUnitDefinitionId.Value != baseLevel.UnitDefinitionId)
+            throw Validation("baseUnitDefinitionId", "الوحدة الأساسية يجب أن تكون الوحدة الكاملة للصنف.");
         var now = request.EffectiveFromUtc?.ToUniversalTime() ?? clock.UtcNow;
-        var active = await dbContext.ProductSalePrices.Where(x => x.CatalogProductId == productId && x.UnitDefinitionId == unit.Id && x.Status == SalePriceStatus.Active && x.EffectiveToUtc == null).ToListAsync(cancellationToken);
-        foreach (var old in active) { old.Status = SalePriceStatus.Retired; old.EffectiveToUtc = now; }
-        var entity = new ProductSalePrice { Id = Guid.NewGuid(), CatalogProductId = productId, UnitDefinitionId = unit.Id, Price = price, Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now, CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, CatalogProduct = product, UnitDefinition = unit };
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var active = await dbContext.ProductSalePrices.Where(x => x.CatalogProductId == productId && x.Status == SalePriceStatus.Active && x.EffectiveToUtc == null).ToListAsync(cancellationToken);
+        var activeBase = active.FirstOrDefault(x => x.UnitDefinitionId == baseLevel.UnitDefinitionId);
+        var kind = request.PriceKind ?? (level.LevelOrder == 1
+            ? SalePriceKind.Base
+            : activeBase is not null && enteredPrice == ProductPricingCalculator.ToStoredDecimal(ProductPricingCalculator.DerivedUnitPrice(activeBase.Price, level.UnitsPerReferenceUnit))
+                ? SalePriceKind.Derived
+                : SalePriceKind.ManualFixed);
+        // Frontend sends Manual for the base unit too; that is the Base price.
+        if (level.LevelOrder == 1 && kind == SalePriceKind.ManualFixed) kind = SalePriceKind.Base;
+        if (level.LevelOrder == 1 && kind != SalePriceKind.Base)
+            throw Validation("priceKind", "سعر الوحدة الكاملة هو السعر الأساسي دائمًا.");
+        if (level.LevelOrder > 1 && kind == SalePriceKind.Base)
+            throw Validation("priceKind", "السعر الأساسي يكون للوحدة الكاملة فقط؛ الوحدة الأصغر سعرها مشتق أو ثابت يدويًا.");
+        if (kind == SalePriceKind.Derived && activeBase is null)
+            throw new ApplicationBlockedException("لا يوجد سعر أساسي للوحدة الكاملة لاشتقاق سعر الوحدة الأصغر منه.", ["PRODUCT-PRICE-MISSING"]);
+
+        var warnings = new List<string>();
+        decimal storedPrice;
+        if (kind == SalePriceKind.Derived)
+        {
+            storedPrice = ProductPricingCalculator.ToStoredDecimal(ProductPricingCalculator.DerivedUnitPrice(activeBase!.Price, level.UnitsPerReferenceUnit));
+        }
+        else
+        {
+            storedPrice = enteredPrice;
+            if (kind == SalePriceKind.ManualFixed && activeBase is not null
+                && ProductPricingCalculator.ManualFixedWarning(unit.NameAr, storedPrice, activeBase.Price, level.UnitsPerReferenceUnit) is { } warning)
+                warnings.Add(warning);
+        }
+
+        foreach (var old in active.Where(x => x.UnitDefinitionId == unit.Id)) { old.Status = SalePriceStatus.Retired; old.EffectiveToUtc = now; }
+        var entity = new ProductSalePrice
+        {
+            Id = Guid.NewGuid(), CatalogProductId = productId, UnitDefinitionId = unit.Id, Price = storedPrice,
+            PriceKind = kind, BaseUnitDefinitionId = kind == SalePriceKind.Base ? null : baseLevel.UnitDefinitionId,
+            Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now,
+            CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow, CatalogProduct = product, UnitDefinition = unit
+        };
         dbContext.ProductSalePrices.Add(entity);
-        auditService.Record(new AuditEventData("PRODUCT_SALE_PRICE_CREATED", "products", "sale_price_create", "SUCCESS", ResourceType: "product_sale_price", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("productId", productId), ("unitDefinitionId", unit.Id), ("priceText", request.PriceText.Trim()), ("currency", "EGP"))));
+
+        if (kind == SalePriceKind.Base)
+        {
+            // Refresh derived smaller-unit prices from the new base; a manual
+            // fixed price is preserved untouched and only warned about.
+            foreach (var smaller in packaging.Levels.Where(x => x.LevelOrder > 1 && x.Sellable).OrderBy(x => x.LevelOrder))
+            {
+                var existing = active.FirstOrDefault(x => x.UnitDefinitionId == smaller.UnitDefinitionId);
+                if (existing is { PriceKind: SalePriceKind.ManualFixed })
+                {
+                    if (ProductPricingCalculator.ManualFixedWarning(smaller.UnitDefinition.NameAr, existing.Price, storedPrice, smaller.UnitsPerReferenceUnit) is { } warning)
+                        warnings.Add(warning);
+                    continue;
+                }
+                if (existing is not null) { existing.Status = SalePriceStatus.Retired; existing.EffectiveToUtc = now; }
+                dbContext.ProductSalePrices.Add(new ProductSalePrice
+                {
+                    Id = Guid.NewGuid(), CatalogProductId = productId, UnitDefinitionId = smaller.UnitDefinitionId,
+                    Price = ProductPricingCalculator.ToStoredDecimal(ProductPricingCalculator.DerivedUnitPrice(storedPrice, smaller.UnitsPerReferenceUnit)),
+                    PriceKind = SalePriceKind.Derived, BaseUnitDefinitionId = baseLevel.UnitDefinitionId,
+                    Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now,
+                    CreatedByUserId = currentUser.UserId, CreatedAtUtc = clock.UtcNow,
+                    CatalogProduct = product, UnitDefinition = smaller.UnitDefinition
+                });
+            }
+        }
+
+        auditService.Record(new AuditEventData("PRODUCT_SALE_PRICE_CREATED", "products", "sale_price_create", "SUCCESS", ResourceType: "product_sale_price", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("productId", productId), ("unitDefinitionId", unit.Id), ("priceText", storedPrice.ToString("0.####", CultureInfo.InvariantCulture)), ("priceKind", kind.ToString()), ("baseUnitDefinitionId", entity.BaseUnitDefinitionId), ("currency", "EGP"))));
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new ProductSalePriceResponse(entity.Id, entity.CatalogProductId, entity.UnitDefinitionId, unit.NameAr, entity.Price.ToString("0.####", CultureInfo.InvariantCulture), entity.Currency, entity.Status, entity.EffectiveFromUtc, entity.EffectiveToUtc, entity.CreatedByUserId, entity.CreatedAtUtc, dbContext.Entry(entity).Property<uint>("xmin").CurrentValue);
+        var allPrices = await dbContext.ProductSalePrices.AsNoTracking().Include(x => x.UnitDefinition).Where(x => x.CatalogProductId == productId).ToListAsync(cancellationToken);
+        var saved = allPrices.Single(x => x.Id == entity.Id);
+        var token = dbContext.Entry(entity).Property<uint>("xmin").CurrentValue;
+        return MapPrice(saved, token, packaging, allPrices) with { Warnings = warnings };
     }
 
     public async Task<SellablePriceReferenceResponse> GetApprovedPriceAsync(Guid productId, Guid unitDefinitionId, Guid? priceId = null, CancellationToken cancellationToken = default)
@@ -321,12 +394,15 @@ public sealed class ProductsCatalogService(
         var product = await dbContext.CatalogProducts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == productId, cancellationToken) ?? throw new ApplicationNotFoundException("الصنف غير موجود.");
         if (product.Lifecycle != ProductLifecycle.Active) throw new ApplicationBlockedException("الصنف غير نشط للبيع.", ["PRODUCT-INACTIVE"]);
         var now = clock.UtcNow;
-        var packaging = await dbContext.ProductPackagingDefinitions.AsNoTracking().Include(x => x.Levels).ThenInclude(x => x.UnitDefinition).SingleOrDefaultAsync(x => x.CatalogProductId == productId && x.Status == PackagingDefinitionStatus.Approved, cancellationToken) ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد للصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
+        var packaging = await LoadApprovedDefinitionAsync(productId, cancellationToken) ?? throw new ApplicationBlockedException("لا يوجد تعريف عبوة معتمد للصنف.", ["PRODUCT-PACKAGING-APPROVAL"]);
         var level = packaging.Levels.SingleOrDefault(x => x.UnitDefinitionId == unitDefinitionId && x.Sellable) ?? throw new ApplicationValidationException(new Dictionary<string, string[]> { ["unitDefinitionId"] = ["الوحدة ليست وحدة بيع معتمدة للصنف."] });
-        var priceQuery = dbContext.ProductSalePrices.AsNoTracking().Where(x => x.CatalogProductId == productId && x.UnitDefinitionId == unitDefinitionId && x.Status == SalePriceStatus.Active && x.EffectiveFromUtc <= now && (x.EffectiveToUtc == null || x.EffectiveToUtc > now));
-        if (priceId.HasValue) priceQuery = priceQuery.Where(x => x.Id == priceId.Value);
-        var price = await priceQuery.OrderByDescending(x => x.EffectiveFromUtc).FirstOrDefaultAsync(cancellationToken) ?? throw new ApplicationBlockedException("لا يوجد سعر بيع معتمد للوحدة المختارة.", ["PRODUCT-PRICE-MISSING"]);
-        return new SellablePriceReferenceResponse(price.Id, productId, unitDefinitionId, level.UnitDefinition.NameAr, price.Price.ToString("0.####", CultureInfo.InvariantCulture), price.Currency, packaging.Id, packaging.VersionNumber);
+        var prices = await dbContext.ProductSalePrices.AsNoTracking().Include(x => x.UnitDefinition)
+            .Where(x => x.CatalogProductId == productId && x.Status == SalePriceStatus.Active && x.EffectiveFromUtc <= now && (x.EffectiveToUtc == null || x.EffectiveToUtc > now))
+            .ToListAsync(cancellationToken);
+        var price = prices.Where(x => x.UnitDefinitionId == unitDefinitionId && (!priceId.HasValue || x.Id == priceId.Value))
+            .OrderByDescending(x => x.EffectiveFromUtc).FirstOrDefault()
+            ?? throw new ApplicationBlockedException("لا يوجد سعر بيع معتمد للوحدة المختارة.", ["PRODUCT-PRICE-MISSING"]);
+        return MapSellablePrice(price, packaging, prices);
     }
 
     async Task<ProductIdentifierResolutionResponse> IProductsCatalogReader.ResolveIdentifierAsync(string value, string? kind, CancellationToken cancellationToken)
@@ -357,6 +433,262 @@ public sealed class ProductsCatalogService(
         return new ProductHistoryResponse(result.Items, result.Page, result.PageSize, result.TotalCount, result.TotalPages);
     }
 
+    public async Task<QuickCreateProductResponse> QuickCreateAsync(QuickCreateProductRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!currentUser.HasPermission("products.create") && !currentUser.HasPermission("purchases.create"))
+            throw new ApplicationForbiddenException("تحتاج صلاحية إضافة صنف أو إنشاء فاتورة شراء للإضافة السريعة.");
+        ValidateProduct(request.NameAr, request.NameEn, null);
+        // Frontend unit contract: priceText + priceKind Manual|Derived.
+        for (var index = 0; index < request.Units.Count; index++)
+        {
+            var unitInput = request.Units[index];
+            var kindText = unitInput.PriceKind?.Trim().ToLowerInvariant();
+            if (kindText is not (null or "" or "manual" or "derived" or "base" or "manualfixed"))
+                throw Validation($"units[{index}].priceKind", "نوع السعر لازم يكون Manual أو Derived.");
+            if (!string.IsNullOrWhiteSpace(unitInput.PriceText))
+            {
+                if (!ProductPricingCalculator.TryParseExactPrice(unitInput.PriceText, out var exactPrice)
+                    || !exactPrice.TryToDecimal(out var priceValue) || decimal.GetBits(priceValue)[3] >> 16 > 4)
+                    throw Validation($"units[{index}].priceText", "سعر الوحدة لازم يكون رقمًا عشريًا موجبًا حتى 4 منازل.");
+                if (index == 0) request.PublicPrice = priceValue;
+                else if (kindText is "manual" or "manualfixed") unitInput.ManualPrice = priceValue;
+                // Derived smaller unit: priceText is display only; server derives exact.
+            }
+            else if (index > 0 && kindText is "manual" or "manualfixed" && unitInput.ManualPrice is null)
+            {
+                throw Validation($"units[{index}].priceText", "اكتب السعر اليدوي الثابت للوحدة الأصغر أو اختر السعر التلقائي.");
+            }
+        }
+        if (request.PublicPrice <= 0 || decimal.GetBits(request.PublicPrice)[3] >> 16 > 4)
+            throw Validation("publicPrice", "سعر جمهور الوحدة الكاملة يجب أن يكون موجبًا حتى 4 منازل عشرية.");
+        if (request.Units.Count is < 1 or > 3)
+            throw Validation("units", "الصنف يحتاج من وحدة واحدة إلى 3 وحدات مرنة.");
+
+        // Resolve flexible units: factor = units inside one full unit.
+        var factors = new List<decimal>();
+        decimal previousFactor = 1m;
+        for (var index = 0; index < request.Units.Count; index++)
+        {
+            var unit = request.Units[index];
+            if (unit.UnitDefinitionId is null && string.IsNullOrWhiteSpace(unit.NameAr))
+                throw Validation($"units[{index}]", "اختر وحدة موجودة أو اكتب اسم الوحدة.");
+            decimal factor;
+            if (index == 0)
+            {
+                factor = unit.UnitsPerReferenceUnit ?? 1m;
+                if (factor != 1m) throw Validation($"units[{index}].unitsPerReferenceUnit", "الوحدة الكاملة معاملها 1 دائمًا.");
+            }
+            else if (unit.UnitsPerReferenceUnit.HasValue)
+            {
+                factor = unit.UnitsPerReferenceUnit.Value;
+            }
+            else if (unit.CountInsidePreviousUnit.HasValue)
+            {
+                factor = previousFactor * unit.CountInsidePreviousUnit.Value;
+            }
+            else
+            {
+                throw Validation($"units[{index}]", "اكتب عدد الوحدة دي داخل الوحدة الكاملة أو داخل الوحدة اللي قبلها.");
+            }
+            if (factor <= 0 || (index > 0 && factor <= previousFactor))
+                throw Validation($"units[{index}]", "كل وحدة أصغر لازم يكون عددها داخل الوحدة الكاملة أكبر من الوحدة اللي قبلها.");
+            if (unit.ManualPrice.HasValue && (unit.ManualPrice.Value <= 0 || decimal.GetBits(unit.ManualPrice.Value)[3] >> 16 > 4))
+                throw Validation($"units[{index}].manualPrice", "السعر اليدوي الثابت يجب أن يكون موجبًا حتى 4 منازل عشرية.");
+            factors.Add(factor);
+            previousFactor = factor;
+        }
+        var requestedUnitIds = request.Units.Where(x => x.UnitDefinitionId.HasValue).Select(x => x.UnitDefinitionId!.Value).ToList();
+        if (requestedUnitIds.Distinct().Count() != requestedUnitIds.Count)
+            throw Validation("units", "لا يمكن تكرار نفس الوحدة في الصنف.");
+        var requestedNames = request.Units.Where(x => x.UnitDefinitionId is null).Select(x => x.NameAr!.Trim()).ToList();
+        if (requestedNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != requestedNames.Count)
+            throw Validation("units", "لا يمكن تكرار نفس اسم الوحدة في الصنف.");
+
+        var barcode = Clean(request.Barcode);
+        var warnings = new List<string>();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        if (barcode is not null)
+        {
+            var normalized = NormalizeIdentifier(barcode);
+            var duplicates = await dbContext.ProductIdentifiers.AsNoTracking()
+                .Where(x => x.NormalizedValue == normalized && x.ReviewState != "REJECTED")
+                .Join(dbContext.CatalogProducts.AsNoTracking(), identifier => identifier.CatalogProductId, product => product.Id,
+                    (identifier, product) => product.NameAr)
+                .Distinct().ToListAsync(cancellationToken);
+            if (duplicates.Count > 0)
+                throw new ApplicationConflictException($"الباركود {barcode} مسجل بالفعل على صنف «{string.Join("»، «", duplicates)}». اختر الصنف الموجود بدل إنشاء صنف مكرر.");
+        }
+        var nameAr = request.NameAr.Trim();
+        if (await dbContext.CatalogProducts.AsNoTracking().AnyAsync(x => x.NameAr == nameAr, cancellationToken))
+            warnings.Add($"يوجد صنف بنفس الاسم «{nameAr}» بالفعل؛ تم إنشاء الصنف الجديد كما طلبت، راجع التكرار لو لم يكن مقصودًا.");
+
+        var now = clock.UtcNow;
+        var units = new List<UnitDefinition>();
+        foreach (var input in request.Units)
+        {
+            UnitDefinition? unit = null;
+            if (input.UnitDefinitionId.HasValue)
+            {
+                unit = await dbContext.UnitDefinitions.SingleOrDefaultAsync(x => x.Id == input.UnitDefinitionId.Value, cancellationToken)
+                    ?? throw new ApplicationNotFoundException("إحدى الوحدات المختارة غير موجودة.");
+                if (unit.Lifecycle != UnitDefinitionLifecycle.Active)
+                    throw Validation("units", $"الوحدة «{unit.NameAr}» موقوفة ولا يمكن استخدامها في صنف جديد.");
+            }
+            else
+            {
+                var unitName = input.NameAr!.Trim();
+                unit = await dbContext.UnitDefinitions
+                    .Where(x => x.NameAr == unitName)
+                    .OrderByDescending(x => x.Lifecycle == UnitDefinitionLifecycle.Active)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (unit is null)
+                {
+                    unit = new UnitDefinition
+                    {
+                        Id = Guid.NewGuid(), NameAr = unitName, Lifecycle = UnitDefinitionLifecycle.Active,
+                        Provenance = "MODERN", CreatedByUserId = currentUser.UserId, UpdatedByUserId = currentUser.UserId,
+                        CreatedAtUtc = now, UpdatedAtUtc = now
+                    };
+                    dbContext.UnitDefinitions.Add(unit);
+                }
+                else if (unit.Lifecycle != UnitDefinitionLifecycle.Active)
+                {
+                    unit.Lifecycle = UnitDefinitionLifecycle.Active;
+                    unit.UpdatedByUserId = currentUser.UserId;
+                    unit.UpdatedAtUtc = now;
+                }
+            }
+            if (units.Any(x => x.Id == unit.Id)) throw Validation("units", "لا يمكن تكرار نفس الوحدة في الصنف.");
+            units.Add(unit);
+        }
+
+        var product = new CatalogProduct
+        {
+            Id = Guid.NewGuid(), NameAr = nameAr, NameEn = Clean(request.NameEn),
+            Lifecycle = ProductLifecycle.Active, IsExpiryTracked = request.IsExpiryTracked,
+            UnitEvidenceStatus = UnitEvidenceStatus.Approved,
+            CreatedByUserId = currentUser.UserId, UpdatedByUserId = currentUser.UserId,
+            CreatedAtUtc = now, UpdatedAtUtc = now
+        };
+        dbContext.CatalogProducts.Add(product);
+        if (barcode is not null)
+        {
+            dbContext.ProductIdentifiers.Add(new ProductIdentifier
+            {
+                Id = Guid.NewGuid(), CatalogProductId = product.Id, Kind = "PrintBarcode",
+                RawValue = barcode, NormalizedValue = NormalizeIdentifier(barcode),
+                Provenance = "MODERN", ReviewState = "APPROVED", CreatedAtUtc = now, UpdatedAtUtc = now
+            });
+        }
+        var definition = new ProductPackagingDefinition
+        {
+            Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = 1,
+            Status = PackagingDefinitionStatus.Approved, ValidationStatus = PackagingValidationStatus.Valid,
+            Provenance = "MODERN", EffectiveFromUtc = now, ApprovedByUserId = currentUser.UserId,
+            CreatedByUserId = currentUser.UserId, UpdatedByUserId = currentUser.UserId,
+            CreatedAtUtc = now, UpdatedAtUtc = now, ApprovalReason = "إضافة سريعة من فاتورة مشتريات",
+            Levels = units.Select((unit, index) => new ProductPackagingLevel
+            {
+                Id = Guid.NewGuid(), LevelOrder = index + 1, UnitDefinitionId = unit.Id,
+                UnitsPerReferenceUnit = factors[index], Sellable = request.Units[index].Sellable ?? true, Purchasable = request.Units[index].Purchasable ?? true,
+                SourceEvidenceStatus = "MODERN_EXPLICIT"
+            }).ToList()
+        };
+        dbContext.ProductPackagingDefinitions.Add(definition);
+
+        var unitResponses = new List<QuickProductUnitResponse>();
+        for (var index = 0; index < units.Count; index++)
+        {
+            var manual = request.Units[index].ManualPrice;
+            var kind = index == 0 ? SalePriceKind.Base : manual.HasValue ? SalePriceKind.ManualFixed : SalePriceKind.Derived;
+            var exact = kind == SalePriceKind.ManualFixed
+                ? ExactRational.FromDecimal(manual!.Value)
+                : ProductPricingCalculator.DerivedUnitPrice(request.PublicPrice, factors[index]);
+            var stored = ProductPricingCalculator.ToStoredDecimal(exact);
+            dbContext.ProductSalePrices.Add(new ProductSalePrice
+            {
+                Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = units[index].Id,
+                Price = stored, PriceKind = kind,
+                BaseUnitDefinitionId = index == 0 ? null : units[0].Id,
+                Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now,
+                CreatedByUserId = currentUser.UserId, CreatedAtUtc = now,
+                CatalogProduct = product, UnitDefinition = units[index]
+            });
+            var warning = kind == SalePriceKind.ManualFixed
+                ? ProductPricingCalculator.ManualFixedWarning(units[index].NameAr, manual!.Value, request.PublicPrice, factors[index])
+                : null;
+            if (warning is not null) warnings.Add(warning);
+            unitResponses.Add(new QuickProductUnitResponse(
+                units[index].Id, units[index].NameAr, index + 1,
+                factors[index].ToString("G29", CultureInfo.InvariantCulture),
+                SalePriceKindAliasJsonConverter.PriceKindText(kind),
+                index == 0 ? null : units[0].Id,
+                ProductPricingCalculator.DisplayText(exact),
+                exact.Numerator.ToString(CultureInfo.InvariantCulture),
+                exact.Denominator.ToString(CultureInfo.InvariantCulture), warning,
+                units[index].NameAr, kind,
+                request.Units[index].Sellable ?? true, request.Units[index].Purchasable ?? true));
+        }
+
+        auditService.Record(new AuditEventData("PRODUCT_QUICK_CREATED", "products", "product_quick_create", "SUCCESS",
+            ResourceType: "catalog_product", ResourceId: product.Id.ToString(),
+            After: AuditEvidence.Fields(("nameAr", product.NameAr), ("barcode", barcode), ("isExpiryTracked", product.IsExpiryTracked),
+                ("publicPrice", request.PublicPrice), ("units", units.Select((unit, index) => $"{unit.NameAr}:{factors[index].ToString(CultureInfo.InvariantCulture)}").ToArray()))));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new QuickCreateProductResponse(product.Id, product.Id, product.NameAr, product.NameEn, barcode,
+            product.IsExpiryTracked, product.Lifecycle, definition.Id, definition.VersionNumber,
+            units[0].Id, request.PublicPrice.ToString("0.####", CultureInfo.InvariantCulture),
+            unitResponses, warnings, request.PublicPrice);
+    }
+
+    private async Task<ProductPackagingDefinition?> LoadApprovedDefinitionAsync(Guid productId, CancellationToken cancellationToken, bool tracked = false)
+    {
+        var query = tracked ? dbContext.ProductPackagingDefinitions : dbContext.ProductPackagingDefinitions.AsNoTracking();
+        return await query.Include(x => x.Levels).ThenInclude(x => x.UnitDefinition)
+            .SingleOrDefaultAsync(x => x.CatalogProductId == productId && x.Status == PackagingDefinitionStatus.Approved, cancellationToken);
+    }
+
+    private ProductSalePriceResponse MapPrice(ProductSalePrice price, uint token, ProductPackagingDefinition? definition, IReadOnlyList<ProductSalePrice> productPrices)
+    {
+        var (exact, derivedText, different, warning) = PriceExactness(price, definition, productPrices);
+        return new ProductSalePriceResponse(price.Id, price.CatalogProductId, price.UnitDefinitionId, price.UnitDefinition.NameAr,
+            price.Price.ToString("0.####", CultureInfo.InvariantCulture), price.Currency, price.Status,
+            price.EffectiveFromUtc, price.EffectiveToUtc, price.CreatedByUserId, price.CreatedAtUtc, token,
+            SalePriceKindAliasJsonConverter.PriceKindText(price.PriceKind), price.BaseUnitDefinitionId,
+            exact?.Numerator.ToString(CultureInfo.InvariantCulture), exact?.Denominator.ToString(CultureInfo.InvariantCulture),
+            derivedText, price.PriceKind, different, warning);
+    }
+
+    private SellablePriceReferenceResponse MapSellablePrice(ProductSalePrice price, ProductPackagingDefinition definition, IReadOnlyList<ProductSalePrice> productPrices)
+    {
+        var (exact, _, _, warning) = PriceExactness(price, definition, productPrices);
+        return new SellablePriceReferenceResponse(price.Id, price.CatalogProductId, price.UnitDefinitionId, price.UnitDefinition.NameAr,
+            price.Price.ToString("0.####", CultureInfo.InvariantCulture), price.Currency, definition.Id, definition.VersionNumber,
+            SalePriceKindAliasJsonConverter.PriceKindText(price.PriceKind), price.BaseUnitDefinitionId,
+            exact?.Numerator.ToString(CultureInfo.InvariantCulture), exact?.Denominator.ToString(CultureInfo.InvariantCulture), warning, price.PriceKind);
+    }
+
+    private static (ExactRational? Exact, string? DerivedText, bool Different, string? Warning) PriceExactness(
+        ProductSalePrice price, ProductPackagingDefinition? definition, IReadOnlyList<ProductSalePrice> productPrices)
+    {
+        if (definition is null) return (ExactRational.FromDecimal(price.Price), null, false, null);
+        var level = definition.Levels.SingleOrDefault(x => x.UnitDefinitionId == price.UnitDefinitionId);
+        var baseLevel = definition.Levels.OrderBy(x => x.LevelOrder).FirstOrDefault();
+        if (level is null || baseLevel is null || level.LevelOrder == 1)
+            return (ExactRational.FromDecimal(price.Price), null, false, null);
+        var basePrice = productPrices
+            .Where(x => x.UnitDefinitionId == baseLevel.UnitDefinitionId && x.Status == SalePriceStatus.Active && x.EffectiveToUtc == null)
+            .OrderByDescending(x => x.EffectiveFromUtc).FirstOrDefault();
+        if (basePrice is null) return (ExactRational.FromDecimal(price.Price), null, false, null);
+        var derived = ProductPricingCalculator.DerivedUnitPrice(basePrice.Price, level.UnitsPerReferenceUnit);
+        var derivedText = ProductPricingCalculator.DisplayText(derived);
+        if (price.PriceKind == SalePriceKind.Derived)
+            return (derived, derivedText, false, null);
+        var warning = ProductPricingCalculator.ManualFixedWarning(price.UnitDefinition.NameAr, price.Price, basePrice.Price, level.UnitsPerReferenceUnit);
+        return (ExactRational.FromDecimal(price.Price), derivedText, warning is not null, warning);
+    }
+
     private async Task<ProductResponse> ChangeLifecycleAsync(Guid productId, ProductLifecycle lifecycle, ChangeProductLifecycleRequest request, string eventType, string action, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Reason)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["reason"] = ["سبب تغيير حالة الصنف مطلوب."] });
@@ -376,7 +708,7 @@ public sealed class ProductsCatalogService(
     }
 
     private static ProductListResponse MapList(CatalogProduct product, IReadOnlyList<ProductIdentifier> identifiers, IReadOnlyDictionary<string, int> collisions, uint token)
-        => new(product.Id, product.LegacySourceSystem, product.LegacySourceTable, product.LegacySourceId, product.NameAr, product.NameEn, product.ScientificNameCandidate, product.Lifecycle, product.UnitEvidenceStatus, identifiers.FirstOrDefault()?.RawValue, identifiers.Count, identifiers.Any(item => collisions.GetValueOrDefault(item.NormalizedValue) > 1), token);
+        => new(product.Id, product.LegacySourceSystem, product.LegacySourceTable, product.LegacySourceId, product.NameAr, product.NameEn, product.ScientificNameCandidate, product.Lifecycle, product.UnitEvidenceStatus, identifiers.FirstOrDefault()?.RawValue, identifiers.Count, identifiers.Any(item => collisions.GetValueOrDefault(item.NormalizedValue) > 1), token, product.IsExpiryTracked);
 
     private ProductResponse Map(CatalogProduct product, IReadOnlyList<ProductIdentifier> identifiers, IReadOnlyDictionary<string, int> collisions, uint token, bool includeLegacyEvidence)
     {
@@ -393,7 +725,7 @@ public sealed class ProductsCatalogService(
             ["unit2Raw"] = product.LegacyUnit2Raw, ["unit3Raw"] = product.LegacyUnit3Raw, ["unit1SaleRaw"] = product.LegacyUnit1SaleRaw,
             ["sellPrice"] = product.LegacySellPriceCandidate, ["buyPrice"] = product.LegacyBuyPriceCandidate, ["taxPrice"] = product.LegacyTaxPriceCandidate
         } : new Dictionary<string, string?>(StringComparer.Ordinal);
-        return new ProductResponse(product.Id, product.LegacySourceSystem, product.LegacySourceTable, product.LegacySourceId, product.NameAr, product.NameEn, product.ScientificNameCandidate, product.Notes, product.Lifecycle, unitEvidence, identifierResponses, flags, references, evidenceCandidates, product.CreatedByUserId, product.UpdatedByUserId, product.CreatedAtUtc, product.UpdatedAtUtc, token);
+        return new ProductResponse(product.Id, product.LegacySourceSystem, product.LegacySourceTable, product.LegacySourceId, product.NameAr, product.NameEn, product.ScientificNameCandidate, product.Notes, product.Lifecycle, unitEvidence, identifierResponses, flags, references, evidenceCandidates, product.CreatedByUserId, product.UpdatedByUserId, product.CreatedAtUtc, product.UpdatedAtUtc, token, product.IsExpiryTracked);
     }
 
     private bool CanViewLegacyEvidence() => currentUser.HasPermission("legacy.staging.view") || currentUser.HasPermission("products.import");
@@ -540,7 +872,7 @@ public sealed class ProductsCatalogService(
         => SafeEvidence(product, identifiers.Select(item => new IdentifierAuditValue(item.Kind, item.RawValue, item.SourceField, "MODERN", "APPROVED")));
 
     private static AuditEvidence SafeEvidence(CatalogProduct product, IEnumerable<IdentifierAuditValue> identifiers)
-        => AuditEvidence.Fields(("nameAr", product.NameAr), ("nameEn", product.NameEn), ("scientificNameCandidate", product.ScientificNameCandidate), ("lifecycle", product.Lifecycle.ToString()), ("legacySourceSystem", product.LegacySourceSystem), ("legacySourceTable", product.LegacySourceTable), ("legacySourceId", product.LegacySourceId), ("identifiers", identifiers.ToArray()));
+        => AuditEvidence.Fields(("nameAr", product.NameAr), ("nameEn", product.NameEn), ("scientificNameCandidate", product.ScientificNameCandidate), ("lifecycle", product.Lifecycle.ToString()), ("isExpiryTracked", product.IsExpiryTracked), ("legacySourceSystem", product.LegacySourceSystem), ("legacySourceTable", product.LegacySourceTable), ("legacySourceId", product.LegacySourceId), ("identifiers", identifiers.ToArray()));
 
     private sealed record ValidatedIdentifier(Guid? Id, string Kind, string RawValue, string NormalizedValue, string? SourceField);
 

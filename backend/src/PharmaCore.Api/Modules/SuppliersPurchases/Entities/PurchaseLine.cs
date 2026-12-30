@@ -12,6 +12,8 @@ public sealed class PurchaseLine
     public string? PackagingSnapshotJson { get; set; }
     public required string QuantityText { get; set; }
     public string? BonusQuantityText { get; set; }
+    public decimal? PublicPrice { get; set; }
+    public decimal? DiscountPercent { get; set; }
     public decimal UnitCost { get; set; }
     public decimal LineTotal { get; set; }
     public DateOnly? ExpiryDate { get; set; }

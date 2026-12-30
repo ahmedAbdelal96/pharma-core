@@ -102,7 +102,31 @@ public sealed record StockMovementResponse(
     Guid? ReversalOfTransferId = null,
     InventoryCostStatus CostStatus = InventoryCostStatus.Unknown,
     string? CostAmountText = null,
-    InventoryLossReason? LossReason = null);
+    InventoryLossReason? LossReason = null,
+    // Product-movement read model: who did it, on which expiry/batch/unit,
+    // and the exact identity-unit balance before/after the movement.
+    Guid? ActorUserId = null,
+    string? ActorName = null,
+    string? ProductNameAr = null,
+    string? UnitNameAr = null,
+    DateOnly? ExpiryDate = null,
+    string? BatchReference = null,
+    BatchIdentityStatus? BatchIdentityStatus = null,
+    string? BalanceBeforeQuantityText = null,
+    string? BalanceBeforeExactNumerator = null,
+    string? BalanceBeforeExactDenominator = null,
+    string? BalanceAfterQuantityText = null,
+    string? BalanceAfterExactNumerator = null,
+    string? BalanceAfterExactDenominator = null,
+    Guid? StockCountItemId = null,
+    string? ProductPrimaryIdentifier = null)
+{
+    // Aliases matching the movements screen contract.
+    public string? BeforeQuantityText => BalanceBeforeQuantityText;
+    public string? BeforeQuantityDisplay => BalanceBeforeQuantityText;
+    public string? AfterQuantityText => BalanceAfterQuantityText;
+    public string? AfterQuantityDisplay => BalanceAfterQuantityText;
+}
 
 public sealed record StockCountLineResponse(
     Guid Id,
@@ -136,7 +160,17 @@ public sealed record StockCountSessionResponse(
     int LineCount = 0,
     int LinesPage = 1,
     int LinesPageSize = 25,
-    int LinesTotalPages = 0);
+    int LinesTotalPages = 0,
+    StockCountKind Kind = StockCountKind.Random,
+    int ScopeProductCount = 0,
+    int CountedProductCount = 0,
+    Guid? CreatedByUserId = null,
+    Guid? CompletedByUserId = null,
+    DateTimeOffset? CompletedAtUtc = null,
+    string? StoreNameAr = null,
+    StockCountProgressResponse? Progress = null,
+    IReadOnlyList<StockCountUncountedProductResponse>? UncountedProducts = null,
+    IReadOnlyList<StockCountCountedProductResponse>? CountedProducts = null);
 
 public sealed record InventoryReconciliationResponse(
     int DraftBaselines,

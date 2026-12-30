@@ -1,5 +1,6 @@
 import { apiClient } from '@/common/api/api-client'
 import type { BackendPagedResult } from '@/common/types/grid.types'
+import { normalizeCustomerBalance, normalizeSupplierStatement } from '../utils/financial-labels'
 import type {
   AccountMovement,
   CheckoutFinancialContext,
@@ -25,6 +26,11 @@ import type {
   RecurringExpenseOccurrence,
   CashierShift,
   ShiftCashierOption,
+  CustomerBalance,
+  CreateFinancialCategoryRequest,
+  UpdateFinancialCategoryRequest,
+  CreateFinancialDocumentRequest,
+  UpdateFinancialDocumentRequest,
 } from '../types/cash-financial.types'
 
 const qs = (params: Record<string, string | number | boolean | undefined>) =>
@@ -51,8 +57,8 @@ export const cashFinancialApi = {
   shifts: (params?: { accountId?: string; openOnly?: boolean }) => apiClient.get<CashierShift[]>(`/cash-financial/shifts?${qs(params ?? {})}`),
   shiftCashiers: (accountId: string) => apiClient.get<ShiftCashierOption[]>(`/cash-financial/shifts/cashiers?${qs({ accountId })}`),
   openShift: (request: { accountId: string; openingCountText: string }) => apiClient.post<CashierShift>('/cash-financial/shifts', request),
-  closeShift: (id: string, request: { countedClosingText: string; reason?: string }) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/close`, request),
-  handoverShift: (id: string, newCashierUserId: string, request: { countedClosingText: string; reason?: string }) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/handover?${qs({ newCashierUserId })}`, request),
+  closeShift: (id: string, request: { countedClosingText: string | null; reason?: string }) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/close`, request),
+  handoverShift: (id: string, newCashierUserId: string, request: { countedClosingText: string | null; reason?: string }) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/handover?${qs({ newCashierUserId })}`, request),
   reviewShift: (id: string, reviewNote: string) => apiClient.post<CashierShift>(`/cash-financial/shifts/${id}/review`, { reviewNote }),
 
   createAccount: (request: CreateFinancialAccountRequest) =>
@@ -66,26 +72,27 @@ export const cashFinancialApi = {
   legacyEvidenceDetail: (id: string) => apiClient.get<LegacyFinancialEvidenceDetail>(`/cash-financial/legacy/evidence/${id}`, { activity: 'background' }),
   reviewLegacyEvidence: (id: string, request: ReviewLegacyFinancialEvidenceRequest) => apiClient.put<LegacyFinancialEvidenceDetail>(`/cash-financial/legacy/evidence/${id}/review`, request),
   postMovement: (request: CashMovementRequest) => apiClient.post<{ movementIds: string[]; amountText: string; operation: string }>('/cash-financial/movements', request),
-  supplierStatement: (id: string) => apiClient.get<SupplierStatement>(`/cash-financial/suppliers/${id}/statement`),
-  paySupplier: (id: string, request: { storeLocationId: string; method: 'CashDrawer' | 'InstaPay' | 'Wallet'; accountId?: string; amountText: string; idempotencyKey: string }) => apiClient.post('/cash-financial/suppliers/' + id + '/payments', request),
+  customerBalance: async (id: string): Promise<CustomerBalance> => normalizeCustomerBalance(await apiClient.get<unknown>(`/cash-financial/customers/${id}/balance`), id),
+  supplierStatement: async (id: string): Promise<SupplierStatement> => normalizeSupplierStatement(await apiClient.get<unknown>(`/cash-financial/suppliers/${id}/statement`)),
+  paySupplier: (id: string, request: { storeLocationId: string; method: 'CashDrawer' | 'InstaPay' | 'VodafoneCash' | 'Wallet'; accountId?: string; amountText: string; idempotencyKey: string }) => apiClient.post('/cash-financial/suppliers/' + id + '/payments', request),
   openingBalances: (status?: string) => apiClient.get<FinancialOpeningBalance[]>(`/cash-financial/opening-balances?${qs({ status })}`),
   createOpeningBalance: (request: CreateOpeningBalanceRequest) => apiClient.post<FinancialOpeningBalance>('/cash-financial/opening-balances', request),
   reviewOpeningBalance: (id: string, decision: 'approve' | 'reject', reviewNote?: string) => apiClient.post<FinancialOpeningBalance>(`/cash-financial/opening-balances/${id}/review`, { decision, reviewNote }),
   reconcileCash: (request: CashReconciliationRequest) => apiClient.post<CashReconciliationResponse>('/cash-financial/reconciliations', request),
   reconciliations: (accountId?: string) => apiClient.get<CashReconciliationResponse[]>(`/cash-financial/reconciliations?${qs({ accountId })}`),
-  refundSupplier: (id: string, request: { storeLocationId: string; method: 'CashDrawer' | 'InstaPay' | 'Wallet'; accountId?: string; amountText: string; idempotencyKey: string }) => apiClient.post(`/cash-financial/suppliers/${id}/refunds`, request),
+  refundSupplier: (id: string, request: { storeLocationId: string; method: 'CashDrawer' | 'InstaPay' | 'VodafoneCash' | 'Wallet'; accountId?: string; amountText: string; idempotencyKey: string }) => apiClient.post(`/cash-financial/suppliers/${id}/refunds`, request),
   categories: (params?: { kind?: FinancialCategoryKind; isActive?: boolean; search?: string; page?: number; pageSize?: number }) =>
     apiClient.get<BackendPagedResult<FinancialCategory>>(`/cash-financial/categories?${qs(params ?? {})}`),
-  createCategory: (request: { kind: FinancialCategoryKind; code: string; nameAr: string; isOperatingResult: boolean; sortOrder: number }) =>
+  createCategory: (request: CreateFinancialCategoryRequest) =>
     apiClient.post<FinancialCategory>('/cash-financial/categories', request),
-  updateCategory: (id: string, request: { nameAr: string; isActive: boolean; isOperatingResult: boolean; sortOrder: number }) =>
+  updateCategory: (id: string, request: UpdateFinancialCategoryRequest) =>
     apiClient.put<FinancialCategory>(`/cash-financial/categories/${id}`, request),
   deleteCategory: (id: string) => apiClient.delete<void>(`/cash-financial/categories/${id}`),
   documents: (params?: { kind?: FinancialDocumentKind; status?: FinancialDocumentStatus; categoryId?: string; accountId?: string; from?: string; to?: string; search?: string; page?: number; pageSize?: number }) =>
     apiClient.get<BackendPagedResult<FinancialDocument>>(`/cash-financial/documents?${qs(params ?? {})}`),
-  createDocument: (request: { kind: FinancialDocumentKind; categoryId: string; accountId: string; businessDate: string; amountText: string; description: string; beneficiary?: string | null; employeeId?: string | null; supportingDocumentReference?: string | null; idempotencyKey: string }) =>
+  createDocument: (request: CreateFinancialDocumentRequest) =>
     apiClient.post<FinancialDocument>('/cash-financial/documents', request),
-  updateDocument: (id: string, request: { categoryId: string; accountId: string; businessDate: string; amountText: string; description: string; beneficiary?: string | null; employeeId?: string | null; supportingDocumentReference?: string | null }) =>
+  updateDocument: (id: string, request: UpdateFinancialDocumentRequest) =>
     apiClient.put<FinancialDocument>(`/cash-financial/documents/${id}`, request),
   postDocument: (id: string) => apiClient.post<FinancialDocument>(`/cash-financial/documents/${id}/post`, {}),
   reverseDocument: (id: string, request: { reason: string; idempotencyKey: string }) => apiClient.post<FinancialDocument>(`/cash-financial/documents/${id}/reverse`, request),

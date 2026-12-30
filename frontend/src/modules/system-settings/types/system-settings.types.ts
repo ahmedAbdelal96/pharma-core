@@ -27,6 +27,7 @@ export interface ReceiptPrintConfig {
   headerText?: string
   footerText?: string
   copiesPerTransaction: number
+  printSalesInvoices?: boolean
   updatedAtUtc: string
   concurrencyToken: number
 }
@@ -37,6 +38,7 @@ export interface UpdateReceiptPrintConfigRequest {
   headerText?: string
   footerText?: string
   copiesPerTransaction: number
+  printSalesInvoices: boolean
   concurrencyToken?: number
 }
 

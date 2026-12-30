@@ -17,4 +17,12 @@ public interface ISalesService
     Task<SalesReturnResponse> CreateReturnAsync(CreateSalesReturnRequest request, CancellationToken cancellationToken = default);
     Task<ReturnEligibilityResponse> GetReturnEligibilityAsync(Guid saleId, CancellationToken cancellationToken = default);
     Task<PrintAttemptRequest> RecordPrintAttemptAsync(Guid saleId, PrintAttemptRequest request, CancellationToken cancellationToken = default);
+    Task<PagedResult<HeldSaleSummaryResponse>> QueryHeldSalesAsync(QueryHeldSalesRequest request, CancellationToken cancellationToken = default);
+    Task<HeldSaleResponse> GetHeldSaleAsync(Guid heldSaleId, CancellationToken cancellationToken = default);
+    Task<HeldSaleResponse> CreateHeldSaleAsync(HeldSaleRequest request, CancellationToken cancellationToken = default);
+    Task<HeldSaleResponse> UpdateHeldSaleAsync(Guid heldSaleId, HeldSaleRequest request, CancellationToken cancellationToken = default);
+    Task<HeldSaleResponse> CancelHeldSaleAsync(Guid heldSaleId, CancellationToken cancellationToken = default);
+    Task<SaleCheckoutResponse> CompleteHeldSaleAsync(Guid heldSaleId, CompleteHeldSaleRequest request, CancellationToken cancellationToken = default);
+    Task<PagedResult<ReturnSearchSaleResponse>> SearchReturnSalesAsync(QueryReturnSearchRequest request, CancellationToken cancellationToken = default);
+    Task<PagedResult<SalesReturnSummaryResponse>> QueryReturnsAsync(QuerySalesReturnsRequest request, CancellationToken cancellationToken = default);
 }

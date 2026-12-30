@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Plus, FileText, Building2, Warehouse, Eye, Calendar, DollarSign, Search } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Plus, FileText, Building2, Warehouse, Eye, Calendar, DollarSign, Search, PauseCircle, Trash2, FolderOpen } from 'lucide-react'
 import { Button } from '@/common/components/ui/button'
 import { DataTable } from '@/common/components/data-table/data-table'
 import { Pagination } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
-import { useLegacyPurchases, usePurchases, useSuppliers } from '../hooks/usePurchases'
+import { useDeleteHeldPurchase, useLegacyPurchases, usePurchases, useSuppliers } from '../hooks/usePurchases'
 import { useInventoryStores } from '@/modules/inventory'
 import type { PurchaseDocument, PurchaseDocumentStatus } from '../types/purchases.types'
 import { MoneyDisplay } from '@/common/components/pharmacy/money-display'
@@ -17,7 +17,9 @@ export function PurchasesListPage() {
   const [pageSize] = useState(25)
   const [supplierId, setSupplierId] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<PurchaseDocumentStatus | ''>('')
-  const [view, setView] = useState<'current' | 'legacy'>('current')
+  const [searchParams] = useSearchParams()
+  const [view, setView] = useState<'current' | 'held' | 'legacy'>(searchParams.get('view') === 'held' ? 'held' : 'current')
+  const deleteHeld = useDeleteHeldPurchase()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [legacyKind, setLegacyKind] = useState('')
@@ -33,7 +35,7 @@ export function PurchasesListPage() {
     page,
     pageSize,
     supplierId: supplierId || undefined,
-    status: (statusFilter as PurchaseDocumentStatus) || undefined,
+    status: view === 'held' ? 'Held' : (statusFilter as PurchaseDocumentStatus) || undefined,
   })
   const { data: legacyData, isLoading: legacyLoading } = useLegacyPurchases({
     page, pageSize, supplierId: supplierId || undefined, from: fromDate || undefined, to: toDate || undefined,
@@ -59,7 +61,7 @@ export function PurchasesListPage() {
             className="font-mono text-xs font-bold text-foreground hover:text-primary transition-colors hover:underline"
             dir="ltr"
           >
-            {row.invoiceNumber}
+            {row.supplierInvoiceNumber || row.invoiceNumber}
           </Link>
           <span className="flex items-center gap-1 text-[10px] text-muted-foreground mt-0.5">
             <Calendar className="size-3 text-muted-foreground" />
@@ -119,6 +121,7 @@ export function PurchasesListPage() {
           Cancelled: 'bg-gray-100 text-gray-500 border-gray-200 line-through',
           PostingFailed: 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse',
           Rejected: 'bg-red-50 text-red-700 border-red-200',
+          Held: 'bg-amber-50 text-amber-800 border-amber-300',
         }
 
         const labels: Record<PurchaseDocumentStatus, string> = {
@@ -130,6 +133,7 @@ export function PurchasesListPage() {
           Cancelled: 'ملغاة',
           PostingFailed: 'تعثر ترحيل المخزون',
           Rejected: 'مرفوضة',
+          Held: 'معلقة — لسه ما اتحفظتش',
         }
 
         return (
@@ -151,8 +155,13 @@ export function PurchasesListPage() {
     },
     {
       id: 'actions',
-      header: 'عرض',
-      cell: ({ row }) => (
+      header: 'إجراءات',
+      cell: ({ row }) => row.status === 'Held' ? (
+        <span className="flex items-center gap-1">
+          <Link to={`/purchases/${row.id}/edit`}><Button variant="outline" size="sm" className="gap-1 font-bold" title="فتح الفاتورة المعلقة وكملها"><FolderOpen className="size-4" />فتح</Button></Link>
+          <Button variant="ghost" size="sm" className="size-8 p-0 text-rose-700 hover:bg-rose-50" title="حذف الفاتورة المعلقة" disabled={deleteHeld.isPending} onClick={() => { if (window.confirm('تحذف الفاتورة المعلقة دي نهائيًا؟')) deleteHeld.mutate(row.id) }}><Trash2 className="size-4" /></Button>
+        </span>
+      ) : (
         <Link to={`/purchases/${row.id}`}>
           <Button variant="ghost" size="sm" className="size-8 p-0" title="عرض تفاصيل الفاتورة">
             <Eye className="size-4" />
@@ -197,10 +206,14 @@ export function PurchasesListPage() {
       </div>
 
       <div className="flex gap-2" role="tablist" aria-label="نوع فواتير الشراء">
-        <Button variant={view === 'current' ? 'default' : 'outline'} role="tab" aria-selected={view === 'current'} onClick={() => { setView('current'); setPage(1) }}>فواتير التشغيل الجديدة</Button>
+        <Button variant={view === 'current' ? 'default' : 'outline'} role="tab" aria-selected={view === 'current'} onClick={() => { setView('current'); setPage(1) }}>فواتير الشراء</Button>
+        <Button variant={view === 'held' ? 'default' : 'outline'} role="tab" aria-selected={view === 'held'} onClick={() => { setView('held'); setPage(1) }} className="gap-1.5"><PauseCircle className="size-4" />الفواتير المعلقة</Button>
         <Button variant={view === 'legacy' ? 'default' : 'outline'} role="tab" aria-selected={view === 'legacy'} onClick={() => { setView('legacy'); setPage(1) }}>الأرشيف التاريخي المستورد</Button>
       </div>
 
+{view === 'held' && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-6 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100">
+        الفواتير المعلقة لسه ما دخلتش المخزن ولا حساب المورد. افتح أي فاتورة كمّلها واحفظها، أو احذفها لو مش محتاجها.
+      </div>}
       {view === 'legacy' && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs leading-6 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100">
         مستندات تاريخية محفوظة كدليل مصدر فقط. الكميات ووحدات الشراء محفوظة كما وردت؛ لا تُنشئ هذه السجلات حركة مخزون أو رصيد مورد.
       </div>}
@@ -235,12 +248,12 @@ export function PurchasesListPage() {
           onChange={(e) => { setStatusFilter(e.target.value as PurchaseDocumentStatus | ''); setPage(1) }}
           className="h-9 w-full sm:w-56 rounded-md border border-input bg-transparent px-3 py-1 text-xs font-semibold shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
-          <option value="">جميع حالات الفواتير</option><option value="Draft">مسودة</option><option value="Review">قيد المراجعة</option><option value="Approved">معتمدة - جاهزة للاستلام</option><option value="Receiving">استلام جزئي</option><option value="Posted">استلام مكتمل بالمخزن</option><option value="Cancelled">ملغاة</option><option value="PostingFailed">تعثر الترحيل المخزني</option>
+          <option value="">جميع حالات الفواتير</option><option value="Draft">مسودة</option><option value="Review">قيد المراجعة</option><option value="Approved">معتمدة - جاهزة للاستلام</option><option value="Receiving">استلام جزئي</option><option value="Posted">استلام مكتمل بالمخزن</option><option value="Cancelled">ملغاة</option><option value="PostingFailed">تعثر الترحيل المخزني</option><option value="Held">معلقة</option>
         </select>}
       </div>
 
       {/* Data Table */}
-      {view === 'legacy' ? <DataTable columns={legacyColumns} data={legacyData?.items ?? []} isLoading={legacyLoading} emptyTitle="لا توجد مستندات تاريخية مطابقة." /> : <DataTable columns={columns} data={data?.items ?? []} isLoading={isLoading} emptyTitle="لم يتم العثور على أي فواتير مشتريات مطابقة." />}
+      {view === 'legacy' ? <DataTable columns={legacyColumns} data={legacyData?.items ?? []} isLoading={legacyLoading} emptyTitle="لا توجد مستندات تاريخية مطابقة." /> : <DataTable columns={columns} data={data?.items ?? []} isLoading={isLoading} emptyTitle={view === 'held' ? 'مفيش فواتير معلقة دلوقتي.' : 'لم يتم العثور على أي فواتير مشتريات مطابقة.'} />}
 
       <Pagination
         pageIndex={page - 1}

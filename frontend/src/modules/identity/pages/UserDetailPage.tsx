@@ -2,7 +2,7 @@ import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, Copy, KeyRound, Shield, ShieldCheck, UserCheck, UserX } from 'lucide-react'
+import { ArrowRight, BadgePercent, Check, Copy, KeyRound, Shield, ShieldCheck, UserCheck, UserX } from 'lucide-react'
 import {
   Badge,
   BidiText,
@@ -25,6 +25,7 @@ import {
 import { useResetPassword, useRoles, useUser } from '../hooks/use-identity'
 import { identityApi } from '../services/identity.api'
 import { PermissionStateEditor } from '../components/PermissionStateEditor'
+import { DiscountLimitsForm, discountLimitsSummary, type DiscountLimits } from '../components/DiscountLimitsForm'
 
 function statusLabel(status: string) {
   return status === 'Active' ? 'نشط' : status === 'Suspended' ? 'موقوف' : 'غير مفعل'
@@ -53,7 +54,8 @@ export function UserDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const [activeTab, setActiveTab] = useState<'roles' | 'permissions' | 'security'>('roles')
+  const [activeTab, setActiveTab] = useState<'roles' | 'permissions' | 'discount' | 'security'>('roles')
+  const [discountMessage, setDiscountMessage] = useState('')
   const [confirmAction, setConfirmAction] = useState<'reset' | 'disable' | 'reactivate'>()
   const [temporaryPassword, setTemporaryPassword] = useState<string>()
 
@@ -68,6 +70,20 @@ export function UserDetailPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['identity'] }),
   })
 
+  const discountMutation = useMutation({
+    mutationFn: (limits: DiscountLimits) =>
+      identityApi.updateUser(id!, {
+        displayName: userQuery.data!.displayName,
+        employeeId: userQuery.data!.employeeId,
+        maxSalesDiscountPercent: limits.maxSalesDiscountPercent,
+        maxSalesDiscountAmount: limits.maxSalesDiscountAmount,
+      }),
+    onSuccess: async () => {
+      setDiscountMessage('اتحفظت حدود خصم البيع في ملف المستخدم.')
+      await queryClient.invalidateQueries({ queryKey: ['identity'] })
+    },
+    onError: () => setDiscountMessage('تعذر حفظ حدود الخصم. راجع الأرقام والصلاحية وحاول تاني.'),
+  })
   const resetMutation = useResetPassword()
   const stateMutation = useMutation({
     mutationFn: (action: 'disable' | 'reactivate') =>
@@ -134,6 +150,8 @@ export function UserDetailPage() {
             <span className="font-mono" dir="ltr">
               <BidiText>{user.username}</BidiText>
             </span>
+            {' · حدود خصم البيع: '}
+            {discountLimitsSummary(user)}
           </span>
         }
         primaryAction={{
@@ -239,6 +257,18 @@ export function UserDetailPage() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('discount')}
+          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+            activeTab === 'discount'
+              ? 'border-emerald-600 text-emerald-700'
+              : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900'
+          }`}
+        >
+          <BadgePercent className="size-4" />
+          حدود خصم البيع
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('security')}
           className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
             activeTab === 'security'
@@ -308,6 +338,20 @@ export function UserDetailPage() {
             <PermissionStateEditor userId={user.id} />
           </CardContent>
         </Card>
+      )}
+
+      {activeTab === 'discount' && (
+        <div className="space-y-3">
+          {discountMessage && (
+            <p role="status" className="rounded-lg border p-3 text-sm font-bold">{discountMessage}</p>
+          )}
+          <DiscountLimitsForm
+            key={`${user.id}-${user.maxSalesDiscountPercent ?? ''}-${user.maxSalesDiscountAmount ?? ''}`}
+            initial={{ maxSalesDiscountPercent: user.maxSalesDiscountPercent, maxSalesDiscountAmount: user.maxSalesDiscountAmount }}
+            pending={discountMutation.isPending}
+            onSave={(limits) => discountMutation.mutate(limits)}
+          />
+        </div>
       )}
 
       {/* Tab 3: Security & Lifecycle */}

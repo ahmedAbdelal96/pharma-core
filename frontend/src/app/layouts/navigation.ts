@@ -53,6 +53,7 @@ export const PHARMACY_NAVIGATION_GROUPS: readonly NavGroup[] = [
         title: 'معاينة المكونات الأساسية',
         path: '/template',
         icon: LayoutDashboard,
+        permission: 'settings.admin.manage',
       },
       ...LEGACY_IMPORT_NAVIGATION,
     ],

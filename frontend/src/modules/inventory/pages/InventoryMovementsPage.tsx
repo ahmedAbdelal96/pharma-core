@@ -1,7 +1,7 @@
 import { formatFullDateTime } from '@/common/utils/date-formatter'
 import { useMemo, useState } from 'react'
 import { RotateCcw, SlidersHorizontal, Truck } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Badge,
   BidiText,
@@ -16,6 +16,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  ExpiryBadge,
   FilterBar,
   FormField,
   Input,
@@ -24,11 +25,13 @@ import {
 } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
+import { ProductSearchCombobox } from '../components/ProductSearchCombobox'
 import { useInventoryMovements, useInventoryStores, useReverseMovement } from '../hooks/use-inventory'
 import type { StockMovement, StockMovementType } from '../types/inventory.types'
 import { parseInventoryError } from '../utils/inventory-error'
 
 const movementTypeLabels: Record<StockMovementType, { label: string; variant: 'info' | 'success' | 'warning' | 'destructive' | 'secondary' }> = {
+  StockCount: { label: 'جرد', variant: 'info' },
   Receipt: { label: 'استلام / شراء', variant: 'success' },
   Sale: { label: 'صرف / بيع', variant: 'info' },
   PurchaseReturn: { label: 'مرتجع مورد', variant: 'warning' },
@@ -41,6 +44,7 @@ const movementTypeLabels: Record<StockMovementType, { label: string; variant: 'i
 
 const typeOptions = [
   { value: '', label: 'كل أنواع الحركات' },
+  { value: 'StockCount', label: 'جرد' },
   { value: 'Receipt', label: 'استلام / شراء' },
   { value: 'Sale', label: 'صرف / بيع' },
   { value: 'Adjustment', label: 'تسوية رصيد' },
@@ -66,8 +70,15 @@ export function InventoryMovementsPage() {
   const permissions = useMemo(() => new Set(currentUser?.permissions ?? []), [currentUser?.permissions])
   const canAdjust = permissions.has('inventory.stock.adjust')
 
+  const [searchParams, setSearchParams] = useSearchParams()
   const [storeLocationId, setStoreLocationId] = useState('')
   const [movementType, setMovementType] = useState<StockMovementType | ''>('')
+  const [catalogProductId, setCatalogProductId] = useState(
+    () => searchParams.get('catalogProductId') ?? searchParams.get('productId') ?? ''
+  )
+  const [catalogProductName, setCatalogProductName] = useState(
+    () => searchParams.get('productName') ?? searchParams.get('search') ?? ''
+  )
   const [page, setPage] = useState(1)
 
   // Reversal dialog state
@@ -87,6 +98,8 @@ export function InventoryMovementsPage() {
   const movementsQuery = useInventoryMovements({
     page,
     pageSize: 25,
+    catalogProductId: catalogProductId || undefined,
+    search: !catalogProductId && catalogProductName ? catalogProductName : undefined,
     storeLocationId: storeLocationId || undefined,
     movementType: movementType ? (movementType as StockMovementType) : undefined,
   })
@@ -104,6 +117,9 @@ export function InventoryMovementsPage() {
   const resetFilters = () => {
     setStoreLocationId('')
     setMovementType('')
+    setCatalogProductId('')
+    setCatalogProductName('')
+    setSearchParams({})
     setPage(1)
   }
 
@@ -148,8 +164,62 @@ export function InventoryMovementsPage() {
       },
     },
     {
+      id: 'product',
+      header: 'الصنف',
+      cell: ({ row }) => (
+        <div>
+          <span className="text-sm font-semibold text-slate-800">{row.productNameAr ?? 'صنف'}</span>
+          {row.productPrimaryIdentifier && (
+            <p className="text-[11px] text-slate-500">
+              كود: <BidiText className="font-mono">{row.productPrimaryIdentifier}</BidiText>
+            </p>
+          )}
+          {row.unitNameAr && <p className="text-[11px] text-slate-500">الوحدة: {row.unitNameAr}</p>}
+        </div>
+      ),
+    },
+    {
+      id: 'beforeAfter',
+      header: 'كان وبقى',
+      cell: ({ row }) => {
+        const before = row.beforeQuantityDisplay ?? row.beforeQuantityText
+        const after = row.afterQuantityDisplay ?? row.afterQuantityText
+        if (!before && !after) return <span className="text-xs text-slate-400">—</span>
+        return (
+          <span className="text-xs font-semibold text-slate-800">
+            كان <BidiText>{before ?? '—'}</BidiText>
+            {' ← '}
+            بقى <BidiText>{after ?? '—'}</BidiText>
+          </span>
+        )
+      },
+    },
+    {
+      id: 'expiryBatch',
+      header: 'الصلاحية والتشغيلة',
+      cell: ({ row }) => (
+        <div className="space-y-1">
+          {row.expiryDate ? (
+            <ExpiryBadge expiryDate={row.expiryDate} />
+          ) : (
+            <span className="text-xs text-slate-400">من غير صلاحية</span>
+          )}
+          {row.batchReference && (
+            <p className="text-[11px] text-slate-500">
+              تشغيلة: <BidiText className="font-mono">{row.batchReference}</BidiText>
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'actor',
+      header: 'اللي عملها',
+      cell: ({ row }) => <span className="text-xs font-medium text-slate-700">{row.actorName ?? '—'}</span>,
+    },
+    {
       id: 'quantity',
-      header: 'الكمية الدقيقة',
+      header: 'الحركة',
       cell: ({ row }) => {
         const raw = row.quantityDisplay ?? row.quantity
         if (!raw) {
@@ -252,7 +322,7 @@ export function InventoryMovementsPage() {
     },
   ]
 
-  const activeFilterCount = (storeLocationId ? 1 : 0) + (movementType ? 1 : 0)
+  const activeFilterCount = (storeLocationId ? 1 : 0) + (movementType ? 1 : 0) + (catalogProductId || catalogProductName ? 1 : 0)
   const parsedError = movementsQuery.error ? parseInventoryError(movementsQuery.error) : null
 
   return (
@@ -260,7 +330,7 @@ export function InventoryMovementsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <PageHeader
           title="حركة المخزون"
-          subtitle="سجل الحركات المرحّلة غير القابلة للتعديل مع دعم التراجع المزدوج للتحويلات وتوثيق المرتجعات."
+          subtitle="كل حركة على الصنف: كان كام وبقى كام، ومين عملها، وصلاحيتها وتشغيلتها."
         />
         <div className="flex flex-wrap items-center gap-2">
           {permissions.has('inventory.stock.adjust') && (
@@ -281,6 +351,26 @@ export function InventoryMovementsPage() {
       <Card className="border border-slate-200 bg-white p-4 shadow-xs">
         <FilterBar activeFilterCount={activeFilterCount} onResetFilters={resetFilters}>
           <div className="flex flex-wrap items-center gap-3">
+            <div className="w-72">
+              <ProductSearchCombobox
+                value={catalogProductId}
+                placeholder="ابحث عن صنف عشان تشوف حركته..."
+                onSelect={(selection) => {
+                  setCatalogProductId(selection.catalogProductId)
+                  setCatalogProductName(selection.productNameAr)
+                  setSearchParams({
+                    catalogProductId: selection.catalogProductId,
+                    ...(selection.productNameAr ? { productName: selection.productNameAr } : {}),
+                  })
+                  setPage(1)
+                }}
+              />
+            </div>
+            {(catalogProductId || catalogProductName) && (
+              <Badge variant="info" size="lg">
+                حركة: {catalogProductName || 'الصنف المختار'}
+              </Badge>
+            )}
             <div className="w-56">
               <Combobox
                 options={storeOptions}
@@ -315,8 +405,8 @@ export function InventoryMovementsPage() {
         onRetry={() => void movementsQuery.refetch()}
         isFiltered={activeFilterCount > 0}
         onResetFilters={resetFilters}
-        emptyTitle="لا توجد حركات مسجلة"
-        emptyDescription="لم يتم ترحيل أي حركات مخزون مطابقة لهذا النطاق."
+        emptyTitle="مفيش حركات مسجلة"
+        emptyDescription="مفيش حركة على الصنف ده في النطاق اللي اخترته."
       />
 
       <Pagination

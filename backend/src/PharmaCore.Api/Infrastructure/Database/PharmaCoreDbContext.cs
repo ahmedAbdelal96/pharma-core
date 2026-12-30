@@ -81,6 +81,9 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<StockCountSession> StockCountSessions => Set<StockCountSession>();
 
     public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
+    public DbSet<StockCountItem> StockCountItems => Set<StockCountItem>();
+    public DbSet<StockCountItemLine> StockCountItemLines => Set<StockCountItemLine>();
+    public DbSet<StockCountScopeProduct> StockCountScopeProducts => Set<StockCountScopeProduct>();
 
     public DbSet<ProductStoreMinimumStock> ProductStoreMinimumStocks => Set<ProductStoreMinimumStock>();
     public DbSet<InventoryShortage> InventoryShortages => Set<InventoryShortage>();
@@ -106,6 +109,8 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<CustomerReceivable> CustomerReceivables => Set<CustomerReceivable>();
     public DbSet<CustomerReceivableAdjustment> CustomerReceivableAdjustments => Set<CustomerReceivableAdjustment>();
     public DbSet<CustomerCollectionAllocation> CustomerCollectionAllocations => Set<CustomerCollectionAllocation>();
+    public DbSet<CustomerCreditEntry> CustomerCreditEntries => Set<CustomerCreditEntry>();
+    public DbSet<CustomerCreditConsumption> CustomerCreditConsumptions => Set<CustomerCreditConsumption>();
     public DbSet<SupplierPayable> SupplierPayables => Set<SupplierPayable>();
     public DbSet<SupplierPaymentAllocation> SupplierPaymentAllocations => Set<SupplierPaymentAllocation>();
     public DbSet<SupplierPayableAdjustment> SupplierPayableAdjustments => Set<SupplierPayableAdjustment>();
@@ -126,6 +131,9 @@ public sealed class PharmaCoreDbContext(DbContextOptions<PharmaCoreDbContext> op
     public DbSet<SaleReturnLine> SaleReturnLines => Set<SaleReturnLine>();
     public DbSet<SalePrintAttempt> SalePrintAttempts => Set<SalePrintAttempt>();
     public DbSet<SaleCheckoutAttempt> SaleCheckoutAttempts => Set<SaleCheckoutAttempt>();
+    public DbSet<SaleLineStockAllocation> SaleLineStockAllocations => Set<SaleLineStockAllocation>();
+    public DbSet<HeldSale> HeldSales => Set<HeldSale>();
+    public DbSet<HeldSaleLine> HeldSaleLines => Set<HeldSaleLine>();
 
     public DbSet<LegacyImportRun> LegacyImportRuns => Set<LegacyImportRun>();
     public DbSet<UnifiedLegacyRefreshExecution> UnifiedLegacyRefreshExecutions => Set<UnifiedLegacyRefreshExecution>();

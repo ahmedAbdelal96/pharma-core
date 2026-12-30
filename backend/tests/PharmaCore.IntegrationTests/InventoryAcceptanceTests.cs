@@ -21,7 +21,7 @@ public sealed class InventoryAcceptanceTests
         await using var factory = await CreateFactoryWithOwnerAsync();
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف نواقص اختبار", identifiers = new[] { new { kind = "ProductCode", rawValue = "SHORT-001" } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف نواقص اختبار", identifiers = new[] { new { kind = "ProductCode", rawValue = "SHORT-001" } } });
         Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "علبة اختبار النواقص" });
@@ -78,7 +78,7 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
         var suffix = Guid.NewGuid().ToString("N")[..8];
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف اختبار توريد النقص", identifiers = new[] { new { kind = "ProductCode", rawValue = "SHORT-RECEIPT-001" } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف اختبار توريد النقص", identifiers = new[] { new { kind = "ProductCode", rawValue = "SHORT-RECEIPT-001" } } });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "علبة توريد النقص" });
         var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -163,7 +163,7 @@ public sealed class InventoryAcceptanceTests
         await using var factory = await CreateFactoryWithOwnerAsync();
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
-        var create = await client.PostAsJsonAsync("/api/products", new { nameAr = "مخزون غير مثبت", identifiers = new[] { new { kind = "ProductCode", rawValue = "INV-001" } } });
+        var create = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "مخزون غير مثبت", identifiers = new[] { new { kind = "ProductCode", rawValue = "INV-001" } } });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var created = await create.Content.ReadFromJsonAsync<JsonElement>();
         var productId = created.GetProperty("id").GetGuid();
@@ -204,7 +204,7 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
 
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف أساس مخزون", identifiers = new[] { new { kind = "ProductCode", rawValue = "INV-CORE-001" } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف أساس مخزون", identifiers = new[] { new { kind = "ProductCode", rawValue = "INV-CORE-001" } } });
         Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة أساس مخزون" });
@@ -359,7 +359,7 @@ public sealed class InventoryAcceptanceTests
         await using var factory = await CreateFactoryWithOwnerAsync(DateTimeOffset.UtcNow.AddDays(3));
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
-        var product = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف COST-REVIEW-BROWSER", identifiers = new[] { new { kind = "ProductCode", rawValue = "COST-REVIEW-BROWSER" } } });
+        var product = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف COST-REVIEW-BROWSER", identifiers = new[] { new { kind = "ProductCode", rawValue = "COST-REVIEW-BROWSER" } } });
         var productId = (await product.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitId = await CreateUnitAsync(client, "علبة مراجعة التكلفة");
         await ApproveSingleLevelPackagingAsync(client, productId, unitId);
@@ -496,7 +496,7 @@ public sealed class InventoryAcceptanceTests
         await using var factory = await CreateFactoryWithOwnerAsync();
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
-        var product = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف اختبار تصنيف الشطب" });
+        var product = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف اختبار تصنيف الشطب" });
         var productId = (await product.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitId = await CreateUnitAsync(client, "علبة اختبار التصنيف");
         await ApproveSingleLevelPackagingAsync(client, productId, unitId);
@@ -534,7 +534,7 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
 
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف حركة علبة وشريط وقرص" });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف حركة علبة وشريط وقرص" });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var box = await CreateUnitAsync(client, "علبة حركة");
         var strip = await CreateUnitAsync(client, "شريط حركة");
@@ -616,7 +616,7 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
 
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تحويل ذري" });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف تحويل ذري" });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitId = await CreateUnitAsync(client, "وحدة تحويل ذرية");
         await ApproveSingleLevelPackagingAsync(client, productId, unitId);
@@ -702,7 +702,7 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
 
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تحويل لمخزن جديد" });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف تحويل لمخزن جديد" });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitId = await CreateUnitAsync(client, "علبة تحويل جديدة");
         await ApproveSingleLevelPackagingAsync(client, productId, unitId);
@@ -940,7 +940,7 @@ public sealed class InventoryAcceptanceTests
         await using var factory = await CreateFactoryWithOwnerAsync();
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف وحدة غير معتمدة", identifiers = new[] { new { kind = "ProductCode", rawValue = "INV-PACK-001" } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف وحدة غير معتمدة", identifiers = new[] { new { kind = "ProductCode", rawValue = "INV-PACK-001" } } });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var approvedUnitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة معتمدة" });
         var approvedUnitId = (await approvedUnitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1088,6 +1088,9 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
         var identity = await CreateInventoryIdentityAsync(client, "INV-COUNT-PAGE-001", "MAIN-COUNT-PAGE-1");
+        var countStorePage = await client.GetFromJsonAsync<JsonElement>("/api/inventory/stores?search=MAIN-COUNT-PAGE-1&page=1&pageSize=25");
+        var countStore = Assert.Single(countStorePage.GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/inventory/stores/{identity.StoreId}/activate", new { concurrencyToken = countStore.GetProperty("concurrencyToken").GetUInt32(), reason = "تفعيل مخزن الجرد" })).StatusCode);
         var sessionResponse = await client.PostAsJsonAsync("/api/inventory/count-sessions", new { storeLocationId = identity.StoreId, scopeReference = "synthetic-large-count", reason = "اختبار صفحات الجرد" });
         Assert.Equal(HttpStatusCode.Created, sessionResponse.StatusCode);
         var session = await sessionResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -1156,7 +1159,7 @@ public sealed class InventoryAcceptanceTests
 
     private static async Task<InventoryIdentity> CreateInventoryIdentityAsync(HttpClient client, string productCode, string storeCode, string batchIdentityStatus = "NotSupplied")
     {
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = $"صنف {productCode}", identifiers = new[] { new { kind = "ProductCode", rawValue = productCode } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = $"صنف {productCode}", identifiers = new[] { new { kind = "ProductCode", rawValue = productCode } } });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = $"وحدة {productCode}" });
         var unitId = (await unitResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1185,7 +1188,7 @@ public sealed class InventoryAcceptanceTests
         using var client1 = CreateClient(factory);
         await LoginAndChangePasswordAsync(client1);
 
-        var productResponse = await client1.PostAsJsonAsync("/api/products", new { nameAr = "دواء تحويل متزامن", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-TR-001" } } });
+        var productResponse = await client1.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "دواء تحويل متزامن", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-TR-001" } } });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitId = await CreateUnitAsync(client1, "علبة تحويل");
         await ApproveSingleLevelPackagingAsync(client1, productId, unitId);
@@ -1260,7 +1263,7 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
 
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تكرار التحويل", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-IDEM-001" } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف تكرار التحويل", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-IDEM-001" } } });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitId = await CreateUnitAsync(client, "علبة تكرار");
         await ApproveSingleLevelPackagingAsync(client, productId, unitId);
@@ -1313,7 +1316,7 @@ public sealed class InventoryAcceptanceTests
         using var client = CreateClient(factory);
         await LoginAndChangePasswordAsync(client);
 
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف تعارض المفتاح", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-CONFLICT-001" } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف تعارض المفتاح", identifiers = new[] { new { kind = "ProductCode", rawValue = "CONC-CONFLICT-001" } } });
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitId = await CreateUnitAsync(client, "علبة تعارض");
         await ApproveSingleLevelPackagingAsync(client, productId, unitId);

@@ -3,16 +3,19 @@ using Microsoft.Extensions.Options;
 
 namespace PharmaCore.Api.Common.Authorization;
 
-public sealed class PermissionRequirement(string permissionCode) : IAuthorizationRequirement
+public sealed class PermissionRequirement(params string[] permissionCodes) : IAuthorizationRequirement
 {
-    public string PermissionCode { get; } = permissionCode;
+    public IReadOnlyList<string> PermissionCodes { get; } = permissionCodes;
+
+    // Kept for diagnostics/backward compatibility with the original single-code shape.
+    public string PermissionCode => PermissionCodes.FirstOrDefault() ?? string.Empty;
 }
 
 public sealed class PermissionAuthorizationHandler : AuthorizationHandler<PermissionRequirement>
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
     {
-        if (context.User.HasClaim("permission", requirement.PermissionCode))
+        if (requirement.PermissionCodes.Any(code => context.User.HasClaim("permission", code)))
         {
             context.Succeed(requirement);
         }
@@ -29,10 +32,11 @@ public sealed class PermissionPolicyProvider(IOptions<AuthorizationOptions> opti
     {
         if (policyName.StartsWith(Prefix, StringComparison.Ordinal))
         {
-            var permissionCode = policyName[Prefix.Length..];
+            var permissionCodes = policyName[Prefix.Length..]
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var policy = new AuthorizationPolicyBuilder("PharmaCore.Session")
                 .RequireAuthenticatedUser()
-                .AddRequirements(new PermissionRequirement(permissionCode))
+                .AddRequirements(new PermissionRequirement(permissionCodes))
                 .Build();
             return Task.FromResult<AuthorizationPolicy?>(policy);
         }
@@ -51,4 +55,23 @@ public sealed class RequirePermissionAttribute : AuthorizeAttribute
     }
 
     public string PermissionCode { get; }
+}
+
+/// <summary>
+/// Any-of permission gate for the small-pharmacy fast paths (for example, an
+/// employee who may create a purchase must be able to look up supplier items
+/// and reopen a held invoice without also being granted full purchase view).
+/// The owning service still performs the precise business check.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
+public sealed class RequireAnyPermissionAttribute : AuthorizeAttribute
+{
+    public RequireAnyPermissionAttribute(params string[] permissionCodes)
+    {
+        if (permissionCodes.Length == 0) throw new ArgumentException("At least one permission code is required.", nameof(permissionCodes));
+        PermissionCodes = permissionCodes;
+        Policy = PermissionPolicyProvider.Prefix + string.Join(",", permissionCodes);
+    }
+
+    public IReadOnlyList<string> PermissionCodes { get; }
 }

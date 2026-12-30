@@ -14,6 +14,11 @@ public sealed class UserAccount
 
     public int FailedLoginCount { get; set; }
 
+    // Null means no owner-configured cap for that discount dimension.
+    public decimal? MaxSalesDiscountPercent { get; set; }
+
+    public decimal? MaxSalesDiscountAmount { get; set; }
+
     public DateTimeOffset? LockedUntilUtc { get; set; }
 
     public DateTimeOffset CreatedAtUtc { get; set; }

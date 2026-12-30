@@ -17,3 +17,19 @@ describe('packaging decimal arithmetic', () => {
     expect(dividePackagingFactors('1', '3')).toBeNull()
   })
 })
+
+import { deriveUnitPriceText, manualPriceDiffersFromDerived } from './packaging-decimal'
+
+describe('derived smaller-unit public prices', () => {
+  it('derives strip and tablet prices from a 100 EGP 3-strip / 30-tablet box', () => {
+    expect(deriveUnitPriceText('100', '3')).toBe('33.3333')
+    expect(deriveUnitPriceText('100', '30')).toBe('3.3333')
+    expect(deriveUnitPriceText('100', '2')).toBe('50')
+    expect(deriveUnitPriceText('100', '1')).toBe('100')
+  })
+  it('flags a manual price that differs from the derived one', () => {
+    expect(manualPriceDiffersFromDerived('40', '100', '3')).toBe(true)
+    expect(manualPriceDiffersFromDerived('33.3333', '100', '3')).toBe(false)
+    expect(manualPriceDiffersFromDerived('', '100', '3')).toBe(false)
+  })
+})

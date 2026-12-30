@@ -1,0 +1,188 @@
+import { useMemo, useState } from 'react'
+import { PauseCircle, RotateCcw, Search, Trash2 } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DataTable,
+  Dialog,
+  DialogCancelButton,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  MoneyDisplay,
+} from '@/common/components'
+import type { ColumnDef } from '@/common/types/grid.types'
+import { formatFullDateTime } from '@/common/utils/date-formatter'
+import type { HeldSale } from '../types/sales.types'
+import { paymentMethodLabel } from '../utils/sales-workflow'
+
+interface HeldSalesDialogProps {
+  readonly open: boolean
+  readonly heldSales: readonly HeldSale[]
+  readonly isLoading: boolean
+  readonly error?: string
+  readonly busyId?: string | null
+  readonly onOpenChange: (open: boolean) => void
+  readonly onOpenHeld: (held: HeldSale) => void
+  readonly onCancelHeld: (held: HeldSale) => void
+  readonly onRetry: () => void
+}
+
+export function HeldSalesDialog({
+  open,
+  heldSales,
+  isLoading,
+  error,
+  busyId,
+  onOpenChange,
+  onOpenHeld,
+  onCancelHeld,
+  onRetry,
+}: HeldSalesDialogProps) {
+  const [search, setSearch] = useState('')
+  const [cancelling, setCancelling] = useState<HeldSale | null>(null)
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    if (!query) return [...heldSales]
+    return heldSales.filter((held) => [
+      held.customerNameAr ?? '',
+      held.notes ?? '',
+      held.createdByNameAr ?? '',
+      ...held.lines.map((line) => line.productNameAr),
+    ].join(' ').toLowerCase().includes(query))
+  }, [heldSales, search])
+
+  const columns: ColumnDef<HeldSale>[] = [
+    {
+      id: 'customer',
+      header: 'العميل',
+      cell: ({ row }) => (
+        <div>
+          <p className="font-bold text-slate-900">{row.customerNameAr || (row.customerId ? 'عميل مسجل' : 'من غير عميل')}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {row.createdAtUtc ? formatFullDateTime(row.createdAtUtc) : 'وقت التعليق غير راجع من الخادم'}
+            {row.createdByNameAr ? ` · علّقها ${row.createdByNameAr}` : ''}
+          </p>
+          {row.notes && <p className="text-[11px] text-muted-foreground">{row.notes}</p>}
+        </div>
+      ),
+    },
+    {
+      id: 'items',
+      header: 'الأصناف',
+      cell: ({ row }) => (
+        <div className="max-w-56">
+          <Badge variant="secondary">{row.lineCount ?? row.lines.length} {(row.lineCount ?? row.lines.length) === 1 ? 'صنف' : 'أصناف'}</Badge>
+          {row.lines.length > 0 && (
+            <p className="mt-1 truncate text-[11px] text-muted-foreground">
+              {row.lines.map((line) => `${line.productNameAr} × ${line.quantityText}`).join('، ')}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'payment',
+      header: 'الدفع',
+      cell: ({ row }) => <span className="text-xs font-semibold">{paymentMethodLabel(row.paymentMethod)}</span>,
+    },
+    {
+      id: 'total',
+      header: 'الإجمالي',
+      align: 'end',
+      cell: ({ row }) => row.totalText
+        ? <MoneyDisplay value={row.totalText} currency="EGP" size="sm" />
+        : <span className="text-xs text-muted-foreground">يتحسب عند الفتح</span>,
+    },
+    {
+      id: 'actions',
+      header: '',
+      align: 'end',
+      cell: ({ row }) => (
+        <div className="flex justify-end gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5 font-bold"
+            disabled={busyId === row.id}
+            onClick={() => onOpenHeld(row)}
+          >
+            <RotateCcw className="size-3.5" />
+            فتح وتعديل
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="gap-1.5 font-bold text-destructive hover:bg-destructive/10"
+            disabled={busyId === row.id}
+            onClick={() => setCancelling(row)}
+          >
+            <Trash2 className="size-3.5" />
+            إلغاء
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange} size="2xl">
+        <DialogHeader onClose={() => onOpenChange(false)}>
+          <DialogTitle className="flex items-center gap-2">
+            <PauseCircle className="size-5 text-primary" />
+            الفواتير المعلقة
+          </DialogTitle>
+          <DialogDescription>
+            الفاتورة المعلقة لسه ما اتبعتش: مفيش خصم مخزون ولا حساب عميل لحد ما تفتحها وتدوس حفظ.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogContent className="space-y-3">
+          <div className="relative max-w-md">
+            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="ابحث باسم العميل أو الصنف..."
+              className="ps-9"
+              autoFocus
+            />
+          </div>
+          <DataTable
+            columns={columns}
+            data={filtered}
+            isLoading={isLoading}
+            error={error ?? null}
+            onRetry={onRetry}
+            emptyTitle={search ? 'مفيش فاتورة معلقة مطابقة للبحث' : 'مفيش فواتير معلقة'}
+            emptyDescription="لما تعلّق فاتورة بيع هتظهر هنا وتقدر تفتحها وتكمّلها أو تلغيها."
+            keyExtractor={(held) => held.id}
+          />
+        </DialogContent>
+        <DialogFooter>
+          <DialogCancelButton onClick={() => onOpenChange(false)}>إغلاق</DialogCancelButton>
+        </DialogFooter>
+      </Dialog>
+      <ConfirmDialog
+        open={Boolean(cancelling)}
+        onOpenChange={(next) => !next && setCancelling(null)}
+        title="إلغاء الفاتورة المعلقة؟"
+        message={`هتلغي الفاتورة المعلقة${cancelling?.customerNameAr ? ` بتاعة ${cancelling.customerNameAr}` : ''} نهائيًا. الإلغاء هيتسجل، ومفيش مخزون أو حساب هيتأثر لأنها أصلًا لسه ما اتحفظتش كبيع.`}
+        confirmLabel="أيوه، إلغاء الفاتورة"
+        cancelLabel="رجوع"
+        isLoading={Boolean(cancelling && busyId === cancelling.id)}
+        onConfirm={() => {
+          if (!cancelling) return
+          onCancelHeld(cancelling)
+          setCancelling(null)
+        }}
+      />
+    </>
+  )
+}

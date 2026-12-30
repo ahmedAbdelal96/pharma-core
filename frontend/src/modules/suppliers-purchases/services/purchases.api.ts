@@ -17,7 +17,10 @@ import type {
   QueryLegacyPurchaseEvidenceRequest,
   QuerySupplierAssociationsRequest,
   QuerySuppliersRequest,
+  SavePurchaseRequest,
   SupplierAssociation,
+  SupplierProductLookupItem,
+  SupplierProductLookupResponse,
   SupplierSummary,
   UpdatePurchaseRequest,
   UpdateSupplierAssociationRequest,
@@ -83,6 +86,25 @@ export const purchasesApi = {
   },
 
   get: (id: string) => apiClient.get<PurchaseDocument>(`/purchases/${id}`),
+
+  /** Item search inside a purchase: name/barcode, prefilled public price + last discount for this supplier. */
+  supplierProductLookup: async (supplierId: string, search: string): Promise<SupplierProductLookupResponse> => {
+    const params = new URLSearchParams({ supplierId })
+    if (search.trim()) params.set('search', search.trim())
+    const result = await apiClient.get<SupplierProductLookupResponse | SupplierProductLookupItem[]>(`/purchases/supplier-product-lookup?${params.toString()}`, { activity: 'user' })
+    return Array.isArray(result) ? { supplierId, items: result } : result
+  },
+
+  /** حفظ: posts stock and the supplier account in one operation. */
+  save: (data: SavePurchaseRequest) => apiClient.post<PurchaseDocument>('/purchases/save', data, { activity: 'user' }),
+
+  /** تعليق الفاتورة: held with no stock or supplier-account effect. */
+  hold: (data: SavePurchaseRequest) => apiClient.post<PurchaseDocument>('/purchases/hold', data, { activity: 'user' }),
+
+  deleteHeld: (id: string) => apiClient.delete<void>(`/purchases/${id}/held`, { activity: 'user' }),
+
+  /** Permissioned edit of an already-posted invoice; the server adjusts stock/account safely and audits it. */
+  updatePosted: (id: string, data: SavePurchaseRequest) => apiClient.put<PurchaseDocument>(`/purchases/${id}/posted`, data, { activity: 'user' }),
 
   create: (data: CreatePurchaseRequest) => apiClient.post<PurchaseDocument>('/purchases', data),
 

@@ -132,7 +132,7 @@ export function EditAccountDialog({ account, onOpenChange }: EditAccountDialogPr
               <input type="checkbox" checked={requireCashierShift} onChange={(e) => setRequireCashierShift(e.target.checked)} className="rounded border-slate-300 text-primary focus:ring-primary size-4" />
               <span>اشترط فتح وردية قبل استخدام الدرج</span>
             </label>}
-            {canManageFees && account.type !== 'CashDrawer' && <section className="space-y-3 rounded-lg border p-3">
+            {canManageFees && account.type !== 'CashDrawer' && account.type !== 'Safe' && <section className="space-y-3 rounded-lg border p-3">
               <h3 className="text-sm font-bold">رسوم التحصيل</h3>
               <Combobox value={feeMode} onChange={(value) => setFeeMode((value as 'None' | 'Fixed' | 'Percentage') ?? 'None')} options={[{ value: 'None', label: 'بدون رسوم' }, { value: 'Fixed', label: 'مبلغ ثابت' }, { value: 'Percentage', label: 'نسبة مئوية' }]} clearable={false} />
               {feeMode !== 'None' && <>

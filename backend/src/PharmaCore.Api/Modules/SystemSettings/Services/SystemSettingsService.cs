@@ -118,6 +118,9 @@ public sealed class SystemSettingsService(
         config.HeaderText = Clean(request.HeaderText);
         config.FooterText = Clean(request.FooterText);
         config.CopiesPerTransaction = request.CopiesPerTransaction;
+        // Null keeps the stored choice so older clients that do not send the
+        // «طباعة فواتير البيع» checkbox never silently turn it off.
+        if (request.PrintSalesInvoices.HasValue) config.PrintSalesInvoices = request.PrintSalesInvoices.Value;
         config.UpdatedAtUtc = now;
         auditService.Record(new AuditEventData("SYSTEM_SETTINGS_RECEIPT_UPDATED", "system-settings", "receipt_print_edit", "SUCCESS", ResourceType: "receipt_print_config", ResourceId: config.Id.ToString(), Before: before, After: SafeEvidence(config)));
         await SaveWithConcurrencyAsync(cancellationToken);
@@ -163,7 +166,7 @@ public sealed class SystemSettingsService(
             ?? throw new ApplicationNotFoundException("بيانات الصيدلية غير مهيأة بعد.");
         var installationId = profile.PlatformInstallationId;
         var receipt = await dbContext.ReceiptPrintConfigs.AsNoTracking().SingleOrDefaultAsync(item => item.PlatformInstallationId == installationId, cancellationToken);
-        return new SystemSettingsSummaryResponse(profile.NameAr, profile.NameEn, profile.Phone, receipt?.HeaderText, receipt?.FooterText, receipt?.CopiesPerTransaction ?? 1);
+        return new SystemSettingsSummaryResponse(profile.NameAr, profile.NameEn, profile.Phone, receipt?.HeaderText, receipt?.FooterText, receipt?.CopiesPerTransaction ?? 1, receipt?.PrintSalesInvoices ?? false);
     }
 
     public async Task<PharmacyIdentitySnapshot?> ReadAsync(CancellationToken cancellationToken = default)
@@ -176,7 +179,7 @@ public sealed class SystemSettingsService(
     {
         var installationId = await InstallationIdAsync(cancellationToken);
         var config = await dbContext.ReceiptPrintConfigs.AsNoTracking().SingleOrDefaultAsync(item => item.PlatformInstallationId == installationId, cancellationToken);
-        return config is null ? null : new ReceiptTemplateSnapshot(config.ReceiptPharmacyName, config.ReceiptPharmacyPhone, config.HeaderText, config.FooterText, config.CopiesPerTransaction, config.UpdatedAtUtc);
+        return config is null ? null : new ReceiptTemplateSnapshot(config.ReceiptPharmacyName, config.ReceiptPharmacyPhone, config.HeaderText, config.FooterText, config.CopiesPerTransaction, config.UpdatedAtUtc, config.PrintSalesInvoices);
     }
 
     private IQueryable<PharmacyProfile> ProfileQuery() => dbContext.PharmacyProfiles;
@@ -219,9 +222,9 @@ public sealed class SystemSettingsService(
     }
 
     private PharmacyProfileResponse Map(PharmacyProfile item) => new(item.Id, item.NameAr, item.NameEn, item.OwnerName, item.ManagerName, item.Phone, item.Address, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue);
-    private ReceiptPrintConfigResponse Map(ReceiptPrintConfig item) => new(item.Id, item.ReceiptPharmacyName, item.ReceiptPharmacyPhone, item.HeaderText, item.FooterText, item.CopiesPerTransaction, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue);
+    private ReceiptPrintConfigResponse Map(ReceiptPrintConfig item) => new(item.Id, item.ReceiptPharmacyName, item.ReceiptPharmacyPhone, item.HeaderText, item.FooterText, item.CopiesPerTransaction, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue, item.PrintSalesInvoices);
     private BarcodeLabelConfigResponse Map(BarcodeLabelConfig item) => new(item.Id, item.LabelPharmacyName, item.LabelPharmacyPhone, item.UpdatedAtUtc, dbContext.Entry(item).Property<uint>("xmin").CurrentValue);
     private static AuditEvidence SafeEvidence(PharmacyProfile item) => AuditEvidence.Fields(("nameAr", item.NameAr), ("nameEn", item.NameEn), ("ownerName", item.OwnerName), ("managerName", item.ManagerName), ("phone", item.Phone), ("address", item.Address));
-    private static AuditEvidence SafeEvidence(ReceiptPrintConfig item) => AuditEvidence.Fields(("receiptPharmacyName", item.ReceiptPharmacyName), ("receiptPharmacyPhone", item.ReceiptPharmacyPhone), ("headerText", item.HeaderText), ("footerText", item.FooterText), ("copiesPerTransaction", item.CopiesPerTransaction));
+    private static AuditEvidence SafeEvidence(ReceiptPrintConfig item) => AuditEvidence.Fields(("receiptPharmacyName", item.ReceiptPharmacyName), ("receiptPharmacyPhone", item.ReceiptPharmacyPhone), ("headerText", item.HeaderText), ("footerText", item.FooterText), ("copiesPerTransaction", item.CopiesPerTransaction), ("printSalesInvoices", item.PrintSalesInvoices));
     private static AuditEvidence SafeEvidence(BarcodeLabelConfig item) => AuditEvidence.Fields(("labelPharmacyName", item.LabelPharmacyName), ("labelPharmacyPhone", item.LabelPharmacyPhone));
 }

@@ -139,6 +139,11 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
         builder.Property(item => item.Reason).HasColumnName("reason").HasMaxLength(500);
         builder.Property(item => item.CorrelationId).HasColumnName("correlation_id").HasMaxLength(120);
         builder.Property(item => item.ActorUserId).HasColumnName("actor_user_id");
+        builder.Property(item => item.BalanceBeforeExactNumerator).HasColumnName("balance_before_exact_numerator").HasMaxLength(200);
+        builder.Property(item => item.BalanceBeforeExactDenominator).HasColumnName("balance_before_exact_denominator").HasMaxLength(200);
+        builder.Property(item => item.BalanceAfterExactNumerator).HasColumnName("balance_after_exact_numerator").HasMaxLength(200);
+        builder.Property(item => item.BalanceAfterExactDenominator).HasColumnName("balance_after_exact_denominator").HasMaxLength(200);
+        builder.Property(item => item.StockCountItemId).HasColumnName("stock_count_item_id");
         builder.Property(item => item.ReversalOfMovementId).HasColumnName("reversal_of_movement_id");
         builder.Property(item => item.EffectiveAtUtc).HasColumnName("effective_at_utc").IsRequired();
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
@@ -155,6 +160,8 @@ public sealed class StockMovementConfiguration : IEntityTypeConfiguration<StockM
         builder.HasOne<StoreLocation>().WithMany().HasForeignKey(item => item.StoreLocationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockMovement>().WithMany().HasForeignKey(item => item.ReversalOfMovementId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockMovement>().WithMany().HasForeignKey(item => item.ReturnOfMovementId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(item => new { item.CatalogProductId, item.EffectiveAtUtc, item.Id });
+        builder.HasOne<StockCountItem>().WithMany().HasForeignKey(item => item.StockCountItemId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -211,6 +218,9 @@ public sealed class StockCountSessionConfiguration : IEntityTypeConfiguration<St
         builder.Property(item => item.Id).HasColumnName("id");
         builder.Property(item => item.StoreLocationId).HasColumnName("store_location_id").IsRequired();
         builder.Property(item => item.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(item => item.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(20).HasDefaultValue(StockCountKind.Random).IsRequired();
+        builder.Property(item => item.CompletedByUserId).HasColumnName("completed_by_user_id");
+        builder.Property(item => item.CompletedAtUtc).HasColumnName("completed_at_utc");
         builder.Property(item => item.ScopeReference).HasColumnName("scope_reference").HasMaxLength(200);
         builder.Property(item => item.ExpectedAsOfUtc).HasColumnName("expected_as_of_utc");
         builder.Property(item => item.Reason).HasColumnName("reason").HasMaxLength(500);

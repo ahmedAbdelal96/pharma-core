@@ -2,7 +2,7 @@ import type { BackendPagedResult } from '@/common/types/grid.types'
 import type { InventoryStockDetail, StockIdentity } from '@/modules/inventory'
 import type { PackagingSnapshot } from '@/modules/products-catalog'
 
-export type SaleTenderMethod = 'CashDrawer' | 'InstaPay' | 'Wallet' | 'Credit'
+export type SaleTenderMethod = 'CashDrawer' | 'InstaPay' | 'Wallet' | 'VodafoneCash' | 'Credit' | 'CustomerCredit'
 export type SaleDocumentStatus = 'Draft' | 'Failed' | 'Posted'
 export type ReturnDisposition = 'Available' | 'Quarantine' | 'Rejected'
 
@@ -97,10 +97,16 @@ export interface SaleSettlementAllocation {
   customerFeeAmountText?: string
   pharmacyFeeAmountText?: string
   feePolicySnapshot?: string
+  accountName?: string | null
 }
 
 export interface CheckoutAccountOption { id: string; type: string; name: string; externalReferenceMasked?: string | null; isDefault: boolean; paymentFeeMode?: 'None' | 'Fixed' | 'Percentage'; paymentFeeValueText?: string; paymentFeeMinimumText?: string | null; paymentFeeMaximumText?: string | null; paymentFeeBearer?: 'Pharmacy' | 'Customer'; allowCustomerFee?: boolean }
 export interface CheckoutFinancialContext { accounts: CheckoutAccountOption[]; currency: string; policy: string }
+
+export interface SaleAdditionalCharge {
+  description: string
+  amountText: string
+}
 
 export interface CheckoutRequest {
   storeLocationId: string
@@ -111,6 +117,8 @@ export interface CheckoutRequest {
   invoiceDiscountKind?: 'Fixed' | 'Percentage' | null
   invoiceDiscountValueText?: string | null
   invoiceDiscountReason?: string | null
+  additionalCharges?: SaleAdditionalCharge[]
+  heldSaleId?: string | null
   lines: CheckoutLineRequest[]
   allocations?: SaleSettlementAllocation[]
 }
@@ -163,6 +171,18 @@ export interface SaleCheckoutResponse {
   lineDiscountTotalText?: string | null
   invoiceDiscountAmountText?: string | null
   invoiceDiscountReason?: string | null
+  additionalCharges?: SaleAdditionalCharge[] | null
+  additionalChargesJson?: string | null
+  additionalChargeTotalText?: string | null
+  /** Only present when the API authorizes this user to see invoice profit. */
+  profitText?: string | null
+  grossProfitText?: string | null
+  invoiceProfitText?: string | null
+  profitTotalText?: string | null
+  costTotalText?: string | null
+  printSalesInvoices?: boolean | null
+  heldSaleId?: string | null
+  customerNameAr?: string | null
 }
 
 export interface SaleSummaryResponse {
@@ -181,6 +201,15 @@ export interface SaleDetailResponse {
   receiptSnapshotJson: string
 }
 
+export interface ReturnUnitOption {
+  unitDefinitionId: string
+  unitNameAr: string
+  /** How many of this unit fit in one reference/full unit (box=1, strip=2). */
+  unitsPerReferenceUnitText?: string | null
+  priceText?: string | null
+  refundUnitPriceText?: string | null
+}
+
 export interface ReturnEligibilityLineResponse {
   saleLineId: string
   productId: string
@@ -190,6 +219,11 @@ export interface ReturnEligibilityLineResponse {
   remainingQuantityText: string
   unitPriceText: string
   maximumRefundText: string
+  unitDefinitionId?: string | null
+  unitNameAr?: string | null
+  netLineTotalText?: string | null
+  paidAmountText?: string | null
+  units?: ReturnUnitOption[]
 }
 
 export interface ReturnEligibilityResponse {
@@ -198,13 +232,139 @@ export interface ReturnEligibilityResponse {
   lines: ReturnEligibilityLineResponse[]
 }
 
+export interface CreateSalesReturnLineRequest {
+  originalSaleLineId?: string | null
+  productId?: string | null
+  catalogProductId?: string | null
+  unitDefinitionId?: string | null
+  /** تاريخ الصلاحية اللي على العلبة في مرتجع بدون فاتورة (اختياري). */
+  expiryDate?: string | null
+  batchReference?: string | null
+  quantityText: string
+  disposition: ReturnDisposition
+  /** Omit/null in the normal path: the backend computes the actual paid value. */
+  refundAmountText?: string | null
+  noRefund: boolean
+}
+
 export interface CreateSalesReturnRequest {
-  originalSaleId: string
+  /** Null for a return without the original invoice. */
+  originalSaleId?: string | null
+  customerId?: string | null
+  storeLocationId?: string | null
   idempotencyKey: string
   reason: string
-  lines: { originalSaleLineId: string; quantityText: string; disposition: ReturnDisposition; refundAmountText?: string | null; noRefund: boolean }[]
+  lines: CreateSalesReturnLineRequest[]
   refundMethod?: SaleTenderMethod | null
   refundAccountId?: string | null
+}
+
+export interface CustomerBalanceResponse {
+  customerId?: string
+  /** Signed exact text: positive = العميل عليه, negative = العميل له. */
+  signedOwedText: string
+  owedText: string
+  creditText: string
+  direction: 'OWED_BY_CUSTOMER' | 'CREDIT_FOR_CUSTOMER' | 'ZERO'
+  currency?: string
+  creditLimitText?: string | null
+}
+
+export interface HeldSaleLine {
+  id?: string
+  productId: string
+  catalogProductId?: string
+  productNameAr: string
+  unitDefinitionId: string
+  unitNameAr?: string
+  quantityText: string
+  unitPriceText?: string | null
+  stockIdentityId?: string | null
+  priceId?: string | null
+  discountKind?: 'Fixed' | 'Percentage' | null
+  discountValueText?: string | null
+  discountReason?: string | null
+  priceOverrideText?: string | null
+  priceOverrideReason?: string | null
+}
+
+export interface HeldSale {
+  id: string
+  storeLocationId?: string | null
+  storeNameAr?: string | null
+  customerId?: string | null
+  customerNameAr?: string | null
+  status: string
+  paymentMethod: SaleTenderMethod
+  notes?: string | null
+  invoiceDiscountKind?: 'Fixed' | 'Percentage' | null
+  invoiceDiscountValueText?: string | null
+  invoiceDiscountReason?: string | null
+  additionalCharges: SaleAdditionalCharge[]
+  allocations?: SaleSettlementAllocation[]
+  totalText?: string | null
+  lineCount?: number
+  lines: HeldSaleLine[]
+  createdAtUtc?: string | null
+  updatedAtUtc?: string | null
+  createdByNameAr?: string | null
+  updatedByNameAr?: string | null
+}
+
+export interface HeldSaleRequest {
+  storeLocationId: string
+  customerId?: string | null
+  paymentMethod: SaleTenderMethod
+  notes?: string | null
+  invoiceDiscountKind?: 'Fixed' | 'Percentage' | null
+  invoiceDiscountValueText?: string | null
+  invoiceDiscountReason?: string | null
+  additionalCharges: SaleAdditionalCharge[]
+  allocations?: SaleSettlementAllocation[]
+  idempotencyKey: string
+  lines: (HeldSaleLine & {
+    productNameArSnapshot: string
+    unitNameArSnapshot?: string
+  })[]
+}
+
+export interface ReturnSearchInvoiceLine {
+  saleLineId?: string | null
+  productId: string
+  productNameAr: string
+  unitDefinitionId?: string | null
+  unitNameAr?: string | null
+  soldQuantityText?: string | null
+  remainingQuantityText?: string | null
+  unitPriceText?: string | null
+  maximumRefundText?: string | null
+  netLineTotalText?: string | null
+  units: ReturnUnitOption[]
+}
+
+export interface ReturnSearchInvoice {
+  saleId: string
+  documentNumber?: number | string | null
+  storeLocationId?: string | null
+  customerId?: string | null
+  customerNameAr?: string | null
+  cashierNameAr?: string | null
+  createdAtUtc?: string | null
+  totalText?: string | null
+  lines: ReturnSearchInvoiceLine[]
+}
+
+export interface ReturnSearchProduct {
+  productId: string
+  productNameAr: string
+  primaryIdentifier?: string | null
+  units: ReturnUnitOption[]
+}
+
+export interface ReturnSearchResponse {
+  product?: ReturnSearchProduct | null
+  products: ReturnSearchProduct[]
+  invoices: ReturnSearchInvoice[]
 }
 
 export interface PosRecoveryStatusResponse {
@@ -236,3 +396,11 @@ export interface LegacySalesDetail extends Omit<LegacySalesSummary, 'lineCount' 
 export type LegacySalesPage = BackendPagedResult<LegacySalesSummary>
 export type PosProductPage = BackendPagedResult<PosProductSearchResponse>
 export type StockSelection = StockIdentity
+
+export interface CompleteHeldSaleRequest {
+  idempotencyKey: string
+  customerId?: string | null
+  notes?: string | null
+  cashReceivedText?: string | null
+  allocations?: SaleSettlementAllocation[]
+}

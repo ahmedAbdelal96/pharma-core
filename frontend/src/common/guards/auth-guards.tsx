@@ -19,9 +19,9 @@ export function RequireAuth() {
   return <Outlet />
 }
 
-export function RequirePermission({ permission, children }: { readonly permission: string; readonly children?: ReactNode }) {
+export function RequirePermission({ permission, children }: { readonly permission: string | readonly string[]; readonly children?: ReactNode }) {
   const { data: user, isError, refetch } = useGuardUser()
   if (isError || !user) return <ErrorState title="انتهت الجلسة" message="سجّل الدخول مرة أخرى للمتابعة." onRetry={() => void refetch()} />
-  if (!user.permissions.includes(permission)) return <Navigate to="/forbidden" replace />
+  if (!(Array.isArray(permission) ? permission : [permission]).some((item) => user.permissions.includes(item))) return <Navigate to="/forbidden" replace />
   return children ?? <Outlet />
 }

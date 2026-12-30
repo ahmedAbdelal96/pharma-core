@@ -1,719 +1,580 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
-import { useNavigate, useParams, Link, useLocation } from 'react-router-dom'
-import { Plus, Trash2, ArrowRight, Save, Package, AlertCircle, AlertTriangle } from 'lucide-react'
-import { Button } from '@/common/components/ui/button'
-import { Input } from '@/common/components/ui/input'
-import { FormField } from '@/common/components/forms/form-field'
-import { Combobox, type ComboboxOption } from '@/common/components/primitives/combobox'
-import { useSuppliers, usePurchase, useCreatePurchase, useUpdatePurchase } from '../hooks/usePurchases'
-import { inventoryApi, useInventoryStores, type InventoryShortageItem } from '@/modules/inventory'
-import { productsApi, usePackagingDefinition } from '@/modules/products-catalog'
-import type { CreatePurchaseLineRequest } from '../types/purchases.types'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { AlertCircle, AlertTriangle, ArrowRight, CalendarClock, PauseCircle, Plus, Save, Trash2 } from 'lucide-react'
 import { ApiError } from '@/common/api/api-error'
-import { MoneyDisplay } from '@/common/components/pharmacy/money-display'
+import { Button, Combobox, FormField, Input, MoneyDisplay, type ComboboxOption } from '@/common/components'
+import { useInventoryStores, type InventoryShortageItem } from '@/modules/inventory'
+import { QuickProductDialog, type QuickProductCreated } from '@/modules/products-catalog'
+import { useCurrentUser } from '@/modules/identity'
+import { usePharmacyTime } from '@/modules/platform'
+import { purchasesApi, suppliersApi } from '../services/purchases.api'
+import { useDeleteHeldPurchase, useHoldPurchase, usePurchase, usePurchases, useSavePurchase, useSupplier, useUpdatePostedPurchase, useUpdatePurchase } from '../hooks/usePurchases'
+import type { PurchasePaymentMode, SavePurchaseLineRequest, SavePurchaseRequest, SupplierProductLookupItem, SupplierProductLookupUnit } from '../types/purchases.types'
 import {
-  isValidPositiveQuantity,
+  compareExact,
+  dividePriceText,
+  exceedsPayableLimit,
+  isValidDiscountPercentText,
+  isValidMoneyText,
   isValidNonNegativeQuantity,
-  calculateProvisionalSubtotal,
-  calculateProvisionalLineTotal,
+  isValidPositiveQuantity,
+  netUnitPriceText,
+  payableLineTotalText,
+  purchaseTotalsText,
+  supplierBalanceAfterText,
 } from '../utils/purchases-arithmetic'
 
-interface EditableLine extends CreatePurchaseLineRequest {
-  id: string // local client row id
+interface EditableLine {
+  key: string
+  catalogProductId: string
   productName: string
+  unitDefinitionId: string
   unitName: string
-  availableUnits: Array<{ id: string; nameAr: string; levelOrder: number }>
+  isExpiryTracked: boolean
+  quantityText: string
+  bonusQuantityText: string
+  expiryDate: string
+  batchReference: string
+  publicPrice: string
+  discountPercent: string
 }
+
+interface EntryState {
+  productId: string | null
+  productName: string
+  isExpiryTracked: boolean
+  units: SupplierProductLookupUnit[]
+  unitDefinitionId: string
+  quantityText: string
+  bonusQuantityText: string
+  expiryDate: string
+  batchReference: string
+  publicPrice: string
+  discountPercent: string
+}
+
+const emptyEntry: EntryState = { productId: null, productName: '', isExpiryTracked: false, units: [], unitDefinitionId: '', quantityText: '1', bonusQuantityText: '', expiryDate: '', batchReference: '', publicPrice: '', discountPercent: '' }
+let lineCounter = 0
+const nextKey = () => `line-${++lineCounter}`
+
+const paymentOptions = [
+  { value: 'Credit', label: 'آجل — تتسجل على حساب المورد' },
+  { value: 'Cash', label: 'كاش — مدفوعة بالكامل دلوقتي' },
+  { value: 'Partial', label: 'جزء كاش والباقي آجل' },
+]
 
 export function PurchaseFormPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const location = useLocation()
   const shortagePreset = (location.state as { shortage?: InventoryShortageItem } | null)?.shortage
-  const isEditing = Boolean(id)
+  const [sessionKey] = useState(() => `purch-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`)
 
-  // Stable session idempotency key initialized once per form session, reused across retries
-  const [sessionKey] = useState(() => `purch-session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`)
-
-  const [supplierId, setSupplierId] = useState('')
+  const [supplierId, setSupplierId] = useState<string | null>(null)
+  const [supplierLabel, setSupplierLabel] = useState('')
   const [storeLocationId, setStoreLocationId] = useState('')
-  const [invoiceNumber, setInvoiceNumber] = useState('')
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0])
+  const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState('')
+  const [invoiceDate, setInvoiceDate] = useState('')
   const [notes, setNotes] = useState('')
-  const [discountTotal, setDiscountTotal] = useState('0')
-  const [chargesTotal, setChargesTotal] = useState('0')
+  const [paymentMode, setPaymentMode] = useState<PurchasePaymentMode>('Credit')
+  const [paidAmount, setPaidAmount] = useState('')
   const [lines, setLines] = useState<EditableLine[]>([])
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [entry, setEntry] = useState<EntryState>(emptyEntry)
+  const [problems, setProblems] = useState<string[]>([])
+  const [notice, setNotice] = useState('')
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [lastProductSearch, setLastProductSearch] = useState('')
+  const [lookupBalance, setLookupBalance] = useState<string | null>(null)
+  const [lookupLimit, setLookupLimit] = useState<string | null>(null)
+  const [hydratedId, setHydratedId] = useState<string>()
+  const lookupCache = useRef(new Map<string, SupplierProductLookupItem>())
+  const productSearchRef = useRef<HTMLDivElement>(null)
+  const supplierSearchRef = useRef<HTMLDivElement>(null)
 
-  // Current line entry state
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
-  const [selectedUnitId, setSelectedUnitId] = useState('')
-  const [quantityText, setQuantityText] = useState('')
-  const [bonusQuantityText, setBonusQuantityText] = useState('')
-  const [unitCost, setUnitCost] = useState('')
-  const [expiryDate, setExpiryDate] = useState('')
-  const [batchReference, setBatchReference] = useState('')
-
-  const { data: suppliersData } = useSuppliers({ page: 1, pageSize: 100 })
   const { data: storesData } = useInventoryStores({ page: 1, pageSize: 50 })
-  const { data: existingPurchase, isLoading: isLoadingPurchase } = usePurchase(id)
+  const { data: existing, isLoading: isLoadingExisting } = usePurchase(id)
+  const { data: supplierDetail } = useSupplier(supplierId ?? undefined)
+  const { data: heldData } = usePurchases({ page: 1, pageSize: 1, status: 'Held' })
+  const { data: currentUser } = useCurrentUser()
+  const pharmacyTime = usePharmacyTime()
+  const saveMutation = useSavePurchase()
+  const holdMutation = useHoldPurchase()
+  const updatePostedMutation = useUpdatePostedPurchase()
+  const legacyUpdateMutation = useUpdatePurchase()
+  const deleteHeldMutation = useDeleteHeldPurchase()
+  const isPending = saveMutation.isPending || holdMutation.isPending || updatePostedMutation.isPending || legacyUpdateMutation.isPending
 
-  // Query packaging definition specifically for selected medicine
-  const {
-    data: packagingDef,
-    isLoading: isLoadingPackaging,
-    isError: isPackagingError,
-  } = usePackagingDefinition(selectedProductId || undefined)
+  const mode: 'new' | 'held' | 'posted' | 'legacy' = !id ? 'new' : existing?.status === 'Held' ? 'held' : existing?.status === 'Posted' ? 'posted' : 'legacy'
+  const canEditPosted = (currentUser?.permissions ?? []).includes('purchases.edit')
+  const postedReadOnly = mode === 'posted' && !canEditPosted
 
-  const createMutation = useCreatePurchase()
-  const updateMutation = useUpdatePurchase()
-  const isPending = createMutation.isPending || updateMutation.isPending
+  const focusProductSearch = useCallback(() => {
+    window.setTimeout(() => productSearchRef.current?.querySelector<HTMLButtonElement>('button[role="combobox"]')?.focus(), 60)
+  }, [])
 
-  // Pre-fill on editing draft
+  // تاريخ الفاتورة الافتراضي هو تاريخ شغل الصيدلية من الخادم (Africa/Cairo)،
+  // مش تاريخ جهاز الموظف ولا UTC؛ الموظف يقدر يغيّره لو فاتورة المورد بتاريخ تاني.
   useEffect(() => {
-    if (existingPurchase && isEditing) {
-      setSupplierId(existingPurchase.supplierId)
-      setStoreLocationId(existingPurchase.storeLocationId)
-      setInvoiceNumber(existingPurchase.invoiceNumber)
-      setInvoiceDate(existingPurchase.invoiceDate)
-      setNotes(existingPurchase.notes ?? '')
-      setDiscountTotal(String(existingPurchase.discountTotal))
-      setChargesTotal(String(existingPurchase.chargesTotal))
+    if (!id && !invoiceDate && pharmacyTime.data?.businessDate) setInvoiceDate(pharmacyTime.data.businessDate)
+  }, [id, invoiceDate, pharmacyTime.data?.businessDate])
 
-      const mappedLines: EditableLine[] = existingPurchase.lines.map((l) => ({
-        id: l.id,
-        catalogProductId: l.catalogProductId,
-        unitDefinitionId: l.unitDefinitionId,
-        packagingDefinitionId: l.packagingDefinitionId,
-        packagingVersionNumber: l.packagingVersionNumber,
-        quantityText: l.quantityText,
-        bonusQuantityText: l.bonusQuantityText,
-        unitCost: l.unitCost,
-        packagingSnapshotJson: l.packagingSnapshotJson,
-        expiryDate: l.expiryDate,
-        batchReference: l.batchReference,
-        productName: `صنف #${l.lineNumber}`,
-        unitName: 'وحدة',
-        availableUnits: [],
-      }))
-      setLines(mappedLines)
-    }
-  }, [existingPurchase, isEditing])
-
-  // Set default active store when stores load
   useEffect(() => {
     if (!storeLocationId && storesData?.items.length) {
-      const activeStore = storesData.items.find((s) => s.lifecycle === 'Active')
-      if (activeStore) setStoreLocationId(activeStore.id)
+      const active = storesData.items.find((store) => store.lifecycle === 'Active') ?? storesData.items[0]
+      if (active) setStoreLocationId(active.id)
     }
   }, [storesData, storeLocationId])
 
-  // Known product options cache to preserve selection label across searches
-  const [knownOptions, setKnownOptions] = useState<ComboboxOption[]>([])
+  useEffect(() => {
+    if (!shortagePreset || id) return
+    setSupplierId(shortagePreset.preferredSupplierId ?? null)
+    setStoreLocationId(shortagePreset.storeId)
+    setNotes(`من النواقص: ${shortagePreset.productNameAr}`)
+    setEntry({ ...emptyEntry, productId: shortagePreset.productId, productName: shortagePreset.productNameAr, unitDefinitionId: shortagePreset.unitDefinitionId, quantityText: shortagePreset.suggestedQuantityText || shortagePreset.remainingQuantityText || shortagePreset.requestedQuantityText || '1' })
+  }, [shortagePreset, id])
 
   useEffect(() => {
-    if (!shortagePreset || isEditing) return
-    setSelectedProductId(shortagePreset.productId)
-    setSelectedUnitId(shortagePreset.unitDefinitionId)
-    setQuantityText(shortagePreset.suggestedQuantityText || shortagePreset.remainingQuantityText || shortagePreset.requestedQuantityText || '1')
-    setSupplierId(shortagePreset.preferredSupplierId ?? '')
-    setStoreLocationId(shortagePreset.storeId)
-    setInvoiceNumber(`SHORT-${Date.now()}`)
-    setNotes(`مسودة محضرة من النواقص: ${shortagePreset.productNameAr}`)
-    setKnownOptions([{ value: shortagePreset.productId, label: shortagePreset.productNameAr }])
-  }, [shortagePreset, isEditing])
+    if (!existing || hydratedId === existing.id) return
+    setHydratedId(existing.id)
+    setSupplierId(existing.supplierId)
+    setSupplierLabel(existing.supplierNameAr ?? '')
+    setStoreLocationId(existing.storeLocationId)
+    setSupplierInvoiceNumber(existing.supplierInvoiceNumber ?? existing.invoiceNumber ?? '')
+    setInvoiceDate(existing.invoiceDate)
+    setNotes(existing.notes ?? '')
+    setPaymentMode(existing.paymentMode ?? 'Credit')
+    setPaidAmount(existing.paidAmount ?? '')
+    setLines(existing.lines.map((line) => ({
+      key: line.id,
+      catalogProductId: line.catalogProductId,
+      productName: line.productNameAr ?? `صنف ${line.lineNumber}`,
+      unitDefinitionId: line.unitDefinitionId,
+      unitName: line.unitNameAr ?? 'وحدة',
+      isExpiryTracked: line.isExpiryTracked ?? false,
+      quantityText: line.quantityText,
+      bonusQuantityText: line.bonusQuantityText ?? '',
+      expiryDate: line.expiryDate ?? '',
+      batchReference: line.batchReference ?? '',
+      publicPrice: line.publicPrice ?? String(line.unitCost),
+      discountPercent: line.discountPercent ?? '0',
+    })))
+  }, [existing, hydratedId])
 
-  // Server-side searchable product fetcher for Combobox
-  const handleAsyncProductSearch = useCallback(async (query: string): Promise<readonly ComboboxOption[]> => {
-    try {
-      const res = await productsApi.list({
-        page: 1,
-        pageSize: 30,
-        search: query.trim() || undefined,
-        lifecycle: 'Active',
-      })
-      const opts = res.items.map((prod) => ({
-        value: prod.id,
-        label: prod.nameAr,
-        description: [prod.primaryIdentifier, prod.nameEn].filter(Boolean).join(' • '),
-      }))
-      setKnownOptions((prev) => {
-        const map = new Map(prev.map((o) => [o.value, o]))
-        opts.forEach((o) => map.set(o.value, o))
-        return Array.from(map.values())
-      })
-      return opts
-    } catch {
-      return []
-    }
+  const balanceBefore = lookupBalance ?? supplierDetail?.payableBalance ?? supplierDetail?.currentPayableBalance ?? null
+  const maxPayableLimit = lookupLimit ?? supplierDetail?.maxPayableLimit ?? null
+  const totals = useMemo(() => purchaseTotalsText(lines), [lines])
+  const paidNow = paymentMode === 'Cash' ? totals.payableTotal : paymentMode === 'Partial' ? paidAmount.trim() || '0' : '0'
+  const balanceAfter = balanceBefore !== null ? supplierBalanceAfterText(balanceBefore, totals.payableTotal, isValidMoneyText(paidNow, { allowZero: true }) ? paidNow : '0') : null
+  const overLimit = balanceAfter !== null && exceedsPayableLimit(balanceAfter, maxPayableLimit)
+  const heldCount = heldData?.totalCount ?? 0
+
+  const searchSuppliers = useCallback(async (query: string): Promise<readonly ComboboxOption[]> => {
+    const result = await suppliersApi.query({ page: 1, pageSize: 20, search: query.trim() || undefined, lifecycle: 'Active' })
+    return result.items.map((supplier) => ({ value: supplier.id, label: supplier.nameAr, description: [supplier.code, supplier.phone].filter(Boolean).join(' • ') }))
   }, [])
 
-  // Combobox options: preserve selected medicine so it remains visible
-  const productOptions = useMemo(() => {
-    if (selectedProductId) {
-      const found = knownOptions.find((o) => o.value === selectedProductId)
-      if (found) return [found]
-    }
-    return []
-  }, [selectedProductId, knownOptions])
-
-  // Determine approved purchasable units for selected medicine (PUR-D04)
-  const isApprovedPackaging = Boolean(packagingDef && packagingDef.status === 'Approved')
-  const purchasableLevels = useMemo(() => {
-    if (!packagingDef || !isApprovedPackaging || !packagingDef.levels) return []
-    return packagingDef.levels.filter((lvl) => lvl.purchasable)
-  }, [packagingDef, isApprovedPackaging])
-
-  const availableUnits = useMemo(() => {
-    return purchasableLevels.map((lvl) => ({
-      id: lvl.unit?.id ?? lvl.unitDefinitionId ?? '',
-      nameAr: lvl.unit?.nameAr ?? 'وحدة',
-      levelOrder: lvl.levelOrder,
+  const searchProducts = useCallback(async (query: string): Promise<readonly ComboboxOption[]> => {
+    setLastProductSearch(query.trim())
+    if (!supplierId) return []
+    const result = await purchasesApi.supplierProductLookup(supplierId, query)
+    if (result.supplierBalance != null) setLookupBalance(result.supplierBalance)
+    if (result.maxPayableLimit !== undefined) setLookupLimit(result.maxPayableLimit)
+    for (const item of result.items) lookupCache.current.set(item.catalogProductId, item)
+    return result.items.slice(0, 20).map((item) => ({
+      value: item.catalogProductId,
+      label: item.nameAr,
+      description: [item.barcode, item.publicPrice ? `سعر الجمهور ${item.publicPrice}` : null, item.lastDiscountPercent ? `آخر خصم ${item.lastDiscountPercent}%` : null].filter(Boolean).join(' • '),
+      badge: item.isExpiryTracked ? 'صلاحية' : undefined,
     }))
-  }, [purchasableLevels])
+  }, [supplierId])
 
-  // Auto-select lowest order purchasable unit (e.g. علبة / reference unit)
-  useEffect(() => {
-    if (availableUnits.length > 0) {
-      if (!selectedUnitId || !availableUnits.some((u) => u.id === selectedUnitId)) {
-        setSelectedUnitId(availableUnits[0].id)
-      }
-    } else {
-      setSelectedUnitId('')
-    }
-  }, [availableUnits, selectedUnitId])
+  const applyLookupItem = useCallback((item: SupplierProductLookupItem) => {
+    const units = item.units?.length ? [...item.units] : item.unitDefinitionId ? [{ unitDefinitionId: item.unitDefinitionId, unitNameAr: item.unitNameAr ?? 'وحدة', unitsPerReferenceUnit: '1', publicPrice: item.publicPrice }] : []
+    const baseUnit = units[0]
+    setEntry({
+      productId: item.catalogProductId,
+      productName: item.nameAr,
+      isExpiryTracked: item.isExpiryTracked,
+      units,
+      unitDefinitionId: baseUnit?.unitDefinitionId ?? '',
+      quantityText: '1',
+      bonusQuantityText: '',
+      expiryDate: '',
+      batchReference: '',
+      publicPrice: baseUnit?.publicPrice ?? item.publicPrice ?? '',
+      discountPercent: item.lastDiscountPercent ?? '0',
+    })
+  }, [])
 
-  const shortageUnitNeedsReview = Boolean(shortagePreset && packagingDef?.status === 'Approved'
-    && !packagingDef.levels.some(level => level.unit.id === shortagePreset.unitDefinitionId && level.purchasable))
-  useEffect(() => {
-    if (shortageUnitNeedsReview) setQuantityText('')
-  }, [shortageUnitNeedsReview])
-
-  const handleAddLine = () => {
-    setErrorMessage(null)
-    if (!selectedProductId) {
-      setErrorMessage('يرجى اختيار الدواء / الصنف أولاً.')
-      return
-    }
-
-    if (!isApprovedPackaging || !packagingDef) {
-      setErrorMessage('لا يمكن إضافة الصنف: الصنف ليس له تعريف عبوات ووحدات معتمد (PUR-D04).')
-      return
-    }
-
-    if (availableUnits.length === 0) {
-      setErrorMessage('لا توجد وحدات شراء معتمدة ومصرح بشرائها لهذا الصنف.')
-      return
-    }
-
-    if (!selectedUnitId) {
-      setErrorMessage('يرجى اختيار وحدة الشراء المعتمدة.')
-      return
-    }
-
-    if (!isValidPositiveQuantity(quantityText)) {
-      setErrorMessage('يرجى إدخال كمية شراء صحيحة وموجبة (مثال: 5 أو 0.5 أو 1/2).')
-      return
-    }
-
-    if (bonusQuantityText.trim() && !isValidNonNegativeQuantity(bonusQuantityText)) {
-      setErrorMessage('كمية البونص غير صحيحة، يرجى إدخال رقم موجب أو صفر.')
-      return
-    }
-
-    const costNum = parseFloat(unitCost)
-    if (isNaN(costNum) || costNum < 0 || !unitCost.trim()) {
-      setErrorMessage('يرجى إدخال سعر شراء صحيح للصنف.')
-      return
-    }
-
-    const selectedUnitObj = availableUnits.find((u) => u.id === selectedUnitId)
-    const productLabel = knownOptions.find((o) => o.value === selectedProductId)?.label ?? 'صنف مسجل'
-
-    const newLine: EditableLine = {
-      id: `temp-${Date.now()}-${Math.random()}`,
-      catalogProductId: selectedProductId,
-      unitDefinitionId: selectedUnitId,
-      packagingDefinitionId: packagingDef.id,
-      packagingVersionNumber: packagingDef.versionNumber,
-      quantityText: quantityText.trim(),
-      bonusQuantityText: bonusQuantityText.trim() || null,
-      unitCost: costNum,
-      packagingSnapshotJson: null,
-      expiryDate: expiryDate.trim() || null,
-      batchReference: batchReference.trim() || null,
-      productName: productLabel,
-      unitName: selectedUnitObj?.nameAr ?? 'وحدة',
-      availableUnits,
-    }
-
-    setLines([...lines, newLine])
-
-    // Reset line input state
-    setSelectedProductId(null)
-    setSelectedUnitId('')
-    setQuantityText('')
-    setBonusQuantityText('')
-    setUnitCost('')
-    setExpiryDate('')
-    setBatchReference('')
+  const selectProduct = (productId: string | null) => {
+    if (!productId) { setEntry(emptyEntry); return }
+    const item = lookupCache.current.get(productId)
+    if (item) applyLookupItem(item)
   }
 
-  const handleRemoveLine = (idToRemove: string) => {
-    setLines(lines.filter((l) => l.id !== idToRemove))
+  const changeEntryUnit = (unitDefinitionId: string | null) => {
+    if (!unitDefinitionId) return
+    const unit = entry.units.find((candidate) => candidate.unitDefinitionId === unitDefinitionId)
+    const baseUnit = entry.units[0]
+    const publicPrice = unit?.publicPrice ?? (baseUnit?.publicPrice && unit ? dividePriceText(baseUnit.publicPrice, unit.unitsPerReferenceUnit) ?? entry.publicPrice : entry.publicPrice)
+    setEntry((current) => ({ ...current, unitDefinitionId, publicPrice }))
   }
 
-  const subtotal = calculateProvisionalSubtotal(lines)
-  const displayedGrandTotal = Math.max(0, subtotal - (Number(discountTotal) || 0) + (Number(chargesTotal) || 0))
+  const entryProblems = (candidate: EntryState): string[] => {
+    const found: string[] = []
+    if (!candidate.productId) return found
+    if (!candidate.unitDefinitionId) found.push(`اختار وحدة شراء «${candidate.productName}».`)
+    if (!isValidPositiveQuantity(candidate.quantityText)) found.push(`اكتب كمية صحيحة لصنف «${candidate.productName}».`)
+    if (candidate.bonusQuantityText.trim() && !isValidNonNegativeQuantity(candidate.bonusQuantityText)) found.push(`كمية بونص «${candidate.productName}» مش صحيحة.`)
+    if (candidate.isExpiryTracked && !candidate.expiryDate) found.push(`ناقص تاريخ صلاحية «${candidate.productName}» — الصنف ده بيتلاحق بالصلاحية.`)
+    if (!isValidMoneyText(candidate.publicPrice)) found.push(`اكتب سعر جمهور «${candidate.productName}».`)
+    if (!isValidDiscountPercentText(candidate.discountPercent || '0')) found.push(`نسبة خصم «${candidate.productName}» لازم تكون من صفر لـ 100.`)
+    return found
+  }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setErrorMessage(null)
+  const addEntryLine = useCallback((candidate: EntryState): boolean => {
+    const found = entryProblems(candidate)
+    if (found.length > 0) { setProblems(found); return false }
+    if (!candidate.productId) return false
+    const unit = candidate.units.find((item) => item.unitDefinitionId === candidate.unitDefinitionId)
+    setLines((current) => [...current, {
+      key: nextKey(),
+      catalogProductId: candidate.productId!,
+      productName: candidate.productName,
+      unitDefinitionId: candidate.unitDefinitionId,
+      unitName: unit?.unitNameAr ?? 'وحدة',
+      isExpiryTracked: candidate.isExpiryTracked,
+      quantityText: candidate.quantityText.trim(),
+      bonusQuantityText: candidate.bonusQuantityText.trim(),
+      expiryDate: candidate.expiryDate,
+      batchReference: candidate.batchReference.trim(),
+      publicPrice: candidate.publicPrice.trim(),
+      discountPercent: candidate.discountPercent.trim() || '0',
+    }])
+    setEntry(emptyEntry)
+    setProblems([])
+    focusProductSearch()
+    return true
+  }, [focusProductSearch])
 
-    if (!supplierId) {
-      setErrorMessage('يرجى اختيار شركة التوزيع / المورد.')
+  const onQuickCreated = (created: QuickProductCreated) => {
+    const units: SupplierProductLookupUnit[] = created.units.map((unit) => ({ unitDefinitionId: unit.unitDefinitionId, unitNameAr: unit.unitNameAr, unitsPerReferenceUnit: unit.unitsPerReferenceUnit, publicPrice: unit.priceText, priceKind: unit.priceKind, baseUnitDefinitionId: unit.baseUnitDefinitionId }))
+    const candidate: EntryState = {
+      productId: created.product.id,
+      productName: created.product.nameAr,
+      isExpiryTracked: created.isExpiryTracked,
+      units,
+      unitDefinitionId: units[0]?.unitDefinitionId ?? '',
+      quantityText: entry.quantityText || '1',
+      bonusQuantityText: entry.bonusQuantityText,
+      expiryDate: entry.expiryDate,
+      batchReference: entry.batchReference,
+      publicPrice: created.publicPrice,
+      discountPercent: '0',
+    }
+    setNotice(`اتضاف صنف «${created.product.nameAr}» ورجع لنفس الفاتورة.`)
+    if (candidate.isExpiryTracked && !candidate.expiryDate) {
+      setEntry(candidate)
+      setProblems([`اكتب تاريخ صلاحية «${candidate.productName}» وبعدين ضيفه للفاتورة.`])
+      window.setTimeout(() => document.getElementById('entry-expiry')?.focus(), 60)
       return
     }
-    if (!storeLocationId) {
-      setErrorMessage('يرجى اختيار مخزن الاستلام.')
-      return
-    }
-    if (!invoiceNumber.trim()) {
-      setErrorMessage('يرجى إدخال رقم فاتورة المورد.')
-      return
-    }
-    if (lines.length === 0) {
-      setErrorMessage('لا يمكن حفظ الفاتورة بدون إضافة صنف واحد على الأقل.')
-      return
-    }
+    addEntryLine(candidate)
+  }
 
-    const discountValue = Number(discountTotal || '0')
-    const chargesValue = Number(chargesTotal || '0')
-    if (!Number.isFinite(discountValue) || discountValue < 0 || discountValue > subtotal || !Number.isFinite(chargesValue) || chargesValue < 0) {
-      setErrorMessage('راجع خصم الفاتورة ومصاريف الاستحواذ؛ الخصم لا يتجاوز إجمالي الأصناف.')
+  const updateLine = (key: string, patch: Partial<EditableLine>) => setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)))
+
+  const collectLines = (): { collected: EditableLine[]; found: string[] } => {
+    if (!entry.productId) return { collected: lines, found: [] }
+    const found = entryProblems(entry)
+    if (found.length > 0) return { collected: lines, found }
+    const unit = entry.units.find((item) => item.unitDefinitionId === entry.unitDefinitionId)
+    return {
+      collected: [...lines, { key: nextKey(), catalogProductId: entry.productId, productName: entry.productName, unitDefinitionId: entry.unitDefinitionId, unitName: unit?.unitNameAr ?? 'وحدة', isExpiryTracked: entry.isExpiryTracked, quantityText: entry.quantityText.trim(), bonusQuantityText: entry.bonusQuantityText.trim(), expiryDate: entry.expiryDate, batchReference: entry.batchReference.trim(), publicPrice: entry.publicPrice.trim(), discountPercent: entry.discountPercent.trim() || '0' }],
+      found: [],
+    }
+  }
+
+  const validateInvoice = (collected: EditableLine[], forHold: boolean): string[] => {
+    const found: string[] = []
+    if (!supplierId) found.push('اختار المورد الأول — الفاتورة بتبدأ بالمورد.')
+    if (!storeLocationId) found.push('مفيش مخزن استلام مختار.')
+    if (!invoiceDate && !pharmacyTime.data?.businessDate) found.push('تاريخ الفاتورة لسه بيتحمّل من الخادم — استنى لحظة أو اكتبه بنفسك.')
+    if (forHold) return found
+    if (collected.length === 0) found.push('ضيف صنف واحد على الأقل للفاتورة.')
+    collected.forEach((line, index) => {
+      if (!isValidPositiveQuantity(line.quantityText)) found.push(`سطر ${index + 1} «${line.productName}»: الكمية مش صحيحة.`)
+      if (line.bonusQuantityText.trim() && !isValidNonNegativeQuantity(line.bonusQuantityText)) found.push(`سطر ${index + 1} «${line.productName}»: كمية البونص مش صحيحة.`)
+      if (line.isExpiryTracked && !line.expiryDate) found.push(`سطر ${index + 1} «${line.productName}»: ناقص تاريخ الصلاحية.`)
+      if (!isValidMoneyText(line.publicPrice)) found.push(`سطر ${index + 1} «${line.productName}»: اكتب سعر الجمهور.`)
+      if (!isValidDiscountPercentText(line.discountPercent || '0')) found.push(`سطر ${index + 1} «${line.productName}»: نسبة الخصم لازم تكون من صفر لـ 100.`)
+    })
+    if (paymentMode === 'Partial' && !isValidMoneyText(paidAmount, { allowZero: true })) found.push('اكتب المبلغ المدفوع كاش دلوقتي.')
+    if (overLimit) found.push(`الفاتورة هتخلي مديونية المورد ${balanceAfter} ج.م، وده فوق الحد الأقصى ${maxPayableLimit} ج.م. علّق الفاتورة وارفع الحد من شاشة المورد، أو قلّل الفاتورة.`)
+    return found
+  }
+
+  const buildRequest = (collected: EditableLine[]): SavePurchaseRequest => {
+    const collectedTotals = purchaseTotalsText(collected)
+    return {
+      id: mode === 'held' ? id : undefined,
+      supplierId: supplierId!,
+      storeLocationId,
+      supplierInvoiceNumber: supplierInvoiceNumber.trim() || null,
+      invoiceDate: invoiceDate || pharmacyTime.data?.businessDate || '',
+      paymentMode,
+      paidAmount: paymentMode === 'Cash' ? collectedTotals.payableTotal : paymentMode === 'Partial' ? paidAmount.trim() || '0' : '0',
+      idempotencyKey: sessionKey,
+      notes: notes.trim() || null,
+      concurrencyToken: existing?.concurrencyToken,
+      lines: collected.map((line): SavePurchaseLineRequest => ({
+        catalogProductId: line.catalogProductId,
+        unitDefinitionId: line.unitDefinitionId,
+        quantityText: line.quantityText.trim(),
+        bonusQuantityText: line.bonusQuantityText.trim() || null,
+        expiryDate: line.expiryDate || null,
+        batchReference: line.batchReference.trim() || null,
+        publicPrice: line.publicPrice.trim(),
+        discountPercent: line.discountPercent.trim() || '0',
+      })),
+    }
+  }
+
+  const submit = async (action: 'save' | 'hold') => {
+    setNotice('')
+    const { collected, found: entryFound } = collectLines()
+    const found = [...entryFound, ...validateInvoice(collected, action === 'hold')]
+    setProblems(found)
+    if (found.length > 0) {
+      if (!supplierId) supplierSearchRef.current?.querySelector<HTMLButtonElement>('button[role="combobox"]')?.focus()
       return
     }
-
     try {
-      const cleanLines = lines.map((l) => ({
-        catalogProductId: l.catalogProductId,
-        unitDefinitionId: l.unitDefinitionId,
-        packagingDefinitionId: l.packagingDefinitionId ?? null,
-        packagingVersionNumber: l.packagingVersionNumber ?? null,
-        quantityText: l.quantityText,
-        bonusQuantityText: l.bonusQuantityText || null,
-        unitCost: l.unitCost,
-        packagingSnapshotJson: l.packagingSnapshotJson ?? null,
-        expiryDate: l.expiryDate || null,
-        batchReference: l.batchReference || null,
-        legacyCounterId: null,
-        notes: null,
-      }))
-
-      if (isEditing && existingPurchase) {
-        await updateMutation.mutateAsync({
-          id: existingPurchase.id,
+      if (mode === 'legacy' && existing) {
+        await legacyUpdateMutation.mutateAsync({
+          id: existing.id,
           data: {
-            supplierId,
-            storeLocationId,
-            invoiceNumber: invoiceNumber.trim(),
-            invoiceDate,
-            discountTotal: discountValue,
-            chargesTotal: chargesValue,
-            idempotencyKey: `${sessionKey}-edit-${existingPurchase.id}`,
-            notes: notes.trim() || null,
-            lines: cleanLines,
-            concurrencyToken: existingPurchase.concurrencyToken,
+            supplierId: supplierId!, storeLocationId, invoiceNumber: supplierInvoiceNumber.trim() || existing.invoiceNumber, invoiceDate,
+            discountTotal: existing.discountTotal, chargesTotal: existing.chargesTotal, idempotencyKey: sessionKey, notes: notes.trim() || null,
+            concurrencyToken: existing.concurrencyToken,
+            lines: collected.map((line) => ({ catalogProductId: line.catalogProductId, unitDefinitionId: line.unitDefinitionId, quantityText: line.quantityText, bonusQuantityText: line.bonusQuantityText || null, unitCost: Number(netUnitPriceText(line.publicPrice, line.discountPercent || '0') ?? '0'), expiryDate: line.expiryDate || null, batchReference: line.batchReference || null })),
           },
         })
-        navigate(`/purchases/${existingPurchase.id}`)
-      } else {
-        const created = await createMutation.mutateAsync({
-          supplierId,
-          storeLocationId,
-          invoiceNumber: invoiceNumber.trim(),
-          invoiceDate,
-          discountTotal: discountValue,
-          chargesTotal: chargesValue,
-          idempotencyKey: `${sessionKey}-new`,
-          notes: notes.trim() || null,
-          lines: cleanLines,
-        })
-        if (shortagePreset) {
-          const matched = created.lines.find(line => line.catalogProductId === shortagePreset.productId && line.unitDefinitionId === shortagePreset.unitDefinitionId)
-          if (!matched) throw new Error('تم حفظ المسودة لكن تعذر تحديد سطر النقص لربطه.')
-          await inventoryApi.linkShortagesToPurchaseDraft([{ shortageId: shortagePreset.id, purchaseDocumentId: created.id, purchaseLineId: matched.id, quantityText: matched.quantityText }])
-        }
-        navigate(`/purchases/${created.id}`)
+        navigate(`/purchases/${existing.id}`)
+        return
       }
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setErrorMessage(err.message)
+      const request = buildRequest(collected)
+      if (action === 'hold') {
+        await holdMutation.mutateAsync(request)
+        navigate('/purchases?view=held')
+      } else if (mode === 'posted' && id) {
+        const saved = await updatePostedMutation.mutateAsync({ id, data: request })
+        navigate(`/purchases/${(saved as { id: string }).id}`)
       } else {
-        setErrorMessage('حدث خطأ أثناء حفظ الفاتورة.')
+        const saved = await saveMutation.mutateAsync(request)
+        navigate(`/purchases/${(saved as { id: string }).id}`)
       }
+    } catch (error) {
+      setProblems([error instanceof ApiError && error.status === 403 ? 'لا تملك صلاحية حفظ فاتورة الشراء دي.' : error instanceof ApiError && error.status === 409 ? 'الفاتورة اتعدلت من مستخدم آخر أو في تعارض؛ أعد تحميل الصفحة وراجعها.' : 'تعذر تنفيذ العملية. الفاتورة زي ما هي قدامك، راجع البيانات وحاول تاني.'])
     }
   }
 
-  if (isLoadingPurchase && isEditing) {
-    return <div className="p-8 text-center text-sm text-muted-foreground">جاري تحميل مسودة الفاتورة...</div>
-  }
+  if (id && isLoadingExisting) return <div className="p-8 text-center text-sm text-muted-foreground">جاري تحميل الفاتورة...</div>
+
+  const entryNet = netUnitPriceText(entry.publicPrice, entry.discountPercent || '0')
+  const entryTotal = payableLineTotalText(entry.quantityText, entry.publicPrice, entry.discountPercent || '0')
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto" dir="rtl">
-      {/* Top Header */}
-      <div className="flex items-center justify-between border-b border-border pb-4">
+    <div className="mx-auto max-w-6xl space-y-4" dir="rtl">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-center gap-3">
-          <Link to="/purchases">
-            <Button variant="outline" size="sm" className="size-8 p-0" title="العودة لقائمة الفواتير">
-              <ArrowRight className="size-4" />
-            </Button>
-          </Link>
+          <Link to="/purchases"><Button variant="outline" size="sm" className="size-8 p-0" title="رجوع لفواتير الشراء"><ArrowRight className="size-4" /></Button></Link>
           <div>
-            <h1 className="text-xl font-black text-foreground">
-              {isEditing ? `تعديل مسودة فاتورة التوريد (${invoiceNumber})` : 'تسجيل فاتورة مشتريات جديدة'}
-            </h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              إدخال تفاصيل الأصناف، وحدات الشراء المعتمدة، البونص وتواريخ الصلاحية
-            </p>
+            <h1 className="text-xl font-black text-foreground">{mode === 'held' ? 'فاتورة شراء معلقة' : mode === 'posted' ? 'تعديل فاتورة شراء محفوظة' : mode === 'legacy' ? 'تعديل فاتورة (مسار إداري قديم)' : 'فاتورة شراء جديدة'}</h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">اختار المورد، ضيف الأصناف بالبحث أو الباركود، وبعدين حفظ أو تعليق — مفيش خطوات تانية.</p>
           </div>
         </div>
-
-        <Button
-          type="submit"
-          form="purchase-form"
-          disabled={isPending}
-          className="flex items-center gap-2 font-bold px-5"
-        >
-          <Save className="size-4" />
-          <span>{isPending ? 'جاري الحفظ...' : isEditing ? 'حفظ التعديلات' : 'حفظ الفاتورة كمسودة'}</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {heldCount > 0 && mode === 'new' && <Link to="/purchases?view=held"><Button type="button" variant="outline" className="gap-1.5 font-bold"><PauseCircle className="size-4" />الفواتير المعلقة ({heldCount})</Button></Link>}
+          {mode === 'held' && id && <Button type="button" variant="outline" className="gap-1.5 font-bold text-rose-700 hover:bg-rose-50" disabled={deleteHeldMutation.isPending} onClick={() => { if (window.confirm('تحذف الفاتورة المعلقة دي نهائيًا؟')) void deleteHeldMutation.mutateAsync(id).then(() => navigate('/purchases?view=held')) }}><Trash2 className="size-4" />حذف المعلقة</Button>}
+          {mode !== 'legacy' && mode !== 'posted' && <Button type="button" variant="outline" className="gap-1.5 font-bold" disabled={isPending} onClick={() => void submit('hold')}><PauseCircle className="size-4" />تعليق الفاتورة</Button>}
+          <Button type="button" className="gap-1.5 px-5 font-bold" disabled={isPending || postedReadOnly} onClick={() => void submit('save')}><Save className="size-4" />{isPending ? 'جاري الحفظ...' : mode === 'legacy' ? 'حفظ التعديل الإداري' : 'حفظ'}</Button>
+        </div>
       </div>
 
-      {errorMessage && (
-        <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/10 p-3.5 text-xs font-bold text-destructive">
-          <AlertCircle className="size-4 shrink-0" />
-          <span>{errorMessage}</span>
+      {mode === 'legacy' && <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-6 text-amber-950">دي فاتورة من المسار القديم (مسودة/اعتماد/استلام). تعديلها هنا إداري، والمسار الطبيعي للفواتير الجديدة هو حفظ أو تعليق بس.</div>}
+      {postedReadOnly && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-900">الفاتورة دي محفوظة ومرحّلة، وتعديلها محتاج صلاحية تعديل فواتير الشراء. تقدر تراجعها هنا، لكن الحفظ مقفول لحسابك.</div>}
+      {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{notice}</div>}
+      {problems.length > 0 && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">
+          <p className="flex items-center gap-1.5 font-bold"><AlertCircle className="size-4" />ناقص تكمل الآتي قبل الحفظ:</p>
+          <ul className="mt-1 list-disc space-y-0.5 ps-5">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </div>
       )}
 
-      <form id="purchase-form" onSubmit={handleSubmit} className="space-y-6">
-        {/* Invoice Header Details */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-white dark:bg-card p-4 rounded-xl border border-border shadow-xs">
-          <FormField label="شركة التوزيع / المورد" required>
-            <div className="relative">
-              <select
-                value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs font-semibold shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                required
-              >
-                <option value="">-- اختر شركة التوزيع --</option>
-                {suppliersData?.items.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nameAr} ({s.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </FormField>
-
-          <FormField label="رقم فاتورة المورد" required>
-            <Input
-              value={invoiceNumber}
-              onChange={(e) => setInvoiceNumber(e.target.value)}
-              placeholder="مثال: INV-98234"
-              dir="ltr"
-              required
-            />
-          </FormField>
-
-          <FormField label="تاريخ الفاتورة" required>
-            <Input
-              type="date"
-              value={invoiceDate}
-              onChange={(e) => setInvoiceDate(e.target.value)}
-              required
-            />
-          </FormField>
-
-          <FormField label="مخزن الاستلام" required>
-            <select
-              value={storeLocationId}
-              onChange={(e) => setStoreLocationId(e.target.value)}
-              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs font-semibold shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              required
-            >
-              {storesData?.items.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.nameAr} ({st.code})
-                </option>
-              ))}
-            </select>
-          </FormField>
-        </div>
-
-        {/* Fast Line Entry Bar */}
-        <div className="bg-emerald-50/50 dark:bg-card p-4 rounded-xl border border-emerald-200/60 dark:border-border space-y-3">
-          <div className="flex items-center justify-between border-b border-emerald-200/40 pb-2">
-            <span className="text-xs font-extrabold text-foreground flex items-center gap-1.5">
-              <Package className="size-4 text-primary" />
-              <span>إضافة صنف للفاتورة (بحث خادم حي بالاسم أو الباركود)</span>
-            </span>
-          </div>
-
-          {shortageUnitNeedsReview && <p role="status" className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">وحدة النقص مختلفة عن وحدات الشراء المعتمدة. اختار وحدة الشراء واكتب كميتها؛ ماحوّلناش الكمية تلقائيًا عشان ما نقرّبش الرصيد.</p>}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end">
-            <div className="lg:col-span-2">
-              <label className="text-[11px] font-bold text-foreground block mb-1">الصنف الدوائي *</label>
+      {/* Supplier first */}
+      <section className="rounded-xl border border-border bg-white p-4 shadow-xs dark:bg-card">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-end">
+          <div ref={supplierSearchRef}>
+            <FormField label="المورد / شركة التوزيع" required>
               <Combobox
-                options={productOptions}
-                value={selectedProductId}
-                onChange={(val) => {
-                  setSelectedProductId(val)
-                  if (!val) {
-                    setSelectedUnitId('')
-                  }
-                }}
-                asyncSearch={async (q) => {
-                  const opts = await handleAsyncProductSearch(q)
-                  return opts
-                }}
-                placeholder="ابحث بالاسم أو الباركود..."
-                searchPlaceholder="اكتب اسم الدواء أو الباركود..."
-                emptyMessage="لم يتم العثور على أدوية مطابقة"
-                className="w-full text-xs font-medium"
+                options={supplierId ? [{ value: supplierId, label: supplierLabel || supplierDetail?.nameAr || 'المورد المختار' }] : []}
+                value={supplierId}
+                onChange={(value) => { setSupplierId(value); setLookupBalance(null); setLookupLimit(null); setEntry(emptyEntry); if (value) focusProductSearch() }}
+                asyncSearch={searchSuppliers}
+                placeholder="ابحث واختار المورد الأول..."
+                searchPlaceholder="اكتب أول حروف اسم المورد..."
+                emptyMessage="مفيش مورد بالاسم ده"
               />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-foreground block mb-1">وحدة الشراء المعتمدة *</label>
-              <select
-                value={selectedUnitId}
-                onChange={(e) => setSelectedUnitId(e.target.value)}
-                disabled={!selectedProductId || availableUnits.length === 0}
-                className="flex h-9 w-full rounded-md border border-input bg-white dark:bg-card px-2.5 py-1 text-xs font-medium shadow-xs disabled:opacity-50"
-              >
-                {availableUnits.length === 0 ? (
-                  <option value="">لا توجد وحدات شراء</option>
-                ) : (
-                  availableUnits.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.nameAr}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-foreground block mb-1">الكمية *</label>
-              <Input
-                type="text"
-                value={quantityText}
-                onChange={(e) => setQuantityText(e.target.value)}
-                placeholder="مثال: 5 أو 0.5"
-                className="h-9 bg-white dark:bg-card text-center font-bold"
-                dir="ltr"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-foreground block mb-1">البونص (مجاني)</label>
-              <Input
-                type="text"
-                value={bonusQuantityText}
-                onChange={(e) => setBonusQuantityText(e.target.value)}
-                placeholder="0 (بونص)"
-                className="h-9 bg-white dark:bg-card text-center"
-                dir="ltr"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-foreground block mb-1">سعر الشراء *</label>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                value={unitCost}
-                onChange={(e) => setUnitCost(e.target.value)}
-                placeholder="0.00"
-                className="h-9 bg-white dark:bg-card text-center font-mono font-bold"
-                dir="ltr"
-              />
-            </div>
-
-            <div>
-              <Button
-                type="button"
-                onClick={handleAddLine}
-                disabled={!selectedProductId || !isApprovedPackaging || availableUnits.length === 0}
-                className="w-full h-9 font-bold flex items-center justify-center gap-1"
-              >
-                <Plus className="size-4" />
-                <span>إدراج السطر</span>
-              </Button>
-            </div>
+            </FormField>
           </div>
-
-          {/* PUR-D04 Packaging Compliance Feedback */}
-          {selectedProductId && (
-            <div className="pt-1">
-              {isLoadingPackaging ? (
-                <p className="text-[11px] text-muted-foreground animate-pulse">جاري التحقق من تعريف العبوات المعتمد لهذا الصنف...</p>
-              ) : isPackagingError || !packagingDef ? (
-                <div className="flex items-center gap-2 p-2 bg-rose-50 text-rose-800 border border-rose-200 rounded-md text-xs font-bold">
-                  <AlertTriangle className="size-4 shrink-0 text-rose-600" />
-                  <span>تنبيه (PUR-D04): هذا الصنف لا يمتلك تعريف عبوات مسجل. يجب تعريف واعتماد العبوات أولاً من شاشة الكتالوج قبل تسجيل فاتورة شراء.</span>
-                </div>
-              ) : packagingDef.status !== 'Approved' ? (
-                <div className="flex items-center gap-2 p-2 bg-amber-50 text-amber-800 border border-amber-200 rounded-md text-xs font-bold">
-                  <AlertTriangle className="size-4 shrink-0 text-amber-600" />
-                  <span>تنبيه (PUR-D04): تعريف عبوات هذا الصنف بحالة ({packagingDef.status}) وغير معتمد. يقتصر التوريد على الأصناف ذات العبوات المعتمدة (Approved).</span>
-                </div>
-              ) : availableUnits.length === 0 ? (
-                <div className="flex items-center gap-2 p-2 bg-amber-50 text-amber-800 border border-amber-200 rounded-md text-xs font-bold">
-                  <AlertTriangle className="size-4 shrink-0 text-amber-600" />
-                  <span>تنبيه: لا توجد وحدات مصرح بشرائها (purchasable) في تعريف عبوات هذا الصنف المعتمد.</span>
-                </div>
-              ) : (
-                <p className="text-[11px] text-emerald-700 font-medium">
-                  ✓ تعريف العبوات معتمد (الإصدار {packagingDef.versionNumber}) — الوحدات المتاحة للشراء: {availableUnits.map((u) => u.nameAr).join('، ')}
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-emerald-200/30">
-            <div>
-              <label className="text-[11px] font-semibold text-muted-foreground block mb-1">تاريخ الصلاحية (اختياري الآن أو عند الاستلام)</label>
-              <Input
-                type="date"
-                value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="h-8 bg-white dark:bg-card text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold text-muted-foreground block mb-1">رقم التشغيلة (Batch No)</label>
-              <Input
-                value={batchReference}
-                onChange={(e) => setBatchReference(e.target.value)}
-                placeholder="مثال: BN-2026-X"
-                className="h-8 bg-white dark:bg-card text-xs font-mono"
-                dir="ltr"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Invoice Lines Table */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white dark:bg-card p-3 rounded-xl border border-border shadow-xs">
-          <div className="text-xs text-muted-foreground self-center">الخصم ومصاريف التوريد يتوزعوا على تكلفة الأصناف حسب قيمة كل سطر.</div>
-          <FormField label="خصم الفاتورة">
-            <Input inputMode="decimal" value={discountTotal} onChange={(event) => setDiscountTotal(event.target.value)} className="h-9" dir="ltr" />
+          <FormField label="رقم فاتورة المورد (لو موجود)">
+            <Input value={supplierInvoiceNumber} onChange={(event) => setSupplierInvoiceNumber(event.target.value)} dir="ltr" placeholder="رقم الفاتورة الورقية" />
           </FormField>
-          <FormField label="مصاريف استحواذ موثقة">
-            <Input inputMode="decimal" value={chargesTotal} onChange={(event) => setChargesTotal(event.target.value)} className="h-9" dir="ltr" />
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-semibold">المخزن والتاريخ والملاحظات</summary>
+            <div className="mt-2 grid gap-2">
+              <FormField label="مخزن الاستلام"><Combobox options={(storesData?.items ?? []).map((store) => ({ value: store.id, label: store.nameAr, description: store.code }))} value={storeLocationId || null} onChange={(value) => setStoreLocationId(value ?? '')} placeholder="اختار المخزن" /></FormField>
+              <FormField label="تاريخ الفاتورة"><Input type="date" value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} /></FormField>
+              <FormField label="ملاحظات"><Input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="ملاحظة اختيارية" /></FormField>
+            </div>
+          </details>
+        </div>
+        {supplierId && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg bg-emerald-50/70 px-3 py-2 text-sm dark:bg-muted/40">
+            <span>علينا للمورد قبل الفاتورة: {balanceBefore !== null ? <MoneyDisplay value={balanceBefore} /> : <strong>غير معروف لسه</strong>}</span>
+            <span>بعد الفاتورة دي: {balanceAfter !== null ? <MoneyDisplay value={balanceAfter} /> : <strong>—</strong>}</span>
+            {maxPayableLimit && <span className={overLimit ? 'font-bold text-rose-700' : 'text-muted-foreground'}>الحد الأقصى للمديونية: <MoneyDisplay value={maxPayableLimit} /></span>}
+            {overLimit && <span className="flex items-center gap-1 font-bold text-rose-700"><AlertTriangle className="size-4" />الفاتورة هتعدي حد المديونية — الحفظ هيقف، وتقدر تعلّقها وترفع الحد من شاشة المورد.</span>}
+          </div>
+        )}
+      </section>
+
+      {/* Fast line entry */}
+      <section className="space-y-3 rounded-xl border border-emerald-200/60 bg-emerald-50/50 p-4 dark:border-border dark:bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold text-foreground">ضيف صنف — ابحث بالاسم أو امسح الباركود</h2>
+          <Button type="button" variant="outline" size="sm" className="gap-1.5 font-bold" disabled={!supplierId} onClick={() => setQuickAddOpen(true)}><Plus className="size-4" />صنف جديد مش موجود؟ ضيفه من هنا</Button>
+        </div>
+        {!supplierId && <p className="text-xs font-semibold text-amber-800">اختار المورد الأول عشان أسعار الجمهور وآخر خصم لكل صنف ييجوا جاهزين.</p>}
+        <div className="grid items-end gap-2 md:grid-cols-[minmax(200px,2fr)_minmax(110px,0.9fr)_repeat(3,minmax(80px,0.7fr))]">
+          <div ref={productSearchRef}>
+            <FormField label="الصنف" required>
+              <Combobox
+                options={entry.productId ? [{ value: entry.productId, label: entry.productName }] : []}
+                value={entry.productId}
+                onChange={selectProduct}
+                asyncSearch={searchProducts}
+                disabled={!supplierId}
+                placeholder="اكتب حرفين من الاسم أو امسح الباركود..."
+                searchPlaceholder="اسم الصنف أو الباركود"
+                emptyMessage="مفيش صنف مطابق — ضيفه من زرار «صنف جديد»"
+                debounceMs={200}
+              />
+            </FormField>
+          </div>
+          <FormField label="الوحدة">
+            <Combobox options={entry.units.map((unit) => ({ value: unit.unitDefinitionId, label: unit.unitNameAr }))} value={entry.unitDefinitionId || null} onChange={changeEntryUnit} disabled={!entry.productId || entry.units.length === 0} placeholder="الوحدة" clearable={false} />
+          </FormField>
+          <FormField label="الكمية" required><Input inputMode="decimal" dir="ltr" value={entry.quantityText} disabled={!entry.productId} onChange={(event) => setEntry({ ...entry, quantityText: event.target.value })} /></FormField>
+          <FormField label="بونص"><Input inputMode="decimal" dir="ltr" value={entry.bonusQuantityText} disabled={!entry.productId} onChange={(event) => setEntry({ ...entry, bonusQuantityText: event.target.value })} placeholder="0" /></FormField>
+          <FormField label={entry.isExpiryTracked ? 'تاريخ الصلاحية *' : 'تاريخ الصلاحية'}>
+            <Input id="entry-expiry" type="date" value={entry.expiryDate} disabled={!entry.productId} error={entry.isExpiryTracked && !entry.expiryDate} className={entry.isExpiryTracked && !entry.expiryDate ? 'border-rose-400 bg-rose-50' : undefined} onChange={(event) => setEntry({ ...entry, expiryDate: event.target.value })} />
           </FormField>
         </div>
+        {entry.productId && entry.isExpiryTracked && !entry.expiryDate && <p className="flex items-center gap-1.5 text-xs font-bold text-rose-700"><CalendarClock className="size-4" />الصنف ده بيتلاحق بالصلاحية — اكتب تاريخ الصلاحية اللي على العلبة (يوم/شهر/سنة) عشان الفاتورة تتحفظ.</p>}
+        <div className="grid items-end gap-2 md:grid-cols-[repeat(4,minmax(100px,1fr))_auto]">
+          <FormField label="سعر الجمهور (ج.م)" required><Input inputMode="decimal" dir="ltr" value={entry.publicPrice} disabled={!entry.productId} onChange={(event) => setEntry({ ...entry, publicPrice: event.target.value })} placeholder="0.00" /></FormField>
+          <FormField label="خصم المورد %"><Input inputMode="decimal" dir="ltr" value={entry.discountPercent} disabled={!entry.productId} onChange={(event) => setEntry({ ...entry, discountPercent: event.target.value })} placeholder="آخر خصم بييجي جاهز" /></FormField>
+          <FormField label="سعر الشراء الصافي"><div className="flex h-10 items-center rounded-lg border border-input bg-white px-3 dark:bg-card">{entryNet !== null ? <MoneyDisplay value={entryNet} /> : <span className="text-xs text-muted-foreground">بيتحسب لوحده</span>}</div></FormField>
+          <FormField label="إجمالي السطر"><div className="flex h-10 items-center rounded-lg border border-input bg-white px-3 font-bold dark:bg-card">{entryTotal !== null ? <MoneyDisplay value={entryTotal} /> : <span className="text-xs text-muted-foreground">—</span>}</div></FormField>
+          <Button type="button" className="h-10 gap-1 font-bold" disabled={!entry.productId} onClick={() => addEntryLine(entry)}><Plus className="size-4" />ضيف للفاتورة</Button>
+        </div>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer font-semibold">رقم التشغيلة (اختياري)</summary>
+          <div className="mt-2 max-w-xs"><Input value={entry.batchReference} disabled={!entry.productId} onChange={(event) => setEntry({ ...entry, batchReference: event.target.value })} dir="ltr" placeholder="لو مكتوب على العلبة" /></div>
+        </details>
+      </section>
 
-        <div className="bg-white dark:bg-card rounded-xl border border-border shadow-xs overflow-hidden">
-          <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between">
-            <span className="text-xs font-bold text-foreground">أصناف الفاتورة المسجلة ({lines.length})</span>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-end">
-              <span className="text-xs font-semibold text-muted-foreground">الإجمالي التقديري المؤقت:</span>
-              <span className="text-sm font-extrabold text-primary"><MoneyDisplay value={displayedGrandTotal} /></span>
-            </div>
-          </div>
-          <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-xs">
-            <span className="text-muted-foreground">إجمالي الأصناف: <MoneyDisplay value={subtotal} /></span>
-            <span className="text-emerald-700">الخصم: <MoneyDisplay value={Number(discountTotal) || 0} /></span>
-            <span className="text-muted-foreground">مصاريف الاستحواذ: <MoneyDisplay value={Number(chargesTotal) || 0} /></span>
-            <strong className="text-foreground">المطلوب: <MoneyDisplay value={displayedGrandTotal} /></strong>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-start text-xs">
-              <thead className="bg-muted/50 border-b border-border text-muted-foreground font-bold">
-                <tr>
-                  <th className="p-2.5 text-center w-12">#</th>
-                  <th className="p-2.5 text-start">الصنف</th>
-                  <th className="p-2.5 text-center">الوحدة</th>
-                  <th className="p-2.5 text-center">الكمية</th>
-                  <th className="p-2.5 text-center">البونص</th>
-                  <th className="p-2.5 text-center">سعر الشراء</th>
-                  <th className="p-2.5 text-center">الإجمالي التقديري</th>
-                  <th className="p-2.5 text-center">الصلاحية / التشغيلة</th>
-                  <th className="p-2.5 text-center w-12">حذف</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {lines.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="p-6 text-center text-muted-foreground">
-                      لم يتم إدراج أي أصناف في الفاتورة بعد. استخدم شريط الإدخال السريع أعلاه لإضافة الأصناف.
-                    </td>
+      {/* Lines, inline editable */}
+      <section className="overflow-hidden rounded-xl border border-border bg-white shadow-xs dark:bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 p-3">
+          <span className="text-xs font-bold text-foreground">أصناف الفاتورة ({lines.length}) — عدّل أي رقم في مكانه</span>
+          <span className="text-xs text-muted-foreground">البونص بيدخل المخزن ومش بيتحسب في المطلوب للمورد</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-start text-xs">
+            <thead className="border-b border-border bg-muted/50 font-bold text-muted-foreground">
+              <tr>
+                <th className="p-2 text-center">#</th><th className="p-2 text-start">الصنف</th><th className="p-2 text-center">الوحدة</th>
+                <th className="p-2 text-center">الكمية</th><th className="p-2 text-center">بونص</th><th className="p-2 text-center">الصلاحية</th>
+                <th className="p-2 text-center">سعر الجمهور</th><th className="p-2 text-center">خصم %</th><th className="p-2 text-center">الصافي</th>
+                <th className="p-2 text-center">الإجمالي</th><th className="p-2 text-center">حذف</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {lines.length === 0 ? (
+                <tr><td colSpan={11} className="p-6 text-center text-muted-foreground">لسه مفيش أصناف. اختار المورد وبعدين ضيف أول صنف من فوق.</td></tr>
+              ) : lines.map((line, index) => {
+                const net = netUnitPriceText(line.publicPrice, line.discountPercent || '0')
+                const total = payableLineTotalText(line.quantityText, line.publicPrice, line.discountPercent || '0')
+                const missingExpiry = line.isExpiryTracked && !line.expiryDate
+                return (
+                  <tr key={line.key} className={missingExpiry ? 'bg-rose-50/70' : undefined}>
+                    <td className="p-2 text-center font-bold text-muted-foreground">{index + 1}</td>
+                    <td className="min-w-36 p-2 font-bold text-foreground">{line.productName}{line.isExpiryTracked && <span className="ms-1.5 rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">صلاحية</span>}</td>
+                    <td className="p-2 text-center">{line.unitName}</td>
+                    <td className="p-1.5"><Input aria-label={`كمية ${line.productName}`} inputMode="decimal" dir="ltr" className="h-8 min-w-16 text-center font-bold" value={line.quantityText} onChange={(event) => updateLine(line.key, { quantityText: event.target.value })} /></td>
+                    <td className="p-1.5"><Input aria-label={`بونص ${line.productName}`} inputMode="decimal" dir="ltr" className="h-8 min-w-16 text-center" value={line.bonusQuantityText} placeholder="0" onChange={(event) => updateLine(line.key, { bonusQuantityText: event.target.value })} /></td>
+                    <td className="p-1.5"><Input aria-label={`صلاحية ${line.productName}`} type="date" className={`h-8 min-w-36 ${missingExpiry ? 'border-rose-400 bg-white' : ''}`} error={missingExpiry} value={line.expiryDate} onChange={(event) => updateLine(line.key, { expiryDate: event.target.value })} />{missingExpiry && <span className="mt-0.5 block text-[10px] font-bold text-rose-700">ناقص تاريخ الصلاحية</span>}</td>
+                    <td className="p-1.5"><Input aria-label={`سعر جمهور ${line.productName}`} inputMode="decimal" dir="ltr" className="h-8 min-w-20 text-center" value={line.publicPrice} onChange={(event) => updateLine(line.key, { publicPrice: event.target.value })} /></td>
+                    <td className="p-1.5"><Input aria-label={`خصم ${line.productName}`} inputMode="decimal" dir="ltr" className="h-8 min-w-16 text-center" value={line.discountPercent} onChange={(event) => updateLine(line.key, { discountPercent: event.target.value })} /></td>
+                    <td className="p-2 text-center">{net !== null ? <MoneyDisplay value={net} /> : '—'}</td>
+                    <td className="p-2 text-center font-bold">{total !== null ? <MoneyDisplay value={total} /> : '—'}</td>
+                    <td className="p-2 text-center"><button type="button" aria-label={`حذف ${line.productName}`} className="p-1 text-muted-foreground transition-colors hover:text-destructive" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}><Trash2 className="size-4" /></button></td>
                   </tr>
-                ) : (
-                  lines.map((l, index) => {
-                    const lineTotal = calculateProvisionalLineTotal(l.quantityText, l.unitCost)
-
-                    return (
-                      <tr key={l.id} className="hover:bg-muted/40 transition-colors">
-                        <td className="p-2.5 text-center font-mono font-bold text-muted-foreground">{index + 1}</td>
-                        <td className="p-2.5 font-bold text-foreground">{l.productName}</td>
-                        <td className="p-2.5 text-center font-medium">{l.unitName}</td>
-                        <td className="p-2.5 text-center font-bold font-mono" dir="ltr">
-                          {l.quantityText}
-                        </td>
-                        <td className="p-2.5 text-center font-mono text-emerald-600 font-bold" dir="ltr">
-                          {l.bonusQuantityText || '—'}
-                        </td>
-                        <td className="p-2.5 text-center font-mono">
-                          <MoneyDisplay value={l.unitCost} />
-                        </td>
-                        <td className="p-2.5 text-center font-bold text-foreground">
-                          <MoneyDisplay value={lineTotal} />
-                        </td>
-                        <td className="p-2.5 text-center text-[11px] text-muted-foreground">
-                          {l.expiryDate ? <span dir="ltr">{l.expiryDate}</span> : '—'}
-                          {l.batchReference ? <span className="ms-1.5 font-mono">({l.batchReference})</span> : null}
-                        </td>
-                        <td className="p-2.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveLine(l.id)}
-                            className="text-muted-foreground hover:text-destructive transition-colors p-1"
-                            title="حذف السطر"
-                          >
-                            <Trash2 className="size-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-          <div className="p-2 bg-muted/20 border-t border-border text-[11px] text-muted-foreground text-center">
-            * الإجمالي المعروض تقديري مؤقت أثناء الإدخال — الإجمالي النهائي المعتمد والمرحل يحسبه الخادم بدقة فور الحفظ.
-          </div>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
+      </section>
 
-        {/* Notes */}
-        <div className="bg-white dark:bg-card p-4 rounded-xl border border-border shadow-xs">
-          <FormField label="ملاحظات الفاتورة والتوريد">
-            <Input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="مثال: استلام دفعة من مندوب الشركة - بونص عرض نهاية الشهر"
-            />
+      {/* Totals + payment */}
+      <section className="grid gap-4 rounded-xl border border-border bg-white p-4 shadow-xs dark:bg-card md:grid-cols-2">
+        <div className="space-y-1.5 text-sm">
+          <div className="flex justify-between"><span className="text-muted-foreground">قيمة الأصناف بسعر الجمهور</span><MoneyDisplay value={totals.publicTotal} /></div>
+          <div className="flex justify-between text-emerald-700"><span>الخصم (ربحك لما تبيع بسعر الجمهور)</span><MoneyDisplay value={totals.discountTotal} /></div>
+          <div className="flex justify-between border-t border-border pt-1.5 text-base font-black"><span>المطلوب للمورد</span><MoneyDisplay value={totals.payableTotal} /></div>
+          {supplierId && balanceBefore !== null && <div className="flex justify-between text-xs text-muted-foreground"><span>مديونية المورد: قبل {balanceBefore} ج.م</span><span>بعد الفاتورة {balanceAfter} ج.م</span></div>}
+        </div>
+        <div className="grid items-end gap-2 sm:grid-cols-2">
+          <FormField label="طريقة الدفع">
+            <Combobox options={paymentOptions} value={paymentMode} onChange={(value) => setPaymentMode((value as PurchasePaymentMode) || 'Credit')} clearable={false} />
           </FormField>
+          {paymentMode === 'Partial' ? (
+            <FormField label="المدفوع كاش دلوقتي (ج.م)" required><Input inputMode="decimal" dir="ltr" value={paidAmount} onChange={(event) => setPaidAmount(event.target.value)} placeholder="مثال: 500" /></FormField>
+          ) : (
+            <div className="pb-2 text-xs leading-5 text-muted-foreground">{paymentMode === 'Cash' ? 'الفاتورة هتتسجل في حساب المورد مدفوعة بالكامل، والمديونية مش هتزيد.' : 'المبلغ كله هيتسجل آجل على حساب المورد وتسدده بعدين من الحسابات.'}</div>
+          )}
+          {paymentMode === 'Partial' && isValidMoneyText(paidAmount, { allowZero: true }) && compareExact(paidAmount, totals.payableTotal) < 0 && (
+            <div className="text-xs text-muted-foreground sm:col-span-2">الباقي آجل على حساب المورد: <MoneyDisplay value={supplierBalanceAfterText('0', totals.payableTotal, paidAmount)} /></div>
+          )}
         </div>
-      </form>
+      </section>
+
+      <div className="flex flex-wrap items-center justify-end gap-2 pb-2">
+        {mode !== 'legacy' && mode !== 'posted' && <Button type="button" variant="outline" className="gap-1.5 font-bold" disabled={isPending} onClick={() => void submit('hold')}><PauseCircle className="size-4" />تعليق الفاتورة</Button>}
+        <Button type="button" className="gap-1.5 px-6 font-bold" disabled={isPending || postedReadOnly} onClick={() => void submit('save')}><Save className="size-4" />{isPending ? 'جاري الحفظ...' : 'حفظ'}</Button>
+      </div>
+
+      <QuickProductDialog
+        open={quickAddOpen}
+        onOpenChange={(open) => { setQuickAddOpen(open); if (!open) focusProductSearch() }}
+        initialName={/^\d+$/.test(lastProductSearch) ? '' : lastProductSearch}
+        initialBarcode={/^\d+$/.test(lastProductSearch) ? lastProductSearch : ''}
+        onCreated={onQuickCreated}
+      />
     </div>
   )
 }

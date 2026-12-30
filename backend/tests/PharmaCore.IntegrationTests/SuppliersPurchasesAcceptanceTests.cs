@@ -35,7 +35,7 @@ public sealed class SuppliersPurchasesAcceptanceTests
             await schemaDb.Database.CloseConnectionAsync();
         }
 
-        var productResponse = await client.PostAsJsonAsync("/api/products", new { nameAr = "صنف مشتريات اختباري", identifiers = new[] { new { kind = "ProductCode", rawValue = "PUR-001" } } });
+        var productResponse = await client.PostAsJsonAsync("/api/products", new { isExpiryTracked = false, nameAr = "صنف مشتريات اختباري", identifiers = new[] { new { kind = "ProductCode", rawValue = "PUR-001" } } });
         Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
         var productId = (await productResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var unitResponse = await client.PostAsJsonAsync("/api/products/units", new { nameAr = "وحدة شراء اختبارية" });
@@ -222,7 +222,9 @@ public sealed class SuppliersPurchasesAcceptanceTests
         await using (var financeScope = factory.Services.CreateAsyncScope())
         {
             var financeDb = financeScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
-            Assert.Equal(13.25m, (await financeDb.SupplierPayables.SingleAsync(item => item.SourceDocumentId == purchaseId.ToString())).OutstandingAmount);
+            // Diluted bonus cost: line paid 3 + 1 bonus, allocated 38.625 over
+            // 4 units; returning 2 credits 19.3125, never money not paid.
+            Assert.Equal(19.6875m, (await financeDb.SupplierPayables.SingleAsync(item => item.SourceDocumentId == purchaseId.ToString())).OutstandingAmount);
             Assert.Equal("SupplierCreditPosted", (await financeDb.PurchaseReturnDocuments.SingleAsync(item => item.Id == returnBody.GetProperty("id").GetGuid())).FinancialStatus);
         }
         var changedReturn = await client.PostAsJsonAsync($"/api/purchases/{purchaseId}/returns", new { idempotencyKey = "return-001", reason = "سبب مختلف", lines = new[] { new { originalPurchaseLineId = purchaseLineId, originalReceiptLineId = receiptLineId, stockIdentityId = identityId, unitDefinitionId = unitId, quantityText = "1" } } });

@@ -38,6 +38,11 @@ public sealed class ProductsController(IProductsCatalogService service) : Contro
     [RequirePermission("products.prices.edit")]
     public async Task<ActionResult<ProductSalePriceResponse>> CreatePrice(Guid productId, CreateProductSalePriceRequest request, CancellationToken cancellationToken) => Ok(await service.CreatePriceAsync(productId, request, cancellationToken));
 
+    /// <summary>Quick-add from a purchase invoice; service accepts products.create or purchases.create.</summary>
+    [HttpPost("quick")]
+    public async Task<ActionResult<QuickCreateProductResponse>> QuickCreate(QuickCreateProductRequest request, CancellationToken cancellationToken)
+        => StatusCode(StatusCodes.Status201Created, await service.QuickCreateAsync(request, cancellationToken));
+
     [HttpPost]
     [RequirePermission("products.create")]
     public async Task<ActionResult<ProductResponse>> Create(CreateProductRequest request, CancellationToken cancellationToken) { var product = await service.CreateAsync(request, cancellationToken); return CreatedAtAction(nameof(Get), new { productId = product.Id }, product); }

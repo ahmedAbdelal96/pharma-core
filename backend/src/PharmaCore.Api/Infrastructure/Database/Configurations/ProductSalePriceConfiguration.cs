@@ -18,6 +18,8 @@ public sealed class ProductSalePriceConfiguration : IEntityTypeConfiguration<Pro
         builder.Property(x => x.CatalogProductId).HasColumnName("catalog_product_id").IsRequired();
         builder.Property(x => x.UnitDefinitionId).HasColumnName("unit_definition_id").IsRequired();
         builder.Property(x => x.Price).HasColumnName("price").HasPrecision(20, 4).IsRequired();
+        builder.Property(x => x.PriceKind).HasColumnName("price_kind").HasConversion<string>().HasMaxLength(20).HasDefaultValue(SalePriceKind.ManualFixed).IsRequired();
+        builder.Property(x => x.BaseUnitDefinitionId).HasColumnName("base_unit_definition_id");
         builder.Property(x => x.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
         builder.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(x => x.EffectiveFromUtc).HasColumnName("effective_from_utc").IsRequired();
@@ -28,6 +30,7 @@ public sealed class ProductSalePriceConfiguration : IEntityTypeConfiguration<Pro
         builder.HasIndex(x => new { x.CatalogProductId, x.UnitDefinitionId }).IsUnique().HasFilter("status = 'Active' AND effective_to_utc IS NULL");
         builder.HasOne(x => x.CatalogProduct).WithMany().HasForeignKey(x => x.CatalogProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.UnitDefinition).WithMany().HasForeignKey(x => x.UnitDefinitionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<UnitDefinition>().WithMany().HasForeignKey(x => x.BaseUnitDefinitionId).OnDelete(DeleteBehavior.Restrict);
         builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }

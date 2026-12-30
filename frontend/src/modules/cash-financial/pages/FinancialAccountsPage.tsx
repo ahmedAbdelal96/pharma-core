@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Banknote, CreditCard, History, Landmark, Plus, Settings, WalletCards } from 'lucide-react'
+import { Banknote, CreditCard, History, Landmark, Plus, Settings, Vault, WalletCards } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -20,8 +20,10 @@ import { AccountMovementsDialog } from '../components/AccountMovementsDialog'
 import type { FinancialAccount } from '../types/cash-financial.types'
 
 const typeBadges = {
-  CashDrawer: { label: 'درج نقدية', icon: Banknote, variant: 'default' as const },
-  InstaPay: { label: 'إنستا باي', icon: CreditCard, variant: 'info' as const },
+  CashDrawer: { label: 'درج الشغل', icon: Banknote, variant: 'default' as const },
+  Safe: { label: 'الخزنة', icon: Vault, variant: 'success' as const },
+  InstaPay: { label: 'إنستاباي', icon: CreditCard, variant: 'info' as const },
+  VodafoneCash: { label: 'فودافون كاش', icon: WalletCards, variant: 'secondary' as const },
   Wallet: { label: 'محفظة ذكية', icon: WalletCards, variant: 'secondary' as const },
   BankAccount: { label: 'حساب بنكي', icon: Landmark, variant: 'info' as const },
   CardSettlement: { label: 'تسوية بطاقات', icon: CreditCard, variant: 'secondary' as const },
@@ -46,9 +48,9 @@ export function FinancialAccountsPage() {
   const columns: ColumnDef<FinancialAccount>[] = [
     {
       id: 'name',
-      header: 'اسم الحساب / الدرج',
+      header: 'الاسم',
       cell: ({ row }) => {
-        const typeInfo = typeBadges[row.type] ?? { label: row.type, icon: Banknote, variant: 'default' }
+        const typeInfo = typeBadges[row.type] ?? { label: 'حساب آخر', icon: Banknote, variant: 'default' as const }
         const Icon = typeInfo.icon
         return (
           <div className="flex items-center gap-3">
@@ -72,7 +74,7 @@ export function FinancialAccountsPage() {
       id: 'type',
       header: 'النوع',
       cell: ({ row }) => {
-        const typeInfo = typeBadges[row.type] ?? { label: row.type, variant: 'default' }
+        const typeInfo = typeBadges[row.type] ?? { label: 'حساب آخر', variant: 'default' as const }
         return <Badge variant={typeInfo.variant}>{typeInfo.label}</Badge>
       },
     },
@@ -87,7 +89,7 @@ export function FinancialAccountsPage() {
     },
     {
       id: 'balance',
-      header: 'الرصيد الدفتري',
+      header: 'الرصيد',
       align: 'end',
       cell: ({ row }) => (
         <MoneyDisplay value={row.balanceText} currency={row.currency} size="sm" />
@@ -134,8 +136,8 @@ export function FinancialAccountsPage() {
   return (
     <div className="space-y-5" dir="rtl">
       <PageHeader
-        title="حسابات وأدراج التحصيل"
-        subtitle="إدارة أدراج الكاشير النقدية وحسابات الدفع الإلكتروني المعتمدة بالفرع."
+        title="درج الشغل والخزنة والحسابات"
+        subtitle="درج الشغل والخزنة وإنستاباي وفودافون كاش، ورصيد كل واحد فيهم."
         primaryAction={
           canManage && firstStoreId
             ? {
@@ -156,7 +158,7 @@ export function FinancialAccountsPage() {
             error={accounts.isError ? 'تعذر تحميل الحسابات المالية.' : null}
             onRetry={() => void accounts.refetch()}
             emptyTitle="لا توجد حسابات مالية معرفة"
-        emptyDescription="أضف درج نقدية أو حساب دفع يدوي متاح للمراجعة."
+        emptyDescription="ضيف درج الشغل أو الخزنة أو حساب إنستاباي أو فودافون كاش."
           />
         </CardContent>
       </Card>

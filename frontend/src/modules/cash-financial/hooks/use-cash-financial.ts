@@ -58,3 +58,14 @@ export function useUpdateFinancialAccount() {
     },
   })
 }
+
+export const customerBalanceKey = (customerId?: string) => ['cash-financial', 'customer-balance', customerId] as const
+
+export function useCustomerBalance(customerId?: string, enabled = true) {
+  return useQuery({
+    queryKey: customerBalanceKey(customerId),
+    queryFn: () => cashFinancialApi.customerBalance(customerId!),
+    enabled: Boolean(customerId) && enabled,
+    retry: false,
+  })
+}

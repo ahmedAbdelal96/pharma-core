@@ -84,6 +84,7 @@ export function PurchaseDetailPage() {
   const isPosted = purchase.status === 'Posted'
   const isCancelled = purchase.status === 'Cancelled'
   const isPostingFailed = purchase.status === 'PostingFailed'
+  const isHeld = purchase.status === 'Held'
 
   const canBeReceived = isApproved || isReceiving || (isPostingFailed && canRecover)
   const canBeReturned = (isReceiving || isPosted) && (receiptsData?.items.some((r) => r.status === 'Posted') ?? false)
@@ -101,7 +102,7 @@ export function PurchaseDetailPage() {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-xl font-black text-foreground">
-                فاتورة توريد #{purchase.invoiceNumber}
+                فاتورة شراء #{purchase.supplierInvoiceNumber || purchase.invoiceNumber}
               </h1>
               <span
                 className={cn(
@@ -112,7 +113,8 @@ export function PurchaseDetailPage() {
                   isReceiving && 'bg-amber-50 text-amber-700 border-amber-200',
                   isPosted && 'bg-teal-50 text-teal-700 border-teal-200',
                   isCancelled && 'bg-gray-100 text-gray-500 border-gray-200 line-through',
-                  isPostingFailed && 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse'
+                  isPostingFailed && 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse',
+                  isHeld && 'bg-amber-50 text-amber-800 border-amber-300'
                 )}
               >
                 {isDraft
@@ -127,6 +129,8 @@ export function PurchaseDetailPage() {
                   ? 'استلام مكتمل بالمخزن'
                   : isCancelled
                   ? 'ملغاة'
+                  : isHeld
+                  ? 'معلقة — لسه ما اتحفظتش'
                   : 'تعثر ترحيل المخزون'}
               </span>
             </div>
@@ -138,7 +142,17 @@ export function PurchaseDetailPage() {
 
         {/* Workflow Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Draft Editing */}
+          {isHeld && (
+            <Link to={`/purchases/${purchase.id}/edit`}>
+              <Button size="sm" className="font-bold flex items-center gap-1.5"><Edit2 className="size-4" /><span>فتح المعلقة وتكملتها</span></Button>
+            </Link>
+          )}
+          {isPosted && canEdit && (
+            <Link to={`/purchases/${purchase.id}/edit`}>
+              <Button variant="outline" size="sm" className="font-bold flex items-center gap-1.5"><Edit2 className="size-4" /><span>تعديل الفاتورة المحفوظة</span></Button>
+            </Link>
+          )}
+          {/* Draft Editing (legacy admin path) */}
           {isDraft && canEdit && (
             <Link to={`/purchases/${purchase.id}/edit`}>
               <Button variant="outline" size="sm" className="font-bold flex items-center gap-1.5">
@@ -220,6 +234,8 @@ export function PurchaseDetailPage() {
         </div>
       </div>
 
+      {isHeld && <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">الفاتورة دي معلقة: لسه ما دخلتش المخزن ولا حساب المورد. افتحها كمّلها واحفظها، أو احذفها من قائمة الفواتير المعلقة.</div>}
+      {(purchase.paymentMode || purchase.paidAmount) && <div className="rounded-xl border border-border bg-white p-4 text-sm dark:bg-card">طريقة الدفع: <strong>{purchase.paymentMode === 'Cash' ? 'كاش بالكامل' : purchase.paymentMode === 'Partial' ? 'جزء كاش والباقي آجل' : 'آجل على حساب المورد'}</strong>{purchase.paidAmount ? <> — المدفوع: <MoneyDisplay value={purchase.paidAmount} /></> : null}</div>}
       {/* Posting Error Banner if any */}
       {isPostingFailed && (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 space-y-2">

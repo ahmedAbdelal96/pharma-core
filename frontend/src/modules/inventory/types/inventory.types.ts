@@ -164,6 +164,7 @@ export interface CreateOpeningBaselineRequest {
 }
 
 export type StockMovementType =
+  | 'StockCount'
   | 'Opening'
   | 'Receipt'
   | 'Sale'
@@ -188,6 +189,16 @@ export interface StockMovement {
   id: string
   stockIdentityId: string
   catalogProductId: string
+  productNameAr?: string | null
+  productPrimaryIdentifier?: string | null
+  unitNameAr?: string | null
+  expiryDate?: string | null
+  batchReference?: string | null
+  actorName?: string | null
+  beforeQuantityText?: string | null
+  beforeQuantityDisplay?: string | null
+  afterQuantityText?: string | null
+  afterQuantityDisplay?: string | null
   storeLocationId: string
   unitDefinitionId: string
   quantity?: string | null
@@ -222,6 +233,8 @@ export interface StockMovement {
 export interface QueryStockMovementsParams {
   page?: number
   pageSize?: number
+  catalogProductId?: string
+  search?: string
   stockIdentityId?: string
   storeLocationId?: string
   movementType?: StockMovementType
@@ -292,10 +305,39 @@ export interface StockCountLine {
   varianceQuantityDecimal?: string | null
 }
 
+export type StockCountKind = 'Random' | 'Full'
+
+export interface StockCountProgress {
+  totalProductCount: number
+  countedProductCount: number
+  remainingProductCount: number
+}
+
+export interface StockCountUncountedProduct {
+  catalogProductId: string
+  productNameAr: string
+  primaryIdentifier?: string | null
+}
+
+export interface StockCountCountedProduct {
+  catalogProductId: string
+  productNameAr: string
+  primaryIdentifier?: string | null
+  countedAtUtc?: string | null
+  countedByName?: string | null
+  beforeQuantityDisplay?: string | null
+  afterQuantityDisplay?: string | null
+}
+
 export interface StockCountSession {
   id: string
   storeLocationId: string
+  storeNameAr?: string | null
+  kind?: StockCountKind | null
   status: StockCountSessionStatus
+  progress?: StockCountProgress | null
+  uncountedProducts?: StockCountUncountedProduct[] | null
+  countedProducts?: StockCountCountedProduct[] | null
   scopeReference?: string | null
   expectedAsOfUtc?: string | null
   reason?: string | null
@@ -325,6 +367,7 @@ export interface QueryStockCountLinesParams {
 
 export interface CreateStockCountSessionRequest {
   storeLocationId: string
+  kind: StockCountKind
   scopeReference?: string | null
   expectedAsOfUtc?: string | null
   reason?: string | null
@@ -417,3 +460,81 @@ export interface OpeningCostImportRow { rowNumber: number; costLayerId: string |
 export interface OpeningCostImportPreview { rows: OpeningCostImportRow[]; validCount: number; rejectedCount: number }
 export type StockMovementPage = BackendPagedResult<StockMovement>
 export type StockCountSessionPage = BackendPagedResult<StockCountSession>
+
+/** وحدة طبيعية للصنف زي ما هي متعرفة له: علبة/شريط/قرص أو كيس/برطمان... */
+export interface StockCountUnit {
+  unitDefinitionId: string
+  unitNameAr: string
+  levelOrder: number
+  /** كام وحدة من دي في الوحدة الكاملة (العلبة=1، الشريط=3، القرص=30) كنص دقيق */
+  unitsPerReferenceUnit: string
+}
+
+export interface StockCountProductLine {
+  stockIdentityId?: string | null
+  expiryDate?: string | null
+  batchReference?: string | null
+  /** الرصيد المتوقع بالوحدة الكاملة كنص دقيق (مثال: "2" أو "5/2") */
+  expectedQuantityText: string
+  expectedQuantityDisplay?: string | null
+}
+
+export interface StockCountProductDetail {
+  sessionId: string
+  catalogProductId: string
+  productNameAr: string
+  primaryIdentifier?: string | null
+  storeLocationId: string
+  storeNameAr?: string | null
+  kind?: StockCountKind | null
+  /** الصنف بيتحسب بالصلاحية؟ لو أيوه كل سطر لازم له تاريخ صلاحية */
+  expiryTracked: boolean
+  alreadyCounted?: boolean
+  countedAtUtc?: string | null
+  countedByName?: string | null
+  /** بصمة الرصيد المتوقع وقت فتح الصنف؛ بتتبعت مع الحفظ عشان نكشف أي تغيير */
+  expectedFingerprint: string
+  units: StockCountUnit[]
+  lines: StockCountProductLine[]
+  expectedTotalQuantityText?: string | null
+  expectedTotalQuantityDisplay?: string | null
+}
+
+export interface StockCountUnitComponent {
+  unitDefinitionId: string
+  quantityText: string
+}
+
+export interface PostStockCountProductLineRequest {
+  stockIdentityId?: string | null
+  expiryDate?: string | null
+  batchReference?: string | null
+  components: StockCountUnitComponent[]
+}
+
+export interface PostStockCountProductRequest {
+  expectedFingerprint: string
+  idempotencyKey: string
+  lines: PostStockCountProductLineRequest[]
+}
+
+export interface StockCountPostedLine {
+  stockIdentityId?: string | null
+  expiryDate?: string | null
+  batchReference?: string | null
+  beforeQuantityDisplay?: string | null
+  afterQuantityDisplay?: string | null
+  varianceQuantityDisplay?: string | null
+}
+
+export interface StockCountProductPostResult {
+  sessionId: string
+  catalogProductId: string
+  productNameAr: string
+  countedAtUtc?: string | null
+  countedByName?: string | null
+  beforeTotalQuantityDisplay?: string | null
+  afterTotalQuantityDisplay?: string | null
+  lines: StockCountPostedLine[]
+  progress?: StockCountProgress | null
+}

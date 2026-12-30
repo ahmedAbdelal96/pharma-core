@@ -12,6 +12,8 @@ public sealed class Supplier
     public string? Address { get; set; }
     public string? CompanyCode { get; set; }
     public SupplierLifecycle Lifecycle { get; set; } = SupplierLifecycle.Active;
+    // Null means open/unlimited, per owner rule.
+    public decimal? MaxPayableLimit { get; set; }
     public string Provenance { get; set; } = "MODERN";
     public string? LegacySourceSystem { get; set; }
     public string? LegacySourceTable { get; set; }

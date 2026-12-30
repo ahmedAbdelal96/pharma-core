@@ -538,7 +538,7 @@ public sealed class SalesPosAcceptanceTests
     }
 
     [Fact]
-    public async Task Return_requires_explicit_refund_or_explicit_no_refund_decision()
+    public async Task Return_auto_refunds_actual_paid_unless_explicit_no_refund()
     {
         await using var fixture = await CreateFixtureAsync();
         using var saleResponse = await CheckoutAsync(fixture.Client, fixture, fixture.StockForReturn, "explicit-refund-sale");
@@ -546,26 +546,24 @@ public sealed class SalesPosAcceptanceTests
         var saleId = sale.GetProperty("id").GetGuid();
         var lineId = sale.GetProperty("lines")[0].GetProperty("id").GetGuid();
 
-        using var implicitZero = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
+        // Owner rule (2026-12-30): omitting the refund amount means "refund what
+        // was actually paid", computed by the backend — never a silent zero and
+        // never extra typing for the employee.
+        using var autoRefund = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
         {
-            originalSaleId = saleId, reason = "اختبار قرار مالي صريح", idempotencyKey = "implicit-zero-return",
+            originalSaleId = saleId, reason = "مرتجع برد تلقائي", idempotencyKey = "auto-refund-return",
             lines = new[] { new { originalSaleLineId = lineId, quantityText = "1", disposition = "Quarantine" } }
         });
-        Assert.Equal(HttpStatusCode.BadRequest, implicitZero.StatusCode);
-
-        using var noRefund = await fixture.Client.PostAsJsonAsync("/api/sales/returns", new
-        {
-            originalSaleId = saleId, reason = "استلام للفحص بدون رد مالي", idempotencyKey = "explicit-no-refund",
-            lines = new[] { new { originalSaleLineId = lineId, quantityText = "1", disposition = "Quarantine", noRefund = true } }
-        });
-        Assert.Equal(HttpStatusCode.OK, noRefund.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, autoRefund.StatusCode);
+        var autoRefundBody = await autoRefund.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual("0", autoRefundBody.GetProperty("totalRefundAmountText").GetString());
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         var returnLine = await db.SaleReturnLines.SingleAsync();
-        Assert.True(returnLine.NoRefund);
-        Assert.Null(returnLine.RefundAmountText);
-        Assert.Equal(0, await db.AccountMovements.CountAsync(x => x.MovementType == FinancialMovementType.SaleRefund));
+        Assert.False(returnLine.NoRefund);
+        Assert.NotNull(returnLine.RefundAmountText);
+        Assert.Equal(1, await db.AccountMovements.CountAsync(x => x.MovementType == FinancialMovementType.SaleRefund));
     }
 
     [Fact]
@@ -703,7 +701,7 @@ public sealed class SalesPosAcceptanceTests
             var now = DateTimeOffset.UtcNow;
             db.CatalogProducts.AddRange(Enumerable.Range(1, 2_000).Select(index => new CatalogProduct
             {
-                Id = Guid.NewGuid(), NameAr = $"صنف أداء {index:D4}", NameEn = $"Performance product {index:D4}", Lifecycle = ProductLifecycle.Active,
+                Id = Guid.NewGuid(), NameAr = $"صنف أداء {index:D4}", NameEn = $"Performance product {index:D4}", Lifecycle = ProductLifecycle.Active, IsExpiryTracked = false,
                 UnitEvidenceStatus = UnitEvidenceStatus.Unresolved, CreatedAtUtc = now, UpdatedAtUtc = now
             }));
             await db.SaveChangesAsync();
@@ -1134,7 +1132,7 @@ public sealed class SalesPosAcceptanceTests
         var expense = await fixture.Client.PostAsJsonAsync("/api/cash-financial/documents", new
         {
             kind = "Expense", categoryId = expenseCategoryId, accountId, businessDate, amountText = "2",
-            description = "مصروف للاختبار المستقل", idempotencyKey = "r4-profit-expense",
+            description = "مصروف للاختبار المستقل", idempotencyKey = "r4-profit-expense", postImmediately = false,
         });
         Assert.Equal(HttpStatusCode.OK, expense.StatusCode);
         var expenseId = (await expense.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1173,7 +1171,7 @@ public sealed class SalesPosAcceptanceTests
         {
             kind = "Expense", categoryId = expenseCategoryId, accountId, businessDate,
             amountText = "12.75", description = "مصروف اختبار مصنف", beneficiary = "مورد خدمة",
-            supportingDocumentReference = "SYNTHETIC-EXP-1", idempotencyKey = "r2-expense-document-1",
+            supportingDocumentReference = "SYNTHETIC-EXP-1", idempotencyKey = "r2-expense-document-1", postImmediately = false,
         });
         Assert.True(createdExpense.StatusCode == HttpStatusCode.OK, $"Expense create returned {(int)createdExpense.StatusCode}: {await createdExpense.Content.ReadAsStringAsync()}");
         var draft = await createdExpense.Content.ReadFromJsonAsync<JsonElement>();
@@ -1211,7 +1209,7 @@ public sealed class SalesPosAcceptanceTests
         using var createdIncome = await fixture.Client.PostAsJsonAsync("/api/cash-financial/documents", new
         {
             kind = "OtherIncome", categoryId = incomeCategory.GetProperty("id").GetGuid(), accountId, businessDate,
-            amountText = "4.25", description = "دخل تشغيلي آخر موثق", idempotencyKey = "r2-other-income-document-1",
+            amountText = "4.25", description = "دخل تشغيلي آخر موثق", idempotencyKey = "r2-other-income-document-1", postImmediately = false,
         });
         Assert.Equal(HttpStatusCode.OK, createdIncome.StatusCode);
         var incomeId = (await createdIncome.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1223,7 +1221,7 @@ public sealed class SalesPosAcceptanceTests
         using var priorExpenseResponse = await fixture.Client.PostAsJsonAsync("/api/cash-financial/documents", new
         {
             kind = "Expense", categoryId = expenseCategoryId, accountId, businessDate = previousBusinessDate,
-            amountText = "5", description = "مصروف من الشهر السابق", idempotencyKey = "r4-prior-period-expense",
+            amountText = "5", description = "مصروف من الشهر السابق", idempotencyKey = "r4-prior-period-expense", postImmediately = false,
         });
         Assert.Equal(HttpStatusCode.OK, priorExpenseResponse.StatusCode);
         var priorExpenseId = (await priorExpenseResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1386,16 +1384,30 @@ public sealed class SalesPosAcceptanceTests
 
         var openBody = new { accountId, openingCountText = "100" };
         var openResults = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => fixture.Client.PostAsJsonAsync("/api/cash-financial/shifts", openBody)));
-        var unexpected = openResults.FirstOrDefault(x => x.StatusCode is not HttpStatusCode.OK and not HttpStatusCode.Conflict);
-        if (unexpected is not null) throw new InvalidOperationException($"Unexpected shift-open response {(int)unexpected.StatusCode}: {await unexpected.Content.ReadAsStringAsync()}");
-        Assert.Single(openResults, x => x.StatusCode == HttpStatusCode.OK);
-        Assert.Single(openResults, x => x.StatusCode == HttpStatusCode.Conflict);
-        var shiftResponse = openResults.Single(x => x.StatusCode == HttpStatusCode.OK);
-        foreach (var conflict in openResults.Where(x => x.StatusCode != HttpStatusCode.OK)) conflict.Dispose();
+        // Owner rule (2026-12-30): opening never blocks work. Opens serialize on
+        // the drawer; the second open closes the first shift without a count
+        // (visible to the owner) and becomes the one open shift.
+        Assert.All(openResults, x => Assert.Equal(HttpStatusCode.OK, x.StatusCode));
+        var openedShifts = new List<JsonElement>();
+        foreach (var result in openResults) openedShifts.Add(await result.Content.ReadFromJsonAsync<JsonElement>());
+        await using (var openScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var openDb = openScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            Assert.Equal(1, await openDb.CashierShifts.CountAsync(x => x.AccountId == accountId && x.Status == CashierShiftStatus.Open));
+            Assert.Equal(1, await openDb.CashierShifts.CountAsync(x => x.AccountId == accountId && x.Status == CashierShiftStatus.ClosedWithoutCount));
+        }
+        var openShiftId = openedShifts.Select(x => x.GetProperty("id").GetGuid()).ToArray();
+        Guid currentOpenId;
+        await using (var openScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var openDb = openScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
+            currentOpenId = await openDb.CashierShifts.Where(x => x.AccountId == accountId && x.Status == CashierShiftStatus.Open).Select(x => x.Id).SingleAsync();
+        }
+        var shiftResponse = openResults[Array.IndexOf(openShiftId, currentOpenId)];
+        foreach (var other in openResults.Where(x => !ReferenceEquals(x, shiftResponse))) other.Dispose();
         using (shiftResponse)
         {
-            var shift = await shiftResponse.Content.ReadFromJsonAsync<JsonElement>();
-            var shiftId = shift.GetProperty("id").GetGuid();
+            var shiftId = currentOpenId;
             using var deposit = await fixture.Client.PostAsJsonAsync("/api/cash-financial/movements", new { accountId, operation = "Deposit", amountText = "5", reason = "إيداع أثناء الوردية", idempotencyKey = "r2-shift-deposit" });
             Assert.Equal(HttpStatusCode.OK, deposit.StatusCode);
             using var close = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/shifts/{shiftId}/close", new { countedClosingText = "105", reason = "تقفيل مطابق" });
@@ -1415,7 +1427,7 @@ public sealed class SalesPosAcceptanceTests
         using var mismatchClose = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/shifts/{secondShiftId}/close", new { countedClosingText = "103", reason = "فرق جرد" });
         Assert.Equal(HttpStatusCode.OK, mismatchClose.StatusCode);
         var needsReview = await mismatchClose.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("NeedsReview", needsReview.GetProperty("status").GetString());
+        Assert.Equal("Closed", needsReview.GetProperty("status").GetString()); // variance is owner-review information, not a forced gate
         Assert.Equal("-2", needsReview.GetProperty("varianceText").GetString());
         using var review = await fixture.Client.PostAsJsonAsync($"/api/cash-financial/shifts/{secondShiftId}/review", new { reviewNote = "تمت مراجعة الفرق" });
         Assert.Equal(HttpStatusCode.OK, review.StatusCode);
@@ -1425,7 +1437,7 @@ public sealed class SalesPosAcceptanceTests
         using var shiftReport = await fixture.Client.GetAsync($"/api/reports/financial-shifts?from={shiftDate}&to={shiftDate}&accountId={accountId}&page=1&pageSize=25");
         Assert.Equal(HttpStatusCode.OK, shiftReport.StatusCode);
         var reportBody = await shiftReport.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(2, reportBody.GetProperty("shiftCount").GetInt32());
+        Assert.Equal(3, reportBody.GetProperty("shiftCount").GetInt32()); // includes first shift auto-closed without count
         Assert.Equal(1, reportBody.GetProperty("shortageCount").GetInt32());
         Assert.Equal("2", reportBody.GetProperty("shortageTotalText").GetString());
         using var discrepancyReport = await fixture.Client.GetAsync($"/api/reports/financial-shifts?from={shiftDate}&to={shiftDate}&accountId={accountId}&discrepanciesOnly=true");
@@ -1439,7 +1451,8 @@ public sealed class SalesPosAcceptanceTests
             var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
             var cashierRole = await db.Roles.SingleAsync(x => x.Code == "CASHIER");
             var requiredPermissionIds = await db.Permissions.Where(x => x.Code == "cash.shift.open" || x.Code == "cash.shift.close").Select(x => x.Id).ToListAsync();
-            db.RolePermissions.AddRange(requiredPermissionIds.Select(permissionId => new RolePermission { RoleId = cashierRole.Id, PermissionId = permissionId, GrantedAtUtc = DateTimeOffset.UtcNow }));
+            var existingPermissionIds = await db.RolePermissions.Where(x => x.RoleId == cashierRole.Id).Select(x => x.PermissionId).ToListAsync();
+            db.RolePermissions.AddRange(requiredPermissionIds.Except(existingPermissionIds).Select(permissionId => new RolePermission { RoleId = cashierRole.Id, PermissionId = permissionId, GrantedAtUtc = DateTimeOffset.UtcNow }));
             recipientId = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
             db.UserAccounts.Add(new UserAccount { Id = recipientId, Username = "shift-recipient", NormalizedUsername = "SHIFT-RECIPIENT", DisplayName = "كاشير مستلم", CreatedAtUtc = now, UpdatedAtUtc = now });
@@ -1461,7 +1474,7 @@ public sealed class SalesPosAcceptanceTests
         {
             var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
             Assert.Equal(5m, await db.AccountMovements.Where(x => x.AccountId == accountId).SumAsync(x => x.Amount));
-            Assert.Equal(4, await db.CashierShifts.CountAsync(x => x.AccountId == accountId));
+            Assert.Equal(5, await db.CashierShifts.CountAsync(x => x.AccountId == accountId)); // includes first shift auto-closed without count
             Assert.Equal(1, await db.CashierShifts.CountAsync(x => x.Id == thirdShiftId && x.Status == CashierShiftStatus.Closed && x.HandedOverToUserId == recipientId));
         }
     }
@@ -1847,7 +1860,7 @@ public sealed class SalesPosAcceptanceTests
         var now = DateTimeOffset.UtcNow;
         var store = new StoreLocation { Id = Guid.NewGuid(), Code = "SALES-TEST", NameAr = "مخزن اختبار المبيعات", Lifecycle = StoreLocationLifecycle.Active, IsPrimary = true, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var unit = new UnitDefinition { Id = Guid.NewGuid(), NameAr = "قطعة اختبار البيع", Code = "PCS-SALES", CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
-        var product = new CatalogProduct { Id = Guid.NewGuid(), NameAr = "صنف اختبار نقطة البيع", Lifecycle = ProductLifecycle.Active, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var product = new CatalogProduct { Id = Guid.NewGuid(), NameAr = "صنف اختبار نقطة البيع", Lifecycle = ProductLifecycle.Active, IsExpiryTracked = false, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var packaging = new ProductPackagingDefinition { Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = 1, Status = PackagingDefinitionStatus.Approved, ValidationStatus = PackagingValidationStatus.Valid, Provenance = "MODERN", EffectiveFromUtc = now, CreatedByUserId = owner.Id, ApprovedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         packaging.Levels.Add(new ProductPackagingLevel { Id = Guid.NewGuid(), ProductPackagingDefinitionId = packaging.Id, UnitDefinitionId = unit.Id, LevelOrder = 1, UnitsPerReferenceUnit = 1m, Sellable = true, Purchasable = true });
         var price = new ProductSalePrice { Id = Guid.NewGuid(), CatalogProductId = product.Id, UnitDefinitionId = unit.Id, Price = 10m, Currency = "EGP", Status = SalePriceStatus.Active, EffectiveFromUtc = now, CreatedByUserId = owner.Id, CreatedAtUtc = now };
@@ -1855,7 +1868,7 @@ public sealed class SalesPosAcceptanceTests
         var stockB = NewStock(store, product, unit, "sales-stock-b", owner.Id, now);
         var otherStore = new StoreLocation { Id = Guid.NewGuid(), Code = "SALES-OTHER", NameAr = "مخزن اختبار آخر", Lifecycle = StoreLocationLifecycle.Active, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var otherStoreStock = NewStock(otherStore, product, unit, "sales-stock-other-store", owner.Id, now);
-        var differentProduct = new CatalogProduct { Id = Guid.NewGuid(), NameAr = "صنف آخر لاختبار حدود المخزون", Lifecycle = ProductLifecycle.Active, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var differentProduct = new CatalogProduct { Id = Guid.NewGuid(), NameAr = "صنف آخر لاختبار حدود المخزون", Lifecycle = ProductLifecycle.Active, IsExpiryTracked = false, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var differentProductStock = NewStock(store, differentProduct, unit, "sales-stock-other-product", owner.Id, now);
         var account = new FinancialAccount { Id = Guid.NewGuid(), StoreLocationId = store.Id, Type = FinancialAccountType.CashDrawer, Name = "درج نقدية اختبار المبيعات", IsDefault = true, IsActive = true, Currency = "EGP", CreatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
         var customer = new Customer { Id = Guid.NewGuid(), Code = "C-SALES-001", NameAr = "عميل اختبار المبيعات", IsActive = true, CreditEligible = true, CreditLimit = 1000m, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
@@ -1892,7 +1905,7 @@ public sealed class SalesPosAcceptanceTests
         var lines = new List<DistinctCheckoutLine>(batches * 100);
         for (var index = 0; index < batches * 100; index++)
         {
-            var product = new CatalogProduct { Id = Guid.NewGuid(), NameAr = $"صنف أداء مميز {index:D4}", NameEn = $"Distinct performance product {index:D4}", Lifecycle = ProductLifecycle.Active, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
+            var product = new CatalogProduct { Id = Guid.NewGuid(), NameAr = $"صنف أداء مميز {index:D4}", NameEn = $"Distinct performance product {index:D4}", Lifecycle = ProductLifecycle.Active, IsExpiryTracked = false, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
             var packaging = new ProductPackagingDefinition { Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = 1, Status = PackagingDefinitionStatus.Approved, ValidationStatus = PackagingValidationStatus.Valid, Provenance = "MODERN", EffectiveFromUtc = now, CreatedByUserId = owner.Id, ApprovedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };
             for (var level = 0; level < units.Length; level++)
                 packaging.Levels.Add(new ProductPackagingLevel { Id = Guid.NewGuid(), ProductPackagingDefinitionId = packaging.Id, UnitDefinitionId = units[level].Id, LevelOrder = level + 1, UnitsPerReferenceUnit = level switch { 0 => 1m, 1 => 3m, _ => 30m }, Sellable = true, Purchasable = true });
@@ -1930,7 +1943,7 @@ public sealed class SalesPosAcceptanceTests
             var product = new CatalogProduct
             {
                 Id = Guid.NewGuid(), NameAr = isRepresentative ? $"صنف قبول بحث {index:D3}" : $"صنف كتالوج موسع {index:D4}",
-                NameEn = $"Search acceptance product {index:D4}", Lifecycle = ProductLifecycle.Active,
+                NameEn = $"Search acceptance product {index:D4}", Lifecycle = ProductLifecycle.Active, IsExpiryTracked = false,
                 UnitEvidenceStatus = isRepresentative ? UnitEvidenceStatus.Approved : UnitEvidenceStatus.Unresolved,
                 CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now
             };

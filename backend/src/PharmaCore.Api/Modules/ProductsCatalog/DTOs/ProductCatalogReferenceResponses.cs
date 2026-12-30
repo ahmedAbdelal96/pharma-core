@@ -15,4 +15,5 @@ public sealed record ProductCatalogReferenceResponse(
     string UnitEvidenceMessage,
     string? PrimaryIdentifier,
     int IdentifierCount,
-    bool HasAmbiguousIdentifier);
+    bool HasAmbiguousIdentifier,
+    bool IsExpiryTracked = true);

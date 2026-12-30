@@ -17,11 +17,19 @@ public sealed record CreateUserRequest(
     [param: Required, StringLength(100, MinimumLength = 2)] string Username,
     [param: Required, StringLength(200, MinimumLength = 2)] string DisplayName,
     Guid? EmployeeId = null,
-    IReadOnlyList<Guid>? RoleIds = null);
+    IReadOnlyList<Guid>? RoleIds = null,
+    // Owner-set per-user sales discount caps. Null = no cap for that dimension.
+    string? MaxSalesDiscountPercent = null,
+    string? MaxSalesDiscountAmount = null);
 
 public sealed record UpdateUserRequest(
     [param: Required, StringLength(200, MinimumLength = 2)] string DisplayName,
-    Guid? EmployeeId = null);
+    Guid? EmployeeId = null,
+    // Null keeps the current cap; Clear* removes it (open/unlimited).
+    string? MaxSalesDiscountPercent = null,
+    string? MaxSalesDiscountAmount = null,
+    bool ClearMaxSalesDiscountPercent = false,
+    bool ClearMaxSalesDiscountAmount = false);
 
 public sealed record SetPermissionOverrideRequest(
     bool? IsGranted,

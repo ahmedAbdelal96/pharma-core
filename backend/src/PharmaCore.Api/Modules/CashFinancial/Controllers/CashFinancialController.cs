@@ -10,7 +10,7 @@ namespace PharmaCore.Api.Modules.CashFinancial.Controllers;
 [ApiController, Route("api/cash-financial")]
 public sealed class CashFinancialController(ICashFinancialService service, IFinancialDocumentsService documents, ICashierShiftService shifts, ILegacyFinancialArchive legacy) : ControllerBase
 {
-    [HttpGet("categories"), RequirePermission("cash.summary.view")]
+    [HttpGet("categories"), RequireAnyPermission("cash.summary.view", "cash.expense.record", "cash.income.record", "cash.expense.category.manage")]
     public Task<PagedResult<FinancialCategoryResponse>> Categories([FromQuery] QueryFinancialCategoriesRequest request, CancellationToken ct) => documents.QueryCategoriesAsync(request, ct);
     [HttpPost("categories"), RequirePermission("cash.expense.category.manage")]
     public Task<FinancialCategoryResponse> CreateCategory(CreateFinancialCategoryRequest request, CancellationToken ct) => documents.CreateCategoryAsync(request, ct);
@@ -20,13 +20,13 @@ public sealed class CashFinancialController(ICashFinancialService service, IFina
     public async Task<IActionResult> DeleteCategory(Guid id, CancellationToken ct) { await documents.DeleteCategoryAsync(id, ct); return NoContent(); }
     [HttpGet("documents"), RequirePermission("cash.summary.view")]
     public Task<PagedResult<FinancialDocumentResponse>> Documents([FromQuery] QueryFinancialDocumentsRequest request, CancellationToken ct) => documents.QueryDocumentsAsync(request, ct);
-    [HttpPost("documents"), RequirePermission("cash.summary.view")]
+    [HttpPost("documents"), RequireAnyPermission("cash.expense.record", "cash.income.record")] // service narrows by document kind
     public Task<FinancialDocumentResponse> CreateDocument(CreateFinancialDocumentRequest request, CancellationToken ct) => documents.CreateDocumentAsync(request, ct);
-    [HttpPut("documents/{id:guid}"), RequirePermission("cash.summary.view")]
+    [HttpPut("documents/{id:guid}"), RequireAnyPermission("cash.expense.record", "cash.income.record")] // service narrows by document kind
     public Task<FinancialDocumentResponse> UpdateDocument(Guid id, UpdateFinancialDocumentRequest request, CancellationToken ct) => documents.UpdateDraftAsync(id, request, ct);
-    [HttpPost("documents/{id:guid}/post"), RequirePermission("cash.summary.view")]
+    [HttpPost("documents/{id:guid}/post"), RequireAnyPermission("cash.expense.post", "cash.income.post")] // service narrows by document kind
     public Task<FinancialDocumentResponse> PostDocument(Guid id, CancellationToken ct) => documents.PostDocumentAsync(id, ct);
-    [HttpPost("documents/{id:guid}/reverse"), RequirePermission("cash.summary.view")]
+    [HttpPost("documents/{id:guid}/reverse"), RequireAnyPermission("cash.expense.reverse", "cash.income.reverse")] // service narrows by document kind
     public Task<FinancialDocumentResponse> ReverseDocument(Guid id, ReverseFinancialDocumentRequest request, CancellationToken ct) => documents.ReverseDocumentAsync(id, request, ct);
     [HttpGet("recurring-expenses"), RequirePermission("cash.summary.view")]
     public Task<IReadOnlyList<RecurringExpenseResponse>> RecurringExpenses(CancellationToken ct) => documents.QueryRecurringExpensesAsync(ct);
@@ -36,7 +36,7 @@ public sealed class CashFinancialController(ICashFinancialService service, IFina
     public Task<RecurringExpenseResponse> SetRecurringExpenseStatus(Guid id, [FromBody] bool isActive, CancellationToken ct) => documents.SetRecurringExpenseActiveAsync(id, isActive, ct);
     [HttpPost("recurring-expenses/reminders"), RequirePermission("cash.recurring.manage")]
     public Task<IReadOnlyList<RecurringExpenseOccurrenceResponse>> GenerateRecurringReminders([FromQuery] DateOnly throughDate, CancellationToken ct) => documents.GenerateRecurringRemindersAsync(throughDate, ct);
-    [HttpPost("recurring-expenses/reminders/{id:guid}/draft"), RequirePermission("cash.summary.view")]
+    [HttpPost("recurring-expenses/reminders/{id:guid}/draft"), RequirePermission("cash.expense.record")]
     public Task<FinancialDocumentResponse> CreateExpenseDraftFromReminder(Guid id, CreateRecurringExpenseDraftRequest request, CancellationToken ct) => documents.CreateDraftFromOccurrenceAsync(id, request.AccountId, request.AmountText, ct);
 
     [HttpGet("checkout-context/{storeLocationId:guid}"), RequirePermission("sales.pos.access")]
@@ -61,13 +61,17 @@ public sealed class CashFinancialController(ICashFinancialService service, IFina
         var bytes = await service.ExportAccountStatementXlsxAsync(accountId, request, ct);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"pharmacore-account-statement-{accountId:N}.xlsx");
     }
+    [HttpGet("customers/{customerId:guid}/balance"), RequirePermission("customers.financial.view")]
+    public Task<CustomerBalanceResponse> CustomerBalance(Guid customerId, CancellationToken cancellationToken) => service.GetCustomerBalanceAsync(customerId, cancellationToken);
+    [HttpGet("accounts/options"), RequireAnyPermission("cash.expense.record", "cash.income.record", "cash.payment.record", "cash.balances.view", "sales.pos.access", "cash.summary.view")]
+    public Task<IReadOnlyList<FinancialAccountOption>> AccountOptions([FromQuery] Guid? storeLocationId, CancellationToken cancellationToken) => service.QueryAccountOptionsAsync(storeLocationId, cancellationToken);
     [HttpGet("customers/{customerId:guid}/receivables"), RequirePermission("customers.financial.view")]
     public Task<PagedResult<CustomerReceivableResponse>> Receivables(Guid customerId, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default) => service.QueryReceivablesAsync(customerId, page, pageSize, cancellationToken);
     [HttpPost("accounts"), RequirePermission("cash.account.manage")]
     public Task<FinancialAccountResponse> CreateAccount(CreateFinancialAccountRequest request, CancellationToken cancellationToken) => service.CreateAccountAsync(request, cancellationToken);
     [HttpPut("accounts/{accountId:guid}"), RequirePermission("cash.account.manage")]
     public Task<FinancialAccountResponse> UpdateAccount(Guid accountId, UpdateFinancialAccountRequest request, CancellationToken cancellationToken) => service.UpdateAccountAsync(accountId, request, cancellationToken);
-    [HttpGet("shifts"), RequirePermission("cash.balances.view")]
+    [HttpGet("shifts"), RequirePermission("cash.shift.open")]
     public Task<IReadOnlyList<CashierShiftResponse>> Shifts([FromQuery] Guid? accountId, [FromQuery] bool openOnly = false, CancellationToken ct = default) => shifts.QueryShiftsAsync(accountId, openOnly, ct);
     [HttpGet("shifts/cashiers"), RequirePermission("cash.shift.review"), RequirePermission("cash.balances.view")]
     public Task<IReadOnlyList<ShiftCashierOption>> ShiftCashiers([FromQuery] Guid accountId, CancellationToken ct) => shifts.QueryEligibleCashiersAsync(accountId, ct);

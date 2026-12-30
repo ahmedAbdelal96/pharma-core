@@ -6,6 +6,8 @@ public sealed class ProductSalePrice
     public Guid CatalogProductId { get; set; }
     public Guid UnitDefinitionId { get; set; }
     public decimal Price { get; set; }
+    public SalePriceKind PriceKind { get; set; } = SalePriceKind.ManualFixed;
+    public Guid? BaseUnitDefinitionId { get; set; }
     public string Currency { get; set; } = "EGP";
     public SalePriceStatus Status { get; set; } = SalePriceStatus.Active;
     public DateTimeOffset EffectiveFromUtc { get; set; }
@@ -21,4 +23,12 @@ public enum SalePriceStatus
 {
     Active,
     Retired
+}
+
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
+public enum SalePriceKind
+{
+    Base,
+    Derived,
+    ManualFixed
 }

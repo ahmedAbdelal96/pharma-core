@@ -117,6 +117,29 @@ public sealed class UnifiedLegacyRefreshService(
                 var run = await WithScopeAsync((services, token) => services.GetRequiredService<ILegacyImportService>().RefreshAsync(
                     new RefreshLegacyBackupRequest(execution.BackupFileName, execution.MappingVersion, expectedLineage), token), ct);
                 var snapshot = await db.LegacyImportSourceSnapshots.AsNoTracking().SingleAsync(row => row.RunId == run.Id, ct);
+                // Repeat refresh of the same snapshot reuses the same run. The
+                // unique run index means the duplicate execution must be removed
+                // before it is ever assigned that run id; otherwise saving the
+                // duplicate (or its failure state) violates the index and turns
+                // an idempotent repeat into a 500.
+                var existingExecutionForRun = await db.UnifiedLegacyRefreshExecutions
+                    .Where(row => row.Id != execution.Id && row.LegacyImportRunId == run.Id)
+                    .OrderByDescending(row => row.StartedAtUtc).FirstOrDefaultAsync(ct);
+                if (existingExecutionForRun is not null)
+                {
+                    db.UnifiedLegacyRefreshExecutions.Remove(execution);
+                    await db.SaveChangesAsync(ct);
+                    if (existingExecutionForRun.Status == UnifiedLegacyRefreshStatus.Completed || existingExecutionForRun.Status == UnifiedLegacyRefreshStatus.Rejected)
+                        return await BuildResponseAsync(existingExecutionForRun, ct);
+                    existingExecutionForRun.Status = UnifiedLegacyRefreshStatus.Running;
+                    existingExecutionForRun.AttemptCount++;
+                    existingExecutionForRun.FailureCode = null;
+                    existingExecutionForRun.UpdatedAtUtc = clock.UtcNow;
+                    await db.SaveChangesAsync(ct);
+                    execution = existingExecutionForRun;
+                }
+                else
+                {
                 execution.LegacyImportRunId = run.Id;
                 execution.SourceLineageId = snapshot.SourceLineageId;
                 execution.SourceDatabaseName = snapshot.SourceDatabaseName;
@@ -165,6 +188,7 @@ public sealed class UnifiedLegacyRefreshService(
                     execution.CurrentStage = "Products";
                     execution.UpdatedAtUtc = clock.UtcNow;
                     await db.SaveChangesAsync(ct);
+                }
                 }
             }
 
@@ -234,7 +258,25 @@ public sealed class UnifiedLegacyRefreshService(
             };
             SetStageStatus(execution, execution.CurrentStage, "Failed");
             execution.UpdatedAtUtc = clock.UtcNow;
-            await db.SaveChangesAsync(CancellationToken.None);
+            try
+            {
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (DbUpdateException) when (execution.LegacyImportRunId.HasValue)
+            {
+                // A duplicate execution for the same run already exists; the
+                // failure state cannot also claim that run id. Detach the
+                // duplicate and return the surviving execution instead of 500.
+                var duplicateRunId = execution.LegacyImportRunId.Value;
+                var duplicateExecutionId = execution.Id;
+                db.Entry(execution).State = EntityState.Detached;
+                await db.UnifiedLegacyRefreshExecutions.Where(row => row.Id == duplicateExecutionId).ExecuteDeleteAsync(CancellationToken.None);
+                var surviving = await db.UnifiedLegacyRefreshExecutions.AsNoTracking()
+                    .Where(row => row.Id != execution.Id && row.LegacyImportRunId == duplicateRunId)
+                    .OrderByDescending(row => row.StartedAtUtc).FirstOrDefaultAsync(CancellationToken.None);
+                if (surviving is not null) return await BuildResponseAsync(surviving, CancellationToken.None);
+                throw;
+            }
         }
         return await BuildResponseAsync(execution, CancellationToken.None);
     }

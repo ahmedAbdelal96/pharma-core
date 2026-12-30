@@ -55,10 +55,17 @@ export interface ReceiptPrintFormValues {
   readonly headerText: string
   readonly footerText: string
   readonly copiesPerTransaction: number
+  readonly printSalesInvoices?: boolean
 }
 
 export function buildReceiptMarkup(form: ReceiptPrintFormValues): string {
-  return `<article data-printable-kind="receipt" class="print-receipt print-rtl"><h1 class="print-receipt__title">${escapeHtml(form.receiptPharmacyName || 'اسم الصيدلية')}</h1><p class="print-receipt__phone print-ltr">${escapeHtml(form.receiptPharmacyPhone || 'رقم التليفون')}</p><hr class="print-receipt__rule"><p class="print-receipt__sample">${escapeHtmlWithBreaks(form.headerText || 'أهلاً وسهلاً بكم')}<br>عينة فاتورة — ليست عملية بيع حقيقية<br>${escapeHtmlWithBreaks(form.footerText || 'شكراً لزيارتكم')}</p><p class="print-receipt__meta">عدد النسخ عند الحفظ: <span class="print-ltr">${form.copiesPerTransaction}</span></p></article>`
+  const copies = Number.isInteger(form.copiesPerTransaction)
+    ? Math.min(5, Math.max(1, form.copiesPerTransaction))
+    : 1
+  const oneCopy = `<article data-printable-kind="receipt" class="print-receipt print-rtl"><h1 class="print-receipt__title">${escapeHtml(form.receiptPharmacyName || 'اسم الصيدلية')}</h1><p class="print-receipt__phone print-ltr">${escapeHtml(form.receiptPharmacyPhone || 'رقم التليفون')}</p><hr class="print-receipt__rule"><p class="print-receipt__sample">${escapeHtmlWithBreaks(form.headerText || 'أهلاً وسهلاً بكم')}<br>عينة فاتورة — ليست عملية بيع حقيقية<br>${escapeHtmlWithBreaks(form.footerText || 'شكراً لزيارتكم')}</p><p class="print-receipt__meta">عدد النسخ: <span class="print-ltr">${copies}</span> · طباعة فواتير البيع تلقائيًا: ${form.printSalesInvoices ? 'مفعّلة' : 'غير مفعّلة'}</p></article>`
+  return Array.from({ length: copies }, (_, index) =>
+    index === 0 ? oneCopy : `<div style="break-before: page; page-break-before: always;">${oneCopy}</div>`,
+  ).join('')
 }
 
 export function buildBarcodeLabelMarkup(pharmacyName = '', pharmacyPhone = '', barcodeValue = DEMO_BARCODE_VALUE): string {

@@ -239,6 +239,41 @@ public sealed class InventoryCoreController(IInventoryCoreService service, ICurr
     public async Task<ActionResult<StockCountSessionResponse>> ApproveCountSession(Guid sessionId, ApproveInventoryWorkflowRequest request, CancellationToken cancellationToken)
         => Ok(await service.ApproveCountSessionAsync(sessionId, request.ConcurrencyToken, request.Reason, cancellationToken));
 
+    // Service enforces inventory.count.view OR inventory.count.perform so a
+    // counter with only the perform permission can still read the product.
+    [HttpGet("count-sessions/{sessionId:guid}/products/{productId:guid}")]
+    public async Task<ActionResult<StockCountProductResponse>> GetCountProduct(Guid sessionId, Guid productId, CancellationToken cancellationToken)
+        => Ok(await service.GetCountProductAsync(sessionId, productId, cancellationToken));
+
+    [HttpPost("count-sessions/{sessionId:guid}/products/{productId:guid}/post")]
+    [RequirePermission("inventory.count.perform")]
+    public async Task<ActionResult<StockCountProductPostResponse>> PostCountProduct(Guid sessionId, Guid productId, PostStockCountProductRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await service.PostCountProductAsync(sessionId, productId, request, cancellationToken));
+        }
+        catch (StockCountConflictException exception)
+        {
+            // Stock moved while counting (sales keep running): answer 409
+            // with the refreshed snapshot so the operator recounts this one
+            // product; the session stays open.
+            var problem = new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Conflict",
+                Detail = exception.Message
+            };
+            problem.Extensions["currentProduct"] = exception.CurrentProduct;
+            return Conflict(problem);
+        }
+    }
+
+    [HttpPost("count-sessions/{sessionId:guid}/complete")]
+    [RequirePermission("inventory.count.perform")]
+    public async Task<ActionResult<StockCountSessionResponse>> CompleteCountSession(Guid sessionId, CompleteStockCountSessionRequest request, CancellationToken cancellationToken)
+        => Ok(await service.CompleteCountSessionAsync(sessionId, request, cancellationToken));
+
     [HttpGet("reconciliation")]
     [RequirePermission("inventory.reconcile")]
     public async Task<ActionResult<InventoryReconciliationResponse>> GetReconciliation(CancellationToken cancellationToken)

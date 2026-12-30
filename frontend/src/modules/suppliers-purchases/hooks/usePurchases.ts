@@ -12,6 +12,7 @@ import type {
   QueryLegacyPurchaseEvidenceRequest,
   QuerySupplierAssociationsRequest,
   QuerySuppliersRequest,
+  SavePurchaseRequest,
   UpdatePurchaseRequest,
   UpdateSupplierAssociationRequest,
   UpdateSupplierRequest,
@@ -256,3 +257,21 @@ export function useCreatePurchaseStockIdentity() {
     },
   })
 }
+
+function useSavePurchaseMutation<T>(mutationFn: (value: T) => Promise<unknown>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: purchasesKeys.allPurchases })
+      queryClient.invalidateQueries({ queryKey: purchasesKeys.allSuppliers })
+      queryClient.invalidateQueries({ queryKey: ['inventory', 'stock'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', 'movements'] })
+    },
+  })
+}
+
+export function useSavePurchase() { return useSavePurchaseMutation((data: SavePurchaseRequest) => purchasesApi.save(data)) }
+export function useHoldPurchase() { return useSavePurchaseMutation((data: SavePurchaseRequest) => purchasesApi.hold(data)) }
+export function useDeleteHeldPurchase() { return useSavePurchaseMutation((id: string) => purchasesApi.deleteHeld(id)) }
+export function useUpdatePostedPurchase() { return useSavePurchaseMutation(({ id, data }: { id: string; data: SavePurchaseRequest }) => purchasesApi.updatePosted(id, data)) }

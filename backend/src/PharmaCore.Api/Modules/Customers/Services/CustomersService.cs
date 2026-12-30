@@ -40,11 +40,11 @@ public sealed class CustomersService(PharmaCoreDbContext db, ICurrentUserContext
         Require("customers.create");
         var code = Clean(request.Code) ?? throw Validation("code", "كود العميل مطلوب.");
         var name = Clean(request.NameAr) ?? throw Validation("nameAr", "اسم العميل مطلوب.");
+        // Optional limit: null = open/unlimited, never a creation blocker.
         var limit = ParseLimit(request.CreditLimitText);
-        if (request.CreditEligible && !limit.HasValue) throw Validation("creditLimitText", "العميل الائتماني يحتاج حد ائتمان محددًا.");
         if (await db.Customers.AnyAsync(x => x.Code == code, cancellationToken)) throw new ApplicationConflictException("كود العميل مستخدم بالفعل.");
         var now = clock.UtcNow;
-        var entity = new Customer { Id = Guid.NewGuid(), Code = code, NameAr = name, Phone = Clean(request.Phone), IsActive = true, CreditEligible = request.CreditEligible, CreditLimit = request.CreditEligible ? limit : null, CreatedByUserId = user.UserId, UpdatedByUserId = user.UserId, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var entity = new Customer { Id = Guid.NewGuid(), Code = code, NameAr = name, Phone = Clean(request.Phone), IsActive = true, CreditEligible = request.CreditEligible, CreditLimit = limit, CreatedByUserId = user.UserId, UpdatedByUserId = user.UserId, CreatedAtUtc = now, UpdatedAtUtc = now };
         db.Customers.Add(entity);
         audit.Record(new AuditEventData("CUSTOMER_CREATED", "customers", "customer_create", "SUCCESS", ResourceType: "customer", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("code", entity.Code), ("nameAr", entity.NameAr), ("creditEligible", entity.CreditEligible), ("creditLimit", entity.CreditLimit))));
         await db.SaveChangesAsync(cancellationToken);
@@ -58,9 +58,14 @@ public sealed class CustomersService(PharmaCoreDbContext db, ICurrentUserContext
         db.Entry(entity).Property<uint>("xmin").OriginalValue = request.ConcurrencyToken;
         var limit = ParseLimit(request.CreditLimitText);
         var eligible = request.CreditEligible ?? entity.CreditEligible;
-        if (eligible && !limit.HasValue && !entity.CreditLimit.HasValue) throw Validation("creditLimitText", "العميل الائتماني يحتاج حد ائتمان محددًا.");
-        entity.NameAr = Clean(request.NameAr) ?? throw Validation("nameAr", "اسم العميل مطلوب."); entity.Phone = Clean(request.Phone); entity.IsActive = request.IsActive ?? entity.IsActive; if (request.IsActive.HasValue) entity.LegacyLifecycleReviewRequired = false; entity.CreditEligible = eligible; entity.CreditLimit = eligible ? limit ?? entity.CreditLimit : null; entity.UpdatedByUserId = user.UserId; entity.UpdatedAtUtc = clock.UtcNow;
-        audit.Record(new AuditEventData("CUSTOMER_UPDATED", "customers", "customer_edit", "SUCCESS", ResourceType: "customer", ResourceId: entity.Id.ToString(), After: AuditEvidence.Fields(("nameAr", entity.NameAr), ("isActive", entity.IsActive), ("creditEligible", entity.CreditEligible), ("creditLimit", entity.CreditLimit))));
+        var before = new { entity.NameAr, entity.IsActive, entity.CreditEligible, entity.CreditLimit };
+        entity.NameAr = Clean(request.NameAr) ?? throw Validation("nameAr", "اسم العميل مطلوب."); entity.Phone = Clean(request.Phone); entity.IsActive = request.IsActive ?? entity.IsActive; if (request.IsActive.HasValue) entity.LegacyLifecycleReviewRequired = false; entity.CreditEligible = eligible;
+        // Limit is independent of eligibility: set it, clear it to open, or keep it.
+        entity.CreditLimit = request.ClearCreditLimit ? null : limit ?? entity.CreditLimit;
+        entity.UpdatedByUserId = user.UserId; entity.UpdatedAtUtc = clock.UtcNow;
+        audit.Record(new AuditEventData("CUSTOMER_UPDATED", "customers", "customer_edit", "SUCCESS", ResourceType: "customer", ResourceId: entity.Id.ToString(),
+            Before: AuditEvidence.Fields(("nameAr", before.NameAr), ("isActive", before.IsActive), ("creditEligible", before.CreditEligible), ("creditLimit", before.CreditLimit)),
+            After: AuditEvidence.Fields(("nameAr", entity.NameAr), ("isActive", entity.IsActive), ("creditEligible", entity.CreditEligible), ("creditLimit", entity.CreditLimit))));
         try { await db.SaveChangesAsync(cancellationToken); } catch (DbUpdateConcurrencyException) { throw new ApplicationConflictException("بيانات العميل اتغيرت من مستخدم آخر. أعد تحميلها."); }
         return Map(entity, db.Entry(entity).Property<uint>("xmin").CurrentValue);
     }

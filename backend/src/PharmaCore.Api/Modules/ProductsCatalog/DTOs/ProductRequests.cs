@@ -33,6 +33,9 @@ public class CreateProductRequest
 
     public ProductLifecycle Lifecycle { get; set; } = ProductLifecycle.Active;
 
+    /// <summary>Owner checkbox: «الصنف ده بيتعامل بتاريخ صلاحية».</summary>
+    public bool IsExpiryTracked { get; set; } = true;
+
     public List<UpsertProductIdentifierRequest>? Identifiers { get; set; }
 
     [StringLength(100)]
@@ -61,6 +64,9 @@ public sealed class UpdateProductRequest
     public string? Notes { get; set; }
 
     public ProductLifecycle? Lifecycle { get; set; }
+
+    /// <summary>Null leaves the expiry checkbox unchanged.</summary>
+    public bool? IsExpiryTracked { get; set; }
 
     public List<UpsertProductIdentifierRequest>? Identifiers { get; set; }
 

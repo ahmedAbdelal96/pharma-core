@@ -2,11 +2,12 @@ export interface LoginRequest { username: string; password: string }
 export interface ChangePasswordRequest { currentPassword: string; newPassword: string; confirmPassword: string }
 export interface LoginResponse { userId: string; username: string; displayName: string; status: string; mustChangePassword: boolean; permissions: string[]; expiresAtUtc: string }
 export interface RoleSummary { id: string; code: string; nameAr: string; nameEn: string }
-export interface MeResponse { userId: string; username: string; displayName: string; status: string; mustChangePassword: boolean; permissions: string[]; roles: RoleSummary[] }
+export interface MeResponse { userId: string; username: string; displayName: string; status: string; mustChangePassword: boolean; permissions: string[]; roles: RoleSummary[]; maxSalesDiscountPercent?: string | null; maxSalesDiscountAmount?: string | null }
 export interface SessionResponse { id: string; workstationName?: string; ipAddress?: string; createdAtUtc: string; lastSeenAtUtc: string; expiresAtUtc: string; isCurrent: boolean; isRevoked: boolean }
-export interface UserResponse { id: string; username: string; displayName: string; status: string; isLocked: boolean; createdAtUtc: string; lastAuthenticatedAtUtc?: string; employeeId?: string; roles: RoleSummary[]; directPermissions: string[] }
-export interface CreateUserRequest { username: string; displayName: string; employeeId?: string; roleIds?: string[] }
-export interface UpdateUserRequest { displayName: string; employeeId?: string }
+/** حدود خصم البيع كنصوص عشرية دقيقة. null = مفيش حد محدد في النوع ده. */
+export interface UserResponse { id: string; username: string; displayName: string; status: string; isLocked: boolean; createdAtUtc: string; lastAuthenticatedAtUtc?: string; employeeId?: string; maxSalesDiscountPercent: string | null; maxSalesDiscountAmount: string | null; roles: RoleSummary[]; directPermissions: string[] }
+export interface CreateUserRequest { username: string; displayName: string; employeeId?: string; roleIds?: string[]; maxSalesDiscountPercent?: string | null; maxSalesDiscountAmount?: string | null }
+export interface UpdateUserRequest { displayName: string; employeeId?: string | null; maxSalesDiscountPercent?: string | null; maxSalesDiscountAmount?: string | null; clearMaxSalesDiscountPercent?: boolean; clearMaxSalesDiscountAmount?: boolean }
 export interface CreateUserResult { user: UserResponse; temporaryPassword: string }
 export interface ResetPasswordResult { userId: string; temporaryPassword: string }
 export interface RoleResponse extends RoleSummary { isSystemRole: boolean; permissionCodes: string[] }

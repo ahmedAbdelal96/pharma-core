@@ -199,6 +199,10 @@ export function SupplierDetailPage() {
           </div>
         </div>
       </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-1.5 rounded-xl border border-border bg-white p-4 text-sm shadow-xs dark:bg-card">
+        <span>علينا للمورد دلوقتي: <strong>{(supplier.payableBalance ?? supplier.currentPayableBalance) ? `${supplier.payableBalance ?? supplier.currentPayableBalance} ج.م` : 'غير معروف لسه'}</strong></span>
+        <span>أقصى مديونية: <strong>{supplier.maxPayableLimit ? `${supplier.maxPayableLimit} ج.م` : 'بدون حد'}</strong></span>
+      </div>
       {supplier.legacySourceId && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">مصدر المورد: #{supplier.legacySourceId} · الحالة القديمة active={supplier.legacyActiveRaw ?? '—'}, deleted={supplier.legacyDeletedRaw ?? '—'}. {supplier.legacyReviewReason ?? 'راجع الحالة قبل التفعيل.'}</p>}
 
       {/* Associated Products Section */}

@@ -24,3 +24,19 @@ Legacy source identity and legacy identifier provenance are migration-owned. The
 The module deliberately does not interpret `Products` active/deleted flags, `product_unit*`, `product_sale_unit`, `company_id`, `group_id`, `pd_id`, `site_id`, price fields, controlled-drug flags, expiry behavior, or `Product_Vendor` roles. These values remain raw evidence until the documented owner decisions and targeted profiles are approved.
 
 Future Inventory, Purchases, Sales, Reports, and LegacyImport code must use public interfaces rather than this module's entities or private services.
+
+## Owner product rules (2026-12-30)
+
+`POST /api/products/quick` creates a workable item in one transaction from
+the purchase-invoice modal (name, optional barcode, expiry-tracked checkbox,
+base public/box price, flexible units with composition) and returns it ready
+to drop onto the invoice line; duplicate barcode/name is rejected clearly.
+`isExpiryTracked` controls whether purchase lines must carry an expiry date;
+the same unified item structure serves medicines, cosmetics and supplies.
+Smaller-unit sale prices derive exactly from the base public price and unit
+composition (line totals round to the piaster only: 1 strip of a 100 EGP
+3-strip box = 33.33, 2 = 66.67, 3 = 100); a manually fixed smaller-unit price
+(`priceKind: Manual`) is preserved across base-price changes with a warning
+that it differs from the automatic calculation. The barcode normally lives
+on the full box, so scanning defaults to the largest unit; the internal item
+code is never typed by the employee.

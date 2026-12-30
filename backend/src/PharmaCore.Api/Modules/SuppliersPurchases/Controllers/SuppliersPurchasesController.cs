@@ -58,8 +58,41 @@ public sealed class PurchasesController(ISuppliersPurchasesService service) : Co
     [RequirePermission("purchases.view")]
     public async Task<ActionResult<PagedResult<PurchaseResponse>>> Query([FromQuery] QueryPurchasesRequest request, CancellationToken cancellationToken) => Ok(await service.QueryPurchasesAsync(request, cancellationToken));
 
+    [HttpGet("supplier-product-lookup")]
+    [RequireAnyPermission("purchases.view", "purchases.create", "purchases.edit")]
+    public async Task<ActionResult<SupplierProductLookupResponse>> SupplierProductLookup([FromQuery] Guid supplierId, [FromQuery] string? search, [FromQuery] int take = 20, CancellationToken cancellationToken = default)
+        => Ok(await service.SupplierProductLookupAsync(supplierId, search, take, cancellationToken));
+
+    /// <summary>«حفظ»: posts stock + supplier account in one operation.</summary>
+    [HttpPost("save")] // service: purchases.create or purchases.edit, plus receive
+    public async Task<ActionResult<PurchaseResponse>> Save(SavePurchaseRequest request, CancellationToken cancellationToken)
+        => Ok(await service.SavePurchaseAsync(request, cancellationToken));
+
+    /// <summary>«تعليق الفاتورة»: stored with no stock or supplier-account effect.</summary>
+    [HttpPost("hold")] // service: purchases.create or purchases.edit
+    public async Task<ActionResult<PurchaseResponse>> Hold(SavePurchaseRequest request, CancellationToken cancellationToken)
+        => Ok(await service.HoldPurchaseAsync(request, cancellationToken));
+
+    [HttpPut("{purchaseId:guid}/held")] // service: purchases.create or purchases.edit
+    public async Task<ActionResult<PurchaseResponse>> UpdateHeld(Guid purchaseId, SavePurchaseRequest request, CancellationToken cancellationToken)
+        => Ok(await service.UpdateHeldPurchaseAsync(purchaseId, request, cancellationToken));
+
+    [HttpDelete("{purchaseId:guid}/held")] // service: purchases.create or purchases.edit
+    public async Task<IActionResult> DeleteHeld(Guid purchaseId, CancellationToken cancellationToken)
+    {
+        await service.DeleteHeldPurchaseAsync(purchaseId, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Direct edit of a posted purchase with compensating adjustments + audit.</summary>
+    [HttpPut("{purchaseId:guid}/posted")]
+    [RequirePermission("purchases.edit")]
+    public async Task<ActionResult<PurchaseResponse>> UpdatePosted(Guid purchaseId, UpdatePostedPurchaseRequest request, CancellationToken cancellationToken)
+        => Ok(await service.UpdatePostedPurchaseAsync(purchaseId, request, cancellationToken));
+
     [HttpGet("{purchaseId:guid}")]
-    [RequirePermission("purchases.view")]
+    // Service narrows create/edit-only users to held invoices; posted invoices still need purchases.view.
+    [RequireAnyPermission("purchases.view", "purchases.create", "purchases.edit")]
     public async Task<ActionResult<PurchaseResponse>> Get(Guid purchaseId, CancellationToken cancellationToken) => Ok(await service.GetPurchaseAsync(purchaseId, cancellationToken));
 
     [HttpPost]

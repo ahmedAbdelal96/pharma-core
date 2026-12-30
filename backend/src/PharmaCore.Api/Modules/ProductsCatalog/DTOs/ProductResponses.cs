@@ -37,7 +37,8 @@ public sealed record ProductListResponse(
     string? PrimaryIdentifier,
     int IdentifierCount,
     bool HasAmbiguousIdentifier,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    bool IsExpiryTracked = true);
 
 public sealed record ProductResponse(
     Guid Id,
@@ -58,7 +59,8 @@ public sealed record ProductResponse(
     Guid? UpdatedByUserId,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    bool IsExpiryTracked = true);
 
 public sealed record ProductIdentifierMatchResponse(
     Guid ProductId,

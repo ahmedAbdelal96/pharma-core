@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addExact, compareExact, multiplyExact, percentageExact, subtractExact, sumExact } from './exact-money'
+import { addExact, compareExact, divideExactRounded, multiplyExact, percentageExact, ratioExactRounded, subtractExact, sumExact } from './exact-money'
 
 describe('POS exact display arithmetic', () => {
   it('keeps decimal additions and multiplication out of binary floating point', () => {
@@ -18,6 +18,12 @@ describe('POS exact display arithmetic', () => {
 
   it('preserves large valid decimal text without rounding', () => {
     expect(multiplyExact('100000000000000000000.125', '3')).toBe('300000000000000000000.375')
+  })
+
+  it('divides a paid box into smaller return units exactly', () => {
+    expect(divideExactRounded('90', '2')).toBe('45')
+    expect(divideExactRounded('100', '3')).toBe('33.33')
+    expect(ratioExactRounded('90', '1', '2')).toBe('45')
   })
 
   it('calculates percentage discounts with an explicit four-place half-up policy', () => {

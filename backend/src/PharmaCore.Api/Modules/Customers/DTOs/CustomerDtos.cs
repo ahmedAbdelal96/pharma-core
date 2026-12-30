@@ -28,7 +28,9 @@ public sealed class UpdateCustomerRequest
     [StringLength(50)] public string? Phone { get; set; }
     public bool? IsActive { get; set; }
     public bool? CreditEligible { get; set; }
+    /// <summary>Optional maximum the customer may owe. Null/omitted keeps the current value; use ClearCreditLimit to make it open/unlimited.</summary>
     [StringLength(40)] public string? CreditLimitText { get; set; }
+    public bool ClearCreditLimit { get; set; }
     [Range(1, uint.MaxValue)] public uint ConcurrencyToken { get; set; }
 }
 

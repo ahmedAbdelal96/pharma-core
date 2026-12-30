@@ -37,6 +37,9 @@ import type {
   InventoryShortagesPage,
   InventoryShortageItem,
   SetMinimumStockRequest,
+  PostStockCountProductRequest,
+  StockCountProductDetail,
+  StockCountProductPostResult,
   CreateInventoryShortageRequest,
   MinimumStock,
   InventoryShortageMutationResponse,
@@ -145,8 +148,27 @@ export const inventoryApi = {
   addCountLine: (sessionId: string, request: AddStockCountLineRequest) =>
     apiClient.post<StockCountSession>(`/inventory/count-sessions/${sessionId}/lines`, request),
 
+  // فتح صنف واحد في الجرد: سطور الصلاحية والرصيد المتوقع وبصمته
+  countProduct: (sessionId: string, productId: string) =>
+    apiClient.get<StockCountProductDetail>(
+      `/inventory/count-sessions/${sessionId}/products/${productId}`,
+      { activity: 'user' }
+    ),
+
+  // حفظ جرد صنف واحد فورًا من غير ما نقفل الجلسة
+  postCountProduct: (sessionId: string, productId: string, request: PostStockCountProductRequest) =>
+    apiClient.post<StockCountProductPostResult>(
+      `/inventory/count-sessions/${sessionId}/products/${productId}/post`,
+      request,
+      { activity: 'user' }
+    ),
+
   approveCountSession: (sessionId: string, request: ApproveWorkflowRequest) =>
     apiClient.post<StockCountSession>(`/inventory/count-sessions/${sessionId}/approve`, request),
+
+  // إنهاء جلسة الجرد بعد حفظ الأصناف؛ كل صنف محفوظ مرحّل أصلًا
+  completeCountSession: (sessionId: string, reason?: string) =>
+    apiClient.post<StockCountSession>(`/inventory/count-sessions/${sessionId}/complete`, { reason: reason?.trim() || null }, { activity: 'user' }),
 
   // Reconciliation
   reconciliation: () =>

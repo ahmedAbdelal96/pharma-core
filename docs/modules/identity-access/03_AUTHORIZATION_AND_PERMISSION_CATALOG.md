@@ -218,6 +218,7 @@ Each entry:
 | `sales.discount.privileged` | خصم استثنائي | Apply a discount exceeding the standard ceiling | HIGH |
 | `sales.cancel` | إلغاء فاتورة | Cancel a posted sale invoice | HIGH |
 | `sales.return` | مرتجع مبيعات | Process a sales return (مرتجع مبيعات) | HIGH |
+| `sales.return.others` | مرتجع مبيعات أي موظف | Process a sales return for another employee sale | HIGH |
 | `sales.receipt.reprint` | إعادة طباعة فاتورة | Reprint a past sale receipt | MEDIUM |
 | `sales.price.override` | تغيير سعر البيع | Override the standard سعر الجمهور on a line item | HIGH |
 

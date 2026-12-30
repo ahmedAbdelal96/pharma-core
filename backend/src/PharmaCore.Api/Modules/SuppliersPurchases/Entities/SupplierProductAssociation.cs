@@ -7,6 +7,10 @@ public sealed class SupplierProductAssociation
     public Guid CatalogProductId { get; set; }
     public string? SupplierProductCode { get; set; }
     public decimal? LastBuyPrice { get; set; }
+    public decimal? LastPublicPrice { get; set; }
+    public decimal? LastDiscountPercent { get; set; }
+    public DateTimeOffset? LastTermsAtUtc { get; set; }
+    public Guid? LastPurchaseLineId { get; set; }
     public string? Notes { get; set; }
     public bool IsActive { get; set; } = true;
     public string Provenance { get; set; } = "MODERN";

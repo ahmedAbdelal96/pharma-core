@@ -23,12 +23,14 @@ interface CreateAccountDialogProps {
 }
 
 const typeOptions = [
-  { value: 'CashDrawer', label: 'درج نقدية (كاشير)' },
-  { value: 'InstaPay', label: 'حساب إنستا باي (InstaPay)' },
-  { value: 'Wallet', label: 'محفظة إلكترونية (Smart Wallet)' },
+  { value: 'CashDrawer', label: 'درج الشغل' },
+  { value: 'Safe', label: 'الخزنة' },
+  { value: 'InstaPay', label: 'إنستاباي' },
+  { value: 'VodafoneCash', label: 'فودافون كاش' },
+  { value: 'Wallet', label: 'محفظة ذكية' },
   { value: 'BankAccount', label: 'حساب بنكي' },
-  { value: 'CardSettlement', label: 'حساب تسوية بطاقات' },
-  { value: 'Other', label: 'حساب مالي آخر' },
+  { value: 'CardSettlement', label: 'تسوية بطاقات' },
+  { value: 'Other', label: 'حساب آخر' },
 ]
 
 export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: CreateAccountDialogProps) {
@@ -80,9 +82,9 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="md">
       <DialogHeader onClose={() => onOpenChange(false)}>
-        <DialogTitle>إضافة حساب مالي / درج جديد</DialogTitle>
+        <DialogTitle>إضافة درج أو خزنة أو حساب</DialogTitle>
         <DialogDescription>
-          تسجيل درج نقدية أو حساب دفع رقمي مرتبط بالفرع المعتمد.
+          اختار النوع واكتب اسم واضح، زي درج الشغل أو الخزنة أو رقم فودافون كاش.
         </DialogDescription>
       </DialogHeader>
       <form onSubmit={handleSubmit}>
@@ -109,7 +111,7 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
               id="account-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="مثال: درج كاشير 1 أو محفظة فودافون كاش"
+              placeholder="مثال: درج الشغل، الخزنة، فودافون كاش الصيدلية"
               autoFocus
             />
           </div>
@@ -133,13 +135,13 @@ export function CreateAccountDialog({ open, storeLocationId, onOpenChange }: Cre
               onChange={(e) => setIsDefault(e.target.checked)}
               className="rounded border-slate-300 text-primary focus:ring-primary size-4"
             />
-            <span>تعيين كحساب افتراضي لنوع الدفع ده في الفرع</span>
+            <span>ده الحساب الافتراضي للنوع ده في الفرع</span>
           </label>
           {type === 'CashDrawer' && <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
             <input type="checkbox" checked={requireCashierShift} onChange={(e) => setRequireCashierShift(e.target.checked)} className="rounded border-slate-300 text-primary focus:ring-primary size-4" />
             <span>اشترط فتح وردية قبل استخدام الدرج</span>
           </label>}
-          {canManageFees && type !== 'CashDrawer' && <section className="space-y-3 rounded-lg border p-3">
+          {canManageFees && type !== 'CashDrawer' && type !== 'Safe' && <section className="space-y-3 rounded-lg border p-3">
             <h3 className="text-sm font-bold">رسوم التحصيل</h3>
             <Combobox value={feeMode} onChange={(value) => setFeeMode((value as 'None' | 'Fixed' | 'Percentage') ?? 'None')} options={[{ value: 'None', label: 'بدون رسوم' }, { value: 'Fixed', label: 'مبلغ ثابت' }, { value: 'Percentage', label: 'نسبة مئوية' }]} clearable={false} />
             {feeMode !== 'None' && <>

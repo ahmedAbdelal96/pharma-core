@@ -30,7 +30,8 @@ public sealed record ReceiptPrintConfigResponse(
     string? FooterText,
     int CopiesPerTransaction,
     DateTimeOffset UpdatedAtUtc,
-    uint ConcurrencyToken);
+    uint ConcurrencyToken,
+    bool PrintSalesInvoices = false);
 
 public sealed record UpdateReceiptPrintConfigRequest(
     [param: StringLength(200)] string? ReceiptPharmacyName,
@@ -38,7 +39,8 @@ public sealed record UpdateReceiptPrintConfigRequest(
     [param: StringLength(200)] string? HeaderText,
     [param: StringLength(200)] string? FooterText,
     [param: Range(1, 5)] int CopiesPerTransaction,
-    uint? ConcurrencyToken);
+    uint? ConcurrencyToken,
+    bool? PrintSalesInvoices = null);
 
 public sealed record BarcodeLabelConfigResponse(
     Guid Id,
@@ -58,7 +60,8 @@ public sealed record SystemSettingsSummaryResponse(
     string? PharmacyPhone,
     string? ReceiptHeader,
     string? ReceiptFooter,
-    int CopiesPerTransaction);
+    int CopiesPerTransaction,
+    bool PrintSalesInvoices = false);
 
 public sealed record ReceiptTemplateSnapshot(
     string? PharmacyName,
@@ -66,4 +69,5 @@ public sealed record ReceiptTemplateSnapshot(
     string? HeaderText,
     string? FooterText,
     int CopiesPerTransaction,
-    DateTimeOffset CapturedAtUtc);
+    DateTimeOffset CapturedAtUtc,
+    bool PrintSalesInvoices = false);

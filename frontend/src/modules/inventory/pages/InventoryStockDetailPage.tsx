@@ -209,7 +209,7 @@ export function InventoryStockDetailPage() {
             </Button>
           )}
           {permissions.has('inventory.history.view') && (
-            <Button variant="outline" size="sm" onClick={() => navigate(`/inventory/movements?search=${item.nameAr}`)}>
+            <Button variant="outline" size="sm" onClick={() => navigate(`/inventory/movements?catalogProductId=${item.productId}&productName=${encodeURIComponent(item.nameAr)}`)}>
               <ArrowLeftRight className="me-1.5 size-4" />
               سجل الحركات
             </Button>

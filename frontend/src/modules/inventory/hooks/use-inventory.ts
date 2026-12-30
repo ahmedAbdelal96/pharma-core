@@ -23,6 +23,7 @@ import type {
   CreateInventoryShortageRequest,
   InventoryShortageMutationResponse,
   SetMinimumStockRequest,
+  PostStockCountProductRequest,
 } from '../types/inventory.types'
 
 export const INVENTORY_QUERY_KEYS = {
@@ -36,6 +37,7 @@ export const INVENTORY_QUERY_KEYS = {
   movements: (params?: QueryStockMovementsParams) => ['inventory', 'movements', params] as const,
   countSessions: (params?: QueryStockCountSessionsParams) => ['inventory', 'count-sessions', params] as const,
   countSession: (sessionId: string, params?: QueryStockCountLinesParams) => ['inventory', 'count-session', sessionId, params] as const,
+  countProduct: (sessionId: string, productId: string) => ['inventory', 'count-product', sessionId, productId] as const,
   reconciliation: () => ['inventory', 'reconciliation'] as const,
   openingCostReview: (params: { page: number; pageSize: number; search?: string; storeId?: string; expiryFrom?: string; expiryTo?: string }) => ['inventory', 'opening-cost-review', params] as const,
 }
@@ -321,6 +323,47 @@ export function useApproveCountSession() {
       void queryClient.invalidateQueries({ queryKey: ['inventory', 'stock-identities'] })
       void queryClient.invalidateQueries({ queryKey: ['inventory', 'movements'] })
       void queryClient.invalidateQueries({ queryKey: ['inventory', 'reconciliation'] })
+    },
+  })
+}
+
+export function useCountProduct(sessionId: string | undefined, productId: string | undefined) {
+  return useQuery({
+    queryKey: INVENTORY_QUERY_KEYS.countProduct(sessionId ?? '', productId ?? ''),
+    queryFn: () => inventoryApi.countProduct(sessionId!, productId!),
+    enabled: Boolean(sessionId && productId),
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+export function usePostCountProduct() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ sessionId, productId, request }: { sessionId: string; productId: string; request: PostStockCountProductRequest }) =>
+      inventoryApi.postCountProduct(sessionId, productId, request),
+    onSuccess: (_, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'count-session', variables.sessionId] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'count-sessions'] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'count-product', variables.sessionId, variables.productId] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'stock'] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'stock-detail'] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'stock-identities'] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'movements'] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'reconciliation'] })
+    },
+  })
+}
+
+
+export function useCompleteCountSession() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ sessionId, reason }: { sessionId: string; reason?: string }) =>
+      inventoryApi.completeCountSession(sessionId, reason),
+    onSuccess: (_, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'count-session', variables.sessionId] })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'count-sessions'] })
     },
   })
 }

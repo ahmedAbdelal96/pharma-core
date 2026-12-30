@@ -7,7 +7,9 @@ public sealed record LoginResponse(
     string Status,
     bool MustChangePassword,
     IReadOnlyList<string> Permissions,
-    DateTimeOffset ExpiresAtUtc);
+    DateTimeOffset ExpiresAtUtc,
+    string? MaxSalesDiscountPercent = null,
+    string? MaxSalesDiscountAmount = null);
 
 public sealed record MeResponse(
     Guid UserId,
@@ -16,7 +18,9 @@ public sealed record MeResponse(
     string Status,
     bool MustChangePassword,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<RoleSummaryResponse> Roles);
+    IReadOnlyList<RoleSummaryResponse> Roles,
+    string? MaxSalesDiscountPercent = null,
+    string? MaxSalesDiscountAmount = null);
 
 public sealed record RoleSummaryResponse(Guid Id, string Code, string NameAr, string NameEn);
 
@@ -42,7 +46,9 @@ public sealed record UserResponse(
     DateTimeOffset? LastAuthenticatedAtUtc,
     Guid? EmployeeId,
     IReadOnlyList<RoleSummaryResponse> Roles,
-    IReadOnlyList<string> DirectPermissions);
+    IReadOnlyList<string> DirectPermissions,
+    string? MaxSalesDiscountPercent = null,
+    string? MaxSalesDiscountAmount = null);
 
 public sealed record CreateUserResult(UserResponse User, string TemporaryPassword);
 

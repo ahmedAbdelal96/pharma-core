@@ -30,6 +30,12 @@ public interface ISuppliersPurchasesService
     Task<StockIdentityResponse> CreatePurchaseStockIdentityAsync(Guid purchaseId, CreatePurchaseStockIdentityRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<StockIdentityResponse>> GetEligibleStockIdentitiesAsync(Guid purchaseId, CancellationToken cancellationToken = default);
     Task<PurchaseReturnResponse> ReturnAsync(Guid purchaseId, CreateReturnRequest request, CancellationToken cancellationToken = default);
+    Task<SupplierProductLookupResponse> SupplierProductLookupAsync(Guid supplierId, string? search, int take = 20, CancellationToken cancellationToken = default);
+    Task<PurchaseResponse> SavePurchaseAsync(SavePurchaseRequest request, CancellationToken cancellationToken = default);
+    Task<PurchaseResponse> HoldPurchaseAsync(SavePurchaseRequest request, CancellationToken cancellationToken = default);
+    Task<PurchaseResponse> UpdateHeldPurchaseAsync(Guid purchaseId, SavePurchaseRequest request, CancellationToken cancellationToken = default);
+    Task DeleteHeldPurchaseAsync(Guid purchaseId, CancellationToken cancellationToken = default);
+    Task<PurchaseResponse> UpdatePostedPurchaseAsync(Guid purchaseId, UpdatePostedPurchaseRequest request, CancellationToken cancellationToken = default);
     Task<PurchaseReturnResponse> GetReturnAsync(Guid purchaseId, Guid returnId, CancellationToken cancellationToken = default);
     Task<PagedResult<PurchaseReturnResponse>> QueryReturnsAsync(Guid purchaseId, int page, int pageSize, CancellationToken cancellationToken = default);
 }

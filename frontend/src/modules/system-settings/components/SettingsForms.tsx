@@ -44,18 +44,18 @@ export function PharmacyProfileForm({ data, canEdit, onDirtyChange }: { readonly
 
 export function ReceiptPrintForm({ data, canEdit, onDirtyChange }: { readonly data?: ReceiptPrintConfig; readonly canEdit: boolean; readonly onDirtyChange?: (dirty: boolean) => void }) {
   const mutation = useUpdateReceiptPrintConfig()
-  const [form, setForm] = useState({ receiptPharmacyName: '', receiptPharmacyPhone: '', headerText: '', footerText: '', copiesPerTransaction: 1 })
+  const [form, setForm] = useState({ receiptPharmacyName: '', receiptPharmacyPhone: '', headerText: '', footerText: '', copiesPerTransaction: 1, printSalesInvoices: false })
   const [preview, setPreview] = useState(false)
   const [printRequested, setPrintRequested] = useState(false)
   const [saved, setSaved] = useState(false)
   const [dirty, setDirty] = useState(false)
-  useEffect(() => { if (!dirty) setForm({ receiptPharmacyName: data?.receiptPharmacyName ?? '', receiptPharmacyPhone: data?.receiptPharmacyPhone ?? '', headerText: data?.headerText ?? '', footerText: data?.footerText ?? '', copiesPerTransaction: data?.copiesPerTransaction ?? 1 }) }, [data, dirty])
+  useEffect(() => { if (!dirty) setForm({ receiptPharmacyName: data?.receiptPharmacyName ?? '', receiptPharmacyPhone: data?.receiptPharmacyPhone ?? '', headerText: data?.headerText ?? '', footerText: data?.footerText ?? '', copiesPerTransaction: data?.copiesPerTransaction ?? 1, printSalesInvoices: data?.printSalesInvoices ?? false }) }, [data, dirty])
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
-  const set = (key: keyof typeof form, value: string | number) => { setSaved(false); setDirty(true); setForm((current) => ({ ...current, [key]: value })) }
+  const set = (key: keyof typeof form, value: string | number | boolean) => { setSaved(false); setDirty(true); setForm((current) => ({ ...current, [key]: value })) }
   const doPrint = () => { setPrintRequested(true); const printWindow = openPrintDocument({ title: 'فاتورة تجريبية', content: buildReceiptMarkup(form), pageSize: 'auto' }); if (!printWindow) setPrintRequested(false) }
   return (
     <>
-      <form onSubmit={(event) => { event.preventDefault(); setSaved(false); mutation.mutate({ ...form, concurrencyToken: data?.concurrencyToken }, { onSuccess: (result) => { setForm({ receiptPharmacyName: result.receiptPharmacyName ?? '', receiptPharmacyPhone: result.receiptPharmacyPhone ?? '', headerText: result.headerText ?? '', footerText: result.footerText ?? '', copiesPerTransaction: result.copiesPerTransaction }); setDirty(false); setSaved(true) } }) }} className="space-y-4">
+      <form onSubmit={(event) => { event.preventDefault(); setSaved(false); mutation.mutate({ ...form, concurrencyToken: data?.concurrencyToken }, { onSuccess: (result) => { setForm({ receiptPharmacyName: result.receiptPharmacyName ?? '', receiptPharmacyPhone: result.receiptPharmacyPhone ?? '', headerText: result.headerText ?? '', footerText: result.footerText ?? '', copiesPerTransaction: result.copiesPerTransaction, printSalesInvoices: result.printSalesInvoices ?? form.printSalesInvoices }); setDirty(false); setSaved(true) } }) }} className="space-y-4">
         <FormSection title="محتوى الفاتورة" description="النصوص اللي بتظهر في معاينة الفاتورة التجريبية." icon={<FileText className="size-4" />}>
           <div className="grid gap-4 md:grid-cols-2">
             <FormField label="اسم الصيدلية على الفاتورة"><Input value={form.receiptPharmacyName} maxLength={200} onChange={(event) => set('receiptPharmacyName', event.target.value)} disabled={!canEdit || mutation.isPending} /></FormField>
@@ -66,6 +66,13 @@ export function ReceiptPrintForm({ data, canEdit, onDirtyChange }: { readonly da
         </FormSection>
         <FormSection title="خيارات الطباعة" description="إعدادات آمنة للمتصفح؛ اختيار الطابعة يتم من مربع الطباعة." icon={<Printer className="size-4" />}>
           <FormField label="عدد نسخ الفاتورة" hint="من 1 إلى 5 نسخ"><Input type="number" min={1} max={5} value={form.copiesPerTransaction} onChange={(event) => set('copiesPerTransaction', Number(event.target.value))} disabled={!canEdit || mutation.isPending} /></FormField>
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+            <input type="checkbox" className="mt-0.5 size-5 accent-emerald-600" checked={form.printSalesInvoices} onChange={(event) => set('printSalesInvoices', event.target.checked)} disabled={!canEdit || mutation.isPending} />
+            <span>
+              <span className="block text-sm font-extrabold text-slate-900">طباعة فواتير البيع</span>
+              <span className="mt-0.5 block text-xs leading-5 text-slate-600">لو مفعّلة، كل فاتورة بيع تتحفظ هتتطبع تلقائيًا بعد الحفظ. لو الطابعة مش متصلة، البيع هيكمل عادي ومش هيقف. ولو مقفولة، الموظف يقدر يدوس «حفظ وطباعة» لفاتورة معينة.</span>
+            </span>
+          </label>
           <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => setPreview(true)}><FileText className="size-4" />معاينة الفاتورة</Button><Button type="button" variant="secondary" onClick={doPrint}><Printer className="size-4" />طلب طباعة تجريبية</Button></div>
           <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><Info className="mt-0.5 size-4 shrink-0 text-blue-600" /><span>المتصفح يفتح مربع الطباعة فقط. نجاح فتح المربع لا يثبت إن الطابعة طبعت فعليًا.</span></div>
         </FormSection>
@@ -80,8 +87,8 @@ export function ReceiptPrintForm({ data, canEdit, onDirtyChange }: { readonly da
   )
 }
 
-function ReceiptPreview({ form, onClose, onPrint }: { readonly form: { receiptPharmacyName: string; receiptPharmacyPhone: string; headerText: string; footerText: string; copiesPerTransaction: number }; readonly onClose: () => void; readonly onPrint: () => void }) {
-  return <Dialog open onOpenChange={(open) => { if (!open) onClose() }} size="md"><DialogContent><DialogHeader><DialogTitle>معاينة فاتورة تجريبية</DialogTitle></DialogHeader><article className="print-receipt print-rtl mx-auto my-5 max-w-xs border border-dashed p-5 text-center text-sm"><h1 className="print-receipt__title">{form.receiptPharmacyName || 'اسم الصيدلية'}</h1><p className="print-receipt__phone print-ltr">{form.receiptPharmacyPhone || 'رقم التليفون'}</p><hr className="print-receipt__rule" /><p className="print-receipt__sample whitespace-pre-line">{form.headerText || 'أهلاً وسهلاً بكم'}<br />عينة فاتورة — ليست عملية بيع حقيقية<br />{form.footerText || 'شكراً لزيارتكم'}</p><p className="print-receipt__meta">عدد النسخ عند الحفظ: <span className="print-ltr">{form.copiesPerTransaction}</span></p></article><DialogFooter><Button type="button" variant="outline" onClick={onClose}>إلغاء</Button><Button type="button" onClick={onPrint}><Printer className="size-4" />طلب الطباعة</Button></DialogFooter></DialogContent></Dialog>
+function ReceiptPreview({ form, onClose, onPrint }: { readonly form: { receiptPharmacyName: string; receiptPharmacyPhone: string; headerText: string; footerText: string; copiesPerTransaction: number; printSalesInvoices: boolean }; readonly onClose: () => void; readonly onPrint: () => void }) {
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose() }} size="md"><DialogContent><DialogHeader><DialogTitle>معاينة فاتورة تجريبية</DialogTitle></DialogHeader><article className="print-receipt print-rtl mx-auto my-5 max-w-xs border border-dashed p-5 text-center text-sm"><h1 className="print-receipt__title">{form.receiptPharmacyName || 'اسم الصيدلية'}</h1><p className="print-receipt__phone print-ltr">{form.receiptPharmacyPhone || 'رقم التليفون'}</p><hr className="print-receipt__rule" /><p className="print-receipt__sample whitespace-pre-line">{form.headerText || 'أهلاً وسهلاً بكم'}<br />عينة فاتورة — ليست عملية بيع حقيقية<br />{form.footerText || 'شكراً لزيارتكم'}</p><p className="print-receipt__meta">عدد النسخ: <span className="print-ltr">{form.copiesPerTransaction}</span> · طباعة فواتير البيع: {form.printSalesInvoices ? 'مفعّلة' : 'غير مفعّلة'}</p></article><DialogFooter><Button type="button" variant="outline" onClick={onClose}>إلغاء</Button><Button type="button" onClick={onPrint}><Printer className="size-4" />طلب الطباعة</Button></DialogFooter></DialogContent></Dialog>
 }
 
 export function BarcodeLabelForm({ data, canEdit, onDirtyChange }: { readonly data?: BarcodeLabelConfig; readonly canEdit: boolean; readonly onDirtyChange?: (dirty: boolean) => void }) {

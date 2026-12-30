@@ -178,6 +178,18 @@ public sealed class PostStockMovementRequest
     public Guid? ExpectedStoreLocationId { get; set; }
     public Guid? ExpectedPackagingDefinitionId { get; set; }
     public int? ExpectedPackagingVersionNumber { get; set; }
+    public Guid? ExpectedUnitDefinitionId { get; set; }
+    // Expiry/batch expectations are only enforced when the *Specified flag
+    // is set, so "expected no expiry" stays distinguishable from "unknown".
+    public DateOnly? ExpectedExpiryDate { get; set; }
+    public bool ExpectedExpirySpecified { get; set; }
+    public string? ExpectedBatchReference { get; set; }
+    public bool ExpectedBatchSpecified { get; set; }
+    public BatchIdentityStatus? ExpectedBatchIdentityStatus { get; set; }
+    // Typed-integration only: a customer return of an item known to be from
+    // this pharmacy without its original sale invoice. The public movement
+    // API rejects this flag; only PostSalesReturnWithoutInvoiceAsync sets it.
+    public bool AllowReturnWithoutOriginalMovement { get; set; }
 }
 
 public sealed class ReverseStockMovementRequest
@@ -222,7 +234,11 @@ public sealed class QueryStockMovementsRequest
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 25;
     public Guid? StockIdentityId { get; set; }
+    public Guid? CatalogProductId { get; set; }
     public Guid? StoreLocationId { get; set; }
+    public Guid? ActorUserId { get; set; }
+    /// <summary>بحث حر: اسم الصنف أو الباركود/الكود أو رقم التشغيلة أو سبب الحركة.</summary>
+    [StringLength(200)] public string? Search { get; set; }
     public StockMovementType? MovementType { get; set; }
     public StockMovementState? State { get; set; }
     public DateTimeOffset? FromUtc { get; set; }
@@ -237,6 +253,7 @@ public sealed class QueryStockCountSessionsRequest
     public int PageSize { get; set; } = 25;
     public Guid? StoreLocationId { get; set; }
     public StockCountSessionStatus? Status { get; set; }
+    public StockCountKind? Kind { get; set; }
     public int LinePage { get; set; } = 1;
     public int LinePageSize { get; set; } = 25;
 
@@ -255,6 +272,9 @@ public sealed class CreateStockCountSessionRequest
 {
     [Required]
     public Guid StoreLocationId { get; set; }
+
+    /// <summary>Random = a few products; Full = every pharmacy product (scope captured at creation).</summary>
+    public StockCountKind Kind { get; set; } = StockCountKind.Random;
 
     [StringLength(200)]
     public string? ScopeReference { get; set; }

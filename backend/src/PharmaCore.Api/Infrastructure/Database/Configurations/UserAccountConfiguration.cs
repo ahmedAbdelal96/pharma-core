@@ -24,6 +24,8 @@ public sealed class UserAccountConfiguration : IEntityTypeConfiguration<UserAcco
         builder.Property(account => account.DisplayName).HasColumnName("display_name").HasMaxLength(200).IsRequired();
         builder.Property(account => account.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).HasDefaultValue(AccountStatus.Active).IsRequired();
         builder.Property(account => account.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0).IsRequired();
+        builder.Property(account => account.MaxSalesDiscountPercent).HasColumnName("max_sales_discount_percent").HasPrecision(9, 4);
+        builder.Property(account => account.MaxSalesDiscountAmount).HasColumnName("max_sales_discount_amount").HasPrecision(20, 4);
         builder.Property(account => account.LockedUntilUtc).HasColumnName("locked_until_utc");
         builder.Property(account => account.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.Property(account => account.UpdatedAtUtc).HasColumnName("updated_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();

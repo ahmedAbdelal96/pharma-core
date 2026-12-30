@@ -8,5 +8,5 @@ const TemplateShowcasePage = lazyRoutePage(() => import('./pages/TemplateShowcas
 export const platformRoutes: RouteObject[] = [
   { path: '/platform', element: <Navigate to="/reports" replace /> },
   { path: '/platform/logs', element: <RequirePermission permission="identity.audit.view"><PlatformLogsPage /></RequirePermission> },
-  { path: '/template', element: <TemplateShowcasePage /> },
+  { path: '/template', element: <RequirePermission permission="settings.admin.manage"><TemplateShowcasePage /></RequirePermission> },
 ]

@@ -47,7 +47,9 @@ public sealed class FinancialDocumentsService(
 
     public async Task<PagedResult<FinancialCategoryResponse>> QueryCategoriesAsync(QueryFinancialCategoriesRequest request, CancellationToken ct = default)
     {
-        Require("cash.summary.view");
+        // Combobox data for whoever records expenses/income, not only summary viewers.
+        if (!user.HasAnyPermission("cash.summary.view", "cash.expense.record", "cash.income.record", "cash.expense.category.manage"))
+            throw new ApplicationForbiddenException();
         var page = new PageRequest(request.Page, request.PageSize);
         var query = db.FinancialCategories.AsNoTracking();
         if (request.Kind.HasValue) query = query.Where(x => x.Kind == request.Kind.Value);
@@ -64,7 +66,7 @@ public sealed class FinancialDocumentsService(
     {
         Require("cash.expense.category.manage");
         if (!Enum.IsDefined(request.Kind)) throw Validation("kind", "نوع التصنيف غير معروف.");
-        var code = NormalizeCode(request.Code);
+        var code = string.IsNullOrWhiteSpace(request.Code) ? await GenerateCategoryCodeAsync(request.Kind, ct) : NormalizeCode(request.Code);
         var name = Clean(request.NameAr) ?? throw Validation("nameAr", "اسم التصنيف مطلوب.");
         if (await db.FinancialCategories.AnyAsync(x => x.Kind == request.Kind && x.Code == code, ct))
             throw new ApplicationConflictException("كود التصنيف مستخدم بالفعل.");
@@ -134,9 +136,13 @@ public sealed class FinancialDocumentsService(
             .Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
         var categoryIds = rows.Select(x => x.CategoryId).Distinct().ToArray();
         var accountIds = rows.Select(x => x.AccountId).Distinct().ToArray();
-        var categories = await db.FinancialCategories.AsNoTracking().Where(x => categoryIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
-        var accounts = await db.FinancialAccounts.AsNoTracking().Where(x => accountIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        var items = rows.Select(x => Map(x, categories.GetValueOrDefault(x.CategoryId, "تصنيف غير متاح"), accounts.GetValueOrDefault(x.AccountId, "حساب غير متاح"))).ToList();
+        var categories = await db.FinancialCategories.AsNoTracking().Where(x => categoryIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var accounts = await db.FinancialAccounts.AsNoTracking().Where(x => accountIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var items = rows.Select(x => Map(x,
+            categories.TryGetValue(x.CategoryId, out var category) ? category.NameAr : "تصنيف غير متاح",
+            accounts.TryGetValue(x.AccountId, out var account) ? account.Name : "حساب غير متاح",
+            categories.TryGetValue(x.CategoryId, out var c2) ? c2.Code : "",
+            accounts.TryGetValue(x.AccountId, out var a2) ? a2.Type : FinancialAccountType.Other)).ToList();
         return new(items, page.Page, page.PageSize, count);
     }
 
@@ -144,30 +150,73 @@ public sealed class FinancialDocumentsService(
     {
         if (!Enum.IsDefined(request.Kind)) throw Validation("kind", "نوع المستند المالي غير معروف.");
         Require(request.Kind == FinancialDocumentKind.Expense ? "cash.expense.record" : "cash.income.record");
+        if (request.PostImmediately)
+            Require(request.Kind == FinancialDocumentKind.Expense ? "cash.expense.post" : "cash.income.post");
         var amount = ParseMoney(request.AmountText, positive: true);
-        var key = Clean(request.IdempotencyKey) ?? throw Validation("idempotencyKey", "مفتاح العملية مطلوب.");
-        var description = Clean(request.Description) ?? throw Validation("description", "البيان مطلوب.");
+        var key = Clean(request.IdempotencyKey) ?? $"financial-document:{Guid.NewGuid():N}";
+        var businessDate = request.BusinessDate ?? calendar.GetBusinessDate(clock.UtcNow);
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        var category = await ResolveCategoryAsync(request.Kind, request.CategoryId, request.CategoryCode, ct);
+        var description = Clean(request.Description) ?? category.NameAr;
         var existing = await db.FinancialDocuments.SingleOrDefaultAsync(x => x.IdempotencyKey == key, ct);
         if (existing is not null)
         {
-            if (existing.Kind != request.Kind || existing.CategoryId != request.CategoryId || existing.AccountId != request.AccountId || existing.BusinessDate != request.BusinessDate || existing.Amount != amount || existing.Description != description)
+            if (existing.Kind != request.Kind || existing.CategoryId != category.Id || existing.AccountId != request.AccountId || existing.BusinessDate != businessDate || existing.Amount != amount)
                 throw new ApplicationConflictException("مفتاح الطلب مستخدم ببيانات مختلفة.");
             await tx.CommitAsync(ct);
             return await MapAsync(existing, ct);
         }
-        var category = await db.FinancialCategories.SingleOrDefaultAsync(x => x.Id == request.CategoryId && x.Kind == ToCategoryKind(request.Kind) && x.IsActive, ct) ?? throw new ApplicationConflictException("التصنيف غير متاح لنوع المستند.");
         var account = await db.FinancialAccounts.SingleOrDefaultAsync(x => x.Id == request.AccountId && x.IsActive && (x.AssignedUserId == null || x.AssignedUserId == user.UserId), ct) ?? throw new ApplicationNotFoundException("الحساب غير موجود أو غير نشط.");
         if (request.EmployeeId.HasValue && !await db.Employees.AnyAsync(x => x.Id == request.EmployeeId, ct)) throw new ApplicationNotFoundException("الموظف غير موجود.");
         var kindPrefix = request.Kind == FinancialDocumentKind.Expense ? "EXP" : "INC";
         var now = clock.UtcNow;
-        var row = new FinancialDocument { Id = Guid.NewGuid(), DocumentNumber = $"{kindPrefix}-{Guid.NewGuid():N}"[..24], Kind = request.Kind, CategoryId = category.Id, AccountId = account.Id, BusinessDate = request.BusinessDate, Amount = amount, AmountText = Format(amount), Description = description, Beneficiary = Clean(request.Beneficiary), EmployeeId = request.EmployeeId, SupportingDocumentReference = Clean(request.SupportingDocumentReference), IdempotencyKey = key, CreatedByUserId = user.UserId ?? throw new ApplicationForbiddenException(), CreatedAtUtc = now };
+        var row = new FinancialDocument { Id = Guid.NewGuid(), DocumentNumber = $"{kindPrefix}-{Guid.NewGuid():N}"[..24], Kind = request.Kind, CategoryId = category.Id, AccountId = account.Id, BusinessDate = businessDate, Amount = amount, AmountText = Format(amount), Description = description, Beneficiary = Clean(request.Beneficiary), EmployeeId = request.EmployeeId, SupportingDocumentReference = Clean(request.SupportingDocumentReference), IdempotencyKey = key, CreatedByUserId = user.UserId ?? throw new ApplicationForbiddenException(), CreatedAtUtc = now };
         db.FinancialDocuments.Add(row);
-        audit.Record(new AuditEventData("FINANCIAL_DOCUMENT_CREATED", "cash-financial", "financial_document_create", "SUCCESS", ResourceType: "financial_document", ResourceId: row.Id.ToString(), SourceReference: row.DocumentNumber, After: AuditEvidence.Fields(("kind", row.Kind.ToString()), ("amountText", row.AmountText), ("businessDate", row.BusinessDate), ("categoryId", row.CategoryId), ("accountId", row.AccountId))));
+        if (request.PostImmediately)
+            await PostRowAsync(row, category, account, ct);
+        audit.Record(new AuditEventData(request.PostImmediately ? (row.Kind == FinancialDocumentKind.Expense ? "EXPENSE_POSTED" : "OTHER_INCOME_POSTED") : "FINANCIAL_DOCUMENT_CREATED", "cash-financial", request.PostImmediately ? "financial_document_post" : "financial_document_create", "SUCCESS", ResourceType: "financial_document", ResourceId: row.Id.ToString(), SourceReference: row.DocumentNumber,
+            After: AuditEvidence.Fields(("kind", row.Kind.ToString()), ("amountText", row.AmountText), ("businessDate", row.BusinessDate), ("categoryId", row.CategoryId), ("categoryCode", category.Code), ("accountId", row.AccountId), ("accountType", account.Type.ToString()), ("status", row.Status.ToString()), ("movementId", row.MovementId))));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Map(row, category.NameAr, account.Name);
+        return Map(row, category.NameAr, account.Name, category.Code, account.Type);
+    }
+
+    private async Task<FinancialCategory> ResolveCategoryAsync(FinancialDocumentKind kind, Guid? categoryId, string? categoryCode, CancellationToken ct)
+    {
+        var categoryKind = ToCategoryKind(kind);
+        if (categoryId.HasValue)
+            return await db.FinancialCategories.SingleOrDefaultAsync(x => x.Id == categoryId.Value && x.Kind == categoryKind && x.IsActive, ct)
+                ?? throw new ApplicationConflictException("التصنيف غير متاح لنوع المستند.");
+        var code = Clean(categoryCode)?.ToUpperInvariant()
+            ?? throw Validation("categoryId", "اختر نوع المصروف.");
+        return await db.FinancialCategories.SingleOrDefaultAsync(x => x.Code == code && x.Kind == categoryKind && x.IsActive, ct)
+            ?? throw new ApplicationConflictException("نوع المصروف غير متاح.");
+    }
+
+    private async Task<string> GenerateCategoryCodeAsync(FinancialCategoryKind kind, CancellationToken ct)
+    {
+        var prefix = kind == FinancialCategoryKind.Expense ? "EXP" : "INC";
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var code = $"{prefix}-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+            if (!await db.FinancialCategories.AnyAsync(x => x.Kind == kind && x.Code == code, ct)) return code;
+        }
+        throw new ApplicationConflictException("تعذر إنشاء كود تلقائي للتصنيف؛ جرّب مرة أخرى.");
+    }
+
+    // Shared posting body: movement + status, caller owns transaction/audit/save.
+    private async Task PostRowAsync(FinancialDocument row, FinancialCategory category, FinancialAccount account, CancellationToken ct)
+    {
+        var movementId = Guid.NewGuid();
+        var signedAmount = row.Kind == FinancialDocumentKind.Expense ? -row.Amount : row.Amount;
+        var movement = new AccountMovement { Id = movementId, AccountId = account.Id, Account = account, MovementType = row.Kind == FinancialDocumentKind.Expense ? FinancialMovementType.Expense : FinancialMovementType.OtherIncome, Amount = signedAmount, AmountText = Format(signedAmount), SourceModule = "CashFinancial", SourceDocumentId = "FD:" + row.Id.ToString("N"), IdempotencyKey = "financial-document:" + row.Id.ToString("N"), Reason = row.Description, OperatorReference = row.SupportingDocumentReference, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, BusinessDate = row.BusinessDate, ClassificationCode = category.Code };
+        movement.CashierShiftId = await ResolveCashierShiftAsync(account, ct);
+        db.AccountMovements.Add(movement);
+        row.Status = FinancialDocumentStatus.Posted;
+        row.MovementId = movementId;
+        row.PostedByUserId = user.UserId ?? throw new ApplicationForbiddenException();
+        row.PostedAtUtc = clock.UtcNow;
     }
 
     public async Task<FinancialDocumentResponse> UpdateDraftAsync(Guid id, UpdateFinancialDocumentRequest request, CancellationToken ct = default)
@@ -179,22 +228,22 @@ public sealed class FinancialDocumentsService(
         row = await db.FinancialDocuments.SingleAsync(x => x.Id == id, ct);
         if (row.Status != FinancialDocumentStatus.Draft) throw new ApplicationConflictException("المستند المرحل لا يتعدل؛ استخدم العكس المسبب.");
         var amount = ParseMoney(request.AmountText, positive: true);
-        var category = await db.FinancialCategories.SingleOrDefaultAsync(x => x.Id == request.CategoryId && x.Kind == ToCategoryKind(row.Kind) && x.IsActive, ct) ?? throw new ApplicationConflictException("التصنيف غير متاح لنوع المستند.");
+        var category = await ResolveCategoryAsync(row.Kind, request.CategoryId ?? row.CategoryId, request.CategoryCode, ct);
         var account = await db.FinancialAccounts.SingleOrDefaultAsync(x => x.Id == request.AccountId && x.IsActive && (x.AssignedUserId == null || x.AssignedUserId == user.UserId), ct) ?? throw new ApplicationNotFoundException("الحساب غير موجود أو غير نشط.");
         if (request.EmployeeId.HasValue && !await db.Employees.AnyAsync(x => x.Id == request.EmployeeId, ct)) throw new ApplicationNotFoundException("الموظف غير موجود.");
         row.CategoryId = category.Id;
         row.AccountId = account.Id;
-        row.BusinessDate = request.BusinessDate;
+        row.BusinessDate = request.BusinessDate ?? row.BusinessDate;
         row.Amount = amount;
         row.AmountText = Format(amount);
-        row.Description = Clean(request.Description) ?? throw Validation("description", "البيان مطلوب.");
+        row.Description = Clean(request.Description) ?? category.NameAr;
         row.Beneficiary = Clean(request.Beneficiary);
         row.EmployeeId = request.EmployeeId;
         row.SupportingDocumentReference = Clean(request.SupportingDocumentReference);
         audit.Record(new AuditEventData("FINANCIAL_DRAFT_UPDATED", "cash-financial", "financial_document_update", "SUCCESS", ResourceType: "financial_document", ResourceId: row.Id.ToString(), SourceReference: row.DocumentNumber, After: AuditEvidence.Fields(("kind", row.Kind.ToString()), ("amountText", row.AmountText), ("businessDate", row.BusinessDate), ("categoryId", row.CategoryId), ("accountId", row.AccountId))));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Map(row, category.NameAr, account.Name);
+        return Map(row, category.NameAr, account.Name, category.Code, account.Type);
     }
 
     public async Task<FinancialDocumentResponse> PostDocumentAsync(Guid id, CancellationToken ct = default)
@@ -208,19 +257,12 @@ public sealed class FinancialDocumentsService(
         if (row.Status != FinancialDocumentStatus.Draft) throw new ApplicationConflictException("لا يمكن ترحيل المستند في حالته الحالية.");
         var account = await db.FinancialAccounts.SingleOrDefaultAsync(x => x.Id == row.AccountId && x.IsActive && (x.AssignedUserId == null || x.AssignedUserId == user.UserId), ct) ?? throw new ApplicationConflictException("الحساب لم يعد متاحًا للترحيل.");
         var category = await db.FinancialCategories.SingleOrDefaultAsync(x => x.Id == row.CategoryId && x.IsActive, ct) ?? throw new ApplicationConflictException("التصنيف لم يعد نشطًا.");
-        var movementId = Guid.NewGuid();
-        var signedAmount = row.Kind == FinancialDocumentKind.Expense ? -row.Amount : row.Amount;
-        var movement = new AccountMovement { Id = movementId, AccountId = account.Id, Account = account, MovementType = row.Kind == FinancialDocumentKind.Expense ? FinancialMovementType.Expense : FinancialMovementType.OtherIncome, Amount = signedAmount, AmountText = Format(signedAmount), SourceModule = "CashFinancial", SourceDocumentId = "FD:" + row.Id.ToString("N"), IdempotencyKey = "financial-document:" + row.Id.ToString("N"), Reason = row.Description, OperatorReference = row.SupportingDocumentReference, ExternalReconciliationStatus = ExternalReconciliationStatus.NotApplicable, ActorUserId = user.UserId, CreatedAtUtc = clock.UtcNow, BusinessDate = row.BusinessDate, ClassificationCode = category.Code };
-        movement.CashierShiftId = await ResolveCashierShiftAsync(account, ct);
-        db.AccountMovements.Add(movement);
-        row.Status = FinancialDocumentStatus.Posted;
-        row.MovementId = movementId;
-        row.PostedByUserId = user.UserId ?? throw new ApplicationForbiddenException();
-        row.PostedAtUtc = clock.UtcNow;
+        await PostRowAsync(row, category, account, ct);
+        var movementId = row.MovementId!.Value;
         audit.Record(new AuditEventData(row.Kind == FinancialDocumentKind.Expense ? "EXPENSE_POSTED" : "OTHER_INCOME_POSTED", "cash-financial", "financial_document_post", "SUCCESS", ResourceType: "financial_document", ResourceId: row.Id.ToString(), SourceReference: row.DocumentNumber, After: AuditEvidence.Fields(("movementId", movementId), ("amountText", row.AmountText), ("businessDate", row.BusinessDate), ("category", category.Code))));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Map(row, category.NameAr, account.Name);
+        return Map(row, category.NameAr, account.Name, category.Code, account.Type);
     }
 
     public async Task<FinancialDocumentResponse> ReverseDocumentAsync(Guid id, ReverseFinancialDocumentRequest request, CancellationToken ct = default)
@@ -379,14 +421,14 @@ public sealed class FinancialDocumentsService(
 
     private async Task<FinancialDocumentResponse> MapAsync(FinancialDocument row, CancellationToken ct)
     {
-        var category = await db.FinancialCategories.AsNoTracking().Where(x => x.Id == row.CategoryId).Select(x => x.NameAr).SingleOrDefaultAsync(ct) ?? "تصنيف غير متاح";
-        var account = await db.FinancialAccounts.AsNoTracking().Where(x => x.Id == row.AccountId).Select(x => x.Name).SingleOrDefaultAsync(ct) ?? "حساب غير متاح";
-        return Map(row, category, account);
+        var category = await db.FinancialCategories.AsNoTracking().SingleOrDefaultAsync(x => x.Id == row.CategoryId, ct);
+        var account = await db.FinancialAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == row.AccountId, ct);
+        return Map(row, category?.NameAr ?? "تصنيف غير متاح", account?.Name ?? "حساب غير متاح", category?.Code ?? "", account?.Type ?? FinancialAccountType.Other);
     }
 
     private static FinancialCategoryResponse Map(FinancialCategory x) => new(x.Id, x.Kind, x.Code, x.NameAr, x.IsActive, x.IsSystem, x.IsOperatingResult, x.SortOrder);
     private static RecurringExpenseResponse Map(RecurringExpenseDefinition x, string category) => new(x.Id, x.Name, x.CategoryId, category, x.SuggestedAccountId, x.ExpectedAmountText, x.Cadence, x.DueDay, x.StartsOn, x.EndsOn, x.IsActive);
-    private static FinancialDocumentResponse Map(FinancialDocument x, string category, string account) => new(x.Id, x.DocumentNumber, x.Kind, x.CategoryId, category, x.AccountId, account, x.BusinessDate, x.AmountText, x.Description, x.Beneficiary, x.EmployeeId, x.SupportingDocumentReference, x.Status, x.MovementId, x.ReversalMovementId, x.IdempotencyKey, x.CreatedByUserId, x.PostedByUserId, x.CreatedAtUtc, x.PostedAtUtc, x.ReversalReason);
+    private static FinancialDocumentResponse Map(FinancialDocument x, string category, string account, string categoryCode = "", FinancialAccountType accountType = FinancialAccountType.Other) => new(x.Id, x.DocumentNumber, x.Kind, x.CategoryId, category, x.AccountId, account, x.BusinessDate, x.AmountText, x.Description, x.Beneficiary, x.EmployeeId, x.SupportingDocumentReference, x.Status, x.MovementId, x.ReversalMovementId, x.IdempotencyKey, x.CreatedByUserId, x.PostedByUserId, x.CreatedAtUtc, x.PostedAtUtc, x.ReversalReason, categoryCode, accountType.ToString(), CashFinancialService.TypeLabelAr(accountType));
     private static FinancialCategoryKind ToCategoryKind(FinancialDocumentKind kind) => kind == FinancialDocumentKind.Expense ? FinancialCategoryKind.Expense : FinancialCategoryKind.OtherIncome;
     private static string NormalizeCode(string raw) { var code = Clean(raw)?.ToUpperInvariant() ?? throw Validation("code", "كود التصنيف مطلوب."); if (code.Length > 80 || code.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))) throw Validation("code", "استخدم حروفًا إنجليزية أو أرقامًا أو شرطة فقط في الكود."); return code; }
     private static decimal ParseMoney(string text, bool positive) { if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) || (positive ? value <= 0 : value < 0) || decimal.GetBits(value)[3] >> 16 > 4) throw Validation("amountText", "المبلغ غير صالح؛ حتى 4 منازل عشرية فقط."); return value; }

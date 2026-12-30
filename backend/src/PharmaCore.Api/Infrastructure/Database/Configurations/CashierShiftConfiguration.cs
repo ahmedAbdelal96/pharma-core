@@ -12,7 +12,7 @@ public sealed class CashierShiftConfiguration : IEntityTypeConfiguration<Cashier
         {
             t.HasCheckConstraint("ck_cashier_shifts_opening_count", "opening_count >= 0 AND opening_count = round(opening_count, 4)");
             t.HasCheckConstraint("ck_cashier_shifts_close_values", "(counted_closing IS NULL AND expected_closing IS NULL AND variance IS NULL) OR (counted_closing >= 0 AND expected_closing IS NOT NULL AND variance = counted_closing - expected_closing)");
-            t.HasCheckConstraint("ck_cashier_shifts_status", "status IN ('Open','Closed','NeedsReview','Reviewed')");
+            t.HasCheckConstraint("ck_cashier_shifts_status", "status IN ('Open','Closed','NeedsReview','Reviewed','ClosedWithoutCount')");
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id");
@@ -29,6 +29,7 @@ public sealed class CashierShiftConfiguration : IEntityTypeConfiguration<Cashier
         b.Property(x => x.VarianceText).HasColumnName("variance_text").HasMaxLength(40);
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
         b.Property(x => x.CloseReason).HasColumnName("close_reason").HasMaxLength(500);
+        b.Property(x => x.ClosedWithoutCount).HasColumnName("closed_without_count").HasDefaultValue(false).IsRequired();
         b.Property(x => x.ReviewNote).HasColumnName("review_note").HasMaxLength(500);
         b.Property(x => x.ClosedByUserId).HasColumnName("closed_by_user_id");
         b.Property(x => x.ReviewedByUserId).HasColumnName("reviewed_by_user_id");

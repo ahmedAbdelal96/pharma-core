@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { salesApi } from '../services/sales.api'
-import type { CheckoutRequest, CreateSalesReturnRequest } from '../types/sales.types'
+import type { CheckoutRequest, CreateSalesReturnRequest, HeldSaleRequest } from '../types/sales.types'
 
 export const salesKeys = {
   all: ['sales'] as const,
@@ -9,6 +9,8 @@ export const salesKeys = {
   list: (params: Record<string, unknown>) => ['sales', 'list', params] as const,
   detail: (id?: string) => ['sales', 'detail', id] as const,
   eligibility: (id?: string) => ['sales', 'return-eligibility', id] as const,
+  held: () => ['sales', 'held'] as const,
+  customerBalance: (id?: string) => ['sales', 'customer-balance', id] as const,
 }
 
 export function usePosContext() {
@@ -54,4 +56,46 @@ export function useReturnEligibility(id?: string) {
 export function useCreateSalesReturn() {
   const client = useQueryClient()
   return useMutation({ mutationFn: (request: CreateSalesReturnRequest) => salesApi.createReturn(request), onSuccess: () => client.invalidateQueries({ queryKey: salesKeys.all }) })
+}
+
+export function useCustomerBalance(customerId?: string) {
+  return useQuery({
+    queryKey: salesKeys.customerBalance(customerId),
+    queryFn: () => salesApi.customerBalance(customerId!),
+    enabled: Boolean(customerId),
+    retry: false,
+  })
+}
+
+export function useHeldSales(enabled = true) {
+  return useQuery({
+    queryKey: salesKeys.held(),
+    queryFn: () => salesApi.heldSales(),
+    enabled,
+    retry: false,
+  })
+}
+
+export function useCreateHeldSale() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (request: HeldSaleRequest) => salesApi.createHeldSale(request),
+    onSuccess: () => client.invalidateQueries({ queryKey: salesKeys.held() }),
+  })
+}
+
+export function useUpdateHeldSale() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, request }: { id: string; request: HeldSaleRequest }) => salesApi.updateHeldSale(id, request),
+    onSuccess: () => client.invalidateQueries({ queryKey: salesKeys.held() }),
+  })
+}
+
+export function useCancelHeldSale() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => salesApi.cancelHeldSale(id),
+    onSuccess: () => client.invalidateQueries({ queryKey: salesKeys.held() }),
+  })
 }

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -76,7 +77,7 @@ public sealed class UserManagementService(
         var roleIds = request.RoleIds?.Distinct().ToArray() ?? [];
         await EnsureRolesAssignableAsync(actorUserId, roleIds, cancellationToken);
         var now = clock.UtcNow;
-        var account = new UserAccount { Id = Guid.NewGuid(), Username = request.Username.Trim(), NormalizedUsername = normalized, DisplayName = request.DisplayName.Trim(), Status = AccountStatus.Active, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var account = new UserAccount { Id = Guid.NewGuid(), Username = request.Username.Trim(), NormalizedUsername = normalized, DisplayName = request.DisplayName.Trim(), Status = AccountStatus.Active, MaxSalesDiscountPercent = ParseDiscountLimit(request.MaxSalesDiscountPercent, "maxSalesDiscountPercent", 100m), MaxSalesDiscountAmount = ParseDiscountLimit(request.MaxSalesDiscountAmount, "maxSalesDiscountAmount", null), CreatedAtUtc = now, UpdatedAtUtc = now };
         var temporaryPassword = GenerateTemporaryPassword();
         account.Credential = new UserCredential { Id = Guid.NewGuid(), UserAccountId = account.Id, UserAccount = account, PasswordHash = passwordHasher.HashPassword(account, temporaryPassword), Algorithm = "aspnet_password_hasher_identity_v3", CreatedAtUtc = now, LastChangedAtUtc = now, MustChangeOnNextLogin = true };
         dbContext.UserAccounts.Add(account);
@@ -89,7 +90,7 @@ public sealed class UserManagementService(
             dbContext.UserRoles.Add(new UserRole { UserAccountId = account.Id, RoleId = roleId, AssignedByUserId = actorUserId, AssignedAtUtc = now });
             auditService.Record(new AuditEventData("ROLE_ASSIGNED", "identity", "role_assign", "SUCCESS", ActorUserId: actorUserId, TargetUserId: account.Id, ResourceType: "role", ResourceId: roleId.ToString()));
         }
-        auditService.Record(new AuditEventData("ACCOUNT_CREATED", "identity", "user_create", "SUCCESS", ActorUserId: actorUserId, TargetUserId: account.Id, ResourceType: "user_account", ResourceId: account.Id.ToString(), After: AuditEvidence.Fields(("username", account.Username), ("displayName", account.DisplayName), ("employeeId", request.EmployeeId))));
+        auditService.Record(new AuditEventData("ACCOUNT_CREATED", "identity", "user_create", "SUCCESS", ActorUserId: actorUserId, TargetUserId: account.Id, ResourceType: "user_account", ResourceId: account.Id.ToString(), After: AuditEvidence.Fields(("username", account.Username), ("displayName", account.DisplayName), ("employeeId", request.EmployeeId), ("maxSalesDiscountPercent", account.MaxSalesDiscountPercent), ("maxSalesDiscountAmount", account.MaxSalesDiscountAmount))));
         await dbContext.SaveChangesAsync(cancellationToken);
         var user = await BuildUserResponseAsync(account, cancellationToken);
         return new CreateUserResult(user, temporaryPassword);
@@ -101,7 +102,13 @@ public sealed class UserManagementService(
         var account = await dbContext.UserAccounts.SingleOrDefaultAsync(item => item.Id == userId, cancellationToken) ?? throw new ApplicationNotFoundException("حساب المستخدم غير موجود.");
         var existingEmployeeMap = await employeeLinkService.GetEmployeeIdsByUserAccountIdsAsync([userId], cancellationToken);
         Guid? oldEmployeeId = existingEmployeeMap.TryGetValue(userId, out var currentEmployeeId) ? currentEmployeeId : null;
+        var before = new { account.DisplayName, account.MaxSalesDiscountPercent, account.MaxSalesDiscountAmount };
         account.DisplayName = request.DisplayName.Trim();
+        // Null keeps the cap; Clear* removes it (open/unlimited for that dimension).
+        account.MaxSalesDiscountPercent = request.ClearMaxSalesDiscountPercent ? null
+            : ParseDiscountLimit(request.MaxSalesDiscountPercent, "maxSalesDiscountPercent", 100m) ?? account.MaxSalesDiscountPercent;
+        account.MaxSalesDiscountAmount = request.ClearMaxSalesDiscountAmount ? null
+            : ParseDiscountLimit(request.MaxSalesDiscountAmount, "maxSalesDiscountAmount", null) ?? account.MaxSalesDiscountAmount;
         account.UpdatedAtUtc = clock.UtcNow;
         if (oldEmployeeId != request.EmployeeId)
         {
@@ -114,7 +121,9 @@ public sealed class UserManagementService(
                 await employeeLinkService.LinkAsync(request.EmployeeId.Value, userId, cancellationToken);
             }
         }
-        auditService.Record(new AuditEventData("ACCOUNT_UPDATED", "identity", "user_update", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString(), After: AuditEvidence.Fields(("displayName", account.DisplayName), ("employeeId", request.EmployeeId))));
+        auditService.Record(new AuditEventData("ACCOUNT_UPDATED", "identity", "user_update", "SUCCESS", ActorUserId: actorUserId, TargetUserId: userId, ResourceType: "user_account", ResourceId: userId.ToString(),
+            Before: AuditEvidence.Fields(("displayName", before.DisplayName), ("maxSalesDiscountPercent", before.MaxSalesDiscountPercent), ("maxSalesDiscountAmount", before.MaxSalesDiscountAmount)),
+            After: AuditEvidence.Fields(("displayName", account.DisplayName), ("employeeId", request.EmployeeId), ("maxSalesDiscountPercent", account.MaxSalesDiscountPercent), ("maxSalesDiscountAmount", account.MaxSalesDiscountAmount))));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await BuildUserResponseAsync(account, cancellationToken);
     }
@@ -261,7 +270,21 @@ public sealed class UserManagementService(
         return MapUser(account, employeeId, roles, direct);
     }
 
-    private UserResponse MapUser(UserAccount account, Guid? employeeId, IReadOnlyList<RoleSummaryResponse> roles, IReadOnlyList<string> direct) => new(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.LockedUntilUtc > clock.UtcNow, account.CreatedAtUtc, account.LastAuthenticatedAtUtc, employeeId, roles, direct);
+    private UserResponse MapUser(UserAccount account, Guid? employeeId, IReadOnlyList<RoleSummaryResponse> roles, IReadOnlyList<string> direct) => new(account.Id, account.Username, account.DisplayName, account.Status.ToString(), account.LockedUntilUtc > clock.UtcNow, account.CreatedAtUtc, account.LastAuthenticatedAtUtc, employeeId, roles, direct, FormatLimit(account.MaxSalesDiscountPercent), FormatLimit(account.MaxSalesDiscountAmount));
+
+    private static string? FormatLimit(decimal? value) => value?.ToString("0.####", CultureInfo.InvariantCulture);
+
+    private static decimal? ParseDiscountLimit(string? text, string field, decimal? maximum)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (!decimal.TryParse(text.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
+            || value < 0m || decimal.GetBits(value)[3] >> 16 > 4 || (maximum.HasValue && value > maximum.Value))
+            throw new ApplicationValidationException(new Dictionary<string, string[]>
+            {
+                [field] = [maximum.HasValue ? $"الحد يجب أن يكون بين 0 و{maximum.Value.ToString(CultureInfo.InvariantCulture)}." : "الحد يجب أن يكون مبلغًا غير سالب حتى 4 منازل عشرية."]
+            });
+        return value;
+    }
 
     private async Task EnsurePermissionAsync(Guid actorUserId, string permission, CancellationToken cancellationToken)
     {

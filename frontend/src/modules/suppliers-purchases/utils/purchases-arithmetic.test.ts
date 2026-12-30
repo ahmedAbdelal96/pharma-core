@@ -69,3 +69,44 @@ describe('purchases-arithmetic', () => {
     })
   })
 })
+
+import {
+  dividePriceText,
+  exceedsPayableLimit,
+  netUnitPriceText,
+  payableLineTotalText,
+  purchaseTotalsText,
+  supplierBalanceAfterText,
+} from './purchases-arithmetic'
+
+describe('exact purchase money text (no floating point)', () => {
+  it('nets the supplier discount off the public price instantly', () => {
+    expect(netUnitPriceText('100', '20')).toBe('80')
+    expect(netUnitPriceText('200', '20')).toBe('160')
+    expect(netUnitPriceText('100', '10')).toBe('90')
+    expect(netUnitPriceText('33.3333', '0')).toBe('33.3333')
+    expect(netUnitPriceText('100', '101')).toBeNull()
+  })
+
+  it('keeps bonus out of the payable total: buy 10 + 2 bonus at 80 = 800 payable', () => {
+    expect(payableLineTotalText('10', '100', '20')).toBe('800.00')
+    const totals = purchaseTotalsText([{ quantityText: '10', publicPrice: '100', discountPercent: '20' }])
+    expect(totals).toEqual({ publicTotal: '1000.00', payableTotal: '800.00', discountTotal: '200.00' })
+  })
+
+  it('rounds only the payable line total to the piaster', () => {
+    expect(payableLineTotalText('1', '33.3333', '0')).toBe('33.33')
+    expect(payableLineTotalText('2', '33.3333', '0')).toBe('66.67')
+    expect(payableLineTotalText('3', '33.3333', '0')).toBe('100.00')
+  })
+
+  it('derives smaller-unit prices and tracks balance before/after with the limit', () => {
+    expect(dividePriceText('100', '3')).toBe('33.3333')
+    expect(dividePriceText('100', '30')).toBe('3.3333')
+    expect(supplierBalanceAfterText('1000', '800', '0')).toBe('1800')
+    expect(supplierBalanceAfterText('1000', '800', '800')).toBe('1000')
+    expect(exceedsPayableLimit('10500', '10000')).toBe(true)
+    expect(exceedsPayableLimit('10500', null)).toBe(false)
+    expect(exceedsPayableLimit('10500', '')).toBe(false)
+  })
+})

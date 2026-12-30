@@ -15,12 +15,14 @@ interface PaymentPanelProps {
   readonly totalText: string
   readonly onChange: (allocations: SaleSettlementAllocation[], isValid: boolean, cashReceivedText?: string | null) => void
   readonly disabled?: boolean
+  /** Parent-driven default: customer selected -> Credit, cleared -> CashDrawer. */
+  readonly preferredMethod?: { readonly method: SaleTenderMethod; readonly nonce: number }
 }
 
 const methods: { value: SaleTenderMethod; label: string; icon: typeof Banknote }[] = [
-  { value: 'CashDrawer', label: 'نقدي', icon: Banknote },
-  { value: 'InstaPay', label: 'إنستا باي', icon: CreditCard },
-  { value: 'Wallet', label: 'محفظة', icon: WalletCards },
+  { value: 'CashDrawer', label: 'درج النقدية', icon: Banknote },
+  { value: 'InstaPay', label: 'Instapay', icon: CreditCard },
+  { value: 'VodafoneCash', label: 'Vodafone Cash', icon: WalletCards },
   { value: 'Credit', label: 'آجل', icon: CreditCard },
 ]
 
@@ -32,6 +34,7 @@ export function PaymentPanel({
   totalText,
   onChange,
   disabled = false,
+  preferredMethod,
 }: PaymentPanelProps) {
   const [isMixed, setIsMixed] = useState(false)
   const [singleMethod, setSingleMethod] = useState<SaleTenderMethod>('CashDrawer')
@@ -51,6 +54,25 @@ export function PaymentPanel({
     enabled: Boolean(storeId),
   })
   const canOverrideFee = useCurrentUser().data?.permissions.includes('cash.payment-fee.override') ?? false
+
+  // Selecting a customer defaults the sale to credit; clearing the customer
+  // returns it to the cash drawer. The employee can still change it after.
+  useEffect(() => {
+    if (!preferredMethod) return
+    setIsMixed(false)
+    setSingleMethod(preferredMethod.method)
+    if (preferredMethod.method === 'Credit') {
+      onChange(
+        [{ method: 'Credit', amountText: totalText }],
+        Boolean(customerId && customerCreditEligible && totalText && totalText !== '0'),
+        null,
+      )
+    } else if (preferredMethod.method === 'CashDrawer') {
+      onChange([], true, tenderedCash.trim() || null)
+    }
+    // Only the nonce identifies a new parent default; total/customer changes
+    // are handled by the propagation effect below.
+  }, [preferredMethod?.nonce])
 
   // Filter accounts strictly by method type
   const filterAccountsByMethod = (targetMethod: SaleTenderMethod) => {
@@ -162,7 +184,7 @@ export function PaymentPanel({
       const hasInvalidRows = mixedAllocations.some((row) => {
         if (!row.amountText || row.amountText === '0' || row.amountText.startsWith('-')) return true
         if (row.method === 'Credit' && (!customerId || !customerCreditEligible)) return true
-        if ((row.method === 'InstaPay' || row.method === 'Wallet') && !row.accountId) return true
+        if ((row.method === 'InstaPay' || row.method === 'Wallet' || row.method === 'VodafoneCash') && !row.accountId) return true
         const account = context.data?.accounts.find((candidate) => candidate.id === row.accountId) ?? context.data?.accounts.find((candidate) => candidate.type === row.method && candidate.isDefault)
         if (account?.paymentFeeBearer === 'Customer' && account.allowCustomerFee && !row.acceptCustomerFee) return true
         if (row.feeOverrideText?.trim() && !row.feeOverrideReason?.trim()) return true
@@ -370,11 +392,11 @@ export function PaymentPanel({
               </div>
             )}
 
-            {(singleMethod === 'InstaPay' || singleMethod === 'Wallet') && (
+            {(singleMethod === 'InstaPay' || singleMethod === 'VodafoneCash') && (
               <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 p-3.5">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1 text-xs font-semibold">
-                    <span>حساب التحصيل ({singleMethod === 'InstaPay' ? 'إنستا باي' : 'المحفظة'})</span>
+                    <span>حساب التحصيل ({singleMethod === 'InstaPay' ? 'Instapay' : 'Vodafone Cash'})</span>
                     <Combobox
                       value={singleAccountId}
                       onChange={setSingleAccountId}
@@ -383,7 +405,7 @@ export function PaymentPanel({
                         context.isLoading
                           ? 'جاري تحميل الحسابات...'
                           : singleAccountOptions.length === 0
-                          ? `لا يوجد حساب ${singleMethod === 'InstaPay' ? 'إنستا باي' : 'محفظة'} نشط`
+                          ? `لا يوجد حساب ${singleMethod === 'InstaPay' ? 'Instapay' : 'Vodafone Cash'} نشط`
                           : 'اختر حساب الاستلام'
                       }
                       disabled={context.isLoading || singleAccountOptions.length === 0 || disabled}
@@ -399,10 +421,16 @@ export function PaymentPanel({
                     />
                   </label>
                 </div>
+                {selectedAccount && (
+                  <p className="text-xs font-bold text-emerald-700">
+                    الفلوس هتروح لحساب: {selectedAccount.name}
+                    {selectedAccount.externalReferenceMasked ? ` (${selectedAccount.externalReferenceMasked})` : ''}
+                  </p>
+                )}
                 {singleAccountOptions.length === 0 && !context.isLoading && (
                   <p className="text-xs text-destructive font-medium flex items-center gap-1.5">
                     <AlertCircle className="size-3.5" />
-                    يجب إضافة حساب نشط من هذا النوع من شاشة الحسابات المالية أولاً.
+                    لازم تضيف حساب نشط بالاسم ده من شاشة الحسابات المالية الأول، عشان نعرف الفلوس راحت فين.
                   </p>
                 )}
                 {singleCustomerFee && <div className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs">
@@ -489,7 +517,7 @@ export function PaymentPanel({
                         />
                       </div>
 
-                      {(row.method === 'InstaPay' || row.method === 'Wallet') && (
+                      {(row.method === 'InstaPay' || row.method === 'Wallet' || row.method === 'VodafoneCash') && (
                         <div className="flex-1 min-w-[150px]">
                           <Combobox
                             value={row.accountId ?? null}
@@ -501,6 +529,9 @@ export function PaymentPanel({
                         </div>
                       )}
 
+                      {(row.method === 'InstaPay' || row.method === 'Wallet' || row.method === 'VodafoneCash') && rowAccount && (
+                        <span className="text-[11px] font-semibold text-emerald-700">الحساب: {rowAccount.name}</span>
+                      )}
                       {row.method === 'Credit' && (
                         <div className="flex-1 text-xs text-muted-foreground px-2">
                           {customerId && customerCreditEligible ? `على حساب: ${customerName}` : 'يتطلب عميل مؤهل'}

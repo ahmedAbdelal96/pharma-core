@@ -100,7 +100,7 @@ describe('Pharmacy Layout Components', () => {
 
     // Navigation items
     expect(host.textContent).not.toContain('سجل تشغيل المنصة')
-    expect(host.textContent).toContain('معاينة المكونات الأساسية')
+    expect(host.textContent).not.toContain('معاينة المكونات الأساسية')
   })
 
   it('renders Sidebar in collapsed mode (icon rail) without group labels', async () => {

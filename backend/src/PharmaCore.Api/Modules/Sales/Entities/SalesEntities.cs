@@ -17,6 +17,9 @@ public sealed class SaleDocument
     public decimal InvoiceDiscountAmount { get; set; }
     public string InvoiceDiscountAmountText { get; set; } = "0";
     public string? InvoiceDiscountReason { get; set; }
+    public decimal AdditionalChargeTotal { get; set; }
+    public string AdditionalChargeTotalText { get; set; } = "0";
+    public string? AdditionalChargesJson { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
     public string RequestFingerprint { get; set; } = string.Empty;
     public Guid? ActorUserId { get; set; }
@@ -65,6 +68,7 @@ public sealed class SaleLine
     public PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus CostStatus { get; set; } = PharmaCore.Api.Modules.Inventory.Entities.InventoryCostStatus.Unknown;
     public decimal? CostAmount { get; set; }
     public SaleDocument SaleDocument { get; set; } = null!;
+    public ICollection<SaleLineStockAllocation> StockAllocations { get; set; } = [];
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
@@ -95,7 +99,11 @@ public sealed class SaleReturn
 {
     public Guid Id { get; set; }
     public long DocumentNumber { get; set; }
-    public Guid OriginalSaleId { get; set; }
+    public Guid? OriginalSaleId { get; set; }
+    public Guid? CustomerId { get; set; }
+    public Guid? StoreLocationId { get; set; }
+    public string? RefundMethod { get; set; }
+    public decimal TotalRefundAmount { get; set; }
     public SaleReturnStatus Status { get; set; } = SaleReturnStatus.Posted;
     public string IdempotencyKey { get; set; } = string.Empty;
     public string RequestFingerprint { get; set; } = string.Empty;
@@ -109,7 +117,11 @@ public sealed class SaleReturnLine
 {
     public Guid Id { get; set; }
     public Guid SaleReturnId { get; set; }
-    public Guid OriginalSaleLineId { get; set; }
+    public Guid? OriginalSaleLineId { get; set; }
+    public Guid? CatalogProductId { get; set; }
+    public Guid? UnitDefinitionId { get; set; }
+    public Guid? StockIdentityId { get; set; }
+    public decimal? RefundUnitPrice { get; set; }
     public string QuantityText { get; set; } = string.Empty;
     public string ExactQuantityNumerator { get; set; } = string.Empty;
     public string ExactQuantityDenominator { get; set; } = string.Empty;

@@ -31,7 +31,9 @@ public enum FinancialAccountType
     Wallet,
     BankAccount,
     CardSettlement,
-    Other
+    Other,
+    Safe,
+    VodafoneCash
 }
 
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]

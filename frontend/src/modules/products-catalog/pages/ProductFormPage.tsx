@@ -6,7 +6,7 @@ import { Badge, BidiText, Button, Combobox, Dialog, DialogCancelButton, DialogCo
 import { useCurrentUser } from '@/modules/identity'
 import { useCreateProduct, useCreateProductPrice, useDuplicateCandidates, useProduct, useProductPrices, useUpdateProduct } from '../hooks/use-products'
 import { useApprovePackaging, useCreatePackagingDraft, usePackagingDefinition, usePackagingUnits } from '../hooks/use-packaging'
-import { dividePackagingFactors, multiplyPackagingFactors } from '../utils/packaging-decimal'
+import { deriveUnitPriceText, dividePackagingFactors, manualPriceDiffersFromDerived, multiplyPackagingFactors } from '../utils/packaging-decimal'
 import type { ProductIdentifierInput, ProductIdentifierKind, ProductLifecycle, ProductResponse, ProductRequest } from '../types/products.types'
 
 const kindOptions = [
@@ -20,6 +20,7 @@ const lifecycleOptions = [{ value: 'Active', label: 'نشط' }, { value: 'Draft'
 
 interface ProductFormState {
   nameAr: string
+  isExpiryTracked: boolean
   nameEn: string
   scientificNameCandidate: string
   notes: string
@@ -31,6 +32,7 @@ interface PackagingFormRow {
   unitDefinitionId: string | null
   unitsInPreviousLevel: string
   priceText: string
+  isManualPrice: boolean
 }
 
 function isPositiveMoneyText(text: string): boolean {
@@ -39,7 +41,7 @@ function isPositiveMoneyText(text: string): boolean {
   return /[1-9]/.test(value)
 }
 
-const emptyState: ProductFormState = { nameAr: '', nameEn: '', scientificNameCandidate: '', notes: '', lifecycle: 'Active', identifiers: [] }
+const emptyState: ProductFormState = { nameAr: '', isExpiryTracked: true, nameEn: '', scientificNameCandidate: '', notes: '', lifecycle: 'Active', identifiers: [] }
 
 export function ProductFormPage() {
   const { id } = useParams<{ id: string }>()
@@ -65,7 +67,7 @@ export function ProductFormPage() {
   const [token, setToken] = useState(0)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
   const [duplicateRequested, setDuplicateRequested] = useState(false)
-  const [packagingRows, setPackagingRows] = useState<PackagingFormRow[]>(Array.from({ length: 3 }, (_, index) => ({ unitDefinitionId: null, unitsInPreviousLevel: index === 0 ? '1' : '', priceText: '' })))
+  const [packagingRows, setPackagingRows] = useState<PackagingFormRow[]>([{ unitDefinitionId: null, unitsInPreviousLevel: '1', priceText: '', isManualPrice: true }])
   const [unitSearch, setUnitSearch] = useState('')
   const [setupHydratedFor, setSetupHydratedFor] = useState<string>()
   const [pendingDefinition, setPendingDefinition] = useState<{ id: string; concurrencyToken: number }>()
@@ -82,7 +84,7 @@ export function ProductFormPage() {
 
   useEffect(() => {
     if (!product.data) return
-    setForm({ nameAr: product.data.nameAr, nameEn: product.data.nameEn ?? '', scientificNameCandidate: product.data.scientificNameCandidate ?? '', notes: product.data.notes ?? '', lifecycle: product.data.lifecycle, identifiers: product.data.identifiers.map((item) => ({ id: item.id, kind: item.kind, rawValue: item.rawValue, sourceField: item.sourceField })) })
+    setForm({ nameAr: product.data.nameAr, isExpiryTracked: product.data.isExpiryTracked ?? true, nameEn: product.data.nameEn ?? '', scientificNameCandidate: product.data.scientificNameCandidate ?? '', notes: product.data.notes ?? '', lifecycle: product.data.lifecycle, identifiers: product.data.identifiers.map((item) => ({ id: item.id, kind: item.kind, rawValue: item.rawValue, sourceField: item.sourceField })) })
     setToken(product.data.concurrencyToken)
   }, [product.data?.id])
 
@@ -91,12 +93,10 @@ export function ProductFormPage() {
     if (!packaging.data && !(packaging.isError && packaging.error instanceof ApiError && packaging.error.status === 404)) return
     const ordered = [...(packaging.data?.levels ?? [])].sort((left, right) => left.levelOrder - right.levelOrder)
     const activePrices = (prices.data ?? []).filter((item) => item.status === 'Active' && !item.effectiveToUtc)
-    setPackagingRows(Array.from({ length: 3 }, (_, index) => {
-      const level = ordered[index]
-      if (!level) return { unitDefinitionId: null, unitsInPreviousLevel: index === 0 ? '1' : '', priceText: '' }
+    setPackagingRows(ordered.length === 0 ? [{ unitDefinitionId: null, unitsInPreviousLevel: '1', priceText: '', isManualPrice: true }] : ordered.map((level, index) => {
       const previous = ordered[index - 1]
-      const price = activePrices.find((item) => item.unitDefinitionId === level.unit.id)?.priceText ?? ''
-      return { unitDefinitionId: level.unit.id, unitsInPreviousLevel: index === 0 ? '1' : dividePackagingFactors(level.unitsPerReferenceUnit, previous.unitsPerReferenceUnit) ?? '', priceText: price }
+      const price = activePrices.find((item) => item.unitDefinitionId === level.unit.id)
+      return { unitDefinitionId: level.unit.id, unitsInPreviousLevel: index === 0 ? '1' : dividePackagingFactors(level.unitsPerReferenceUnit, previous.unitsPerReferenceUnit) ?? '', priceText: price?.priceText ?? '', isManualPrice: index === 0 || price?.priceKind === 'Manual' }
     }))
     setSetupHydratedFor(id)
   }, [id, setupHydratedFor, prices.data, prices.isLoading, packaging.data, packaging.error, packaging.isError, packaging.isLoading])
@@ -107,7 +107,7 @@ export function ProductFormPage() {
   const removeIdentifier = (index: number) => setForm((current) => ({ ...current, identifiers: current.identifiers.filter((_, itemIndex) => itemIndex !== index) }))
 
   const save = () => {
-    const request: ProductRequest = { nameAr: form.nameAr, nameEn: form.nameEn || null, scientificNameCandidate: form.scientificNameCandidate || null, notes: form.notes || null, lifecycle: isEdit ? undefined : form.lifecycle, identifiers: canManageIdentifiers ? form.identifiers : undefined }
+    const request: ProductRequest = { nameAr: form.nameAr, isExpiryTracked: form.isExpiryTracked, nameEn: form.nameEn || null, scientificNameCandidate: form.scientificNameCandidate || null, notes: form.notes || null, lifecycle: isEdit ? undefined : form.lifecycle, identifiers: canManageIdentifiers ? form.identifiers : undefined }
     if (isEdit && id) update.mutate({ id, request: { ...request, concurrencyToken: token } }, { onSuccess: (result) => navigate(`/products/${(result as ProductResponse).id}`) })
     else create.mutate(request, { onSuccess: (result) => navigate(`/products/${(result as ProductResponse).id}`) })
   }
@@ -123,7 +123,7 @@ export function ProductFormPage() {
     if (!id || !canManageCommercialSetup) return
     const lastConfiguredIndex = packagingRows.reduce((last, row, index) => row.unitDefinitionId ? index : last, -1)
     const configured = packagingRows.slice(0, lastConfiguredIndex + 1)
-    if (configured.length < 1 || configured.some((row, index) => !row.unitDefinitionId || (index > 0 && !row.unitsInPreviousLevel.trim()) || !row.priceText.trim())) {
+    if (configured.length < 1 || configured.some((row, index) => !row.unitDefinitionId || (index > 0 && !row.unitsInPreviousLevel.trim()) || (index === 0 && !row.priceText.trim()) || (index > 0 && row.isManualPrice && !row.priceText.trim()))) {
       setSetupError('اختار الوحدة واكتب عددها وسعرها لكل سطر مستخدم.'); return
     }
     if (packagingRows.slice(lastConfiguredIndex + 1).some((row) => row.unitsInPreviousLevel.trim() || row.priceText.trim())) { setSetupError('كمّل السطر اللي بدأته قبل ما تسيب سطر فاضي.'); return }
@@ -135,10 +135,11 @@ export function ProductFormPage() {
       if (!next) { setSetupError('راجع أعداد العبوات؛ حاصل التحويل أكبر من الدقة المسموح بها.'); return }
       cumulative.push(next)
     }
-    if (configured.some((row) => !isPositiveMoneyText(row.priceText))) { setSetupError('اكتب سعرًا موجبًا صحيحًا حتى 4 أرقام بعد العلامة العشرية لكل وحدة.'); return }
+    const pricedRows = configured.map((row, index) => ({ ...row, priceText: index === 0 || row.isManualPrice ? row.priceText.trim() : deriveUnitPriceText(configured[0].priceText.trim(), cumulative[index]) ?? '' }))
+    if (pricedRows.some((row) => !isPositiveMoneyText(row.priceText))) { setSetupError('اكتب سعر جمهور موجب للعبوة الأساسية، وسعرًا صحيحًا لأي وحدة سعرها يدوي.'); return }
     setSetupError('')
-    createPackagingDraft.mutate({ productId: id, request: { reason: 'تعديل وحدات وأسعار الصنف من شاشة التعديل', levels: configured.map((row, index) => ({ levelOrder: index + 1, unitDefinitionId: row.unitDefinitionId!, unitsPerReferenceUnit: cumulative[index], sellable: true, purchasable: index === 0 })) } }, {
-      onSuccess: (created) => { setPendingDefinition({ id: created.id, concurrencyToken: created.concurrencyToken }); setPendingPriceRows(configured); setDefinitionApproved(false); setApprovalDialogOpen(true) },
+    createPackagingDraft.mutate({ productId: id, request: { reason: 'تعديل وحدات وأسعار الصنف من شاشة التعديل', levels: configured.map((row, index) => ({ levelOrder: index + 1, unitDefinitionId: row.unitDefinitionId!, unitsPerReferenceUnit: cumulative[index], sellable: true, purchasable: true })) } }, {
+      onSuccess: (created) => { setPendingDefinition({ id: created.id, concurrencyToken: created.concurrencyToken }); setPendingPriceRows(pricedRows); setDefinitionApproved(false); setApprovalDialogOpen(true) },
       onError: () => setSetupError('تعذر حفظ وحدات الصنف كمسودة. راجع البيانات وحاول مرة تانية.'),
     })
   }
@@ -157,7 +158,7 @@ export function ProductFormPage() {
       const remaining = [...pendingPriceRows]
       for (const row of remaining) {
         if (!current.some((item) => item.unitDefinitionId === row.unitDefinitionId && item.priceText === row.priceText.trim()))
-          await createPrice.mutateAsync({ id, request: { unitDefinitionId: row.unitDefinitionId!, priceText: row.priceText.trim() } })
+          await createPrice.mutateAsync({ id, request: { unitDefinitionId: row.unitDefinitionId!, priceText: row.priceText.trim(), priceKind: row.isManualPrice ? 'Manual' : 'Derived', baseUnitDefinitionId: row.isManualPrice ? null : pendingPriceRows[0]?.unitDefinitionId ?? null } })
         setPendingPriceRows((rows) => rows.filter((item) => item.unitDefinitionId !== row.unitDefinitionId))
       }
       setSetupNotice('اتحفظت الوحدات والأسعار.')
@@ -192,20 +193,33 @@ export function ProductFormPage() {
           <FormField label="المادة الفعالة المرشحة" hint="بيانات بحثية مرشحة وليست قرار تكافؤ علاجي."><Input value={form.scientificNameCandidate} onChange={(event) => setField('scientificNameCandidate', event.target.value)} disabled={!canSubmit} placeholder="مثال: Paracetamol" dir="ltr" /></FormField>
           {!isEdit && <FormField label="حالة الصنف"><Combobox value={form.lifecycle} onChange={(value) => setField('lifecycle', value as ProductLifecycle)} options={lifecycleOptions} disabled={!canSubmit} /></FormField>}
         </div>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+          <input type="checkbox" checked={form.isExpiryTracked} disabled={!canSubmit} onChange={(event) => setField('isExpiryTracked', event.target.checked)} className="mt-0.5 size-4 accent-emerald-600" />
+          <span className="text-sm"><span className="font-bold text-slate-900">الصنف ده بيتلاحق بتاريخ الصلاحية</span><span className="mt-0.5 block text-xs text-slate-500">لو متعلم عليها، فاتورة الشراء مش هتتحفظ من غير تاريخ صلاحية للصنف ده. شيل العلامة للأصناف اللي مالهاش صلاحية زي بعض المستلزمات.</span></span>
+        </label>
         <FormField label="ملاحظات الصنف"><Textarea className="min-h-20" rows={2} value={form.notes} onChange={(event) => setField('notes', event.target.value)} disabled={!canSubmit} placeholder="ملاحظات تساعد في شغل الصيدلية" /></FormField>
         <Button type="button" variant="outline" size="sm" onClick={() => void checkDuplicates()} disabled={!form.nameAr.trim() || duplicateQuery.isFetching} className="gap-2"><SearchIcon />{duplicateQuery.isFetching ? 'جاري المراجعة...' : 'مراجعة الأصناف المتشابهة'}</Button>
       </FormSection>
 
-      {isEdit && canViewPackaging && <FormSection title="وحدات الصنف وأسعارها" description="اختار العبوة الأساسية ثم الوحدات الأصغر. اكتب عدد كل وحدة داخل اللي قبلها وسعرها." icon={<PackageOpen className="size-4" />}>
+      {isEdit && canViewPackaging && <FormSection title="وحدات الصنف وأسعارها" description="اختار العبوة الأساسية وسعر جمهورها، وبعدين الوحدات الأصغر وعدد كل واحدة داخل اللي قبلها. سعر الوحدة الأصغر بيتحسب لوحده، وتقدر تكتبه بإيدك لو عايز سعر ثابت مختلف." icon={<PackageOpen className="size-4" />}>
         {packaging.isLoading || packagingUnits.isLoading || prices.isLoading ? <p className="text-sm text-slate-500">جاري تحميل وحدات وأسعار الصنف...</p> : packaging.isError && !packagingMissing ? <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-rose-700">تعذر تحميل بيانات الوحدات.</p><Button type="button" variant="outline" size="sm" onClick={() => { void packaging.refetch(); void packagingUnits.refetch(); void prices.refetch() }}>إعادة المحاولة</Button></div> : <>
           <div className="mb-3 max-w-lg"><SearchField value={unitSearch} onChange={setUnitSearch} placeholder="ابحث عن وحدة زي أقراص أو شريط أو علبة..." /><p className="mt-1 text-xs text-slate-500">البحث بيجيب الوحدات من كل الصفحات، مش أول ١٠٠ وحدة بس.</p></div>
-          <div className="mb-3 grid grid-cols-[minmax(130px,1.1fr)_minmax(120px,0.8fr)_minmax(130px,0.8fr)] gap-2 px-2 text-xs font-semibold text-slate-500"><span>الوحدة</span><span>عددها داخل الوحدة الأكبر</span><span>سعر الوحدة</span></div>
+          <div className="mb-3 grid grid-cols-[minmax(130px,1.1fr)_minmax(120px,0.8fr)_minmax(130px,0.8fr)] gap-2 px-2 text-xs font-semibold text-slate-500"><span>الوحدة</span><span>عددها داخل الوحدة الأكبر</span><span>سعر الجمهور / الوحدة</span></div>
           <div className="space-y-2">
-            {packagingRows.map((row, index) => <div key={index} className="grid items-end gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-2 sm:grid-cols-[minmax(130px,1.1fr)_minmax(120px,0.8fr)_minmax(130px,0.8fr)]">
+            {packagingRows.map((row, index) => {
+              const cumulativeFactor = packagingRows.slice(1, index + 1).reduce<string | null>((acc, item) => acc && item.unitsInPreviousLevel.trim() ? multiplyPackagingFactors(acc, item.unitsInPreviousLevel.trim()) : null, '1')
+              const derived = index > 0 && cumulativeFactor ? deriveUnitPriceText(packagingRows[0].priceText.trim(), cumulativeFactor) : null
+              const differs = index > 0 && row.isManualPrice && cumulativeFactor ? manualPriceDiffersFromDerived(row.priceText, packagingRows[0].priceText.trim(), cumulativeFactor) : false
+              return <div key={index} className="rounded-lg border border-slate-200 bg-slate-50/60 p-2">
+              <div className="grid items-end gap-2 sm:grid-cols-[minmax(130px,1.1fr)_minmax(120px,0.8fr)_minmax(130px,0.8fr)_auto]">
               <FormField label={index === 0 ? 'العبوة الأساسية' : `الوحدة ${index + 1}`}><Combobox options={unitOptions} value={row.unitDefinitionId} onChange={(value) => updatePackagingRow(index, { unitDefinitionId: value, priceText: value === row.unitDefinitionId ? row.priceText : '' })} placeholder="اختار الوحدة" disabled={!canManageCommercialSetup} /></FormField>
-              <FormField label={index === 0 ? 'العدد' : `داخل ${packagingUnits.data?.items.find((unit) => unit.id === packagingRows[index - 1].unitDefinitionId)?.nameAr ?? 'الوحدة الأكبر'}`}><Input type="number" min="0.000000000001" step="any" value={row.unitsInPreviousLevel} disabled={!canManageCommercialSetup || index === 0} onChange={(event) => updatePackagingRow(index, { unitsInPreviousLevel: event.target.value })} /></FormField>
-              <FormField label="سعر الوحدة"><Input type="text" inputMode="decimal" dir="ltr" value={row.priceText} disabled={!canManageCommercialSetup || !row.unitDefinitionId} onChange={(event) => updatePackagingRow(index, { priceText: event.target.value })} placeholder="0.00" /></FormField>
-            </div>)}
+              <FormField label={index === 0 ? 'العدد' : `داخل ${unitOptions.find((unit) => unit.value === packagingRows[index - 1].unitDefinitionId)?.label ?? 'الوحدة الأكبر'}`}><Input inputMode="decimal" dir="ltr" value={row.unitsInPreviousLevel} disabled={!canManageCommercialSetup || index === 0} onChange={(event) => updatePackagingRow(index, { unitsInPreviousLevel: event.target.value })} /></FormField>
+              <FormField label={index === 0 ? 'سعر الجمهور' : 'سعر الوحدة'}><Input type="text" inputMode="decimal" dir="ltr" value={index > 0 && !row.isManualPrice ? derived ?? '' : row.priceText} disabled={!canManageCommercialSetup || !row.unitDefinitionId} onChange={(event) => updatePackagingRow(index, { priceText: event.target.value, isManualPrice: true })} placeholder={index === 0 ? 'مثال: 100' : derived ?? 'بيتحسب لوحده'} /></FormField>
+              {index > 0 && canManageCommercialSetup ? <Button type="button" variant="outline" size="sm" aria-label={`حذف الوحدة ${index + 1}`} className="gap-1 text-rose-700 hover:bg-rose-50" onClick={() => setPackagingRows((current) => current.filter((_, rowIndex) => rowIndex !== index))}><Trash2 className="size-4" />حذف</Button> : <span />}
+              </div>
+              {index > 0 && <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">{row.isManualPrice ? <><span className="font-semibold text-slate-600">سعر يدوي ثابت — مش هيتغير لو سعر العبوة اتغير.</span>{differs && <span className="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 font-bold text-amber-900">مختلف عن المحسوب تلقائيًا ({derived} ج.م)</span>}{canManageCommercialSetup && <button type="button" className="font-bold text-emerald-700 underline" onClick={() => updatePackagingRow(index, { isManualPrice: false, priceText: '' })}>ارجع للسعر التلقائي</button>}</> : <span className="text-slate-500">{derived ? `بيتحسب تلقائيًا من سعر جمهور العبوة: ${derived} ج.م — اكتب فوقه لو عايز سعر ثابت مختلف.` : 'اكتب سعر جمهور العبوة وعدد الوحدة عشان سعرها يتحسب لوحده.'}</span>}</div>}
+            </div>})}
+            {canManageCommercialSetup && <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setPackagingRows((current) => [...current, { unitDefinitionId: null, unitsInPreviousLevel: '', priceText: '', isManualPrice: false }])}><Plus className="size-4" />ضيف وحدة أصغر</Button>}
           </div>
           {!canManageCommercialSetup && <p className="mt-3 text-xs text-slate-500">تعديل الوحدات والأسعار محتاج صلاحيات إدارة واعتماد العبوات والأسعار.</p>}
           {setupError && <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{setupError}</p>}

@@ -52,7 +52,7 @@ export const SUPPLIERS_PURCHASES_ROUTES: RouteObject[] = [
   {
     path: '/purchases/:id/edit',
     element: (
-      <RequirePermission permission="purchases.edit">
+      <RequirePermission permission={['purchases.create', 'purchases.edit']}>
         <PurchaseFormPage />
       </RequirePermission>
     ),

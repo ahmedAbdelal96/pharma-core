@@ -174,7 +174,7 @@ public sealed class ReportsBrowserFixtureSeedTests(ITestOutputHelper output)
             "فيتامين د3 تركيز 1000 وحدة دولية كبسولات",
             "محلول ملحي معقم للاستنشاق عبوات طويلة الاسم للاختبار البصري"
         };
-        var products = productNames.Select((name, index) => new CatalogProduct { Id = Guid.NewGuid(), NameAr = name, NameEn = $"Reports browser product {index + 1}", Lifecycle = ProductLifecycle.Active, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now }).ToArray();
+        var products = productNames.Select((name, index) => new CatalogProduct { Id = Guid.NewGuid(), NameAr = name, NameEn = $"Reports browser product {index + 1}", Lifecycle = ProductLifecycle.Active, IsExpiryTracked = false, UnitEvidenceStatus = UnitEvidenceStatus.Approved, CreatedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now }).ToArray();
         var packagings = products.Select(product =>
         {
             var packaging = new ProductPackagingDefinition { Id = Guid.NewGuid(), CatalogProductId = product.Id, VersionNumber = 1, Status = PackagingDefinitionStatus.Approved, ValidationStatus = PackagingValidationStatus.Valid, Provenance = "TEST_FIXTURE", EffectiveFromUtc = now, CreatedByUserId = owner.Id, ApprovedByUserId = owner.Id, UpdatedByUserId = owner.Id, CreatedAtUtc = now, UpdatedAtUtc = now };

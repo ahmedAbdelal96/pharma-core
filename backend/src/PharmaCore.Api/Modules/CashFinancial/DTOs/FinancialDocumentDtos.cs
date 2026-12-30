@@ -7,8 +7,9 @@ namespace PharmaCore.Api.Modules.CashFinancial.DTOs;
 public sealed record FinancialCategoryResponse(Guid Id, FinancialCategoryKind Kind, string Code, string NameAr, bool IsActive, bool IsSystem, bool IsOperatingResult, int SortOrder);
 public sealed class CreateFinancialCategoryRequest
 {
-    [Required] public FinancialCategoryKind Kind { get; set; }
-    [Required, StringLength(80)] public string Code { get; set; } = string.Empty;
+    public FinancialCategoryKind Kind { get; set; } = FinancialCategoryKind.Expense;
+    /// <summary>Optional; generated automatically when omitted so the owner only types the Arabic name.</summary>
+    [StringLength(80)] public string? Code { get; set; }
     [Required, StringLength(120)] public string NameAr { get; set; } = string.Empty;
     public bool IsOperatingResult { get; set; }
     public int SortOrder { get; set; }
@@ -29,19 +30,25 @@ public sealed class QueryFinancialCategoriesRequest
     public int PageSize { get; set; } = 25;
 }
 
-public sealed record FinancialDocumentResponse(Guid Id, string DocumentNumber, FinancialDocumentKind Kind, Guid CategoryId, string CategoryNameAr, Guid AccountId, string AccountName, DateOnly BusinessDate, string AmountText, string Description, string? Beneficiary, Guid? EmployeeId, string? SupportingDocumentReference, FinancialDocumentStatus Status, Guid? MovementId, Guid? ReversalMovementId, string IdempotencyKey, Guid CreatedByUserId, Guid? PostedByUserId, DateTimeOffset CreatedAtUtc, DateTimeOffset? PostedAtUtc, string? ReversalReason);
+public sealed record FinancialDocumentResponse(Guid Id, string DocumentNumber, FinancialDocumentKind Kind, Guid CategoryId, string CategoryNameAr, Guid AccountId, string AccountName, DateOnly BusinessDate, string AmountText, string Description, string? Beneficiary, Guid? EmployeeId, string? SupportingDocumentReference, FinancialDocumentStatus Status, Guid? MovementId, Guid? ReversalMovementId, string IdempotencyKey, Guid CreatedByUserId, Guid? PostedByUserId, DateTimeOffset CreatedAtUtc, DateTimeOffset? PostedAtUtc, string? ReversalReason, string CategoryCode = "", string AccountType = "", string AccountTypeLabelAr = "");
 public sealed class CreateFinancialDocumentRequest
 {
-    [Required] public FinancialDocumentKind Kind { get; set; }
-    [Required] public Guid CategoryId { get; set; }
+    public FinancialDocumentKind Kind { get; set; } = FinancialDocumentKind.Expense;
+    /// <summary>Either CategoryId or CategoryCode identifies the expense/income type (combobox).</summary>
+    public Guid? CategoryId { get; set; }
+    [StringLength(80)] public string? CategoryCode { get; set; }
     [Required] public Guid AccountId { get; set; }
-    [Required] public DateOnly BusinessDate { get; set; }
+    /// <summary>Optional; defaults to the pharmacy business date.</summary>
+    public DateOnly? BusinessDate { get; set; }
     [Required, StringLength(40)] public string AmountText { get; set; } = string.Empty;
-    [Required, StringLength(1000)] public string Description { get; set; } = string.Empty;
+    /// <summary>Optional; defaults to the category name.</summary>
+    [StringLength(1000)] public string? Description { get; set; }
+    /// <summary>One-step save = post (owner rule). Set false only to keep an explicit draft.</summary>
+    public bool PostImmediately { get; set; } = true;
     [StringLength(200)] public string? Beneficiary { get; set; }
     public Guid? EmployeeId { get; set; }
     [StringLength(240)] public string? SupportingDocumentReference { get; set; }
-    [Required, StringLength(500)] public string IdempotencyKey { get; set; } = string.Empty;
+    [StringLength(500)] public string? IdempotencyKey { get; set; }
 }
 public sealed class QueryFinancialDocumentsRequest
 {
@@ -58,11 +65,12 @@ public sealed class QueryFinancialDocumentsRequest
 }
 public sealed class UpdateFinancialDocumentRequest
 {
-    [Required] public Guid CategoryId { get; set; }
+    public Guid? CategoryId { get; set; }
+    [StringLength(80)] public string? CategoryCode { get; set; }
     [Required] public Guid AccountId { get; set; }
-    [Required] public DateOnly BusinessDate { get; set; }
+    public DateOnly? BusinessDate { get; set; }
     [Required, StringLength(40)] public string AmountText { get; set; } = string.Empty;
-    [Required, StringLength(1000)] public string Description { get; set; } = string.Empty;
+    [StringLength(1000)] public string? Description { get; set; }
     [StringLength(200)] public string? Beneficiary { get; set; }
     public Guid? EmployeeId { get; set; }
     [StringLength(240)] public string? SupportingDocumentReference { get; set; }

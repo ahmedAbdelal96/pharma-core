@@ -32,6 +32,11 @@ public sealed class StockMovement
     public string? Reason { get; set; }
     public string? CorrelationId { get; set; }
     public Guid? ActorUserId { get; set; }
+    public string? BalanceBeforeExactNumerator { get; set; }
+    public string? BalanceBeforeExactDenominator { get; set; }
+    public string? BalanceAfterExactNumerator { get; set; }
+    public string? BalanceAfterExactDenominator { get; set; }
+    public Guid? StockCountItemId { get; set; }
     public Guid? ReversalOfMovementId { get; set; }
     public DateTimeOffset EffectiveAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }

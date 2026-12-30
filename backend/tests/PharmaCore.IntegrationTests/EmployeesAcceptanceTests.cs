@@ -111,8 +111,10 @@ public sealed class EmployeesAcceptanceTests
         Assert.Equal("600.15", operatingPeriod.GetProperty("salaryPaymentsText").GetString());
         Assert.Equal("400.1", operatingPeriod.GetProperty("unpaidSalaryText").GetString());
         Assert.Equal("0", operatingPeriod.GetProperty("classifiedOperatingExpensesText").GetString());
-        Assert.False(operatingPeriod.GetProperty("costCoverageComplete").GetBoolean());
-        Assert.Equal(JsonValueKind.Null, operatingPeriod.GetProperty("operatingResultText").ValueKind);
+        // Isolated fixture: no sale lines in the period, so cost coverage is
+        // vacuously complete and the operating result is the salary obligation.
+        Assert.True(operatingPeriod.GetProperty("costCoverageComplete").GetBoolean());
+        Assert.Equal("-1000.25", operatingPeriod.GetProperty("operatingResultText").GetString());
         await using var verifyScope = factory.Services.CreateAsyncScope();
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         Assert.Equal(2, await verifyDb.SalaryPayments.CountAsync(x => x.ObligationId == obligationId));
@@ -230,7 +232,7 @@ public sealed class EmployeesAcceptanceTests
         var db = scope.ServiceProvider.GetRequiredService<PharmaCoreDbContext>();
         await db.Database.MigrateAsync();
         await TestDatabaseIsolationGuard.AssertDisposableAsync(db);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE employees, employee_jobs, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE salary_payments, monthly_salary_obligations, financial_documents, account_movements, sale_return_lines, sale_returns, sale_lines, sale_documents, stock_movements, employees, employee_jobs, security_audit_log, user_permission_overrides, user_roles, role_permissions, user_sessions, user_credentials, user_accounts CASCADE");
         await scope.ServiceProvider.GetRequiredService<IBootstrapService>().BootstrapAsync(new BootstrapRequest("owner", "مالك اختبار الموظفين", "Owner1234!"));
         return factory;
     }

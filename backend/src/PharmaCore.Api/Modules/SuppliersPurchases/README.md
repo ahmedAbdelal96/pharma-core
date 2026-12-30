@@ -15,3 +15,30 @@ Supplier and purchase reads are server-paged where collections can grow. Detail/
 Posting failures are persisted and recoverable with the same request key; an authorization denial is not converted into a false success and is returned as 403 after the failed state is saved. Draft edits, supplier edits, and packaging changes do not create financial effects. Supplier payments and refunds are allocated by CashFinancial against posted payables and return credits.
 
 Legacy `Vendor`, purchase rows, and returns are source-ID mapped historical evidence. `LegacyPurchaseImporter` is owned here and writes only the `legacy_purchase_evidence` archive; all raw fields are retained and the Purchases archive API is read-only. It does not infer stock, payable, tax, unit, return-link, or payment meaning. `Temp_Purchase_*` rows stay in staging and are reported separately. Supplier codes use a deterministic `LEG-{source ID}` fallback where necessary; source lifecycle, product readiness, and manual corrections gate normal workflow eligibility.
+
+## Owner purchase rules (2026-12-30)
+
+The normal daily path is one save, not draft/review/approve/receive:
+`POST /api/purchases/save` posts stock and the supplier account in one
+transaction (credit by default; cash/partial settle immediately and still
+appear in the supplier history), `POST /api/purchases/hold` parks an
+incomplete invoice with zero stock/account effect, held invoices reopen via
+the edit screen (`PUT /api/purchases/{id}/held`, `DELETE .../held`, create-or-
+edit permission), and a posted invoice is edited only with `purchases.edit`
+via `PUT /api/purchases/{id}/posted` with full audit. The legacy
+draft/review/receipt path remains as an administrative option only.
+
+`GET /api/purchases/supplier-product-lookup?supplierId=&search=` is the
+supplier-first combobox/barcode source: it returns the supplier balance and
+optional maximum payable, and per item the current public (box) price plus the
+last discount percent for that exact supplier-item pair. Line net cost is
+always `publicPrice × (1 − discountPercent)` computed server-side; saving
+updates the supplier-item last price/discount. Bonus quantity enters stock
+(paid + bonus) while payable covers the paid quantity only, with cost diluted
+over paid+bonus so supplier returns of bonus credit the diluted cost, never
+the full paid price. Expiry is mandatory per line only when the product is
+expiry-tracked; batch is optional. A set supplier maximum blocks save with
+limit/before/resulting numbers and instructs hold → raise limit → save; a
+null maximum means open/unlimited. Receiving never trusts a client-supplied
+stock identity: Inventory re-derives product/store/unit/expiry/batch from the
+persisted purchase/receipt lines.

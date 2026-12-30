@@ -16,6 +16,15 @@ public interface ICashFinancialService
     Task<byte[]> ExportAccountStatementCsvAsync(Guid accountId, QueryFinancialAccountStatementRequest request, CancellationToken cancellationToken = default);
     Task<byte[]> ExportAccountStatementXlsxAsync(Guid accountId, QueryFinancialAccountStatementRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<CustomerReceivableResponse>> QueryReceivablesAsync(Guid customerId, int page, int pageSize, CancellationToken cancellationToken = default);
+    /// <summary>Server-aggregated signed balance over all receivables + credit entries (عليه/له/خالص). Permission: customers.financial.view.</summary>
+    Task<CustomerBalanceResponse> GetCustomerBalanceAsync(Guid customerId, CancellationToken cancellationToken = default);
+    /// <summary>Active account options for comboboxes (drawer/safe/InstaPay/VodafoneCash/...). Permission: cash.expense.record, cash.payment.record, cash.balances.view or sales.pos.access.</summary>
+    Task<IReadOnlyList<FinancialAccountOption>> QueryAccountOptionsAsync(Guid? storeLocationId, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Sales tender contract: allocations may mix CashDrawer/InstaPay/VodafoneCash/Wallet/Safe,
+    /// Credit (آجل, creates a receivable; optional customer limit, null = open), and
+    /// CustomerCredit (pay from the customer's له balance, consumed FIFO, no cash movement).
+    /// </summary>
     Task<SaleSettlementResult> PostSaleSettlementAsync(SaleSettlementRequest request, CancellationToken cancellationToken = default);
     Task<SaleSettlementResult> GetSaleSettlementAsync(Guid saleId, CancellationToken cancellationToken = default);
     Task<SaleSettlementResult> PostSaleRefundAsync(SaleRefundRequest request, CancellationToken cancellationToken = default);

@@ -61,15 +61,15 @@ export function CustomersPage() {
     },
     {
       id: 'credit',
-      header: 'الأهلية للآجل',
+      header: 'الآجل والحد',
       cell: ({ row }) => (
         <div className="flex items-center gap-1.5">
           <Badge variant={row.creditEligible ? 'info' : 'secondary'}>
-            {row.creditEligible ? 'مؤهل للآجل' : 'نقدي فقط'}
+            {row.creditEligible ? 'ياخد آجل' : 'نقدي فقط'}
           </Badge>
-          {row.creditEligible && row.creditLimitText && (
+          {row.creditEligible && (
             <span className="text-[11px] font-mono text-muted-foreground">
-              (الحد: {row.creditLimitText} ج.م)
+              {row.creditLimitText ? `(أقصى مبلغ عليه: ${row.creditLimitText} ج.م)` : '(بدون حد)'}
             </span>
           )}
         </div>
@@ -107,7 +107,7 @@ export function CustomersPage() {
               className="gap-1.5 text-xs font-bold"
             >
               <Wallet className="size-3.5" />
-              <span>الحساب الآجل</span>
+              <span>حساب العميل</span>
             </Button>
           )}
           {canEdit && (
@@ -132,7 +132,7 @@ export function CustomersPage() {
     <div className="space-y-5" dir="rtl">
       <PageHeader
         title="دليل العملاء"
-        subtitle="إدارة بيانات العملاء، أرقام التواصل، وحدود البيع الآجل المعتمدة."
+        subtitle="بيانات العملاء وأرقام التواصل وحساب كل عميل: عليه ولا له ولا خالص."
         primaryAction={
           canCreate
             ? {
@@ -179,7 +179,7 @@ export function CustomersPage() {
 
       <div className="text-xs text-muted-foreground">
         <Users className="me-1 inline size-3.5" />
-        تسجيل العميل اختياري للبيع العادي؛ مطلوب فقط في عمليات البيع والتحصيل الآجل.
+        تسجيل العميل اختياري في البيع النقدي؛ بيبقى مهم لما ياخد آجل أو يورد فلوس في حسابه.
       </div>
 
       <CustomerPickerDialog
