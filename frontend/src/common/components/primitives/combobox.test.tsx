@@ -56,10 +56,11 @@ describe('Combobox Foundation', () => {
     })
 
     expect(trigger?.getAttribute('aria-expanded')).toBe('true')
-    const listbox = host.querySelector('ul[role="listbox"]')
+    const listbox = document.body.querySelector('ul[role="listbox"]')
     expect(listbox).toBeTruthy()
+    expect(host.querySelector('ul[role="listbox"]')).toBeNull()
 
-    const options = host.querySelectorAll('li[role="option"]')
+    const options = document.body.querySelectorAll('li[role="option"]')
     expect(options.length).toBe(3)
 
     // Click second option (شراب)
@@ -92,7 +93,7 @@ describe('Combobox Foundation', () => {
     })
     expect(trigger?.getAttribute('aria-expanded')).toBe('true')
 
-    const input = host.querySelector('input[type="text"]')
+    const input = document.body.querySelector('input[type="text"]')
     expect(input).toBeTruthy()
 
     // Move to next item via ArrowDown
@@ -130,7 +131,7 @@ describe('Combobox Foundation', () => {
       trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
 
-    const searchInput = host.querySelector('input[type="text"]') as HTMLInputElement
+    const searchInput = document.body.querySelector('input[type="text"]') as HTMLInputElement
     expect(searchInput).toBeTruthy()
 
     const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
@@ -175,5 +176,43 @@ describe('Combobox Foundation', () => {
     })
 
     expect(handleChange).toHaveBeenCalledWith(null)
+  })
+
+  it('portals dropdown outside overflow containers and supports searchable={false}', async () => {
+    const host = document.createElement('div')
+    host.style.overflow = 'hidden'
+    document.body.append(host)
+    const handleChange = vi.fn()
+
+    await act(async () => {
+      createRoot(host).render(
+        <Combobox
+          options={testOptions}
+          value="tab"
+          onChange={handleChange}
+          searchable={false}
+          clearable={false}
+        />
+      )
+    })
+
+    const trigger = host.querySelector('button[role="combobox"]') as HTMLButtonElement
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(host.querySelector('ul[role="listbox"]')).toBeNull()
+    const portaledListbox = document.body.querySelector('ul[role="listbox"]')
+    expect(portaledListbox).toBeTruthy()
+    expect(document.body.querySelector('input[role="searchbox"]')).toBeNull()
+
+    await act(async () => {
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    await act(async () => {
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+
+    expect(handleChange).toHaveBeenCalledWith('syr')
   })
 })

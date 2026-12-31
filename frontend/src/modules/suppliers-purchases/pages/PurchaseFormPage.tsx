@@ -568,7 +568,7 @@ export function PurchaseFormPage() {
             </FormField>
           </div>
           <FormField label="الوحدة">
-            <Combobox options={entry.units.map((unit) => ({ value: unit.unitDefinitionId, label: unit.unitNameAr }))} value={entry.unitDefinitionId || null} onChange={changeEntryUnit} disabled={!entry.productId || entry.units.length === 0} placeholder="الوحدة" clearable={false} />
+            <Combobox options={entry.units.map((unit) => ({ value: unit.unitDefinitionId, label: unit.unitNameAr }))} value={entry.unitDefinitionId || null} onChange={changeEntryUnit} disabled={!entry.productId || entry.units.length === 0} placeholder="الوحدة" clearable={false} searchable={entry.units.length > 4} />
           </FormField>
           <FormField label="الكمية" required><Input inputMode="decimal" dir="ltr" value={entry.quantityText} disabled={!entry.productId} onChange={(event) => setEntry({ ...entry, quantityText: event.target.value })} /></FormField>
           <FormField label="بونص"><Input inputMode="decimal" dir="ltr" value={entry.bonusQuantityText} disabled={!entry.productId} onChange={(event) => setEntry({ ...entry, bonusQuantityText: event.target.value })} placeholder="0" /></FormField>
@@ -596,9 +596,9 @@ export function PurchaseFormPage() {
           <span className="text-xs font-bold text-foreground">أصناف الفاتورة ({lines.length}) — عدّل أي رقم في مكانه</span>
           <span className="text-xs text-muted-foreground">البونص بيدخل المخزن ومش بيتحسب في المطلوب للمورد</span>
         </div>
-        <div className="overflow-x-auto">
+        <div className="min-h-[260px] max-h-[58vh] overflow-auto">
           <table className="w-full text-start text-xs">
-            <thead className="border-b border-border bg-muted/50 font-bold text-muted-foreground">
+            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 font-bold text-muted-foreground backdrop-blur-xs shadow-[0_1px_0_0_var(--border)]">
               <tr>
                 <th className="p-2 text-center">#</th><th className="p-2 text-start">الصنف</th><th className="p-2 text-center">الوحدة</th>
                 <th className="p-2 text-center">الكمية</th><th className="p-2 text-center">بونص</th><th className="p-2 text-center">الصلاحية</th>
@@ -644,7 +644,7 @@ export function PurchaseFormPage() {
         </div>
         <div className="grid items-end gap-2 sm:grid-cols-2">
           <FormField label="طريقة الدفع">
-            <Combobox options={paymentOptions} value={paymentMode} onChange={(value) => setPaymentMode((value as PurchasePaymentMode) || 'Credit')} clearable={false} />
+            <Combobox options={paymentOptions} value={paymentMode} onChange={(value) => setPaymentMode((value as PurchasePaymentMode) || 'Credit')} clearable={false} searchable={false} />
           </FormField>
           {paymentMode === 'Partial' ? (
             <FormField label="المدفوع كاش دلوقتي (ج.م)" required><Input inputMode="decimal" dir="ltr" value={paidAmount} onChange={(event) => setPaidAmount(event.target.value)} placeholder="مثال: 500" /></FormField>

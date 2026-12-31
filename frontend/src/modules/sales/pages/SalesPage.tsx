@@ -897,6 +897,7 @@ export function SalesPage() {
     {
       id: 'unit',
       header: 'الوحدة والسعر',
+      width: '190px',
       cell: ({ row }) => (
         <Combobox
           value={row.priceId}
@@ -918,6 +919,8 @@ export function SalesPage() {
             label: `${price.unitNameAr} — ${price.priceText} ج.م`,
           }))}
           placeholder="اختر الوحدة والسعر"
+          clearable={false}
+          searchable={row.item.prices.length > 4}
           disabled={isCheckoutLocked}
         />
       ),
@@ -982,6 +985,7 @@ export function SalesPage() {
     {
       id: 'stock',
       header: 'دفعة / مخزون البيع',
+      width: '190px',
       cell: ({ row }) => {
         const positions = row.item.stock.positions ?? []
         if (positions.length > 1) {
@@ -1001,6 +1005,8 @@ export function SalesPage() {
                 description: stock.expiryDate ? `صلاحية: ${stock.expiryDate}` : undefined,
               }))}
               placeholder="اختر رصيد البيع"
+              clearable={false}
+              searchable={positions.length > 4}
               disabled={isCheckoutLocked}
             />
           )
@@ -1276,9 +1282,17 @@ export function SalesPage() {
             </CardHeader>
             <CardContent className="p-0">
               {cart.length > 0 ? (
-                <DataTable columns={columns} data={cart} keyExtractor={(line) => line.key} density="normal" />
+                <DataTable
+                  columns={columns}
+                  data={cart}
+                  keyExtractor={(line) => line.key}
+                  density="normal"
+                  stickyHeader
+                  containerClassName="min-h-[420px] max-h-[calc(100vh-310px)] overflow-y-auto rounded-none border-0 border-t border-border shadow-none"
+                />
               ) : (
                 <EmptyState
+                  className="min-h-[420px] justify-center border-0 rounded-none"
                   icon={<ShoppingCart className="size-7 text-muted-foreground" />}
                   title="سلة البيع فارغة"
                   description="امسح باركود الصنف أو اضغط بحث في الدليل لإضافة أول صنف."

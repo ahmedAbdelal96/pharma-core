@@ -27,6 +27,8 @@ export interface DataTableProps<T> {
   readonly getRowId?: (row: T, index: number) => string | number
   readonly keyExtractor?: (row: T, index: number) => string | number
   readonly className?: string
+  readonly containerClassName?: string
+  readonly stickyHeader?: boolean
   readonly skeletonRowCount?: number
   readonly tableLayout?: 'auto' | 'fixed'
   readonly density?: 'compact' | 'normal'
@@ -59,6 +61,8 @@ export function DataTable<T>({
   getRowId,
   keyExtractor,
   className,
+  containerClassName,
+  stickyHeader = false,
   skeletonRowCount = 5,
   tableLayout = 'auto',
   density = 'compact',
@@ -90,9 +94,9 @@ export function DataTable<T>({
 
   return (
     <div className={cn('w-full flex flex-col space-y-4', className)}>
-      <div className="relative w-full overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
+      <div className={cn('relative w-full overflow-x-auto rounded-xl border border-border bg-card shadow-xs', containerClassName)}>
         <Table className={cn(tableLayout === 'fixed' && 'table-fixed')}>
-          <TableHeader>
+          <TableHeader className={cn(stickyHeader && 'sticky top-0 z-10 bg-muted/95 backdrop-blur-xs shadow-[0_1px_0_0_var(--border)]')}>
             <TableRow className="border-b border-border bg-muted/50 hover:bg-muted/50">
               {columns.map((col) => {
                 const isSorted = sort?.columnId === col.id

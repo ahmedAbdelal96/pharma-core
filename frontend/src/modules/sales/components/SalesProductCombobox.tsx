@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { Loader2, ScanBarcode, Tag, X } from 'lucide-react'
 import { Badge, BidiText, MoneyDisplay } from '@/common/components'
 import { cn } from '@/common/utils/cn'
@@ -30,9 +31,13 @@ export function SalesProductCombobox({
   const [isLoading, setIsLoading] = useState(false)
   const [items, setItems] = useState<readonly PosProductSearchResponse[]>([])
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
+  const [floatingStyle, setFloatingStyle] = useState<CSSProperties | null>(null)
+  const [dropdownMaxHeight, setDropdownMaxHeight] = useState(320)
 
   const containerRef = useRef<HTMLDivElement>(null)
+  const inputWrapperRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const dropdownRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const searchRequestIdRef = useRef(0)
   const keyboardSelectionIntentRef = useRef(false)
@@ -59,12 +64,17 @@ export function SalesProductCombobox({
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
   }, [disabled])
 
-  // Close on click outside
+  // Close on click outside (check both input container and portaled dropdown)
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
+      const target = event.target as Node
+      if (
+        containerRef.current?.contains(target) ||
+        dropdownRef.current?.contains(target)
+      ) {
+        return
       }
+      setIsOpen(false)
     }
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside)
@@ -190,9 +200,50 @@ export function SalesProductCombobox({
 
   const showDropdown = isOpen && (isLoading || items.length > 0 || (query.trim().length > 0 && !isLoading))
 
+  const updatePosition = useCallback(() => {
+    const wrapper = inputWrapperRef.current
+    if (!wrapper) return
+    const rect = wrapper.getBoundingClientRect()
+    const viewportWidth = window.innerWidth
+    const viewportHeight = window.innerHeight
+    const margin = 8
+    const gap = 6
+    const width = Math.min(rect.width, viewportWidth - margin * 2)
+    const spaceBelow = viewportHeight - rect.bottom - margin - gap
+    const spaceAbove = rect.top - margin - gap
+    const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow
+    const nextMaxHeight = Math.max(160, Math.min(340, openUpward ? spaceAbove : spaceBelow))
+    const left = Math.max(margin, Math.min(rect.left, viewportWidth - width - margin))
+
+    setDropdownMaxHeight(nextMaxHeight)
+    setFloatingStyle({
+      position: 'fixed',
+      left,
+      width,
+      zIndex: 120,
+      ...(openUpward
+        ? { bottom: viewportHeight - rect.top + gap }
+        : { top: rect.bottom + gap }),
+    })
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!showDropdown) {
+      setFloatingStyle(null)
+      return
+    }
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [showDropdown, updatePosition])
+
   return (
     <div ref={containerRef} className="relative w-full space-y-1.5" dir="rtl">
-      <div className="relative flex items-center">
+      <div ref={inputWrapperRef} className="relative flex items-center">
         <input
           ref={inputRef}
           type="text"
@@ -261,9 +312,19 @@ export function SalesProductCombobox({
         )}
       </div>
 
-      {/* Floating Combobox Results Dropdown */}
-      {showDropdown && (
-        <div className="absolute z-50 mt-1 w-full rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-2 max-h-80 overflow-y-auto animate-in fade-in zoom-in-95">
+      {/* Floating Combobox Results Dropdown (Portaled so it is never clipped) */}
+      {showDropdown &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={dropdownRef}
+            dir="rtl"
+            style={{
+              ...(floatingStyle ?? { position: 'fixed', top: -9999, left: -9999, zIndex: 120 }),
+              maxHeight: dropdownMaxHeight,
+            }}
+            className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-2 overflow-y-auto animate-in fade-in zoom-in-95"
+          >
           {isLoading && items.length === 0 ? (
             <div className="flex items-center justify-center py-6 text-xs text-muted-foreground gap-2">
               <Loader2 className="size-4 animate-spin text-primary" />
@@ -358,8 +419,9 @@ export function SalesProductCombobox({
               })}
             </ul>
           )}
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Error Message */}
       {error && (

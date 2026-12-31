@@ -125,7 +125,7 @@ public sealed class LegacyImportService(
             if (backfilled) await db.SaveChangesAsync(cancellationToken);
             var businessCounts = await StageBusinessRowsAsync(source, existing.Id, null, null, observedTables.ToHashSet(StringComparer.Ordinal), clock.UtcNow, cancellationToken);
             await PersistCompleteArchiveAsync(existing.Id, source, now, cancellationToken);
-            var existingRun = await db.LegacyImportRuns.SingleAsync(row => row.Id == existing.Run.Id, cancellationToken);
+            var existingRun = await db.LegacyImportRuns.Include(row => row.Snapshot).SingleAsync(row => row.Id == existing.Run.Id, cancellationToken);
             ApplyBusinessCounts(existingRun, businessCounts);
             SetArchiveCounts(existingRun, source);
             await db.SaveChangesAsync(cancellationToken);
@@ -227,12 +227,18 @@ public sealed class LegacyImportService(
 
     private async Task SaveObservationBatchesAsync<TEntity>(IEnumerable<TEntity> rows, CancellationToken cancellationToken) where TEntity : class
     {
-        foreach (var batch in rows.Chunk(500))
+        var autoDetectChanges = db.ChangeTracker.AutoDetectChangesEnabled;
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
         {
-            db.Set<TEntity>().AddRange(batch);
-            await db.SaveChangesAsync(cancellationToken);
-            foreach (var row in batch) db.Entry(row).State = EntityState.Detached;
+            foreach (var batch in rows.Chunk(500))
+            {
+                db.Set<TEntity>().AddRange(batch);
+                await db.SaveChangesAsync(cancellationToken);
+                foreach (var row in batch) db.Entry(row).State = EntityState.Detached;
+            }
         }
+        finally { db.ChangeTracker.AutoDetectChangesEnabled = autoDetectChanges; }
     }
 
     private sealed record PreviousBusinessRow(string SourceTable, string SourceRecordId, string? DisplayName, string RowFingerprint);
@@ -338,34 +344,31 @@ public sealed class LegacyImportService(
         db.ChangeTracker.Clear();
 
         var counts = newTables.ToDictionary(table => table.TableName, _ => 0L, StringComparer.OrdinalIgnoreCase);
-        var batch = new List<LegacyArchiveRow>(500);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await using var writer = await connection.BeginBinaryImportAsync(
+            "COPY legacy_archive_rows (id, source_snapshot_id, source_table, row_ordinal, source_key_json, row_fingerprint, data_json) FROM STDIN (FORMAT BINARY)", cancellationToken);
         async Task SaveRowAsync(LegacyArchiveRowSource row)
         {
             if (!newTableNames.Contains(row.TableName)) return;
             counts[row.TableName]++;
-            batch.Add(new LegacyArchiveRow
-            {
-                Id = Guid.NewGuid(), SourceSnapshotId = snapshotId, SourceTable = row.TableName, RowOrdinal = row.RowOrdinal,
-                SourceKeyJson = row.SourceKeyJson, RowFingerprint = row.RowFingerprint, DataJson = row.DataJson
-            });
-            if (batch.Count == 500) await FlushAsync();
-        }
-        async Task FlushAsync()
-        {
-            if (batch.Count == 0) return;
-            db.LegacyArchiveRows.AddRange(batch);
-            await db.SaveChangesAsync(cancellationToken);
-            db.ChangeTracker.Clear();
-            batch.Clear();
+            await writer.StartRowAsync(cancellationToken);
+            await writer.WriteAsync(Guid.NewGuid(), NpgsqlTypes.NpgsqlDbType.Uuid, cancellationToken);
+            await writer.WriteAsync(snapshotId, NpgsqlTypes.NpgsqlDbType.Uuid, cancellationToken);
+            await writer.WriteAsync(row.TableName, NpgsqlTypes.NpgsqlDbType.Varchar, cancellationToken);
+            await writer.WriteAsync(row.RowOrdinal, NpgsqlTypes.NpgsqlDbType.Bigint, cancellationToken);
+            if (row.SourceKeyJson is null) await writer.WriteNullAsync(cancellationToken);
+            else await writer.WriteAsync(row.SourceKeyJson, NpgsqlTypes.NpgsqlDbType.Jsonb, cancellationToken);
+            await writer.WriteAsync(row.RowFingerprint, NpgsqlTypes.NpgsqlDbType.Varchar, cancellationToken);
+            await writer.WriteAsync(row.DataJson, NpgsqlTypes.NpgsqlDbType.Jsonb, cancellationToken);
         }
         if (source.ArchiveStreamFactory is not null)
             await foreach (var row in source.ArchiveStreamFactory(cancellationToken).WithCancellation(cancellationToken))
                 await SaveRowAsync(row);
         else
             foreach (var row in source.ArchiveRows) await SaveRowAsync(row);
-        await FlushAsync();
         if (newTables.Any(table => counts[table.TableName] != table.RowCount))
             throw new InvalidOperationException("The SQL Server source archive row counts do not match the extracted row count; the snapshot was not marked complete.");
+        await writer.CompleteAsync(cancellationToken);
     }
 
     public async Task<LegacyImportRunResponse?> GetLatestRunAsync(CancellationToken cancellationToken = default)
