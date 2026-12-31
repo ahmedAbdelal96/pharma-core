@@ -9,7 +9,7 @@ using PharmaCore.Api.Modules.CashFinancial.Interfaces;
 
 namespace PharmaCore.Api.Modules.CashFinancial.Services;
 
-public sealed class CashFinancialReportingReader(PharmaCoreDbContext db, IPharmacyCalendar calendar) : ICashFinancialReportingReader
+public sealed partial class CashFinancialReportingReader(PharmaCoreDbContext db, IPharmacyCalendar calendar) : ICashFinancialReportingReader
 {
     private sealed class OperatingCategorySqlRow
     {
@@ -246,38 +246,132 @@ public sealed class CashFinancialReportingReader(PharmaCoreDbContext db, IPharma
             page.Page, page.PageSize, (int)Math.Ceiling(totalCategories / (double)page.PageSize));
     }
 
+
+    public async Task<CashOwnerDashboardFinance> ReadOwnerDashboardFinanceAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
+    {
+        if (from > to) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["from"] = ["بداية الفترة يجب أن تسبق نهايتها."] });
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken) : null;
+
+        var collectionMovements = db.AccountMovements.AsNoTracking().Where(movement =>
+            movement.MovementType == FinancialMovementType.CustomerCollection
+            || (movement.MovementType == FinancialMovementType.Reversal && movement.ReversesMovementId != null
+                && db.AccountMovements.Any(original => original.Id == movement.ReversesMovementId
+                    && original.MovementType == FinancialMovementType.CustomerCollection)));
+        var dated = collectionMovements.Where(movement => movement.BusinessDate >= from && movement.BusinessDate <= to);
+        var collections = await dated.SumAsync(movement => (decimal?)movement.Amount, cancellationToken) ?? 0m;
+        var collectionCount = await dated.CountAsync(movement => movement.MovementType == FinancialMovementType.CustomerCollection, cancellationToken);
+        var undated = collectionMovements.Where(movement => movement.BusinessDate == null);
+        var undatedCount = await undated.CountAsync(movement => movement.MovementType == FinancialMovementType.CustomerCollection, cancellationToken);
+        var undatedAmount = await undated.SumAsync(movement => (decimal?)movement.Amount, cancellationToken) ?? 0m;
+
+        var accountBalances = await db.FinancialAccounts.AsNoTracking()
+            .Select(account => new
+            {
+                account.Type, account.Currency, account.IsActive,
+                Balance = db.AccountMovements.Where(movement => movement.AccountId == account.Id)
+                    .Sum(movement => (decimal?)movement.Amount) ?? 0m,
+            }).ToListAsync(cancellationToken);
+        var slices = accountBalances
+            .GroupBy(account => new { account.Type, account.Currency, account.IsActive })
+            .Select(group => new CashPositionSlice(group.Key.Type.ToString(), TypeLabelAr(group.Key.Type),
+                group.Key.Currency, group.Key.IsActive, group.Count(), group.Sum(account => account.Balance)))
+            .OrderBy(slice => slice.Currency).ThenByDescending(slice => slice.IsActive).ThenBy(slice => slice.Type)
+            .ToArray();
+
+        var receivableByCustomer = await db.CustomerReceivables.AsNoTracking()
+            .GroupBy(row => row.CustomerId)
+            .Select(group => new { CustomerId = group.Key, Amount = group.Sum(row => row.OutstandingAmount) })
+            .ToListAsync(cancellationToken);
+        var creditByCustomer = await db.CustomerCreditEntries.AsNoTracking()
+            .GroupBy(row => row.CustomerId)
+            .Select(group => new { CustomerId = group.Key, Amount = group.Sum(row => row.RemainingAmount) })
+            .ToListAsync(cancellationToken);
+        var customerSigned = receivableByCustomer.ToDictionary(row => row.CustomerId, row => row.Amount);
+        foreach (var credit in creditByCustomer)
+            customerSigned[credit.CustomerId] = customerSigned.GetValueOrDefault(credit.CustomerId) - credit.Amount;
+        var customers = SummarizeParties(customerSigned.Values);
+
+        var supplierSigned = await db.SupplierPayables.AsNoTracking()
+            .GroupBy(row => row.SupplierId)
+            .Select(group => group.Sum(row => row.OutstandingAmount))
+            .ToListAsync(cancellationToken);
+        var suppliers = SummarizeParties(supplierSigned);
+
+        var pending = await db.FinancialOpeningBalances.AsNoTracking()
+            .CountAsync(row => row.Status == FinancialOpeningBalanceStatus.PendingApproval, cancellationToken);
+        var exceptions = await db.CashBalanceReconciliations.AsNoTracking()
+            .CountAsync(row => row.Variance != 0, cancellationToken);
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
+        var inactiveEgp = accountBalances.Where(account => !account.IsActive && account.Currency == "EGP").ToArray();
+        return new(collections, collectionCount, undatedCount, undatedAmount, slices, customers, suppliers, pending, exceptions,
+            inactiveEgp.Count(account => account.Balance != 0m), inactiveEgp.Sum(account => account.Balance));
+    }
+
+    // Positive signed = due FROM the party side that owes the pharmacy in this
+    // summary's frame; callers label customer/supplier directions explicitly.
+    private static PartyBalanceSummary SummarizeParties(IEnumerable<decimal> signedBalances)
+    {
+        var values = signedBalances.ToArray();
+        var dueFrom = values.Where(value => value > 0m).Sum();
+        var dueTo = values.Where(value => value < 0m).Sum(value => -value);
+        return new(dueFrom, values.Count(value => value > 0m), dueTo, values.Count(value => value < 0m), dueFrom - dueTo);
+    }
+
+    private static string TypeLabelAr(FinancialAccountType type) => type switch
+    {
+        FinancialAccountType.CashDrawer => "درج النقدية",
+        FinancialAccountType.Safe => "الخزنة",
+        FinancialAccountType.InstaPay => "إنستاباي",
+        FinancialAccountType.VodafoneCash => "فودافون كاش",
+        FinancialAccountType.Wallet => "محفظة إلكترونية",
+        FinancialAccountType.BankAccount => "حساب بنكي",
+        FinancialAccountType.CardSettlement => "تسوية بطاقات",
+        _ => "أخرى",
+    };
+
     public async Task<CashFinancialActivityResult> ReadActivityAsync(CashFinancialActivityQuery query, CancellationToken cancellationToken = default)
     {
         if (query.From > query.To) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["from"] = ["بداية الفترة يجب أن تسبق نهايتها."] });
         var page = new PageRequest(query.Page, query.PageSize);
-        var start = calendar.GetStartOfBusinessDateUtc(query.From);
-        var until = calendar.GetStartOfBusinessDateUtc(query.To.AddDays(1));
-        var movements = db.AccountMovements.AsNoTracking().Where(x => x.BusinessDate.HasValue
-            ? x.BusinessDate.Value >= query.From && x.BusinessDate.Value <= query.To
-            : x.CreatedAtUtc >= start && x.CreatedAtUtc < until);
+        // R14: period rows are dated movements only. Undated movements keep
+        // the same filters in a separate subtotal and are never bucketed by
+        // insertion/UTC time; header totals come from the filtered rows.
+        var movements = db.AccountMovements.AsNoTracking();
         if (query.AccountId.HasValue) movements = movements.Where(x => x.AccountId == query.AccountId.Value);
         if (!query.IncludeOwnerCapital)
             movements = movements.Where(x => x.MovementType != FinancialMovementType.OwnerContribution && x.MovementType != FinancialMovementType.OwnerWithdrawal);
         var accounts = db.FinancialAccounts.AsNoTracking();
         if (query.StoreLocationId.HasValue) accounts = accounts.Where(x => x.StoreLocationId == query.StoreLocationId.Value);
         movements = movements.Where(x => accounts.Any(a => a.Id == x.AccountId));
-        if (string.Equals(query.MovementType, "OwnerCapital", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(query.MovementType, "CustomerCollectionsNet", StringComparison.OrdinalIgnoreCase))
+            // Drilldown contract for the owner-dashboard collections KPI: dated
+            // customer collections net of their reversals, nothing undated.
+            movements = movements.Where(x => x.BusinessDate != null
+                && (x.MovementType == FinancialMovementType.CustomerCollection
+                    || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null
+                        && db.AccountMovements.Any(original => original.Id == x.ReversesMovementId
+                            && original.MovementType == FinancialMovementType.CustomerCollection))));
+        else if (string.Equals(query.MovementType, "OwnerCapital", StringComparison.OrdinalIgnoreCase))
             movements = movements.Where(x => x.MovementType == FinancialMovementType.OwnerContribution || x.MovementType == FinancialMovementType.OwnerWithdrawal);
         else if (!string.IsNullOrWhiteSpace(query.MovementType) && Enum.TryParse<FinancialMovementType>(query.MovementType, true, out var movementType))
             movements = movements.Where(x => x.MovementType == movementType);
         var search = query.Search?.Trim();
         if (!string.IsNullOrEmpty(search)) movements = movements.Where(x => x.SourceModule.Contains(search) || x.SourceDocumentId.Contains(search) || (x.ClassificationCode != null && x.ClassificationCode.Contains(search)) || (x.Reason != null && x.Reason.Contains(search)) || db.FinancialAccounts.Any(a => a.Id == x.AccountId && a.Name.Contains(search)));
 
+        var undatedMovements = movements.Where(x => x.BusinessDate == null);
+        movements = movements.Where(x => x.BusinessDate != null
+            && x.BusinessDate.Value >= query.From && x.BusinessDate.Value <= query.To);
         var movementCount = await movements.CountAsync(cancellationToken);
         var incoming = await movements.Where(x => x.Amount > 0).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
         var outgoing = await movements.Where(x => x.Amount < 0).SumAsync(x => (decimal?)-x.Amount, cancellationToken) ?? 0m;
-        var expense = await movements.Where(x => x.MovementType == FinancialMovementType.Expense && !db.AccountMovements.Any(r => r.ReversesMovementId == x.Id)).SumAsync(x => (decimal?)-x.Amount, cancellationToken) ?? 0m;
-        var income = await movements.Where(x => x.MovementType == FinancialMovementType.OtherIncome && !db.AccountMovements.Any(r => r.ReversesMovementId == x.Id) && db.FinancialDocuments.Any(d => d.MovementId == x.Id && d.Kind == FinancialDocumentKind.OtherIncome && d.Status == FinancialDocumentStatus.Posted && db.FinancialCategories.Any(c => c.Id == d.CategoryId && c.IsOperatingResult))).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
-        var fees = await movements.Where(x => x.MovementType == FinancialMovementType.PaymentProcessingFee).SumAsync(x => (decimal?)-x.Amount, cancellationToken) ?? 0m;
-        var ownerContributions = await movements.Where(x => x.MovementType == FinancialMovementType.OwnerContribution && !db.AccountMovements.Any(r => r.ReversesMovementId == x.Id)).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
-        var ownerWithdrawals = await movements.Where(x => x.MovementType == FinancialMovementType.OwnerWithdrawal && !db.AccountMovements.Any(r => r.ReversesMovementId == x.Id)).SumAsync(x => (decimal?)-x.Amount, cancellationToken) ?? 0m;
+        var expense = -(await movements.Where(x => (x.MovementType == FinancialMovementType.Expense && x.ClassificationCode != "SALARIES") || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null && db.AccountMovements.Any(o => o.Id == x.ReversesMovementId && o.MovementType == FinancialMovementType.Expense && o.ClassificationCode != "SALARIES"))).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m);
+        var income = await movements.Where(x => (x.MovementType == FinancialMovementType.OtherIncome && db.FinancialDocuments.Any(d => d.MovementId == x.Id && d.Kind == FinancialDocumentKind.OtherIncome && db.FinancialCategories.Any(c => c.Id == d.CategoryId && c.IsOperatingResult))) || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null && db.AccountMovements.Any(o => o.Id == x.ReversesMovementId && o.MovementType == FinancialMovementType.OtherIncome && db.FinancialDocuments.Any(d => d.MovementId == o.Id && d.Kind == FinancialDocumentKind.OtherIncome && db.FinancialCategories.Any(c => c.Id == d.CategoryId && c.IsOperatingResult))))).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+        var fees = -(await movements.Where(x => x.MovementType == FinancialMovementType.PaymentProcessingFee || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null && db.AccountMovements.Any(o => o.Id == x.ReversesMovementId && o.MovementType == FinancialMovementType.PaymentProcessingFee))).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m);
+        var ownerContributions = await movements.Where(x => x.MovementType == FinancialMovementType.OwnerContribution || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null && db.AccountMovements.Any(o => o.Id == x.ReversesMovementId && o.MovementType == FinancialMovementType.OwnerContribution))).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+        var ownerWithdrawals = -(await movements.Where(x => x.MovementType == FinancialMovementType.OwnerWithdrawal || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null && db.AccountMovements.Any(o => o.Id == x.ReversesMovementId && o.MovementType == FinancialMovementType.OwnerWithdrawal))).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m);
         var total = await movements.CountAsync(cancellationToken);
-        var undated = movements.Where(x => x.BusinessDate == null);
+        var undated = undatedMovements;
         var undatedCount = await undated.CountAsync(cancellationToken);
         var undatedIncoming = await undated.Where(x => x.Amount > 0m).SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
         var undatedOutgoing = await undated.Where(x => x.Amount < 0m).SumAsync(x => (decimal?)-x.Amount, cancellationToken) ?? 0m;
@@ -288,8 +382,8 @@ public sealed class CashFinancialReportingReader(PharmaCoreDbContext db, IPharma
                 BusinessDate = group.Key,
                 Incoming = group.Sum(x => x.Amount > 0m ? x.Amount : 0m),
                 Outgoing = group.Sum(x => x.Amount < 0m ? -x.Amount : 0m),
-                OperatingExpense = group.Sum(x => x.MovementType == FinancialMovementType.Expense && !db.AccountMovements.Any(r => r.ReversesMovementId == x.Id) ? -x.Amount : 0m),
-                OperatingIncome = group.Sum(x => x.MovementType == FinancialMovementType.OtherIncome && !db.AccountMovements.Any(r => r.ReversesMovementId == x.Id) && db.FinancialDocuments.Any(d => d.MovementId == x.Id && d.Kind == FinancialDocumentKind.OtherIncome && d.Status == FinancialDocumentStatus.Posted && db.FinancialCategories.Any(c => c.Id == d.CategoryId && c.IsOperatingResult)) ? x.Amount : 0m),
+                OperatingExpense = group.Sum(x => (x.MovementType == FinancialMovementType.Expense && x.ClassificationCode != "SALARIES") || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null && db.AccountMovements.Any(o => o.Id == x.ReversesMovementId && o.MovementType == FinancialMovementType.Expense && o.ClassificationCode != "SALARIES")) ? -x.Amount : 0m),
+                OperatingIncome = group.Sum(x => (x.MovementType == FinancialMovementType.OtherIncome && db.FinancialDocuments.Any(d => d.MovementId == x.Id && d.Kind == FinancialDocumentKind.OtherIncome && db.FinancialCategories.Any(c => c.Id == d.CategoryId && c.IsOperatingResult))) || (x.MovementType == FinancialMovementType.Reversal && x.ReversesMovementId != null && db.AccountMovements.Any(o => o.Id == x.ReversesMovementId && o.MovementType == FinancialMovementType.OtherIncome && db.FinancialDocuments.Any(d => d.MovementId == o.Id && d.Kind == FinancialDocumentKind.OtherIncome && db.FinancialCategories.Any(c => c.Id == d.CategoryId && c.IsOperatingResult)))) ? x.Amount : 0m),
                 MovementCount = group.Count(),
             })
             .OrderBy(x => x.BusinessDate)

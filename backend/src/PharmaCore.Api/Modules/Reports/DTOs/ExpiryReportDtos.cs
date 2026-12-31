@@ -19,7 +19,8 @@ public sealed record ExpiryReportRow(
     bool Sellable, string? NonSellableReason,
     // Permission-gated: null unless the caller holds reports.cost.view / suppliers.view.
     string? CostStatus, string? KnownCostValueText,
-    Guid? SupplierId, string? SupplierNameAr, int? SupplierCount);
+    Guid? SupplierId, string? SupplierNameAr, int? SupplierCount,
+    IReadOnlyList<R13ActionDto>? Actions = null);
 
 public sealed record ExpiryReportSummary(
     int TotalCount, int ExpiredCount, int NearExpiryCount, int UnknownExpiryCount, int ValidCount,

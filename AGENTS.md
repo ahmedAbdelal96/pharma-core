@@ -84,7 +84,7 @@ PharmaCore includes operational ProductsCatalog, Inventory, POS/Sales, Customers
 
 ### Reports & Analytics
 
-- Follow `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md` and its versioned `03_METRIC_DICTIONARY.md`. R0 approves the architecture; implement integrated report slices in the R1–R7 order without repeating discovery.
+- Follow `docs/modules/reports-analytics/R0_REPORTING_ARCHITECTURE_AND_BUSINESS_METRICS.md` and its versioned `03_METRIC_DICTIONARY.md`. R0 approved the architecture; report slices R1–R17 are implemented (47 registered reports, see `docs/modules/reports-analytics/04_REPORT_CATALOG.md`) — extend them without repeating discovery, keeping registry/route/controller/role/export parity and one definition per number.
 - Reports owns read-only orchestration and metric contracts; domain modules own typed reporting read contracts and persisted facts. Keep modern posted transactions, historical source evidence, and explicitly reconciled continuity separate.
 - Use `IPharmacyCalendar` business dates, exact decimal/rational values, explicit row grain, bounded stable server queries, and full-filter totals distinct from page totals. Never aggregate mixed units or turn unknown into zero.
 - Do not infer costs, COGS, discounts, due dates/overdue, low-stock thresholds, stock valuation, legacy dates, or financial direction. Add the owning-domain fact and reconciliation rule before enabling each metric.

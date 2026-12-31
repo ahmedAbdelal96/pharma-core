@@ -158,6 +158,7 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
                     where layer.RemainingQuantityNumerator != "0"
                     select new { Layer = layer, Identity = identity, Product = product, Store = store, Unit = unit, Balance = balance };
         if (request.StoreId.HasValue) query = query.Where(row => row.Store.Id == request.StoreId.Value);
+        if (request.ProductId.HasValue) query = query.Where(row => row.Product.Id == request.ProductId.Value);
         if (request.Status.HasValue) query = query.Where(row => row.Layer.Status == request.Status.Value);
         var search = request.Search?.Trim();
         if (!string.IsNullOrWhiteSpace(search)) query = query.Where(row => row.Product.NameAr.Contains(search) || row.Layer.SourceDocumentId.Contains(search) || (row.Layer.SourceLineId != null && row.Layer.SourceLineId.Contains(search)));
@@ -167,7 +168,24 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
         var knownCount = await query.CountAsync(row => row.Layer.Status == InventoryCostStatus.Verified || row.Layer.Status == InventoryCostStatus.VerifiedZero, ct);
         var unknownCount = total - knownCount;
         var page = new PageRequest(request.Page, request.PageSize);
-        var rows = await query.OrderBy(row => row.Product.NameAr).ThenBy(row => row.Store.NameAr).ThenBy(row => row.Layer.EffectiveAtUtc).ThenBy(row => row.Layer.Id)
+        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var orderedLayers = (request.SortBy?.Trim().ToLowerInvariant()) switch
+        {
+            "value" => descending
+                ? query.OrderByDescending(row => row.Layer.RemainingValue).ThenBy(row => row.Layer.Id)
+                : query.OrderBy(row => row.Layer.RemainingValue).ThenBy(row => row.Layer.Id),
+            "expiry" => descending
+                ? query.OrderByDescending(row => row.Identity.ExpiryDate).ThenBy(row => row.Layer.Id)
+                : query.OrderBy(row => row.Identity.ExpiryDate == null).ThenBy(row => row.Identity.ExpiryDate).ThenBy(row => row.Layer.Id),
+            "product" => descending
+                ? query.OrderByDescending(row => row.Product.NameAr).ThenBy(row => row.Layer.Id)
+                : query.OrderBy(row => row.Product.NameAr).ThenBy(row => row.Store.NameAr).ThenBy(row => row.Layer.Id),
+            // Default newest layer first (owner report rule), stable tie-break.
+            _ => descending || request.SortDirection is null
+                ? query.OrderByDescending(row => row.Layer.EffectiveAtUtc).ThenByDescending(row => row.Layer.Id)
+                : query.OrderBy(row => row.Layer.EffectiveAtUtc).ThenBy(row => row.Layer.Id),
+        };
+        var rows = await orderedLayers
             .Skip(page.Skip).Take(page.PageSize).Select(row => new
             {
                 LayerId = row.Layer.Id, ProductId = row.Product.Id, ProductName = row.Product.NameAr, StoreId = row.Store.Id, StoreName = row.Store.NameAr,
@@ -221,13 +239,30 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
             WHERE latest.remaining_quantity_numerator <> '0'
             """);
         if (request.StoreId.HasValue) query = query.Where(row => row.StoreId == request.StoreId.Value);
+        if (request.ProductId.HasValue) query = query.Where(row => row.ProductId == request.ProductId.Value);
         if (request.Status.HasValue) query = query.Where(row => row.CostStatus == request.Status.Value.ToString());
         var search = request.Search?.Trim();
         if (!string.IsNullOrWhiteSpace(search)) query = query.Where(row => row.ProductName.Contains(search) || row.SourceDocumentId.Contains(search) || (row.SourceLineId != null && row.SourceLineId.Contains(search)));
         var total = await query.CountAsync(ct);
         var knownValue = await query.Where(row => row.CostStatus == "Verified" || row.CostStatus == "VerifiedZero").SumAsync(row => (decimal?)row.RemainingValue, ct) ?? 0m;
         var knownCount = await query.CountAsync(row => row.CostStatus == "Verified" || row.CostStatus == "VerifiedZero", ct);
-        var rows = await query.OrderBy(row => row.ProductName).ThenBy(row => row.StoreName).ThenBy(row => row.EffectiveAtUtc).ThenBy(row => row.LayerId)
+        var historicalDescending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var orderedHistorical = (request.SortBy?.Trim().ToLowerInvariant()) switch
+        {
+            "value" => historicalDescending
+                ? query.OrderByDescending(row => row.RemainingValue).ThenBy(row => row.LayerId)
+                : query.OrderBy(row => row.RemainingValue).ThenBy(row => row.LayerId),
+            "expiry" => historicalDescending
+                ? query.OrderByDescending(row => row.ExpiryDate).ThenBy(row => row.LayerId)
+                : query.OrderBy(row => row.ExpiryDate == null).ThenBy(row => row.ExpiryDate).ThenBy(row => row.LayerId),
+            "product" => historicalDescending
+                ? query.OrderByDescending(row => row.ProductName).ThenBy(row => row.LayerId)
+                : query.OrderBy(row => row.ProductName).ThenBy(row => row.StoreName).ThenBy(row => row.LayerId),
+            _ => historicalDescending || request.SortDirection is null
+                ? query.OrderByDescending(row => row.EffectiveAtUtc).ThenByDescending(row => row.LayerId)
+                : query.OrderBy(row => row.EffectiveAtUtc).ThenBy(row => row.LayerId),
+        };
+        var rows = await orderedHistorical
             .Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
         var items = rows.Select(row =>
         {
@@ -253,18 +288,37 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
                            && movement.EffectiveAtUtc >= request.FromUtc && movement.EffectiveAtUtc < request.UntilUtc
                            && (!request.StoreId.HasValue || movement.StoreLocationId == request.StoreId.Value)
                            && (!request.Reason.HasValue || movement.LossReason == request.Reason.Value)
+                           && (!request.ProductId.HasValue || movement.CatalogProductId == request.ProductId.Value)
                         select new { movement, identity, product, store, unit };
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var lossPattern = $"%{request.Search.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
+            baseQuery = baseQuery.Where(row => EF.Functions.ILike(row.product.NameAr, lossPattern, "\\")
+                || (row.product.NameEn != null && EF.Functions.ILike(row.product.NameEn, lossPattern, "\\"))
+                || EF.Functions.ILike(row.movement.SourceDocumentId, lossPattern, "\\")
+                || db.ProductIdentifiers.Any(identifier => identifier.CatalogProductId == row.product.Id
+                    && EF.Functions.ILike(identifier.NormalizedValue, lossPattern, "\\")));
+        }
 
         var reasonCode = request.Reason?.ToString();
+        var searchPattern = string.IsNullOrWhiteSpace(request.Search) ? null : $"%{request.Search.Trim()}%";
         var aggregate = await db.Database.SqlQuery<LossAggregate>($"""
             WITH losses AS (
                 SELECT movement.id, movement.cost_status
                 FROM stock_movements movement
+                JOIN catalog_products product ON product.id = movement.catalog_product_id
                 WHERE movement.state = 'Posted' AND movement.movement_type = 'Adjustment'
                   AND movement.loss_reason IS NOT NULL AND movement.loss_reason <> 'CountCorrection'
                   AND movement.quantity < 0 AND movement.effective_at_utc >= {request.FromUtc} AND movement.effective_at_utc < {request.UntilUtc}
                   AND ({request.StoreId}::uuid IS NULL OR movement.store_location_id = {request.StoreId})
                   AND ({reasonCode}::text IS NULL OR movement.loss_reason = {reasonCode})
+                  AND ({request.ProductId}::uuid IS NULL OR movement.catalog_product_id = {request.ProductId})
+                  AND ({searchPattern}::text IS NULL OR product.name_ar ILIKE {searchPattern}
+                       OR product.name_en ILIKE {searchPattern}
+                       OR movement.source_document_id ILIKE {searchPattern}
+                       OR EXISTS (SELECT 1 FROM product_identifiers identifier
+                                  WHERE identifier.catalog_product_id = product.id
+                                    AND identifier.normalized_value ILIKE {searchPattern}))
             ), cost_by_movement AS (
                 SELECT cost.stock_movement_id,
                        coalesce(sum(-cost.amount) FILTER (WHERE cost.status IN ('Verified', 'VerifiedZero')), 0)::numeric AS known_value,
@@ -298,18 +352,32 @@ public sealed class InventoryReportingReader(PharmaCoreDbContext db, IPharmacyCa
             });
 
         var page = new PageRequest(request.Page, request.PageSize);
-        var items = await (from row in baseQuery
+        var lossDescending = !string.Equals(request.SortDirection, "asc", StringComparison.OrdinalIgnoreCase);
+        var joinedLosses = from row in baseQuery
                            join cost in costByMovement on row.movement.Id equals cost.MovementId into costs
                            from cost in costs.DefaultIfEmpty()
-                           orderby row.movement.EffectiveAtUtc descending, row.movement.Id descending
-                           select new InventoryLossRow(row.movement.Id, row.movement.EffectiveAtUtc, row.product.Id, row.product.NameAr,
-                               row.store.Id, row.store.NameAr, row.unit.Id, row.unit.NameAr,
-                               row.movement.ExactQuantityNumerator ?? row.movement.Quantity!.Value.ToString(),
-                               row.movement.ExactQuantityDenominator ?? "1", row.movement.LossReason!.Value,
-                               row.movement.SourceModule, row.movement.SourceDocumentId, row.movement.SourceLineId,
-                               cost == null && (row.movement.CostStatus == InventoryCostStatus.Verified || row.movement.CostStatus == InventoryCostStatus.VerifiedZero)
-                                   ? InventoryCostStatus.Unavailable.ToString() : row.movement.CostStatus.ToString(),
-                               cost == null ? null : cost.KnownValue))
+                           select new { row, cost };
+        var orderedLosses = (request.SortBy?.Trim().ToLowerInvariant()) switch
+        {
+            "product" => lossDescending
+                ? joinedLosses.OrderByDescending(x => x.row.product.NameAr).ThenByDescending(x => x.row.movement.Id)
+                : joinedLosses.OrderBy(x => x.row.product.NameAr).ThenBy(x => x.row.movement.Id),
+            "value" => lossDescending
+                ? joinedLosses.OrderByDescending(x => x.cost == null ? (decimal?)null : x.cost.KnownValue).ThenByDescending(x => x.row.movement.Id)
+                : joinedLosses.OrderBy(x => x.cost == null ? (decimal?)null : x.cost.KnownValue).ThenBy(x => x.row.movement.Id),
+            _ => lossDescending
+                ? joinedLosses.OrderByDescending(x => x.row.movement.EffectiveAtUtc).ThenByDescending(x => x.row.movement.Id)
+                : joinedLosses.OrderBy(x => x.row.movement.EffectiveAtUtc).ThenBy(x => x.row.movement.Id),
+        };
+        var items = await orderedLosses.Select(x => new InventoryLossRow(x.row.movement.Id, x.row.movement.EffectiveAtUtc, x.row.product.Id, x.row.product.NameAr,
+                               x.row.store.Id, x.row.store.NameAr, x.row.unit.Id, x.row.unit.NameAr,
+                               x.row.movement.ExactQuantityNumerator ?? x.row.movement.Quantity!.Value.ToString(),
+                               x.row.movement.ExactQuantityDenominator ?? "1", x.row.movement.LossReason!.Value,
+                               x.row.movement.SourceModule, x.row.movement.SourceDocumentId, x.row.movement.SourceLineId,
+                               x.cost == null && (x.row.movement.CostStatus == InventoryCostStatus.Verified || x.row.movement.CostStatus == InventoryCostStatus.VerifiedZero)
+                                   ? InventoryCostStatus.Unavailable.ToString() : x.row.movement.CostStatus.ToString(),
+                               x.cost == null ? null : x.cost.KnownValue,
+                               x.row.movement.ActorUserId, x.row.identity.ExpiryDate, x.row.identity.BatchReference))
             .Skip(page.Skip).Take(page.PageSize).ToListAsync(ct);
         return new InventoryLossReport(items, page.Page, page.PageSize, aggregate.TotalCount, aggregate.KnownValue,
             aggregate.KnownCount, aggregate.UnknownCount);

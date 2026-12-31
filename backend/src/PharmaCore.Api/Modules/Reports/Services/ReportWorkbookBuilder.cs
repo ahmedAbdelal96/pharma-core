@@ -20,7 +20,7 @@ public static class ReportWorkbookBuilder
         sheet.Cell(2, 1).Value = reportTitle;
         sheet.Cell(2, 1).Style.Font.Bold = true;
         sheet.Cell(3, 1).Value = $"الفلاتر: {filters}";
-        sheet.Cell(4, 1).Value = $"وقت التصدير: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC · عدد السجلات: {records.Count - 1}";
+        sheet.Cell(4, 1).Value = $"وقت التصدير بتوقيت الصيدلية (Africa/Cairo): {TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")):yyyy-MM-dd HH:mm} · عدد السجلات: {records.Count - 1}";
         var headerRow = 6;
         for (var column = 0; column < headers.Count; column++)
         {
@@ -63,8 +63,8 @@ public static class ReportWorkbookBuilder
         info.Cell(2, 2).Value = filters;
         info.Cell(3, 1).Value = "عدد السجلات";
         info.Cell(3, 2).Value = records.Count - 1;
-        info.Cell(4, 1).Value = "وقت التصدير UTC";
-        info.Cell(4, 2).Value = DateTimeOffset.UtcNow.UtcDateTime;
+        info.Cell(4, 1).Value = "وقت التصدير (Africa/Cairo)";
+        info.Cell(4, 2).Value = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")).DateTime;
         info.Columns().AdjustToContents();
         using var output = new MemoryStream();
         workbook.SaveAs(output);
@@ -95,7 +95,7 @@ public static class ReportWorkbookBuilder
         return true;
     }
 
-    private static List<List<string>> ParseCsv(string csv)
+    internal static List<List<string>> ParseCsv(string csv)
     {
         var result = new List<List<string>>();
         var row = new List<string>();

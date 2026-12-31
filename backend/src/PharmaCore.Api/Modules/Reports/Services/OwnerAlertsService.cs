@@ -119,6 +119,58 @@ public sealed class OwnerAlertsService(
                 "/purchases", items));
         }
 
+        if (Has("suppliers.view") && Has("purchases.financial.view"))
+        {
+            // Same علينا definition as the suppliers report: signed balance
+            // netted per supplier from outstanding payables; limit null is
+            // open and never alerts. Age is never labelled overdue.
+            var balances = await db.SupplierPayables.AsNoTracking()
+                .GroupBy(x => x.SupplierId)
+                .Select(g => new { SupplierId = g.Key, Signed = g.Sum(x => x.OutstandingAmount) })
+                .ToListAsync(cancellationToken);
+            var limitedSuppliers = await db.Suppliers.AsNoTracking()
+                .Where(x => x.MaxPayableLimit != null)
+                .Select(x => new { x.Id, x.NameAr, Limit = x.MaxPayableLimit!.Value })
+                .ToListAsync(cancellationToken);
+            var balanceBySupplier = balances.ToDictionary(x => x.SupplierId, x => x.Signed);
+            var overLimit = limitedSuppliers
+                .Select(x => new { x.Id, x.NameAr, x.Limit, Signed = balanceBySupplier.GetValueOrDefault(x.Id) })
+                .Where(x => x.Signed > x.Limit)
+                .OrderByDescending(x => x.Signed - x.Limit).ToList();
+            var unresolvedReturns = Has("purchases.view")
+                ? await db.PurchaseReturnDocuments.AsNoTracking()
+                    .Where(x => x.Status == PurchaseReturnStatus.Posted
+                        && x.FinancialStatus != "SupplierCreditPosted")
+                    .OrderByDescending(x => x.PostedAtUtc ?? x.CreatedAtUtc).Take(10)
+                    .Select(x => new { x.Id, x.PostedAtUtc, x.CreatedAtUtc, SupplierName = x.SupplierId })
+                    .ToListAsync(cancellationToken)
+                : [];
+            var unresolvedCount = Has("purchases.view")
+                ? await db.PurchaseReturnDocuments.AsNoTracking()
+                    .CountAsync(x => x.Status == PurchaseReturnStatus.Posted
+                        && x.FinancialStatus != "SupplierCreditPosted", cancellationToken)
+                : 0;
+            var supplierNames = unresolvedReturns.Count == 0
+                ? new Dictionary<Guid, string>()
+                : await db.Suppliers.AsNoTracking()
+                    .Where(x => unresolvedReturns.Select(r => r.SupplierName).Contains(x.Id))
+                    .ToDictionaryAsync(x => x.Id, x => x.NameAr, cancellationToken);
+            var items = overLimit.Take(10).Select(row => new OwnerAlertItemResponse(row.Id.ToString(),
+                    $"مورد عدّى الحد: {row.NameAr}",
+                    $"علينا {Money(row.Signed)} جنيه والحد {Money(row.Limit)} جنيه — نفس رقم تقرير الموردين",
+                    "Warning", null, $"/reports/supplier-statement?supplierId={row.Id}"))
+                .Concat(unresolvedReturns.Select(row => new OwnerAlertItemResponse(row.Id.ToString(),
+                    $"مرتجع مشتريات ماليته غير محسومة — {supplierNames.GetValueOrDefault(row.SupplierName, "مورد")}",
+                    "رصيده الدائن لسه ما اترحلش للمورد أو محتاج مراجعة مالية",
+                    "Warning", row.PostedAtUtc ?? row.CreatedAtUtc,
+                    "/reports/purchase-returns?financialState=unresolved")))
+                .Take(15).ToList();
+            sections.Add(new("suppliers", "الموردون ومرتجعات المشتريات", overLimit.Count + unresolvedCount,
+                overLimit.Count + unresolvedCount > 0 ? "Warning" : "Info",
+                $"موردين عدّوا حد علينا: {overLimit.Count} · مرتجعات مشتريات ماليتها غير محسومة: {unresolvedCount}. بدون حد يعني مفتوح ومش بيتنبه.",
+                "/reports/suppliers?limitState=over", items));
+        }
+
         if (Has("cash.shift.review") && Has("cash.balances.view"))
         {
             var query = db.CashierShifts.AsNoTracking().Where(x =>
@@ -177,6 +229,65 @@ public sealed class OwnerAlertsService(
                 rows.Select(row => new OwnerAlertItemResponse(row.Id.ToString(), $"مرتجع {row.DocumentNumber}",
                     $"{Money(row.TotalRefundAmount)} جنيه · {(row.OriginalSaleId is null ? "من غير فاتورة أصلية" : "بفاتورة أصلية")} · بواسطة {(row.ActorUserId.HasValue ? names.GetValueOrDefault(row.ActorUserId.Value, "موظف") : "غير مسجل")} · {row.Reason}",
                     row.OriginalSaleId is null ? "Critical" : "Warning", row.CreatedAtUtc, "/sales/returns")).ToList()));
+        }
+
+
+        if (Has("reports.operational.view") && Has("identity.audit.view"))
+        {
+            // Same exception predicate and 7-business-day window as the R16
+            // audit report; grouped count is exact without loading events.
+            var fromDate = today.AddDays(-6);
+            var fromUtc = calendar.GetStartOfBusinessDateUtc(fromDate);
+            var untilUtc = calendar.GetStartOfBusinessDateUtc(today.AddDays(1));
+            var groups = await db.SecurityAuditLogs.AsNoTracking()
+                .Where(x => x.OccurredAtUtc >= fromUtc && x.OccurredAtUtc < untilUtc)
+                .GroupBy(x => new { x.Module, x.Action, x.EventType, x.Result })
+                .Select(g => new { g.Key.Module, g.Key.Action, g.Key.EventType, g.Key.Result, Count = g.Count() })
+                .ToListAsync(cancellationToken);
+            var exceptionCount = groups
+                .Where(g => ReportsService.IsAuditException(g.Module, g.Action, g.EventType, g.Result))
+                .Sum(g => g.Count);
+            var deniedCount = groups
+                .Where(g => string.Equals(g.Result, "DENIED", StringComparison.OrdinalIgnoreCase))
+                .Sum(g => g.Count);
+            var recent = await db.SecurityAuditLogs.AsNoTracking()
+                .Where(x => x.OccurredAtUtc >= fromUtc && x.OccurredAtUtc < untilUtc)
+                .OrderByDescending(x => x.OccurredAtUtc).ThenByDescending(x => x.Id)
+                .Take(500)
+                .Select(x => new { x.Id, x.OccurredAtUtc, x.Module, x.Action, x.EventType, x.Result, x.ActorUserId })
+                .ToListAsync(cancellationToken);
+            var exceptionRows = recent
+                .Where(x => ReportsService.IsAuditException(x.Module, x.Action, x.EventType, x.Result))
+                .Take(10).ToList();
+            var names = Has("employees.list.view") || Has("reports.employee.view")
+                ? await UserNamesAsync(exceptionRows.Where(x => x.ActorUserId.HasValue)
+                    .Select(x => x.ActorUserId!.Value), cancellationToken)
+                : new Dictionary<Guid, string>();
+            var auditPath = $"/reports/audit-exceptions?from={fromDate:yyyy-MM-dd}&to={today:yyyy-MM-dd}&exceptionsOnly=true";
+            sections.Add(new("audit-exceptions", "استثناءات التدقيق والمحاولات المرفوضة",
+                exceptionCount, deniedCount > 0 ? "Critical" : exceptionCount > 0 ? "Warning" : "Info",
+                $"آخر 7 أيام: استثناءات {exceptionCount} منها مرفوض بالصلاحية {deniedCount} — نفس رقم تقرير استثناءات التدقيق لنفس الفترة.",
+                auditPath,
+                exceptionRows.Select(row => new OwnerAlertItemResponse(row.Id.ToString(),
+                    $"{row.Module} · {row.Action}",
+                    $"{row.Result} · بواسطة {(row.ActorUserId.HasValue ? names.GetValueOrDefault(row.ActorUserId.Value, "حساب") : "غير مسجل")}",
+                    string.Equals(row.Result, "DENIED", StringComparison.OrdinalIgnoreCase) ? "Critical" : "Warning",
+                    row.OccurredAtUtc, auditPath)).ToList()));
+        }
+
+        if (Has("reports.operational.view") && Has("duplicates.review") && Has("reports.migration.view"))
+        {
+            // Same needs-review definition as R16 data-quality totals.
+            var needsReview = await db.LegacyImportChanges.AsNoTracking()
+                .CountAsync(x => x.ChangeKind == PharmaCore.Api.Modules.LegacyImport.Entities.LegacyImportChangeKind.NeedsReview,
+                    cancellationToken);
+            sections.Add(new("data-quality", "جودة البيانات ومطابقة القديم",
+                needsReview, needsReview > 0 ? "Warning" : "Info",
+                $"سجلات بيانات قديمة محتاجة مراجعة: {needsReview} — نفس رقم تقرير المكررات وجودة البيانات. الأدلة القديمة منفصلة ولا تدخل أرقام التشغيل.",
+                "/reports/data-quality?section=migration&status=NeedsReview",
+                needsReview == 0 ? [] : [new OwnerAlertItemResponse("migration-needs-review",
+                    "راجع سجلات البيانات القديمة", $"{needsReview} سجل محتاج مراجعة قبل الاعتماد عليه.",
+                    "Warning", null, "/reports/data-quality?section=migration&status=NeedsReview")]));
         }
 
         if (Has("platform.acceptance.view"))

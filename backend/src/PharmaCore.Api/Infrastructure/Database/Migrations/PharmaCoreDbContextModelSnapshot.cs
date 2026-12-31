@@ -131,7 +131,16 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("TransferGroupId");
 
+                    b.HasIndex("ActorUserId", "BusinessDate")
+                        .HasDatabaseName("ix_account_movements_actor_business_date");
+
+                    b.HasIndex("MovementType", "BusinessDate")
+                        .HasDatabaseName("ix_account_movements_type_business_date");
+
                     b.HasIndex("AccountId", "BusinessDate", "CreatedAtUtc");
+
+                    b.HasIndex("BusinessDate", "AccountId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_account_movements_business_date_account_created");
 
                     b.HasIndex("CashierShiftId", "BusinessDate", "CreatedAtUtc");
 
@@ -326,6 +335,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsUnique()
                         .HasFilter("status = 'Open'");
 
+                    b.HasIndex("AccountId", "OpenedAtUtc")
+                        .HasDatabaseName("ix_cashier_shifts_account_opened");
+
+                    b.HasIndex("BusinessDate", "Status")
+                        .HasDatabaseName("ix_cashier_shifts_business_date_status");
+
                     b.HasIndex("CashierUserId", "BusinessDate", "OpenedAtUtc");
 
                     b.ToTable("cashier_shifts", null, t =>
@@ -372,10 +387,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CustomerReceivableId");
-
                     b.HasIndex("AccountMovementId", "CustomerReceivableId")
                         .IsUnique();
+
+                    b.HasIndex("CustomerReceivableId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_customer_collection_allocations_receivable_created");
 
                     b.ToTable("customer_collection_allocations", null, t =>
                         {
@@ -435,10 +451,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CustomerCreditEntryId");
-
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("CustomerCreditEntryId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_customer_credit_consumptions_entry_created");
 
                     b.HasIndex("SourceModule", "SourceDocumentId");
 
@@ -527,10 +544,14 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AccountMovementId");
+                    b.HasIndex("AccountMovementId")
+                        .HasDatabaseName("ix_customer_credit_entries_movement");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("CustomerId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_customer_credit_entries_customer_created");
 
                     b.HasIndex("CustomerId", "RemainingAmount", "CreatedAtUtc");
 
@@ -607,6 +628,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("CustomerId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_customer_receivables_customer_created");
 
                     b.HasIndex("CustomerId", "OutstandingAmount");
 
@@ -982,8 +1006,6 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("DocumentNumber")
                         .IsUnique();
 
-                    b.HasIndex("EmployeeId");
-
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
@@ -998,6 +1020,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("AccountId", "BusinessDate");
 
                     b.HasIndex("CategoryId", "BusinessDate");
+
+                    b.HasIndex("EmployeeId", "BusinessDate")
+                        .HasDatabaseName("ix_financial_documents_employee_business_date");
+
+                    b.HasIndex("BusinessDate", "Status", "Kind")
+                        .HasDatabaseName("ix_financial_documents_business_date_status_kind");
 
                     b.HasIndex("Kind", "BusinessDate", "Status");
 
@@ -1565,7 +1593,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
-                    b.HasIndex("SupplierPayableId");
+                    b.HasIndex("SourceDocumentId")
+                        .HasDatabaseName("ix_supplier_payable_adjustments_source");
+
+                    b.HasIndex("SupplierPayableId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_supplier_payable_adjustments_payable_created");
 
                     b.ToTable("supplier_payable_adjustments", null, t =>
                         {
@@ -1605,10 +1637,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SupplierPayableId");
-
                     b.HasIndex("AccountMovementId", "SupplierPayableId")
                         .IsUnique();
+
+                    b.HasIndex("SupplierPayableId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_supplier_payment_allocations_payable_created");
 
                     b.ToTable("supplier_payment_allocations", null, t =>
                         {
@@ -1818,10 +1851,14 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CreatedByUserId");
-
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("CreatedAtUtc", "EntityType")
+                        .HasDatabaseName("ix_duplicate_merges_created_type_r16");
+
+                    b.HasIndex("CreatedByUserId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_duplicate_merges_actor_created_r16");
 
                     b.HasIndex("EntityType", "LoserId")
                         .IsUnique();
@@ -2056,6 +2093,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("EmployeeId", "Year", "Month")
                         .IsUnique();
+
+                    b.HasIndex("Year", "Month", "EmployeeId")
+                        .HasDatabaseName("ix_monthly_salary_obligations_year_month_employee");
 
                     b.ToTable("monthly_salary_obligations", null, t =>
                         {
@@ -2487,7 +2527,19 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("TargetUserId");
 
+                    b.HasIndex("ActorUserId", "OccurredAtUtc")
+                        .HasDatabaseName("ix_security_audit_logs_actor_occurred_r16");
+
                     b.HasIndex("EventType", "OccurredAtUtc");
+
+                    b.HasIndex("Result", "OccurredAtUtc")
+                        .HasDatabaseName("ix_security_audit_logs_result_occurred_r16");
+
+                    b.HasIndex("Module", "Action", "OccurredAtUtc")
+                        .HasDatabaseName("ix_security_audit_logs_module_action_occurred_r16");
+
+                    b.HasIndex("ResourceType", "ResourceId", "OccurredAtUtc")
+                        .HasDatabaseName("ix_security_audit_logs_resource_occurred");
 
                     b.ToTable("security_audit_log", (string)null);
                 });
@@ -2896,6 +2948,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("ParentCostLayerId");
 
+                    b.HasIndex("SourceDocumentId")
+                        .HasDatabaseName("ix_inventory_cost_layers_source_document");
+
                     b.HasIndex("SourceOpeningBaselineId")
                         .IsUnique()
                         .HasFilter("parent_cost_layer_id IS NULL AND source_opening_baseline_id IS NOT NULL");
@@ -3092,6 +3147,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("StockIdentityId", "EffectiveAtUtc");
 
                     b.HasIndex("CostLayerId", "EffectiveAtUtc", "Id");
+
+                    b.HasIndex("Kind", "EffectiveAtUtc", "Id")
+                        .HasDatabaseName("ix_inventory_cost_movements_kind_effective");
 
                     b.ToTable("inventory_cost_movements", null, t =>
                         {
@@ -3755,10 +3813,11 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CatalogProductId");
-
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("CatalogProductId", "CountedAtUtc")
+                        .HasDatabaseName("ix_stock_count_items_product_counted");
 
                     b.HasIndex("StockCountSessionId", "CatalogProductId", "CountedAtUtc");
 
@@ -4806,7 +4865,13 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ChangeKind", "CreatedAtUtc")
+                        .HasDatabaseName("ix_legacy_import_changes_kind_created_r16");
+
                     b.HasIndex("RunId", "ChangeKind");
+
+                    b.HasIndex("Domain", "ChangeKind", "CreatedAtUtc")
+                        .HasDatabaseName("ix_legacy_import_changes_domain_kind_created_r16");
 
                     b.HasIndex("RunId", "Domain", "SourceTable", "SourceRecordId", "ChangeKind")
                         .IsUnique();
@@ -6358,6 +6423,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("UnitDefinitionId");
 
+                    b.HasIndex("CatalogProductId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_label_queue_product_created");
+
                     b.HasIndex("Status", "CreatedAtUtc");
 
                     b.HasIndex("CatalogProductId", "ProductSalePriceId", "Source", "SourceReferenceId")
@@ -6649,6 +6717,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("BaseUnitDefinitionId");
 
+                    b.HasIndex("EffectiveFromUtc")
+                        .HasDatabaseName("ix_product_sale_prices_effective_from");
+
                     b.HasIndex("UnitDefinitionId");
 
                     b.HasIndex("CatalogProductId", "UnitDefinitionId")
@@ -6909,7 +6980,13 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("CustomerId", "Status");
 
+                    b.HasIndex("Status", "CreatedAtUtc")
+                        .HasDatabaseName("ix_held_sales_status_created");
+
                     b.HasIndex("Status", "UpdatedAtUtc");
+
+                    b.HasIndex("CreatedByUserId", "Status", "CreatedAtUtc")
+                        .HasDatabaseName("ix_held_sales_creator_status_created");
 
                     b.ToTable("held_sales", (string)null);
                 });
@@ -7393,6 +7470,15 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
+                    b.HasIndex("ActorUserId", "PostedAtUtc")
+                        .HasDatabaseName("ix_sale_documents_actor_posted");
+
+                    b.HasIndex("CustomerId", "PostedAtUtc")
+                        .HasDatabaseName("ix_sale_documents_customer_posted");
+
+                    b.HasIndex("Status", "PostedAtUtc", "DocumentNumber")
+                        .HasDatabaseName("ix_sale_documents_status_posted_number");
+
                     b.HasIndex("StoreLocationId", "CreatedAtUtc", "Id");
 
                     b.ToTable("sale_documents", null, t =>
@@ -7584,6 +7670,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("SaleDocumentId", "LineNumber")
                         .IsUnique();
 
+                    b.HasIndex("CatalogProductId", "UnitDefinitionId", "SaleDocumentId")
+                        .HasDatabaseName("ix_sale_lines_product_unit_document");
+
                     b.ToTable("sale_lines", (string)null);
                 });
 
@@ -7762,6 +7851,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Method", "AccountId")
+                        .HasDatabaseName("ix_sale_payment_allocations_method_account");
+
                     b.HasIndex("SaleDocumentId", "AllocationIndex")
                         .IsUnique();
 
@@ -7885,6 +7977,15 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("OriginalSaleId");
 
                     b.HasIndex("StoreLocationId");
+
+                    b.HasIndex("ActorUserId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_sale_returns_actor_created");
+
+                    b.HasIndex("CustomerId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_sale_returns_customer_created");
+
+                    b.HasIndex("Status", "CreatedAtUtc")
+                        .HasDatabaseName("ix_sale_returns_status_created");
 
                     b.ToTable("sale_returns", (string)null);
                 });
@@ -8047,6 +8148,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("PurchaseDocumentId", "Status");
 
+                    b.HasIndex("Status", "PostedAtUtc")
+                        .HasDatabaseName("ix_goods_receipts_status_posted");
+
                     b.ToTable("goods_receipts", (string)null);
                 });
 
@@ -8105,7 +8209,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsUnique()
                         .HasFilter("\"InventoryMovementId\" IS NOT NULL");
 
-                    b.HasIndex("PurchaseLineId");
+                    b.HasIndex("PurchaseLineId")
+                        .HasDatabaseName("ix_goods_receipt_lines_purchase_line");
 
                     b.HasIndex("GoodsReceiptId", "PurchaseLineId")
                         .IsUnique();
@@ -8346,7 +8451,16 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
+                    b.HasIndex("Status", "InvoiceDate")
+                        .HasDatabaseName("ix_purchase_documents_status_invoice_date");
+
                     b.HasIndex("Status", "UpdatedAtUtc");
+
+                    b.HasIndex("StoreLocationId", "InvoiceDate")
+                        .HasDatabaseName("ix_purchase_documents_store_invoice_date");
+
+                    b.HasIndex("SupplierId", "InvoiceDate")
+                        .HasDatabaseName("ix_purchase_documents_supplier_invoice_date");
 
                     b.HasIndex("SupplierId", "StoreLocationId", "InvoiceNumber")
                         .IsUnique();
@@ -8429,6 +8543,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CatalogProductId", "UnitDefinitionId")
+                        .HasDatabaseName("ix_purchase_lines_product_unit");
 
                     b.HasIndex("PurchaseDocumentId", "LineNumber")
                         .IsUnique();
@@ -8541,6 +8658,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("Status", "CreatedAtUtc");
 
+                    b.HasIndex("SupplierId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_purchase_orders_supplier_created");
+
                     b.HasIndex("SupplierId", "Status");
 
                     b.ToTable("purchase_orders", (string)null);
@@ -8615,6 +8735,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("PurchaseOrderLineId", "PurchaseDocumentId")
                         .IsUnique();
+
+                    b.HasIndex("PurchaseOrderLineId", "Status")
+                        .HasDatabaseName("ix_purchase_order_allocations_line_status");
 
                     b.ToTable("purchase_order_allocations", (string)null);
                 });
@@ -8714,6 +8837,9 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("UnitDefinitionId");
 
+                    b.HasIndex("CatalogProductId", "UnitDefinitionId")
+                        .HasDatabaseName("ix_purchase_order_lines_product_unit");
+
                     b.HasIndex("PurchaseOrderId", "LineNumber")
                         .IsUnique();
 
@@ -8783,6 +8909,12 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
 
                     b.HasIndex("PurchaseDocumentId", "Status");
 
+                    b.HasIndex("Status", "FinancialStatus")
+                        .HasDatabaseName("ix_purchase_returns_status_financial");
+
+                    b.HasIndex("SupplierId", "PostedAtUtc")
+                        .HasDatabaseName("ix_purchase_returns_supplier_posted");
+
                     b.ToTable("purchase_return_documents", (string)null);
                 });
 
@@ -8828,7 +8960,8 @@ namespace PharmaCore.Api.Infrastructure.Database.Migrations
                         .IsUnique()
                         .HasFilter("\"InventoryMovementId\" IS NOT NULL");
 
-                    b.HasIndex("OriginalPurchaseLineId");
+                    b.HasIndex("OriginalPurchaseLineId")
+                        .HasDatabaseName("ix_purchase_return_lines_original_line");
 
                     b.HasIndex("PurchaseReturnDocumentId", "OriginalPurchaseLineId")
                         .IsUnique();

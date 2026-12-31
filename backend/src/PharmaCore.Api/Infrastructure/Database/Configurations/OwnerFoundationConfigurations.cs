@@ -29,6 +29,8 @@ public sealed class CustomerCreditEntryConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.CustomerId, x.RemainingAmount, x.CreatedAtUtc });
+        b.HasIndex(x => new { x.CustomerId, x.CreatedAtUtc }).HasDatabaseName("ix_customer_credit_entries_customer_created");
+        b.HasIndex(x => x.AccountMovementId).HasDatabaseName("ix_customer_credit_entries_movement");
         b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<AccountMovement>().WithMany().HasForeignKey(x => x.AccountMovementId).OnDelete(DeleteBehavior.Restrict);
         b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
@@ -52,6 +54,7 @@ public sealed class CustomerCreditConsumptionConfiguration : IEntityTypeConfigur
         b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.SourceModule, x.SourceDocumentId });
+        b.HasIndex(x => new { x.CustomerCreditEntryId, x.CreatedAtUtc }).HasDatabaseName("ix_customer_credit_consumptions_entry_created");
         b.HasOne(x => x.CustomerCreditEntry).WithMany().HasForeignKey(x => x.CustomerCreditEntryId).OnDelete(DeleteBehavior.Restrict);
     }
 }
@@ -108,7 +111,8 @@ public sealed class HeldSaleConfiguration : IEntityTypeConfiguration<HeldSale>
         b.Property(x => x.CancelledAtUtc).HasColumnName("cancelled_at_utc");
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.Status, x.UpdatedAtUtc });
-        b.HasIndex(x => new { x.CustomerId, x.Status });
+        b.HasIndex(x => new { x.Status, x.CreatedAtUtc }).HasDatabaseName("ix_held_sales_status_created");
+        b.HasIndex(x => new { x.CustomerId, x.Status }); b.HasIndex(x => new { x.CreatedByUserId, x.Status, x.CreatedAtUtc }).HasDatabaseName("ix_held_sales_creator_status_created");
         b.HasOne<StoreLocation>().WithMany().HasForeignKey(x => x.StoreLocationId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<SaleDocument>().WithMany().HasForeignKey(x => x.CompletedSaleDocumentId).OnDelete(DeleteBehavior.Restrict);
@@ -167,6 +171,7 @@ public sealed class StockCountItemConfiguration : IEntityTypeConfiguration<Stock
         b.Property(x => x.CountedAtUtc).HasColumnName("counted_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.StockCountSessionId, x.CatalogProductId, x.CountedAtUtc });
+        b.HasIndex(x => new { x.CatalogProductId, x.CountedAtUtc }).HasDatabaseName("ix_stock_count_items_product_counted");
         b.HasOne(x => x.StockCountSession).WithMany(x => x.Items).HasForeignKey(x => x.StockCountSessionId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<CatalogProduct>().WithMany().HasForeignKey(x => x.CatalogProductId).OnDelete(DeleteBehavior.Restrict);
     }

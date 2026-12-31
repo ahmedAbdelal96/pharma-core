@@ -64,6 +64,7 @@ public sealed class MonthlySalaryObligationConfiguration : IEntityTypeConfigurat
         builder.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc");
         builder.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
         builder.HasIndex(x => new { x.EmployeeId, x.Year, x.Month }).IsUnique();
+        builder.HasIndex(x => new { x.Year, x.Month, x.EmployeeId }).HasDatabaseName("ix_monthly_salary_obligations_year_month_employee");
         builder.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -22,7 +22,8 @@ public static class ExpiryReportPdfBuilder
     private static bool _fontReady;
 
     public static byte[] Build(string title, string filters, string summary,
-        IReadOnlyList<string> headers, IReadOnlyList<string[]> rows)
+        IReadOnlyList<string> headers, IReadOnlyList<string[]> rows,
+        DateTimeOffset? generatedAtUtc = null, int? recordCount = null, string? footerNote = null)
     {
         EnsureFont();
         return Document.Create(document =>
@@ -39,7 +40,7 @@ public static class ExpiryReportPdfBuilder
                     column.Item().ContentFromRightToLeft().Text($"الفلاتر: {filters}").FontSize(8).FontColor(Colors.Grey.Darken2);
                     column.Item().ContentFromRightToLeft().Text(summary).FontSize(8).FontColor(Colors.Grey.Darken2);
                     column.Item().ContentFromRightToLeft()
-                        .Text($"وقت الإنشاء: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC · عدد السجلات: {rows.Count} · الكميات بوحدة كل رصيد ولا تُجمع وحدات مختلفة")
+                        .Text($"وقت الإنشاء بتوقيت الصيدلية (Africa/Cairo): {TimeZoneInfo.ConvertTime(generatedAtUtc ?? DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")):yyyy-MM-dd HH:mm} · عدد السجلات: {recordCount ?? rows.Count}" + (string.IsNullOrWhiteSpace(footerNote) ? "" : $" · {footerNote}"))
                         .FontSize(8).FontColor(Colors.Grey.Darken2);
                     column.Item().PaddingVertical(4).LineHorizontal(1).LineColor("#176b65");
                 });

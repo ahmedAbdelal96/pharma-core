@@ -202,7 +202,28 @@ public sealed record SalesDiscountOverrideResult(DateOnly From, DateOnly To, Gui
 /// <summary>Activity-period commercial facts. Returns are dated by their posted return event, not their original sale cohort.</summary>
 public sealed record SalesOperatingActivity(DateOnly From, DateOnly To, int InvoiceCount, int SaleLineCount,
     decimal GrossSales, decimal Discounts, decimal CommercialReturns, int UnresolvedReturnCount,
-    decimal PharmacyPaymentFees, int PharmacyFeeAllocationCount);
+    decimal PharmacyPaymentFees, int PharmacyFeeAllocationCount, decimal ServiceIncome = 0m);
+
+/// <summary>
+/// Owner-dashboard sales facts for one business-date period. InvoiceValue is the
+/// posted invoice total (product lines after discounts PLUS service charges) and
+/// reconciles to the sales-analysis full-filter total; ProductLineValue and
+/// ServiceIncome are its two explicit parts. CommercialReturns is the activity-basis
+/// return value (return event date), matching the operating-result definition.
+/// Held sales are current parked documents, never part of posted totals.
+/// </summary>
+public sealed record SalesOwnerDashboardActivity(
+    int InvoiceCount, decimal InvoiceValue, decimal ProductLineValue, decimal ServiceIncome,
+    decimal Discounts, int ReturnsCount, decimal CommercialReturns, int UnresolvedReturnCount,
+    int HeldCount, decimal HeldKnownValue, int HeldUnknownValueCount, DateTimeOffset? OldestHeldAtUtc);
+
+public sealed record SalesOwnerProductRow(
+    Guid ProductId, string ProductNameAr, Guid UnitId, string UnitNameAr,
+    string QuantityText, decimal LineValue, int InvoiceCount, int SaleLineCount);
+
+public sealed record SalesOwnerProductPage(
+    IReadOnlyList<SalesOwnerProductRow> Items, int Page, int PageSize, int TotalCount,
+    decimal FilteredLineValue, int FilteredInvoiceCount);
 public sealed record SalesProductActivity(Guid ProductId, int SelectedPeriodLineCount, int VerifiedLifetimeLineCount, DateTimeOffset? LastPostedSaleAtUtc);
 
 public interface ISalesReportingReader
@@ -220,4 +241,12 @@ public interface ISalesReportingReader
     Task<SalesDiscountOverrideResult> ReadDiscountOverridesAsync(SalesDiscountOverrideQuery query, CancellationToken cancellationToken = default);
     Task<SalesOperatingActivity> ReadOperatingActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SalesProductActivity>> ReadProductActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default);
+    Task<SalesOwnerDashboardActivity> ReadOwnerDashboardActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken = default);
+    Task<SalesOwnerProductPage> ReadOwnerProductPerformanceAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, string? search, string? sortBy, string? sortDirection, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<SalesDetailReadResult> ReadSalesDetailAsync(SalesDetailReadQuery query, CancellationToken cancellationToken = default);
+    Task<SalesReturnsReadResult> ReadSalesReturnsAsync(SalesReturnsReadQuery query, CancellationToken cancellationToken = default);
+    Task<SalesDiscountReadResult> ReadSalesDiscountsAsync(SalesDiscountReadQuery query, CancellationToken cancellationToken = default);
+    Task<SalesDiscountLinesResult> ReadSalesDiscountLinesAsync(SalesDiscountReadQuery query, string? groupKey, CancellationToken cancellationToken = default);
+    Task<PaymentMixReadResult> ReadPaymentMixAsync(PaymentMixReadQuery query, CancellationToken cancellationToken = default);
+    Task<HeldSalesReadResult> ReadHeldSalesAsync(HeldSalesReadQuery query, CancellationToken cancellationToken = default);
 }

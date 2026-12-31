@@ -89,6 +89,9 @@ public sealed class PurchaseDocumentConfiguration : IEntityTypeConfiguration<Pur
         b.HasIndex(x => new { x.SupplierId, x.StoreLocationId, x.InvoiceNumber }).IsUnique();
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.Status, x.UpdatedAtUtc });
+        b.HasIndex(x => new { x.Status, x.InvoiceDate }).HasDatabaseName("ix_purchase_documents_status_invoice_date");
+        b.HasIndex(x => new { x.SupplierId, x.InvoiceDate }).HasDatabaseName("ix_purchase_documents_supplier_invoice_date");
+        b.HasIndex(x => new { x.StoreLocationId, x.InvoiceDate }).HasDatabaseName("ix_purchase_documents_store_invoice_date");
         b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
@@ -109,6 +112,7 @@ public sealed class PurchaseLineConfiguration : IEntityTypeConfiguration<Purchas
         b.Property(x => x.BatchReference).HasMaxLength(120);
         b.HasOne(x => x.PurchaseDocument).WithMany(x => x.Lines).HasForeignKey(x => x.PurchaseDocumentId).OnDelete(DeleteBehavior.Cascade);
         b.HasIndex(x => new { x.PurchaseDocumentId, x.LineNumber }).IsUnique();
+        b.HasIndex(x => new { x.CatalogProductId, x.UnitDefinitionId }).HasDatabaseName("ix_purchase_lines_product_unit");
     }
 }
 
@@ -127,6 +131,7 @@ public sealed class GoodsReceiptConfiguration : IEntityTypeConfiguration<GoodsRe
         b.HasOne<FinancialAccount>().WithMany().HasForeignKey(x => x.CashDrawerAccountId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.PurchaseDocumentId, x.Status });
+        b.HasIndex(x => new { x.Status, x.PostedAtUtc }).HasDatabaseName("ix_goods_receipts_status_posted");
         b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
@@ -146,6 +151,7 @@ public sealed class GoodsReceiptLineConfiguration : IEntityTypeConfiguration<Goo
         b.HasOne(x => x.GoodsReceipt).WithMany(x => x.Lines).HasForeignKey(x => x.GoodsReceiptId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne(x => x.PurchaseLine).WithMany(x => x.ReceiptLines).HasForeignKey(x => x.PurchaseLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.GoodsReceiptId, x.PurchaseLineId }).IsUnique();
+        b.HasIndex(x => x.PurchaseLineId).HasDatabaseName("ix_goods_receipt_lines_purchase_line");
         b.HasIndex(x => x.InventoryMovementId).IsUnique().HasFilter("\"InventoryMovementId\" IS NOT NULL");
     }
 }
@@ -164,6 +170,8 @@ public sealed class PurchaseReturnDocumentConfiguration : IEntityTypeConfigurati
         b.HasOne(x => x.PurchaseDocument).WithMany(x => x.Returns).HasForeignKey(x => x.PurchaseDocumentId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.PurchaseDocumentId, x.Status });
+        b.HasIndex(x => new { x.SupplierId, x.PostedAtUtc }).HasDatabaseName("ix_purchase_returns_supplier_posted");
+        b.HasIndex(x => new { x.Status, x.FinancialStatus }).HasDatabaseName("ix_purchase_returns_status_financial");
         b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();
     }
 }
@@ -179,6 +187,7 @@ public sealed class PurchaseReturnLineConfiguration : IEntityTypeConfiguration<P
         b.HasOne(x => x.PurchaseReturnDocument).WithMany(x => x.Lines).HasForeignKey(x => x.PurchaseReturnDocumentId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne(x => x.OriginalPurchaseLine).WithMany(x => x.ReturnLines).HasForeignKey(x => x.OriginalPurchaseLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.PurchaseReturnDocumentId, x.OriginalPurchaseLineId }).IsUnique();
+        b.HasIndex(x => x.OriginalPurchaseLineId).HasDatabaseName("ix_purchase_return_lines_original_line");
         b.HasIndex(x => x.InventoryMovementId).IsUnique().HasFilter("\"InventoryMovementId\" IS NOT NULL");
     }
 }

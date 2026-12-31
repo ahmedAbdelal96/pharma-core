@@ -10,6 +10,7 @@ public sealed record ReportDefinitionResponse(
 public sealed record ReportCatalogResponse(IReadOnlyList<ReportDefinitionResponse> Reports, DateOnly BusinessDate, string TimeZoneId);
 public sealed record ReportStoreOption(Guid Id, string NameAr, bool IsPrimary);
 public sealed record ReportCustomerOption(Guid Id, string NameAr, string Code);
+public sealed record ReportEmployeeOption(Guid UserId, string Name, string Username, string Status);
 
 public sealed record SalesAnalysisRequest(
     DateOnly? From, DateOnly? To, Guid? StoreId, Guid? CustomerId, string? Search,
@@ -64,11 +65,19 @@ public sealed record StockAvailabilityResponse(
     int AvailableCount, int SellableCount, int EstablishedZeroCount, int NotEstablishedCount,
     DateTimeOffset GeneratedAtUtc);
 
-public sealed record SlowMovingRequest(int PeriodDays = 30, Guid? StoreId = null, int Page = 1, int PageSize = 25);
+public sealed record SlowMovingRequest(int PeriodDays = 30, Guid? StoreId = null, int Page = 1, int PageSize = 25,
+    string? Search = null, Guid? ProductId = null, string? Status = null, string? SortBy = null, string? SortDirection = null);
 public sealed record SlowMovingItem(Guid ProductId, string ProductNameAr, Guid StoreId, string StoreNameAr, Guid UnitId,
     string UnitNameAr, string? ExactQuantityNumerator, string? ExactQuantityDenominator, string? QuantityText,
-    int SelectedPeriodSaleLines, int VerifiedLifetimeSaleLines, DateTimeOffset? LastPostedSaleAtUtc, string ActivityStatus);
-public sealed record SlowMovingResponse(int PeriodDays, int TotalCount, IReadOnlyList<SlowMovingItem> Items, int Page, int PageSize, DateTimeOffset GeneratedAtUtc);
+    int SelectedPeriodSaleLines, int VerifiedLifetimeSaleLines, DateTimeOffset? LastPostedSaleAtUtc, string ActivityStatus,
+    string? ItemCode = null, DateOnly? NearestExpiryDate = null, int? DaysSinceLastSale = null,
+    string? KnownCostValueText = null, string? CostStatusLabelAr = null,
+    string? PublicPriceValueText = null, IReadOnlyList<R13ActionDto>? Actions = null);
+public sealed record SlowMovingResponse(int PeriodDays, int TotalCount, IReadOnlyList<SlowMovingItem> Items, int Page, int PageSize, DateTimeOffset GeneratedAtUtc,
+    int SlowMovingCount = 0, int NoVerifiedHistoryCount = 0,
+    string? KnownCostValueText = null, int? UnknownCostCount = null,
+    string? KnownPublicPriceValueText = null, int UnknownPublicPriceCount = 0,
+    bool IncludeCost = false, DateOnly BusinessDate = default, string TimeZoneId = "Africa/Cairo");
 
 public sealed record InventoryGroupedRequest(string? Search, Guid? StoreId, string? Status, DateOnly? ExpiringBefore,
     DateOnly? ExpiringAfter, string? Dimension, int Page = 1, int PageSize = 25);

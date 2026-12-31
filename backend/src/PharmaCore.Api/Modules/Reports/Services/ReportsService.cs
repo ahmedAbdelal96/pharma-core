@@ -18,10 +18,20 @@ using PharmaCore.Api.Modules.Employees.Interfaces;
 namespace PharmaCore.Api.Modules.Reports.Services;
 
 /// <summary>Read-only PostgreSQL projection over owning-module facts. Never posts or mutates business records.</summary>
-public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader, PharmaCore.Api.Modules.CashFinancial.Interfaces.ICashFinancialReportingReader cashFinancialReportingReader, IEmployeeReportingReader employeeReportingReader, PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.IPurchasesReportingReader? purchasesReportingReader = null) : IReportsService
+public sealed partial class ReportsService(PharmaCoreDbContext db, IClock clock, IPharmacyCalendar pharmacyCalendar, PharmaCore.Api.Modules.Sales.Interfaces.ISalesReportingReader salesReportingReader, PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryReportingReader inventoryReportingReader, PharmaCore.Api.Modules.LegacyImport.Interfaces.ILegacyImportReportingReader legacyImportReportingReader, PharmaCore.Api.Modules.CashFinancial.Interfaces.ICashFinancialReportingReader cashFinancialReportingReader, IEmployeeReportingReader employeeReportingReader, PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.IPurchasesReportingReader? purchasesReportingReader = null,
+    PharmaCore.Api.Modules.Inventory.Interfaces.IInventoryShortageService? shortageService = null,
+    PharmaCore.Api.Modules.Reports.Interfaces.IOwnerAlertsService? ownerAlertsService = null,
+    PharmaCore.Api.Modules.CashFinancial.Interfaces.ICustomerReportingReader? customerReportingReader = null) : IReportsService
 {
+    private PharmaCore.Api.Modules.CashFinancial.Interfaces.ICustomerReportingReader CustomerReader =>
+        customerReportingReader ?? new PharmaCore.Api.Modules.CashFinancial.Services.CashFinancialReportingReader(db, pharmacyCalendar);
+
     private PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.IPurchasesReportingReader PurchasesReader =>
-        purchasesReportingReader ?? new PharmaCore.Api.Modules.SuppliersPurchases.Services.PurchasesReportingReader(db);
+        purchasesReportingReader ?? new PharmaCore.Api.Modules.SuppliersPurchases.Services.PurchasesReportingReader(db, pharmacyCalendar, clock);
+
+    private PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.ISupplierPurchasesReportingReader R11Reader =>
+        purchasesReportingReader as PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.ISupplierPurchasesReportingReader
+        ?? new PharmaCore.Api.Modules.SuppliersPurchases.Services.PurchasesReportingReader(db, pharmacyCalendar, clock);
 
     private static readonly JsonSerializerOptions PreferenceJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -38,7 +48,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var recent = saved.RecentReportIds.Where(Allowed).Distinct(StringComparer.Ordinal).Take(8).ToArray();
         var views = saved.SavedViews.Where(view => Allowed(view.ReportId) && ReportRegistry.CanAccess(view.ReportId, view.DefinitionVersion, permissions))
             .Where(view => view.Filters.Keys.All(key => ReportRegistry.CanUseFilter(view.ReportId, key, permissions)) && view.VisibleColumns.All(column => ReportRegistry.CanUseColumn(view.ReportId, column, permissions)))
-            .Take(20).ToArray();
+            .Take(100).ToArray();
         var defaults = (saved.DefaultColumnsByReport ?? []).Where(pair => Allowed(pair.Key))
             .Select(pair => new KeyValuePair<string, IReadOnlyList<string>>(pair.Key, pair.Value.Where(column => ReportRegistry.CanUseColumn(pair.Key, column, permissions)).Distinct(StringComparer.Ordinal).ToArray()))
             .Where(pair => pair.Value.Count > 0).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
@@ -49,15 +59,15 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
     {
         if (request.FavoriteReportIds is null || request.RecentReportIds is null || request.SavedViews is null)
             throw InvalidField("preferences", "راجع إعدادات التقارير وحاول تاني.");
-        if (request.FavoriteReportIds.Count > 20 || request.RecentReportIds.Count > 8 || request.SavedViews.Count > 20)
-            throw InvalidField("preferences", "الحد الأقصى 20 مفضلة و8 تقارير حديثة و20 عرض محفوظ.");
+        if (request.FavoriteReportIds.Count > 20 || request.RecentReportIds.Count > 8 || request.SavedViews.Count > 100)
+            throw InvalidField("preferences", "الحد الأقصى 20 مفضلة و8 تقارير حديثة و100 عرض محفوظ.");
         var favorites = NormalizeReportIds(request.FavoriteReportIds, permissions, "favoriteReportIds");
         var recent = NormalizeReportIds(request.RecentReportIds, permissions, "recentReportIds");
         var views = request.SavedViews.Select(view => NormalizeView(view, permissions)).ToArray();
         if (views.Select(view => view.Id).Distinct().Count() != views.Length) throw InvalidField("savedViews", "معرفات العروض المحفوظة لازم تكون مختلفة.");
         var defaults = NormalizeDefaultColumns(request.DefaultColumnsByReport, permissions);
         var json = JsonSerializer.Serialize(new PersistedPreferences(favorites, recent, views, defaults), PreferenceJsonOptions);
-        if (json.Length > 24_000) throw InvalidField("preferences", "حجم إعدادات التقارير أكبر من الحد المسموح.");
+        if (json.Length > 96_000) throw InvalidField("preferences", "حجم إعدادات التقارير أكبر من الحد المسموح.");
 
         var entity = await db.UserReportPreferences.SingleOrDefaultAsync(item => item.UserId == userId, ct);
         if (entity is null)
@@ -97,11 +107,11 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
     private static Dictionary<string, string[]> NormalizeDefaultColumns(IReadOnlyDictionary<string, IReadOnlyList<string>>? values, ISet<string> permissions)
     {
         if (values is null) return new(StringComparer.Ordinal);
-        if (values.Count > 10) throw InvalidField("defaultColumnsByReport", "عدد تقارير إعدادات الأعمدة أكبر من الحد المسموح.");
+        if (values.Count > 47) throw InvalidField("defaultColumnsByReport", "عدد تقارير إعدادات الأعمدة أكبر من الحد المسموح.");
         var result = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var (reportId, columns) in values)
         {
-            if (!ReportRegistry.CanAccess(reportId, permissions) || columns is null || columns.Count is < 1 or > 20)
+            if (!ReportRegistry.CanAccess(reportId, permissions) || columns is null || columns.Count is < 1 or > 32)
                 throw InvalidField("defaultColumnsByReport", "إعداد الأعمدة يحتوي على تقرير غير متاح أو قائمة غير صالحة.");
             var normalized = columns.Distinct(StringComparer.Ordinal).ToArray();
             if (normalized.Length != columns.Count || normalized.Any(column => !ReportRegistry.CanUseColumn(reportId, column, permissions)))
@@ -116,9 +126,9 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var name = view.Name?.Trim() ?? "";
         if (view.Id == Guid.Empty || name.Length is < 1 or > 60 || !ReportRegistry.CanAccess(view.ReportId, view.DefinitionVersion, permissions))
             throw InvalidField("savedViews", "اسم التقرير أو نسخته أو صلاحيات الوصول غير صالحة.");
-        if (view.Filters is null || view.Filters.Count > 20 || view.Filters.Any(item => !ReportRegistry.CanUseFilter(view.ReportId, item.Key, permissions) || item.Value is null || item.Value.Length > 120))
+        if (view.Filters is null || view.Filters.Count > 24 || view.Filters.Any(item => !ReportRegistry.CanUseFilter(view.ReportId, item.Key, permissions) || item.Value is null || item.Value.Length > 120))
             throw InvalidField("savedViews", "الفلاتر المحفوظة غير صالحة أو تحتوي على بيانات زيادة.");
-        if (view.VisibleColumns is null || view.VisibleColumns.Count > 20 || view.VisibleColumns.Distinct(StringComparer.Ordinal).Count() != view.VisibleColumns.Count || view.VisibleColumns.Any(column => !ReportRegistry.CanUseColumn(view.ReportId, column, permissions)))
+        if (view.VisibleColumns is null || view.VisibleColumns.Count > 32 || view.VisibleColumns.Distinct(StringComparer.Ordinal).Count() != view.VisibleColumns.Count || view.VisibleColumns.Any(column => !ReportRegistry.CanUseColumn(view.ReportId, column, permissions)))
             throw InvalidField("savedViews", "الأعمدة المحفوظة غير صالحة.");
         return view with { Name = name, Filters = new Dictionary<string, string>(view.Filters, StringComparer.Ordinal), VisibleColumns = view.VisibleColumns.ToArray() };
     }
@@ -146,6 +156,26 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         }
         return await query.OrderByDescending(customer => selectedId.HasValue && customer.Id == selectedId.Value).ThenBy(customer => customer.NameAr).ThenBy(customer => customer.Id)
             .Take(take).Select(customer => new ReportCustomerOption(customer.Id, customer.NameAr, customer.Code)).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<ReportEmployeeOption>> EmployeeOptionsAsync(string? search, Guid? selectedId, int limit, CancellationToken ct)
+    {
+        var take = Math.Clamp(limit, 1, 30);
+        var query = db.UserAccounts.AsNoTracking();
+        var normalized = NormalizeSearch(search);
+        if (normalized is not null)
+        {
+            var pattern = $"%{EscapeLike(normalized)}%";
+            query = query.Where(user => EF.Functions.ILike(user.DisplayName, pattern, "\\") || EF.Functions.ILike(user.Username, pattern, "\\"));
+        }
+        var rows = await query
+            .OrderByDescending(user => selectedId.HasValue && user.Id == selectedId.Value)
+            .ThenByDescending(user => user.Status == PharmaCore.Api.Modules.Identity.Entities.AccountStatus.Active)
+            .ThenBy(user => user.DisplayName).ThenBy(user => user.Id)
+            .Take(take)
+            .Select(user => new { user.Id, user.DisplayName, user.Username, user.Status })
+            .ToListAsync(ct);
+        return rows.Select(user => new ReportEmployeeOption(user.Id, user.DisplayName, user.Username, user.Status.ToString())).ToArray();
     }
 
     public async Task<SalesAnalysisResponse> SalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false)
@@ -222,12 +252,13 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         {
             PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.StockIdentitySupplier? supplier = null;
             suppliers?.TryGetValue(item.StockIdentityId, out supplier);
-            return new ExpiryReportRow(item.StockIdentityId, item.ProductId, item.ProductNameAr, item.ProductNameEn,
+            var row = new ExpiryReportRow(item.StockIdentityId, item.ProductId, item.ProductNameAr, item.ProductNameEn,
                 item.StoreId, item.StoreNameAr, item.UnitId, item.UnitNameAr, item.QuantityText,
                 item.ExactNumerator, item.ExactDenominator, item.ExpiryDate, item.DaysRemaining, item.Bucket,
                 item.BatchReference, item.BatchStatus, item.StockStatus, item.Sellable, item.NonSellableReason,
                 includeCost ? item.CostStatus : null, includeCost ? item.KnownCostValueText : null,
                 supplier?.SupplierId, supplier?.SupplierNameAr, supplier?.SupplierCount);
+            return row with { Actions = ExpiryActions(row) };
         }).ToArray();
         return new(items, result.Page, result.PageSize, result.BusinessDate, result.HorizonEndDate,
             pharmacyCalendar.TimeZoneId, includeCost, includeSupplier,
@@ -259,7 +290,8 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             + (includeCost ? $" · قيمة التكلفة المعروفة: {first.Summary.KnownCostValueText ?? "غير محسومة"} ج.م (معروفة {first.Summary.KnownCostCount}، جزئية {first.Summary.PartialCostCount}، غير محسومة {first.Summary.UnknownCostCount})" : "");
         return ExpiryReportPdfBuilder.Build("تقرير الصلاحية والتشغيلات", filters, summary,
             ExpiryExportHeaders(includeCost, includeSupplier),
-            rows.Select(row => ExpiryExportCells(row, includeCost, includeSupplier)).ToArray());
+            rows.Select(row => ExpiryExportCells(row, includeCost, includeSupplier)).ToArray(),
+            clock.UtcNow, first.Summary.TotalCount, "الكميات بوحدة كل رصيد ولا تُجمع وحدات مختلفة");
     }
 
     private async Task<IReadOnlyList<ExpiryReportRow>> ReadAllExpiryRowsAsync(ExpiryReportRequest request, bool includeCost, bool includeSupplier, CancellationToken ct)
@@ -475,29 +507,67 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return Csv("المجموعة,مستندات المصدر,سطور المصدر,مرتبطة بصنف,غير مرتبطة بصنف", rows.Append(totals));
     }
 
+    private async Task<(DateOnly From, DateOnly To, List<PharmaCore.Api.Modules.Sales.Interfaces.SalesReportReadRow> Rows, PharmaCore.Api.Modules.Sales.Interfaces.SalesReportReadResult First)>
+        ReadFullSalesAnalysisAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails)
+    {
+        // Same reader, filters and sort as the screen; page through the FULL
+        // filtered result (never the visible page) under the 10,000-row cap.
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var from = request.From ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var to = request.To ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var rows = new List<PharmaCore.Api.Modules.Sales.Interfaces.SalesReportReadRow>();
+        PharmaCore.Api.Modules.Sales.Interfaces.SalesReportReadResult? first = null;
+        for (var page = 1; ; page++)
+        {
+            var result = await salesReportingReader.ReadAnalysisAsync(new(from, to, request.StoreId, request.CustomerId,
+                request.Search, request.SortBy, request.SortDirection, page, 100, request.GroupBy ?? "day", includeCustomerDetails), ct);
+            first ??= result;
+            if (result.TotalCount > 10_000)
+                throw new ApplicationBlockedException("التقرير أكبر من الحد الآمن للتصدير (10,000 فاتورة). ضيّق الفلاتر.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
+            rows.AddRange(result.Items);
+            if (rows.Count >= result.TotalCount || result.Items.Count == 0) break;
+        }
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        return (from, to, rows, first!);
+    }
+
+    public async Task<byte[]> ExportSalesAnalysisPdfAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false)
+    {
+        var (from, to, rows, first) = await ReadFullSalesAnalysisAsync(request, ct, includeCustomerDetails);
+        var pdfRows = rows.Select(row => new[]
+        {
+            row.DocumentNumber.ToString(CultureInfo.InvariantCulture),
+            row.PostedAtUtc?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "",
+            row.StoreNameAr, row.CustomerNameAr,
+            row.LineCount.ToString(CultureInfo.InvariantCulture), row.TotalText,
+        }).Append(["إجمالي النتائج المطابقة", "", "", "", "", first.TotalValueText]).ToArray();
+        return ExpiryReportPdfBuilder.Build("تحليل المبيعات",
+            $"الفترة: من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd} · وقت الإخراج: {clock.UtcNow:yyyy-MM-dd HH:mm} UTC",
+            $"عدد السجلات: {first.TotalCount} · إجمالي فواتير البيع المرحلة شامل الخدمات: {first.TotalValueText} ج.م · الترتيب والفلاتر كما في الشاشة",
+            ["رقم الفاتورة", "وقت الترحيل UTC", "المخزن", "العميل", "عدد السطور", "إجمالي الفاتورة شامل الخدمات"],
+            pdfRows, clock.UtcNow, first.TotalCount);
+    }
+
     public async Task<string> ExportSalesAnalysisCsvAsync(SalesAnalysisRequest request, CancellationToken ct, bool includeCustomerDetails = false)
     {
-        await using var snapshot = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
-        var (_, _, startUtc, endUtc) = ResolvePeriod(request.From, request.To);
-        var query = from sale in db.SaleDocuments.AsNoTracking()
-                    join store in db.StoreLocations.AsNoTracking() on sale.StoreLocationId equals store.Id
-                    join customerRow in db.Customers.AsNoTracking() on sale.CustomerId equals customerRow.Id into customers
-                    from customer in customers.DefaultIfEmpty()
-                    where sale.Status == SaleDocumentStatus.Posted && sale.PostedAtUtc >= startUtc && sale.PostedAtUtc < endUtc
-                    select new { Sale = sale, Store = store, Customer = customer };
-        if (request.StoreId.HasValue) query = query.Where(x => x.Sale.StoreLocationId == request.StoreId.Value);
-        if (request.CustomerId.HasValue) query = query.Where(x => x.Sale.CustomerId == request.CustomerId.Value);
-        var search = NormalizeSearch(request.Search);
-        if (search is not null)
-        {
-            var pattern = $"%{EscapeLike(search)}%";
-            query = query.Where(x => EF.Functions.ILike(x.Sale.DocumentNumber.ToString(), pattern, "\\") || (includeCustomerDetails && x.Customer != null && EF.Functions.ILike(x.Customer.NameAr, pattern, "\\")) || db.SaleLines.Any(line => line.SaleDocumentId == x.Sale.Id && EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\")));
-        }
-        var totalCount = await query.CountAsync(ct);
-        if (totalCount > 10000) throw new ApplicationBlockedException("التقرير أكبر من الحد الآمن للتصدير (10,000 فاتورة). ضيّق الفلاتر.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
-        var rows = await query.OrderBy(x => x.Sale.PostedAtUtc).ThenBy(x => x.Sale.Id).Select(x => new { x.Sale.DocumentNumber, x.Sale.PostedAtUtc, Store = x.Store.NameAr, Customer = includeCustomerDetails ? (x.Customer == null ? "بيع نقدي" : x.Customer.NameAr) : (x.Sale.CustomerId == null ? "بيع نقدي" : "عميل مسجل"), Lines = db.SaleLines.Count(line => line.SaleDocumentId == x.Sale.Id), x.Sale.TotalText, x.Sale.Currency }).ToListAsync(ct);
-        await (snapshot?.CommitAsync(ct) ?? Task.CompletedTask);
-        return Csv("رقم الفاتورة,تاريخ الترحيل,المخزن,العميل,عدد السطور,الإجمالي,العملة", rows.Select(x => string.Join(',', CsvText(x.DocumentNumber.ToString(CultureInfo.InvariantCulture)), CsvText(x.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""), CsvText(x.Store), CsvText(x.Customer), x.Lines.ToString(CultureInfo.InvariantCulture), x.TotalText, CsvText(x.Currency))));
+        var (from, to, rows, first) = await ReadFullSalesAnalysisAsync(request, ct, includeCustomerDetails);
+        var generated = clock.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var body = rows.Select(row => string.Join(',',
+            CsvText(row.DocumentNumber.ToString(CultureInfo.InvariantCulture)),
+            CsvText(row.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""),
+            CsvText(row.StoreNameAr), CsvText(row.CustomerNameAr),
+            row.LineCount.ToString(CultureInfo.InvariantCulture), CsvText(row.TotalText), CsvText(row.Currency),
+            CsvText(from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(generated), first.TotalCount.ToString(CultureInfo.InvariantCulture)));
+        var totals = string.Join(',', CsvText("إجمالي النتائج المطابقة"), CsvText(""), CsvText(""), CsvText(""),
+            CsvText(""), CsvText(first.TotalValueText), CsvText("EGP"),
+            CsvText(from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(generated), first.TotalCount.ToString(CultureInfo.InvariantCulture));
+        return Csv("رقم الفاتورة,وقت الترحيل,المخزن,العميل,عدد السطور,إجمالي الفاتورة شامل الخدمات,العملة,من تاريخ,إلى تاريخ,وقت الإخراج UTC,عدد السجلات",
+            body.Append(totals));
     }
 
     public async Task<string> ExportStockCsvAsync(StockAvailabilityRequest request, CancellationToken ct)
@@ -543,6 +613,284 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         return Csv("نوع المستند,مرجع المصدر,وقت إدخال المصدر,العميل المرتبط,المخزن المرتبط,معرف الكاشير بالمصدر,ربط الكاشير بموظف,معرف مدخل السجل بالمصدر,ربط المدخل بموظف,عدد السطور,سطور مرتبطة بصنف,أساس التاريخ", rows.Select(x => string.Join(',', CsvText(x.SourceTable), CsvText(x.SourceRecordId), CsvText(x.SourceInsertedAt?.ToString("O", CultureInfo.InvariantCulture) ?? ""), CsvText(x.Customer ?? x.CustomerAttribution), CsvText(x.Store ?? "غير مربوط"), CsvText(x.CashierSourceId ?? "غير مسجل"), CsvText(x.CashierEmployeeLinked ? "مربوط" : "غير مربوط"), CsvText(x.InsertActorSourceId ?? "غير مسجل"), CsvText(x.InsertActorEmployeeLinked ? "مربوط" : "غير مربوط"), x.Lines.ToString(CultureInfo.InvariantCulture), x.Mapped.ToString(CultureInfo.InvariantCulture), CsvText("وقت إدخال المصدر وليس تاريخ البيع"))));
     }
 
+
+    private static readonly (string Type, string LabelAr)[] CashTypeOrder =
+    [
+        ("CashDrawer", "درج النقدية"), ("Safe", "الخزنة"), ("InstaPay", "إنستاباي"),
+        ("VodafoneCash", "فودافون كاش"), ("Wallet", "محفظة إلكترونية"),
+        ("BankAccount", "حساب بنكي"), ("CardSettlement", "تسوية بطاقات"), ("Other", "أخرى"),
+    ];
+
+    private (string Period, string LabelAr, DateOnly From, DateOnly To) ResolveOwnerPeriod(OwnerDashboardRequest request, DateOnly today)
+    {
+        if (request.From.HasValue || request.To.HasValue)
+        {
+            var from = request.From ?? request.To!.Value;
+            var to = request.To ?? request.From!.Value;
+            if (to < from || to.DayNumber - from.DayNumber > 366)
+                throw InvalidField("period", "الفترة لازم تكون صحيحة وبحد أقصى سنة.");
+            return ("custom", "فترة محددة", from, to);
+        }
+        return (request.Period ?? "today").Trim().ToLowerInvariant() switch
+        {
+            "today" => ("today", "النهارده", today, today),
+            "yesterday" => ("yesterday", "امبارح", today.AddDays(-1), today.AddDays(-1)),
+            "last7days" or "7days" or "week" => ("last7days", "آخر 7 أيام", today.AddDays(-6), today),
+            "thismonth" or "month" => ("thisMonth", "الشهر الحالي", new DateOnly(today.Year, today.Month, 1), today),
+            "lastmonth" => ("lastMonth", "الشهر اللي فات",
+                new DateOnly(today.Year, today.Month, 1).AddMonths(-1),
+                new DateOnly(today.Year, today.Month, 1).AddDays(-1)),
+            _ => throw InvalidField("period", "اختار النهارده أو امبارح أو آخر 7 أيام أو الشهر الحالي أو الشهر اللي فات."),
+        };
+    }
+
+    public async Task<OwnerDashboardResponse> OwnerDashboardAsync(OwnerDashboardRequest request, ISet<string> permissions, CancellationToken ct)
+    {
+        bool Has(string permission) => permissions.Contains(permission);
+        var now = clock.UtcNow;
+        var today = pharmacyCalendar.GetBusinessDate(now);
+        var (period, periodLabel, from, to) = ResolveOwnerPeriod(request, today);
+        var fromUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(from);
+        var untilUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(to.AddDays(1));
+
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+
+        OwnerDashboardSales? sales = null;
+        OwnerDashboardProducts? products = null;
+        PharmaCore.Api.Modules.Sales.Interfaces.SalesOwnerDashboardActivity? salesActivity = null;
+        if (Has("sales.receipt.reprint"))
+        {
+            salesActivity = await salesReportingReader.ReadOwnerDashboardActivityAsync(fromUtc, untilUtc, ct);
+            var netKnown = salesActivity.UnresolvedReturnCount == 0;
+            sales = new(salesActivity.InvoiceCount, Fmt(salesActivity.InvoiceValue),
+                Fmt(salesActivity.ProductLineValue), Fmt(salesActivity.ServiceIncome),
+                Fmt(salesActivity.Discounts), salesActivity.ReturnsCount,
+                Fmt(salesActivity.CommercialReturns), salesActivity.UnresolvedReturnCount,
+                netKnown ? Fmt(salesActivity.InvoiceValue - salesActivity.CommercialReturns) : "",
+                netKnown ? null : $"في {salesActivity.UnresolvedReturnCount} سطر مرتجع من غير رابط بسطر البيع الأصلي، فالصافي النهائي غير محسوم ومش هنعرضه كرقم مؤكد.");
+            var page = await salesReportingReader.ReadOwnerProductPerformanceAsync(fromUtc, untilUtc,
+                request.ProductSearch, request.ProductSortBy, request.ProductSortDirection,
+                request.ProductPage, request.ProductPageSize, ct);
+            products = new(page.Items.Select(row => new OwnerDashboardProductRow(row.ProductId, row.ProductNameAr,
+                    row.UnitId, row.UnitNameAr, row.QuantityText, Fmt(row.LineValue), row.InvoiceCount, row.SaleLineCount)).ToArray(),
+                page.Page, page.PageSize, page.TotalCount, Fmt(page.FilteredLineValue), page.FilteredInvoiceCount,
+                (request.ProductSortBy ?? "value").Trim().ToLowerInvariant(),
+                string.Equals(request.ProductSortDirection, "asc", StringComparison.OrdinalIgnoreCase) ? "asc" : "desc");
+        }
+
+        var canFinance = Has("reports.financial.view") && Has("cash.balances.view");
+        var finance = canFinance || (Has("customers.financial.view") || Has("purchases.financial.view"))
+            ? await cashFinancialReportingReader.ReadOwnerDashboardFinanceAsync(from, to, ct) : null;
+        OwnerDashboardCollections? collections = canFinance && finance is not null
+            ? new(Fmt(finance.Collections), finance.CollectionCount, finance.UndatedCollectionCount, Fmt(finance.UndatedCollections))
+            : null;
+        OwnerDashboardCash? cash = null;
+        if (canFinance && finance is not null)
+        {
+            var byType = CashTypeOrder.Select(type =>
+            {
+                var slice = finance.CashByType.FirstOrDefault(x => x.Type == type.Type && x.Currency == "EGP" && x.IsActive);
+                return new OwnerDashboardCashSlice(type.Type, type.LabelAr, "EGP", true,
+                    slice?.AccountCount ?? 0, Fmt(slice?.Balance ?? 0m));
+            }).ToArray();
+            cash = new(Fmt(byType.Sum(x => decimal.Parse(x.BalanceText, CultureInfo.InvariantCulture))),
+                byType,
+                finance.InactiveEgpAccountsWithBalance,
+                Fmt(finance.InactiveEgpBalance),
+                finance.CashByType.Where(x => x.Currency != "EGP")
+                    .Select(x => new OwnerDashboardCashSlice(x.Type, x.TypeLabelAr, x.Currency, x.IsActive, x.AccountCount, Fmt(x.Balance))).ToArray(),
+                finance.PendingOpeningBalances, finance.ReconciliationExceptions);
+        }
+        OwnerDashboardPartyBalances? customers = Has("customers.financial.view") && finance is not null
+            ? new(Fmt(finance.Customers.PositiveDirection), finance.Customers.PositiveCount,
+                Fmt(finance.Customers.NegativeDirection), finance.Customers.NegativeCount, Fmt(finance.Customers.Net))
+            : null;
+        OwnerDashboardPartyBalances? suppliers = Has("purchases.financial.view") && finance is not null
+            ? new(Fmt(finance.Suppliers.PositiveDirection), finance.Suppliers.PositiveCount,
+                Fmt(finance.Suppliers.NegativeDirection), finance.Suppliers.NegativeCount, Fmt(finance.Suppliers.Net))
+            : null;
+
+        OwnerDashboardPurchases? purchases = null;
+        OwnerDashboardHeld? held = null;
+        PharmaCore.Api.Modules.SuppliersPurchases.Interfaces.PurchasesOwnerDashboardActivity? purchaseActivity = null;
+        if (Has("purchases.view"))
+        {
+            purchaseActivity = await PurchasesReader.ReadOwnerDashboardActivityAsync(from, to, fromUtc, untilUtc, ct);
+            purchases = new(purchaseActivity.PostedInvoiceCount, Fmt(purchaseActivity.PostedInvoiceValue), purchaseActivity.PostedReceiptCount);
+        }
+        if (salesActivity is not null || purchaseActivity is not null)
+        {
+            held = new(salesActivity?.HeldCount,
+                salesActivity is null ? null : Fmt(salesActivity.HeldKnownValue),
+                salesActivity?.HeldUnknownValueCount, salesActivity?.OldestHeldAtUtc,
+                salesActivity?.OldestHeldAtUtc is { } oldestSale
+                    ? Math.Max(0, today.DayNumber - pharmacyCalendar.GetBusinessDate(oldestSale).DayNumber) : null,
+                purchaseActivity?.HeldCount,
+                purchaseActivity is null ? null : Fmt(purchaseActivity.HeldValue),
+                purchaseActivity?.OldestHeldAtUtc,
+                purchaseActivity?.OldestHeldAtUtc is { } oldestPurchase
+                    ? Math.Max(0, today.DayNumber - pharmacyCalendar.GetBusinessDate(oldestPurchase).DayNumber) : null,
+                purchaseActivity?.PostingFailedCount);
+        }
+
+        OwnerDashboardInventory? inventory = null;
+        if (Has("inventory.stock.view") && Has("inventory.stores.view"))
+        {
+            var expiry = await inventoryReportingReader.ReadExpiryAsync(new(
+                null, null, PharmaCore.Api.Modules.Inventory.Interfaces.InventoryExpiryBucket.All,
+                180, null, null, false, false, "expiry", "asc", 1, 1), ct);
+            int? automatic = null, manual = null;
+            if (Has("inventory.shortage.view") && shortageService is not null)
+            {
+                var shortagePage = await shortageService.QueryShortagesAsync(
+                    new PharmaCore.Api.Modules.Inventory.DTOs.QueryInventoryShortagesRequest { Page = 1, PageSize = 1, Status = "Pending" }, ct);
+                automatic = shortagePage.AutomaticCount;
+                manual = shortagePage.ManualCount;
+            }
+            inventory = new(automatic is null ? null : automatic + manual, automatic, manual,
+                expiry.Summary.ExpiredCount, expiry.Summary.NearExpiryCount, expiry.Summary.UnknownExpiryCount,
+                180, expiry.HorizonEndDate);
+        }
+
+        OwnerDashboardAlertsSummary? alerts = null;
+        if (Has("reports.owner-alerts.view") && ownerAlertsService is not null)
+        {
+            var alertResult = await ownerAlertsService.GetAsync(ct);
+            alerts = new(alertResult.TotalCount, alertResult.CriticalCount, alertResult.WarningCount);
+        }
+
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        return new(period, periodLabel, from, to, today, pharmacyCalendar.TimeZoneId, now,
+            sales, collections, purchases, held, cash, customers, suppliers, inventory, products, alerts);
+    }
+
+    private static IReadOnlyList<(string Section, string Metric, string Value, string Basis)> OwnerDashboardExportRows(OwnerDashboardResponse d)
+    {
+        var rows = new List<(string, string, string, string)>();
+        void Add(string section, string metric, string value, string basis) => rows.Add((section, metric, value, basis));
+        if (d.Sales is { } s)
+        {
+            Add("المبيعات", "إجمالي فواتير البيع المرحلة قبل المرتجعات (شامل الخدمات)", s.GrossInvoiceValueText, $"{s.InvoiceCount} فاتورة مرحلة في الفترة");
+            Add("المبيعات", "مبيعات الأصناف بعد الخصم قبل المرتجعات", s.ProductLineValueText, "سطور الأصناف فقط");
+            Add("المبيعات", "إيراد الخدمات الإضافية", s.ServiceIncomeText, "منفصل عن مبيعات الأصناف");
+            Add("المبيعات", "خصومات مسجلة", s.DiscountsText, "خصم سطر وفاتورة محفوظ");
+            Add("المبيعات", "مرتجعات تجارية مرحلة في الفترة", s.ReturnsValueText, $"{s.ReturnsCount} مستند مرتجع بتاريخ حدوث المرتجع");
+            Add("المبيعات", "صافي المبيعات شامل الخدمات بعد مرتجعات الفترة", s.NetSalesUnavailableReasonAr is null ? s.NetSalesText : "غير محسوم", s.NetSalesUnavailableReasonAr ?? "إجمالي الفواتير ناقص مرتجعات الفترة");
+        }
+        if (d.Collections is { } c)
+        {
+            Add("التحصيلات", "تحصيلات عملاء مستلمة في الفترة", c.AmountText, $"{c.CollectionCount} عملية تحصيل، شامل زيادة بقت للعميل، وصافي عكس التحصيل");
+            if (c.UndatedCollectionCount > 0)
+                Add("التحصيلات", "تحصيلات من غير تاريخ عمل موثق (خارج الفترة)", c.UndatedAmountText, $"{c.UndatedCollectionCount} عملية لا تُنسب لأي فترة");
+        }
+        if (d.Purchases is { } p)
+            Add("المشتريات", "قيمة فواتير الشراء المرحلة بتاريخ الفاتورة", p.PostedInvoiceValueText, $"{p.PostedInvoiceCount} فاتورة، {p.PostedReceiptCount} استلام مرحل في الفترة");
+        if (d.Held is { } h)
+        {
+            if (h.HeldSalesCount is not null)
+                Add("المعلق", "فواتير بيع معلقة الآن (قيمة معروفة)", h.HeldSalesKnownValueText ?? "غير محسومة", $"{h.HeldSalesCount} فاتورة، منها {h.HeldSalesUnknownValueCount} قيمتها غير محسومة، أقدمها من {h.OldestHeldSaleAgeDays} يوم، لا تدخل المبيعات");
+            if (h.HeldPurchasesCount is not null)
+                Add("المعلق", "فواتير شراء معلقة الآن", h.HeldPurchasesValueText ?? "غير محسومة", $"{h.HeldPurchasesCount} فاتورة، أقدمها من {h.OldestHeldPurchaseAgeDays} يوم، {h.PostingFailedPurchasesCount} فشل ترحيلها، لا تدخل المشتريات أو حساب المورد");
+        }
+        if (d.Cash is { } cash)
+        {
+            Add("النقدية", "إجمالي حسابات التشغيل النشطة بالجنيه", cash.OperatingEgpBalanceText, "مجموع الأنواع النشطة بالجنيه فقط");
+            foreach (var slice in cash.ByType)
+                Add("النقدية", slice.TypeLabelAr, slice.BalanceText, $"{slice.AccountCount} حساب نشط بالجنيه");
+            Add("النقدية", "حسابات غير نشطة بالجنيه (استثناء)", cash.InactiveBalanceText, $"{cash.InactiveAccountsWithBalance} حساب غير نشط له رصيد، خارج إجمالي التشغيل");
+            foreach (var slice in cash.NonEgp)
+                Add("النقدية", $"{slice.TypeLabelAr} ({slice.Currency})", slice.BalanceText, "عملة غير الجنيه، لا تُجمع مع الجنيه");
+            if (cash.PendingOpeningBalances > 0)
+                Add("النقدية", "أرصدة افتتاحية مستنية اعتماد", cash.PendingOpeningBalances.ToString(CultureInfo.InvariantCulture), "لا تدخل الأرصدة قبل الاعتماد");
+            if (cash.ReconciliationExceptions > 0)
+                Add("النقدية", "استثناءات تسوية نقدية", cash.ReconciliationExceptions.ToString(CultureInfo.InvariantCulture), "فروق جرد محتاجة مراجعة");
+        }
+        if (d.Customers is { } customers)
+        {
+            Add("العملاء", "إجمالي عليه بعد خصم رصيد له لكل عميل", customers.PositiveDirectionText, $"{customers.PositiveCount} عميل عليه");
+            Add("العملاء", "إجمالي له عند الصيدلية", customers.NegativeDirectionText, $"{customers.NegativeCount} عميل له");
+            Add("العملاء", "صافي العملاء (عليه ناقص له)", customers.NetText, "الموجب يعني الصيدلية لها عند العملاء");
+        }
+        if (d.Suppliers is { } suppliers)
+        {
+            Add("الموردون", "إجمالي علينا للموردين", suppliers.PositiveDirectionText, $"{suppliers.PositiveCount} مورد علينا له");
+            Add("الموردون", "إجمالي لنا عند الموردين", suppliers.NegativeDirectionText, $"{suppliers.NegativeCount} مورد لنا عنده رصيد");
+            Add("الموردون", "صافي الموردين (علينا ناقص لنا)", suppliers.NetText, "الموجب يعني علينا للموردين");
+        }
+        if (d.Inventory is { } inventory)
+        {
+            Add("المخزون", "النواقص المفتوحة", inventory.ShortagesCount?.ToString(CultureInfo.InvariantCulture) ?? "غير متاح بالصلاحية الحالية", inventory.ShortagesCount is null ? "محتاجة صلاحية النواقص" : $"تلقائية {inventory.AutomaticShortagesCount}، مسجلة {inventory.ManualShortagesCount}");
+            Add("المخزون", "أصناف منتهية الصلاحية", inventory.ExpiredCount.ToString(CultureInfo.InvariantCulture), "مراكز مخزون لها رصيد");
+            Add("المخزون", $"أصناف قربت تنتهي خلال {inventory.ExpiryHorizonDays} يوم", inventory.NearExpiryCount.ToString(CultureInfo.InvariantCulture), $"حتى {inventory.ExpiryHorizonEndDate:yyyy-MM-dd}، نفس أفق تقرير الصلاحية");
+            Add("المخزون", "أصناف من غير تاريخ صلاحية موثق", inventory.UnknownExpiryCount.ToString(CultureInfo.InvariantCulture), "مجهول لا يعني سليم");
+        }
+        if (d.Alerts is { } alerts)
+            Add("التنبيهات", "تنبيهات محتاجة متابعة الآن", alerts.TotalCount.ToString(CultureInfo.InvariantCulture), $"حرجة {alerts.CriticalCount}، تحذير {alerts.WarningCount}");
+        if (d.Products is { } products)
+        {
+            Add("أداء الأصناف (كل النتائج المطابقة)", "إجمالي قيمة سطور الأصناف المطابقة بعد الخصم", products.FilteredLineValueText, $"{products.TotalCount} صنف/وحدة في {products.FilteredInvoiceCount} فاتورة");
+            foreach (var row in products.Items)
+                Add("أداء الأصناف (كل النتائج المطابقة)", row.ProductNameAr, row.LineValueText,
+                    $"الكمية {row.QuantityText} {row.UnitNameAr}، {row.InvoiceCount} فاتورة، الترتيب {products.SortBy} {products.SortDirection}");
+        }
+        return rows;
+    }
+
+
+    private async Task<OwnerDashboardResponse> ExpandOwnerDashboardProductsAsync(OwnerDashboardResponse dashboard, OwnerDashboardRequest request, CancellationToken ct)
+    {
+        if (dashboard.Products is null) return dashboard;
+        if (dashboard.Products.TotalCount > 10_000)
+            throw ExportLimit("أداء الأصناف أكبر من الحد الآمن للتصدير (10,000 صنف/وحدة). ضيّق البحث.");
+        var fromUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(dashboard.From);
+        var untilUtc = pharmacyCalendar.GetStartOfBusinessDateUtc(dashboard.To.AddDays(1));
+        var items = new List<OwnerDashboardProductRow>();
+        for (var page = 1; ; page++)
+        {
+            var result = await salesReportingReader.ReadOwnerProductPerformanceAsync(fromUtc, untilUtc,
+                request.ProductSearch, request.ProductSortBy, request.ProductSortDirection, page, 100, ct);
+            items.AddRange(result.Items.Select(row => new OwnerDashboardProductRow(row.ProductId, row.ProductNameAr,
+                row.UnitId, row.UnitNameAr, row.QuantityText, Fmt(row.LineValue), row.InvoiceCount, row.SaleLineCount)));
+            if (items.Count >= result.TotalCount || result.Items.Count == 0) break;
+        }
+        return dashboard with { Products = dashboard.Products with { Items = items, Page = 1, PageSize = items.Count } };
+    }
+
+    public async Task<string> ExportOwnerDashboardCsvAsync(OwnerDashboardRequest request, ISet<string> permissions, CancellationToken ct)
+    {
+        // One repeatable-read snapshot for KPIs and the full product list alike.
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var dashboard = await ExpandOwnerDashboardProductsAsync(await OwnerDashboardAsync(request, permissions, ct), request, ct);
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        var rows = OwnerDashboardExportRows(dashboard);
+        if (rows.Count > 10_000) throw ExportLimit("لوحة المالك أكبر من الحد الآمن للتصدير (10,000 سجل).");
+        var header = "القسم,المقياس,القيمة,الأساس والتوضيح,من تاريخ,إلى تاريخ,وقت الإخراج UTC,عدد السجلات";
+        return Csv(header, rows.Select(row => string.Join(',',
+            CsvText(row.Section), CsvText(row.Metric), CsvText(row.Value), CsvText(row.Basis),
+            CsvText(dashboard.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(dashboard.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(dashboard.GeneratedAtUtc.ToString("O", CultureInfo.InvariantCulture)),
+            rows.Count.ToString(CultureInfo.InvariantCulture))));
+    }
+
+    public async Task<byte[]> ExportOwnerDashboardPdfAsync(OwnerDashboardRequest request, ISet<string> permissions, CancellationToken ct)
+    {
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var dashboard = await ExpandOwnerDashboardProductsAsync(await OwnerDashboardAsync(request, permissions, ct), request, ct);
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
+        var rows = OwnerDashboardExportRows(dashboard);
+        if (rows.Count > 10_000) throw ExportLimit("لوحة المالك أكبر من الحد الآمن للتصدير (10,000 سجل).");
+        return ExpiryReportPdfBuilder.Build("لوحة متابعة الصيدلية",
+            $"الفترة: {dashboard.PeriodLabelAr} من {dashboard.From:yyyy-MM-dd} إلى {dashboard.To:yyyy-MM-dd} ({dashboard.TimeZoneId}) · وقت الإخراج: {dashboard.GeneratedAtUtc:yyyy-MM-dd HH:mm} UTC",
+            $"عدد السجلات: {rows.Count} · الأقسام الظاهرة حسب صلاحياتك فقط",
+            ["القسم", "المقياس", "القيمة", "الأساس والتوضيح"],
+            rows.Select(row => new[] { row.Section, row.Metric, row.Value, row.Basis }).ToArray(),
+            dashboard.GeneratedAtUtc, rows.Count);
+    }
+
     public async Task<ReportDashboardResponse> DashboardAsync(DateOnly? from, DateOnly? to, string? bucket, CancellationToken ct)
     {
         var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
@@ -578,18 +926,19 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var top = await db.SaleLines.AsNoTracking().Where(x => sales.Select(s => s.Id).Contains(x.SaleDocumentId))
             .GroupBy(x => new { x.CatalogProductId, x.ProductNameArSnapshot })
             .Select(g => new { g.Key.CatalogProductId, g.Key.ProductNameArSnapshot, Count = g.Count(), Value = g.Sum(x => x.LineTotal) })
-            .OrderByDescending(x => x.Count).ThenBy(x => x.ProductNameArSnapshot).Take(10)
+            .OrderByDescending(x => x.Value).ThenBy(x => x.ProductNameArSnapshot).Take(10)
             .Select(x => new ReportTopProduct(x.CatalogProductId, x.ProductNameArSnapshot, x.Count, x.Value.ToString("0.####", CultureInfo.InvariantCulture))).ToListAsync(ct);
 
         var inventoryCounts = await inventoryReportingReader.ReadAvailabilityAsync(new(null, null, null, null, null, "product", "asc", 1, 1), ct);
-        var stock = db.StockBalances.AsNoTracking().Where(x => x.Status == InventoryStockStatus.Available && x.Quantity != null);
-        var expiredCount = await stock.CountAsync(x => x.StockIdentity.ExpiryDate < today, ct);
-        var nearExpiryCount = await stock.CountAsync(x => x.StockIdentity.ExpiryDate >= today && x.StockIdentity.ExpiryDate <= today.AddDays(90), ct);
+        var expiry = await inventoryReportingReader.ReadExpiryAsync(new(null, null,
+            PharmaCore.Api.Modules.Inventory.Interfaces.InventoryExpiryBucket.All, 180, null, null, false, false, "expiry", "asc", 1, 1), ct);
+        var expiredCount = expiry.Summary.ExpiredCount;
+        var nearExpiryCount = expiry.Summary.NearExpiryCount;
         var returns = await db.SaleReturns.AsNoTracking().CountAsync(x => x.Status == SaleReturnStatus.Posted && x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < untilUtc, ct);
         var receipts = await db.GoodsReceipts.AsNoTracking().CountAsync(x => x.Status == GoodsReceiptStatus.Posted && x.PostedAtUtc >= fromUtc && x.PostedAtUtc < untilUtc, ct);
         return new(start, end, grouping, clock.UtcNow, salesSummary?.Count ?? 0, Fmt(salesSummary?.Value ?? 0), lines, previous?.Count ?? 0, Fmt(previous?.Value ?? 0), returns, receipts,
             inventoryCounts.AvailableCount, inventoryCounts.SellableCount, inventoryCounts.EstablishedZeroCount, expiredCount, nearExpiryCount,
-            daily, top, ["صافي الربح وهامش الربح وتكلفة البضاعة: غير متاحة لعدم وجود قاعدة تقييم معتمدة.", "حد النواقص: غير متاح لعدم وجود حد إعادة طلب معتمد.", "تاريخ المبيعات التاريخية: وقت إدخال المصدر فقط ولا يمثل تاريخ البيع."], Fmt(peak));
+            daily, top, ["الأصناف مرتبة بقيمة سطور البيع، وعدد السطور ليس كمية.", "قرب انتهاء الصلاحية خلال 180 يومًا، نفس أفق تقرير الصلاحية.", "تاريخ المبيعات التاريخية: وقت إدخال المصدر فقط ولا يمثل تاريخ البيع."], Fmt(peak));
     }
 
     public async Task<CostingSummaryResponse> CostingSummaryAsync(DateOnly? from, DateOnly? to, Guid? storeId, CancellationToken ct)
@@ -740,122 +1089,6 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             normalizedSearch, boundedPage, boundedSize));
     }
 
-    public async Task<InventoryLossesResponse> InventoryLossesAsync(InventoryLossesRequest request, CancellationToken ct)
-    {
-        var end = request.To ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
-        var start = request.From ?? end.AddDays(-29);
-        if (end < start || end.DayNumber - start.DayNumber > 366)
-            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
-        var reason = ParseLossReason(request.Reason);
-        var page = Math.Clamp(request.Page, 1, 100_000);
-        var pageSize = Math.Clamp(request.PageSize, 1, 100);
-        var result = await inventoryReportingReader.ReadLossesAsync(new(
-            pharmacyCalendar.GetStartOfBusinessDateUtc(start), pharmacyCalendar.GetStartOfBusinessDateUtc(end.AddDays(1)),
-            request.StoreId, reason, page, pageSize), ct);
-        return new(start, end, request.StoreId, reason?.ToString(), result.Items.Select(item => new InventoryLossItem(
-            item.MovementId.ToString(), item.EffectiveAtUtc, item.ProductId, item.ProductNameAr, item.StoreId, item.StoreNameAr,
-            item.UnitId, item.UnitNameAr, item.QuantityNumerator, item.QuantityDenominator, item.Reason.ToString(),
-            item.SourceModule, item.SourceDocumentId, item.SourceLineId, item.CostStatus,
-            item.KnownLossValue.HasValue ? Fmt(item.KnownLossValue.Value) : null)).ToArray(), result.Page, result.PageSize,
-            result.TotalCount, Fmt(result.KnownLossValue), result.KnownCostCount, result.UnknownCostCount);
-    }
-
-    public async Task<SlowMovingResponse> SlowMovingAsync(SlowMovingRequest request, CancellationToken ct)
-    {
-        if (request.PeriodDays is not (30 or 60 or 90)) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["periodDays"] = ["اختار فترة 30 أو 60 أو 90 يوم."] });
-        var page = new PageRequest(request.Page, request.PageSize);
-        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
-        var from = pharmacyCalendar.GetStartOfBusinessDateUtc(today.AddDays(-request.PeriodDays));
-        var until = pharmacyCalendar.GetStartOfBusinessDateUtc(today.AddDays(1));
-        var first = await inventoryReportingReader.ReadAvailabilityAsync(new(null, request.StoreId, null, null, null, "product", "asc", 1, 100), ct);
-        if (first.TotalCount > 10_000) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["pageSize"] = ["عدد مواضع المخزون أكبر من الحد الآمن للتقرير (10,000). استخدم مخزنًا محددًا."] });
-        var positions = new List<PharmaCore.Api.Modules.Inventory.Interfaces.InventoryReportingPosition>(first.Items);
-        for (var current = 2; positions.Count < first.TotalCount; current++)
-        {
-            var part = await inventoryReportingReader.ReadAvailabilityAsync(new(null, request.StoreId, null, null, null, "product", "asc", current, 100), ct);
-            positions.AddRange(part.Items);
-        }
-        var sellable = positions.Where(position => position.Sellable).ToArray();
-        var sales = await salesReportingReader.ReadProductActivityAsync(from, until, request.StoreId, ct);
-        var activity = sales.ToDictionary(row => row.ProductId);
-        var all = sellable.Select(position =>
-        {
-            var evidence = activity.GetValueOrDefault(position.ProductId);
-            var lifetime = evidence?.VerifiedLifetimeLineCount ?? 0;
-            var period = evidence?.SelectedPeriodLineCount ?? 0;
-            var status = lifetime == 0 ? "NoVerifiedSalesHistory" : period == 0 ? "SlowMoving" : "Moving";
-            return new SlowMovingItem(position.ProductId, position.ProductNameAr, position.StoreId, position.StoreNameAr,
-                position.UnitId, position.UnitNameAr, position.ExactNumerator, position.ExactDenominator, position.QuantityText,
-                period, lifetime, evidence?.LastPostedSaleAtUtc, status);
-        }).Where(item => item.ActivityStatus != "Moving").OrderBy(item => item.ActivityStatus).ThenBy(item => item.ProductNameAr, StringComparer.Ordinal).ToList();
-        return new(request.PeriodDays, all.Count, all.Skip(page.Skip).Take(page.PageSize).ToArray(), page.Page, page.PageSize, clock.UtcNow);
-    }
-
-    public async Task<string> ExportInventoryLossesCsvAsync(InventoryLossesRequest request, CancellationToken ct)
-    {
-        var first = await InventoryLossesAsync(request with { Page = 1, PageSize = 100 }, ct);
-        if (first.TotalCount > 10_000)
-            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["pageSize"] = ["النتائج أكبر من حد التصدير. ضيّق الفترة أو الفلاتر."] });
-        var rows = new List<InventoryLossItem>(first.Items);
-        for (var current = 2; rows.Count < first.TotalCount; current++)
-            rows.AddRange((await InventoryLossesAsync(request with { Page = current, PageSize = 100 }, ct)).Items);
-        static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-        var output = new System.Text.StringBuilder("التاريخ,الصنف,المخزن,الوحدة,الكمية الدقيقة,السبب,المصدر,المستند,قيمة هالك معروفة,حالة التكلفة\r\n");
-        foreach (var row in rows)
-            output.AppendJoin(',', Cell(row.EffectiveAtUtc.ToString("O")), Cell(row.ProductNameAr), Cell(row.StoreNameAr), Cell(row.UnitNameAr),
-                Cell($"{row.QuantityNumerator}/{row.QuantityDenominator}"), Cell(row.Reason), Cell(row.SourceModule), Cell(row.SourceDocumentId),
-                Cell(row.KnownLossValueText ?? "غير محسومة"), Cell(row.CostStatus)).Append("\r\n");
-        return output.ToString();
-    }
-
-    public async Task<InventoryValuationResponse> InventoryValuationAsync(InventoryValuationRequest request, CancellationToken ct)
-    {
-        var status = ParseCostStatus(request.CostStatus);
-        if (request.AsOfBusinessDate.HasValue && request.AsOfBusinessDate.Value > pharmacyCalendar.GetBusinessDate(clock.UtcNow))
-            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["asOfBusinessDate"] = ["تاريخ التقييم ماينفعش يكون بعد تاريخ الصيدلية الحالي."] });
-        var page = Math.Clamp(request.Page, 1, 100_000);
-        var pageSize = Math.Clamp(request.PageSize, 1, 100);
-        var result = await inventoryReportingReader.ReadCostLayersAsync(new(request.Search, request.StoreId, status, page, pageSize, request.AsOfBusinessDate), ct);
-        var asOf = request.AsOfBusinessDate ?? pharmacyCalendar.GetBusinessDate(clock.UtcNow);
-        var historicalStatus = request.AsOfBusinessDate.HasValue
-            ? result.HistoricalAvailable
-                ? "تقييم نهاية اليوم حسب لقطات التكلفة المسجلة؛ التصحيحات اللاحقة تظهر من تاريخ تسجيلها فقط."
-                : $"التقييم التاريخي غير متاح قبل {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow).AddDays(1):yyyy-MM-dd}؛ بدأ حفظ لقطات التكلفة في {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow):yyyy-MM-dd}."
-            : $"التقييم بتاريخ سابق متاح من {pharmacyCalendar.GetBusinessDate(result.TrackingStartedAtUtc ?? clock.UtcNow).AddDays(1):yyyy-MM-dd}؛ اختر تاريخًا لعرض لقطات نهاية اليوم. بدون تاريخ، يعرض التقرير آخر حالة مسجلة.";
-        return new(asOf, request.AsOfBusinessDate.HasValue, !request.AsOfBusinessDate.HasValue || result.HistoricalAvailable, result.Items.Select(item => new InventoryValuationLayer(
-            item.CostLayerId.ToString(), item.ProductId, item.ProductNameAr, item.StoreId, item.StoreNameAr, item.UnitId, item.UnitNameAr,
-            item.RemainingQuantityNumerator, item.RemainingQuantityDenominator, item.ExpiryDate, item.CostStatus,
-            item.RemainingValue?.ToString("0.0000", CultureInfo.InvariantCulture), item.EffectiveAtUtc, item.SourceDocumentId, item.SourceLineId,
-            item.Sellable, item.NonSellableReason)).ToArray(), result.Page, result.PageSize, result.TotalCount,
-            Fmt(result.KnownValue), result.KnownLayerCount, result.UnknownLayerCount,
-            historicalStatus );
-    }
-
-    public async Task<string> ExportInventoryValuationCsvAsync(InventoryValuationRequest request, CancellationToken ct)
-    {
-        var first = await InventoryValuationAsync(request with { Page = 1, PageSize = 100 }, ct);
-        if (first.TotalCount > 10_000) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["pageSize"] = ["النتائج أكبر من حد التصدير. ضيّق البحث أو اختر مخزنًا."] });
-        var rows = new List<InventoryValuationLayer>(first.Items);
-        for (var page = 2; rows.Count < first.TotalCount; page++)
-            rows.AddRange((await InventoryValuationAsync(request with { Page = page, PageSize = 100 }, ct)).Items);
-        static string Cell(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
-        static string StatusLabel(string status) => status switch
-        {
-            "Verified" => "تكلفة معروفة",
-            "VerifiedZero" => "صفر تكلفة مؤكد",
-            "Partial" => "تكلفة جزئية",
-            "Unknown" => "تكلفة غير محسومة",
-            "Unavailable" => "التكلفة غير متاحة",
-            _ => "حالة غير معروفة"
-        };
-        var output = new System.Text.StringBuilder("الصنف,المخزن,الوحدة,الرصيد الدقيق,الصلاحية,الحالة,قيمة الطبقة المعروفة,مرجع المصدر,قابل للبيع\r\n");
-        foreach (var row in rows)
-            output.AppendJoin(',', Cell(row.ProductNameAr), Cell(row.StoreNameAr), Cell(row.UnitNameAr), Cell($"{row.RemainingQuantityNumerator}/{row.RemainingQuantityDenominator}"),
-                Cell(row.ExpiryDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "غير محددة"), Cell(StatusLabel(row.CostStatus)), Cell(row.RemainingValueText ?? "غير محسومة"),
-                Cell(row.SourceDocumentId), Cell(row.Sellable switch { true => "قابل للبيع حاليًا", false => "غير قابل للبيع حاليًا", null => "أهلية البيع غير متاحة تاريخيًا" })).Append("\r\n");
-        return output.ToString();
-    }
-
     private static InventoryCostStatus? ParseCostStatus(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -884,25 +1117,28 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var returns = returnGroups.Where(x => x.UserId.HasValue).ToDictionary(x => x.UserId!.Value, x => x.Count);
         var unassignedReturns = returnGroups.Where(x => !x.UserId.HasValue).Select(x => x.Count).SingleOrDefault();
         var names = await db.UserAccounts.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.DisplayName, ct);
-        return sales.Select(x => new ReportEmployeePerformance(x.UserId, x.UserId.HasValue ? names.GetValueOrDefault(x.UserId.Value, "حساب غير متاح") : "بدون تسجيل موظف", x.Count, Fmt(x.Value), x.UserId.HasValue ? returns.GetValueOrDefault(x.UserId.Value) : unassignedReturns)).OrderByDescending(x => x.SalesCount).ToList();
+        // Union of sale and return actors: an employee who only processed returns still appears.
+        var saleByUser = sales.ToDictionary(x => x.UserId ?? Guid.Empty);
+        var actorIds = sales.Select(x => x.UserId).Concat(returnGroups.Select(x => x.UserId)).Distinct().ToArray();
+        return actorIds.Select(userId =>
+        {
+            var sale = saleByUser.GetValueOrDefault(userId ?? Guid.Empty);
+            return new ReportEmployeePerformance(userId,
+                userId.HasValue ? names.GetValueOrDefault(userId.Value, "حساب غير متاح") : "بدون تسجيل موظف",
+                sale?.Count ?? 0, Fmt(sale?.Value ?? 0m),
+                userId.HasValue ? returns.GetValueOrDefault(userId.Value) : unassignedReturns);
+        }).OrderByDescending(x => x.SalesCount).ThenByDescending(x => x.ReturnsCount).ToList();
     }
 
     public async Task<ReportFinancialSummary> FinancialSummaryAsync(CancellationToken ct)
     {
-        var accountBalances = await db.FinancialAccounts.AsNoTracking()
-            .Select(account => new
-            {
-                account.IsActive,
-                Balance = db.AccountMovements.Where(movement => movement.AccountId == account.Id).Sum(movement => (decimal?)movement.Amount) ?? 0m,
-            }).ToListAsync(ct);
-        var cash = accountBalances.Sum(account => account.Balance);
-        var accountCount = accountBalances.Count(account => account.IsActive);
-        var inactiveWithBalance = accountBalances.Count(account => !account.IsActive && account.Balance != 0m);
-        var receivable = await db.CustomerReceivables.AsNoTracking().SumAsync(x => (decimal?)x.OutstandingAmount, ct) ?? 0m;
-        var payable = await db.SupplierPayables.AsNoTracking().SumAsync(x => (decimal?)x.OutstandingAmount, ct) ?? 0m;
-        var openings = await db.FinancialOpeningBalances.AsNoTracking().CountAsync(x => x.Status == FinancialOpeningBalanceStatus.PendingApproval, ct);
-        var variances = await db.CashBalanceReconciliations.AsNoTracking().CountAsync(x => x.Variance != 0, ct);
-        return new(accountCount, inactiveWithBalance, Fmt(cash), Fmt(receivable), Fmt(payable), openings, variances);
+        var today = pharmacyCalendar.GetBusinessDate(clock.UtcNow);
+        var finance = await cashFinancialReportingReader.ReadOwnerDashboardFinanceAsync(today, today, ct);
+        var operating = finance.CashByType.Where(x => x.IsActive && x.Currency == "EGP").Sum(x => x.Balance);
+        var activeAccounts = finance.CashByType.Where(x => x.IsActive && x.Currency == "EGP").Sum(x => x.AccountCount);
+        return new(activeAccounts, finance.InactiveEgpAccountsWithBalance, Fmt(operating),
+            Fmt(finance.Customers.Net), Fmt(finance.Suppliers.Net),
+            finance.PendingOpeningBalances, finance.ReconciliationExceptions);
     }
 
     public Task<PharmaCore.Api.Modules.CashFinancial.Interfaces.CashFinancialActivityResult> FinancialActivityAsync(DateOnly from, DateOnly to, Guid? storeId, Guid? accountId, string? search, string? movementType, int page, int pageSize, CancellationToken ct, bool includeOwnerCapital = false)
@@ -1042,10 +1278,20 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         if (to < from || to.DayNumber - from.DayNumber > 366) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة وبحد أقصى سنة."] });
         var start = pharmacyCalendar.GetStartOfBusinessDateUtc(from); var end = pharmacyCalendar.GetStartOfBusinessDateUtc(to.AddDays(1));
         var query = db.SaleDocuments.AsNoTracking().Where(x => x.Status == SaleDocumentStatus.Posted && x.PostedAtUtc >= start && x.PostedAtUtc < end);
-        if (await query.CountAsync(ct) > 10000) throw new ApplicationBlockedException("عدد الفواتير أكبر من الحد الآمن للتصدير (10,000). ضيّق الفترة الزمنية.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
-        var rows = await query.OrderBy(x => x.PostedAtUtc).ThenBy(x => x.DocumentNumber).Select(x => new { x.DocumentNumber, x.PostedAtUtc, x.TotalText, x.Status }).ToListAsync(ct);
-        static string Csv(string s) { var safe = s.StartsWith('=') || s.StartsWith('+') || s.StartsWith('-') || s.StartsWith('@') ? "'" + s : s; return "\"" + safe.Replace("\"", "\"\"") + "\""; }
-        return "\uFEFFرقم الفاتورة,وقت الترحيل UTC,الإجمالي,الحالة\r\n" + string.Join("\r\n", rows.Select(x => string.Join(',', Csv(x.DocumentNumber.ToString(CultureInfo.InvariantCulture)), Csv(x.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""), Csv(x.TotalText), Csv(x.Status.ToString()))));
+        var totalCount = await query.CountAsync(ct);
+        if (totalCount > 10000) throw new ApplicationBlockedException("عدد الفواتير أكبر من الحد الآمن للتصدير (10,000). ضيّق الفترة الزمنية.", ["REPORT_EXPORT_RANGE_TOO_LARGE"]);
+        var totalValue = await query.SumAsync(x => (decimal?)x.Total, ct) ?? 0m;
+        var rows = await query.OrderByDescending(x => x.PostedAtUtc).ThenByDescending(x => x.DocumentNumber).ThenByDescending(x => x.Id)
+            .Select(x => new { x.DocumentNumber, x.PostedAtUtc, x.TotalText, x.Status }).ToListAsync(ct);
+        var generated = clock.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var body = rows.Select(x => string.Join(',', CsvText(x.DocumentNumber.ToString(CultureInfo.InvariantCulture)),
+            CsvText(x.PostedAtUtc?.ToString("O", CultureInfo.InvariantCulture) ?? ""), CsvText(x.TotalText), CsvText("مرحلة"),
+            CsvText(from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), CsvText(to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(generated), totalCount.ToString(CultureInfo.InvariantCulture)));
+        var totals = string.Join(',', CsvText("إجمالي النتائج المطابقة"), CsvText(""), CsvText(Fmt(totalValue)), CsvText(""),
+            CsvText(from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), CsvText(to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            CsvText(generated), totalCount.ToString(CultureInfo.InvariantCulture));
+        return Csv("رقم الفاتورة,وقت الترحيل UTC,إجمالي الفاتورة شامل الخدمات,الحالة,من تاريخ,إلى تاريخ,وقت الإخراج UTC,عدد السجلات", body.Append(totals));
     }
 
     private async Task<OperatingResultPeriod> BuildOperatingResultPeriodAsync(int year, int month, DateOnly today, int categoryPage, int categoryPageSize, CancellationToken ct)
@@ -1075,7 +1321,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
         var operatingComplete = grossComplete && losses.UnknownCostCount == 0
             && salary.ActiveEmployeesWithUnknownSalary == 0 && salary.ActiveEmployeesWithoutPreparedObligation == 0;
         var operatingResult = operatingComplete
-            ? grossProfit!.Value - totalOperatingExpenses - salary.ObligationAmount - losses.KnownLossValue + categories.OtherOperatingIncomeTotal
+            ? grossProfit!.Value + sales.ServiceIncome - totalOperatingExpenses - salary.ObligationAmount - losses.KnownLossValue + categories.OtherOperatingIncomeTotal
             : (decimal?)null;
 
         return new(year, month, from, to, completeCalendarMonth,
@@ -1087,7 +1333,7 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             costComplete, grossComplete, operatingComplete, unknownOrPartialCostLines, costActivity.UnresolvedCostMovements,
             sales.UnresolvedReturnCount, losses.UnknownCostCount, salary.ActiveEmployeesWithUnknownSalary,
             salary.ActiveEmployeesWithoutPreparedObligation, sales.InvoiceCount, sales.SaleLineCount,
-            categories.TotalCategoryCount, salary.ObligationCount);
+            categories.TotalCategoryCount, salary.ObligationCount, Fmt(sales.ServiceIncome));
     }
 
     public async Task<OperatingResultResponse> OperatingResultAsync(OperatingResultRequest request, CancellationToken ct)
@@ -1144,13 +1390,14 @@ public sealed class ReportsService(PharmaCoreDbContext db, IClock clock, IPharma
             $"{Cell("إجمالي البيع قبل الخصم")},{Cell(period.GrossSalesText)}",
             $"{Cell("خصومات البيع المسجلة")},{Cell(period.SalesDiscountsText)}",
             $"{Cell("المرتجعات التجارية")},{Cell(period.CommercialReturnsText)}",
-            $"{Cell("صافي المبيعات")},{Cell(period.NetSalesText)}",
+            $"{Cell("صافي مبيعات الأصناف بعد الخصم والمرتجعات")},{Cell(period.NetSalesText)}",
             $"{Cell("صافي تكلفة البضاعة المباعة")},{Cell(period.KnownNetCogsText)}",
-            $"{Cell("مجمل الربح")},{Cell(period.GrossProfitText ?? "غير مكتمل")} ",
+            $"{Cell("مجمل ربح الأصناف")},{Cell(period.GrossProfitText ?? "غير مكتمل")} ",
             $"{Cell("مصروفات الفئات")},{Cell(period.ClassifiedOperatingExpensesText)}",
             $"{Cell("رسوم الدفع على الصيدلية — ضمن المصروفات التشغيلية")},{Cell(period.PharmacyPaymentFeesText)}",
             $"{Cell("المرتبات الشهرية المستحقة")},{Cell(period.MonthlySalaryObligationsText)}",
             $"{Cell("تكلفة الهالك المسجلة")},{Cell(period.KnownInventoryLossesText)}",
+            $"{Cell("إيراد الخدمات الإضافية")},{Cell(period.ServiceIncomeText)}",
             $"{Cell("إيرادات تشغيلية أخرى")},{Cell(period.OtherOperatingIncomeText)}",
             $"{Cell("نتيجة التشغيل")},{Cell(period.OperatingResultText ?? "غير مكتملة")}"
         };

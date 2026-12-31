@@ -39,6 +39,8 @@ public sealed class CashierShiftConfiguration : IEntityTypeConfiguration<Cashier
         b.Property(x => x.ReviewedAtUtc).HasColumnName("reviewed_at_utc");
         b.HasIndex(x => x.AccountId).IsUnique().HasFilter("status = 'Open'");
         b.HasIndex(x => new { x.CashierUserId, x.BusinessDate, x.OpenedAtUtc });
+        b.HasIndex(x => new { x.AccountId, x.OpenedAtUtc }).HasDatabaseName("ix_cashier_shifts_account_opened");
+        b.HasIndex(x => new { x.BusinessDate, x.Status }).HasDatabaseName("ix_cashier_shifts_business_date_status");
         b.HasOne<FinancialAccount>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<PharmaCore.Api.Modules.Identity.Entities.UserAccount>().WithMany().HasForeignKey(x => x.CashierUserId).OnDelete(DeleteBehavior.Restrict);
     }

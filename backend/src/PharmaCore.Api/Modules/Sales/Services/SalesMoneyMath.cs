@@ -84,5 +84,46 @@ public static class SalesMoneyMath
         return null;
     }
 
+    /// <summary>
+    /// The ONE estimated-total definition for a held sale, shared by the held-sale
+    /// screens and the owner dashboard. Null means a line price/quantity or a
+    /// service charge is not recorded well enough to value it — unknown, never zero.
+    /// </summary>
+    public static decimal? EstimatedHeldTotal(HeldSale held)
+    {
+        decimal total = 0m;
+        foreach (var line in held.Lines)
+        {
+            if (line.UnitPriceText is null
+                || !decimal.TryParse(line.UnitPriceText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var price)
+                || !decimal.TryParse(line.QuantityText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var quantity))
+                return null;
+            var gross = RoundToPiaster(price * quantity);
+            var discount = 0m;
+            if (Enum.TryParse<SalesDiscountKind>(line.DiscountKind, true, out var kind)
+                && decimal.TryParse(line.DiscountValueText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value))
+                discount = kind == SalesDiscountKind.Fixed ? value : RoundToPiaster(gross * value / 100m);
+            total += gross - discount;
+        }
+        if (Enum.TryParse<SalesDiscountKind>(held.InvoiceDiscountKind, true, out var invoiceKind)
+            && decimal.TryParse(held.InvoiceDiscountValueText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var invoiceValue))
+            total -= invoiceKind == SalesDiscountKind.Fixed ? invoiceValue : RoundToPiaster(total * invoiceValue / 100m);
+        try
+        {
+            using var charges = System.Text.Json.JsonDocument.Parse(
+                string.IsNullOrWhiteSpace(held.AdditionalChargesJson) ? "[]" : held.AdditionalChargesJson);
+            if (charges.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+            foreach (var charge in charges.RootElement.EnumerateArray())
+            {
+                if (!charge.TryGetProperty("amountText", out var amount)
+                    || !decimal.TryParse(amount.GetString(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var chargeAmount))
+                    return null;
+                total += chargeAmount;
+            }
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+        return total;
+    }
+
     public static string Format(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
 }

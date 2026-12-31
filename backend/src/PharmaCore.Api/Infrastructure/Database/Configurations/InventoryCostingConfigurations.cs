@@ -38,6 +38,7 @@ public sealed class InventoryCostLayerConfiguration : IEntityTypeConfiguration<I
         builder.HasIndex(x => x.SourceOpeningBaselineId).IsUnique().HasFilter("parent_cost_layer_id IS NULL AND source_opening_baseline_id IS NOT NULL");
         builder.HasIndex(x => new { x.SourceStockMovementId, x.ParentCostLayerId }).IsUnique().HasFilter("parent_cost_layer_id IS NOT NULL");
         builder.HasIndex(x => new { x.StockIdentityId, x.EffectiveAtUtc, x.Id });
+        builder.HasIndex(x => x.SourceDocumentId).HasDatabaseName("ix_inventory_cost_layers_source_document");
         builder.HasOne<StockIdentity>().WithMany().HasForeignKey(x => x.StockIdentityId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.SourceStockMovementId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OpeningStockBaseline>().WithMany().HasForeignKey(x => x.SourceOpeningBaselineId).OnDelete(DeleteBehavior.Restrict);
@@ -78,6 +79,7 @@ public sealed class InventoryCostMovementConfiguration : IEntityTypeConfiguratio
         builder.HasIndex(x => x.IdempotencyKey).IsUnique();
         builder.HasIndex(x => new { x.CostLayerId, x.EffectiveAtUtc, x.Id });
         builder.HasIndex(x => new { x.StockIdentityId, x.EffectiveAtUtc });
+        builder.HasIndex(x => new { x.Kind, x.EffectiveAtUtc, x.Id }).HasDatabaseName("ix_inventory_cost_movements_kind_effective");
         builder.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.StockMovementId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OpeningStockBaseline>().WithMany().HasForeignKey(x => x.SourceOpeningBaselineId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockIdentity>().WithMany().HasForeignKey(x => x.StockIdentityId).OnDelete(DeleteBehavior.Restrict);

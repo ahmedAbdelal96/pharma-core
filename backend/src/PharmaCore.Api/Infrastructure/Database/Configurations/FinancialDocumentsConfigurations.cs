@@ -66,6 +66,8 @@ public sealed class FinancialDocumentConfiguration : IEntityTypeConfiguration<Fi
         b.HasIndex(x => new { x.Kind, x.BusinessDate, x.Status });
         b.HasIndex(x => new { x.CategoryId, x.BusinessDate });
         b.HasIndex(x => new { x.AccountId, x.BusinessDate });
+        b.HasIndex(x => new { x.EmployeeId, x.BusinessDate }).HasDatabaseName("ix_financial_documents_employee_business_date");
+        b.HasIndex(x => new { x.BusinessDate, x.Status, x.Kind }).HasDatabaseName("ix_financial_documents_business_date_status_kind");
         b.HasIndex(x => x.MovementId).IsUnique().HasFilter("movement_id IS NOT NULL");
         b.HasIndex(x => x.ReversalMovementId).IsUnique().HasFilter("reversal_movement_id IS NOT NULL");
         b.HasOne<FinancialCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);

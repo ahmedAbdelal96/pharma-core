@@ -27,6 +27,7 @@ public sealed class ProductSalePriceConfiguration : IEntityTypeConfiguration<Pro
         builder.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
         builder.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("CURRENT_TIMESTAMP").IsRequired();
         builder.HasIndex(x => new { x.CatalogProductId, x.UnitDefinitionId, x.Status, x.EffectiveFromUtc });
+        builder.HasIndex(x => x.EffectiveFromUtc).HasDatabaseName("ix_product_sale_prices_effective_from");
         builder.HasIndex(x => new { x.CatalogProductId, x.UnitDefinitionId }).IsUnique().HasFilter("status = 'Active' AND effective_to_utc IS NULL");
         builder.HasOne(x => x.CatalogProduct).WithMany().HasForeignKey(x => x.CatalogProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.UnitDefinition).WithMany().HasForeignKey(x => x.UnitDefinitionId).OnDelete(DeleteBehavior.Restrict);

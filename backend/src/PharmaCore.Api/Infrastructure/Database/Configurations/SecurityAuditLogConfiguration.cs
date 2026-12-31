@@ -36,6 +36,10 @@ public sealed class SecurityAuditLogConfiguration : IEntityTypeConfiguration<Sec
         builder.HasIndex(log => new { log.EventType, log.OccurredAtUtc });
         builder.HasIndex(log => log.ActorUserId);
         builder.HasIndex(log => log.TargetUserId);
+        builder.HasIndex(log => new { log.ResourceType, log.ResourceId, log.OccurredAtUtc }).HasDatabaseName("ix_security_audit_logs_resource_occurred");
+        builder.HasIndex(log => new { log.Result, log.OccurredAtUtc }).HasDatabaseName("ix_security_audit_logs_result_occurred_r16");
+        builder.HasIndex(log => new { log.Module, log.Action, log.OccurredAtUtc }).HasDatabaseName("ix_security_audit_logs_module_action_occurred_r16");
+        builder.HasIndex(log => new { log.ActorUserId, log.OccurredAtUtc }).HasDatabaseName("ix_security_audit_logs_actor_occurred_r16");
         builder.HasOne<UserAccount>().WithMany().HasForeignKey(log => log.ActorUserId).OnDelete(DeleteBehavior.SetNull);
         builder.HasOne<UserAccount>().WithMany().HasForeignKey(log => log.TargetUserId).OnDelete(DeleteBehavior.SetNull);
     }

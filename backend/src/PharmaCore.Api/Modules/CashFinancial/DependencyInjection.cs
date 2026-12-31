@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<IFinancialDocumentsService, FinancialDocumentsService>();
         services.AddScoped<ICashierShiftService, CashierShiftService>();
         services.AddScoped<ICashFinancialReportingReader, CashFinancialReportingReader>();
+        services.AddScoped<ICustomerReportingReader, CashFinancialReportingReader>();
         services.AddScoped<ILegacyFinancialArchive, LegacyFinancialArchive>();
         services.AddScoped<IInitialCashDrawerProvisioner, InitialCashDrawerProvisioner>();
         return services;

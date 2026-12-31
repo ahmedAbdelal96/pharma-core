@@ -341,6 +341,8 @@ public sealed class LegacyImportChangeConfiguration : IEntityTypeConfiguration<L
         builder.Property(item => item.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
         builder.HasIndex(item => new { item.RunId, item.Domain, item.SourceTable, item.SourceRecordId, item.ChangeKind }).IsUnique();
         builder.HasIndex(item => new { item.RunId, item.ChangeKind });
+        builder.HasIndex(item => new { item.Domain, item.ChangeKind, item.CreatedAtUtc }).HasDatabaseName("ix_legacy_import_changes_domain_kind_created_r16");
+        builder.HasIndex(item => new { item.ChangeKind, item.CreatedAtUtc }).HasDatabaseName("ix_legacy_import_changes_kind_created_r16");
         builder.HasOne(item => item.Run).WithMany(item => item.Changes).HasForeignKey(item => item.RunId).OnDelete(DeleteBehavior.Cascade);
     }
 }

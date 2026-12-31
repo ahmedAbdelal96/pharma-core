@@ -82,6 +82,7 @@ public sealed class ProductLabelPrintQueueItemConfiguration : IEntityTypeConfigu
         b.Property(x => x.CancelledByUserId).HasColumnName("cancelled_by_user_id");
         b.Property(x => x.CancelledAtUtc).HasColumnName("cancelled_at_utc");
         b.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+        b.HasIndex(x => new { x.CatalogProductId, x.CreatedAtUtc }).HasDatabaseName("ix_label_queue_product_created");
         b.HasIndex(x => new { x.CatalogProductId, x.ProductSalePriceId, x.Source, x.SourceReferenceId }).IsUnique().HasFilter("status = 'Pending' AND product_sale_price_id IS NOT NULL AND source_reference_id IS NOT NULL");
         b.HasOne<CatalogProduct>().WithMany().HasForeignKey(x => x.CatalogProductId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<UnitDefinition>().WithMany().HasForeignKey(x => x.UnitDefinitionId).OnDelete(DeleteBehavior.Restrict);
@@ -136,6 +137,7 @@ public sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purcha
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.Status, x.CreatedAtUtc });
         b.HasIndex(x => new { x.SupplierId, x.Status });
+        b.HasIndex(x => new { x.SupplierId, x.CreatedAtUtc }).HasDatabaseName("ix_purchase_orders_supplier_created");
         b.HasOne<Supplier>().WithMany().HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<StoreLocation>().WithMany().HasForeignKey(x => x.StoreLocationId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
@@ -169,6 +171,7 @@ public sealed class PurchaseOrderLineConfiguration : IEntityTypeConfiguration<Pu
         b.HasIndex(x => x.InventoryShortageId);
         b.HasIndex(x => x.ProductStoreMinimumStockId);
         b.HasIndex(x => x.CatalogProductId);
+        b.HasIndex(x => new { x.CatalogProductId, x.UnitDefinitionId }).HasDatabaseName("ix_purchase_order_lines_product_unit");
         b.HasOne(x => x.PurchaseOrder).WithMany(x => x.Lines).HasForeignKey(x => x.PurchaseOrderId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<CatalogProduct>().WithMany().HasForeignKey(x => x.CatalogProductId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<UnitDefinition>().WithMany().HasForeignKey(x => x.UnitDefinitionId).OnDelete(DeleteBehavior.Restrict);
@@ -197,6 +200,7 @@ public sealed class PurchaseOrderAllocationConfiguration : IEntityTypeConfigurat
         b.Property(x => x.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
         b.HasIndex(x => new { x.PurchaseOrderLineId, x.PurchaseDocumentId }).IsUnique();
         b.HasIndex(x => x.PurchaseDocumentId);
+        b.HasIndex(x => new { x.PurchaseOrderLineId, x.Status }).HasDatabaseName("ix_purchase_order_allocations_line_status");
         b.HasOne(x => x.PurchaseOrderLine).WithMany(x => x.Allocations).HasForeignKey(x => x.PurchaseOrderLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<PurchaseDocument>().WithMany().HasForeignKey(x => x.PurchaseDocumentId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
@@ -223,6 +227,8 @@ public sealed class DuplicateMergeConfiguration : IEntityTypeConfiguration<Dupli
         b.HasIndex(x => new { x.EntityType, x.LoserId }).IsUnique();
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
         b.HasIndex(x => new { x.EntityType, x.SurvivorId });
+        b.HasIndex(x => new { x.CreatedAtUtc, x.EntityType }).HasDatabaseName("ix_duplicate_merges_created_type_r16");
+        b.HasIndex(x => new { x.CreatedByUserId, x.CreatedAtUtc }).HasDatabaseName("ix_duplicate_merges_actor_created_r16");
         b.HasOne<UserAccount>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
     }
 }

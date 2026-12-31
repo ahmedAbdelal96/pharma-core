@@ -18,8 +18,26 @@ public sealed record OperatingFinancialDetail(Guid EntryId, Guid FinancialDocume
     string CategoryCode, string CategoryNameAr, string Kind, string Description, string EntryKind, decimal Amount, string SourceReference);
 public sealed record OperatingFinancialDetailsPage(IReadOnlyList<OperatingFinancialDetail> Items, int TotalCount, int Page, int PageSize);
 
+/// <summary>Current book balance for one account type/currency/activity slice. Inactive and non-EGP slices are never folded into operating EGP cash.</summary>
+public sealed record CashPositionSlice(string Type, string TypeLabelAr, string Currency, bool IsActive, int AccountCount, decimal Balance);
+public sealed record PartyBalanceSummary(decimal PositiveDirection, int PositiveCount, decimal NegativeDirection, int NegativeCount, decimal Net);
+/// <summary>
+/// Owner-dashboard finance facts. Collections are customer-collection account movements
+/// in the period (business date), net of reversals of collections in the same period,
+/// including overpayment that became customer credit — cash received, not sales.
+/// Party balances net per party first (customer credit له subtracts from عليه),
+/// then sum each direction so one party never hides another.
+/// </summary>
+public sealed record CashOwnerDashboardFinance(
+    decimal Collections, int CollectionCount, int UndatedCollectionCount, decimal UndatedCollections,
+    IReadOnlyList<CashPositionSlice> CashByType,
+    PartyBalanceSummary Customers, PartyBalanceSummary Suppliers,
+    int PendingOpeningBalances, int ReconciliationExceptions,
+    int InactiveEgpAccountsWithBalance = 0, decimal InactiveEgpBalance = 0m);
+
 public interface ICashFinancialReportingReader
 {
+    Task<CashOwnerDashboardFinance> ReadOwnerDashboardFinanceAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
     Task<CashFinancialActivityResult> ReadActivityAsync(CashFinancialActivityQuery query, CancellationToken cancellationToken = default);
     Task<FinancialCategoryActivityResult> ReadCategoryActivityAsync(FinancialCategoryActivityQuery query, CancellationToken cancellationToken = default);
     Task<CashierShiftReportResult> ReadCashierShiftsAsync(CashierShiftReportQuery query, CancellationToken cancellationToken = default);
