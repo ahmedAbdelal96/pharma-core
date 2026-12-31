@@ -20,15 +20,24 @@ const number = (value: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').forma
 const money = (value?: string | null) => value == null ? '—' : <MoneyDisplay value={value} currency="EGP" size="sm"/>
 
 export function SalesAnalysisPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const routeCustomerId = searchParams.get('customerId') ?? undefined
-  const [filters, setFilters] = useState<ReportFilters>({ page: 1, pageSize: 25, sortBy: 'postedAtUtc', sortDirection: 'desc' })
-  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<ReportFilters>(() => ({
+    page: Math.max(1, Number(searchParams.get('page')) || 1),
+    pageSize: [10, 25, 50, 100].includes(Number(searchParams.get('pageSize'))) ? Number(searchParams.get('pageSize')) : 25,
+    sortBy: searchParams.get('sortBy') || 'postedAtUtc',
+    sortDirection: searchParams.get('sortDirection') === 'asc' ? 'asc' : 'desc',
+    from: searchParams.get('from') || undefined,
+    to: searchParams.get('to') || undefined,
+    storeId: searchParams.get('storeId') || undefined,
+    customerId: searchParams.get('customerId') || undefined,
+  }))
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
   const [exportError, setExportError] = useState('')
   const [printError, setPrintError] = useState('')
   const [printing, setPrinting] = useState(false)
   const [visibleColumns, setVisibleColumns] = useState<string[] | null>(null)
-  const [groupDimension, setGroupDimension] = useState<SalesGroupDimension | 'None'>('None')
+  const [groupDimension, setGroupDimension] = useState<SalesGroupDimension | 'None'>(() => (searchParams.get('groupBy') as SalesGroupDimension | null) ?? 'None')
   const [printResult, setPrintResult] = useState<{ mode: 'rows' | 'groups'; rows: SalesAnalysisRow[] | SalesGroupedItem[] } | null>(null)
   const deferredSearch = useReportSearch(search)
   const pharmacyTime = usePharmacyTime()
@@ -50,6 +59,20 @@ export function SalesAnalysisPage() {
   useEffect(() => {
     if (routeCustomerId && filters.customerId !== routeCustomerId) setFilters(current => ({ ...current, customerId: routeCustomerId, page: 1 }))
   }, [filters.customerId, routeCustomerId])
+  useEffect(() => {
+    const next = new URLSearchParams()
+    if (filters.from) next.set('from', filters.from)
+    if (filters.to) next.set('to', filters.to)
+    if (filters.storeId) next.set('storeId', filters.storeId)
+    if (filters.customerId) next.set('customerId', filters.customerId)
+    if (search.trim()) next.set('search', search.trim())
+    if (filters.sortBy && filters.sortBy !== 'postedAtUtc') next.set('sortBy', filters.sortBy)
+    if (filters.sortDirection && filters.sortDirection !== 'desc') next.set('sortDirection', filters.sortDirection)
+    if ((filters.page ?? 1) > 1) next.set('page', String(filters.page))
+    if ((filters.pageSize ?? 25) !== 25) next.set('pageSize', String(filters.pageSize))
+    if (groupDimension !== 'None') next.set('groupBy', groupDimension)
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true })
+  }, [filters, search, groupDimension])
   const groupedRequest: ReportFilters = {
     ...request,
     from: filters.from ?? (businessDate ? shiftDate(businessDate, -29) : undefined),
@@ -67,10 +90,10 @@ export function SalesAnalysisPage() {
     { id: 'store', header: 'المخزن', accessorKey: 'storeNameAr', width: '130px' },
     ...(canViewCustomers ? [{ id: 'customer', header: 'العميل', accessorKey: 'customerNameAr' as const, width: '170px' }] : []),
     { id: 'lines', header: 'سطور البيع', accessorKey: 'lineCount', align: 'end', width: '95px', cell: ({ row }) => number(row.lineCount) },
-    { id: 'total', header: 'قيمة الفاتورة', sortable: true, align: 'end', width: '145px', cell: ({ row }) => <MoneyDisplay value={row.totalText} currency={row.currency} size="sm"/> },
+    { id: 'total', header: 'إجمالي الفاتورة شامل الخدمات', sortable: true, align: 'end', width: '145px', cell: ({ row }) => <MoneyDisplay value={row.totalText} currency={row.currency} size="sm"/> },
     { id: 'open', header: 'التفاصيل', align: 'center', width: '82px', cell: ({ row }) => <Link aria-label={`فتح الفاتورة ${row.documentNumber}`} to={`/sales/invoices/${row.id}`} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">فتح <ArrowUpRight className="size-3.5"/></Link> },
   ]
-  const columnOptions = [{ id: 'number', label: 'رقم الفاتورة' }, { id: 'postedAtUtc', label: 'وقت الترحيل' }, { id: 'store', label: 'المخزن' }, ...(canViewCustomers ? [{ id: 'customer', label: 'العميل' }] : []), { id: 'lines', label: 'سطور البيع' }, { id: 'total', label: 'قيمة الفاتورة' }]
+  const columnOptions = [{ id: 'number', label: 'رقم الفاتورة' }, { id: 'postedAtUtc', label: 'وقت الترحيل' }, { id: 'store', label: 'المخزن' }, ...(canViewCustomers ? [{ id: 'customer', label: 'العميل' }] : []), { id: 'lines', label: 'سطور البيع' }, { id: 'total', label: 'إجمالي الفاتورة شامل الخدمات' }]
   const selectedColumns = visibleColumns ?? columnOptions.map(column => column.id)
   const displayedColumns = columns.filter(column => column.id === 'open' || selectedColumns.includes(column.id))
   const sortState: SortState = { columnId: filters.sortBy ?? 'postedAtUtc', direction: filters.sortDirection ?? 'desc' }
@@ -112,6 +135,12 @@ export function SalesAnalysisPage() {
       saveDownload(file.blob, file.filename); setExportError('')
     } catch { setExportError('تعذر إنشاء ملف Excel. ضيّق الفترة أو البحث وجرب تاني.') }
   }
+  const exportPdf = async () => {
+    try {
+      const file = groupDimension === 'None' ? await reportsApi.exportSalesAnalysisPdf(request) : await reportsApi.exportSalesGroupsPdf(groupedRequest, groupDimension)
+      saveDownload(file.blob, file.filename); setExportError('')
+    } catch { setExportError('تعذر إنشاء ملف PDF. ضيّق الفترة أو البحث وجرب تاني.') }
+  }
   const printFullResult = async () => {
     setPrinting(true); setPrintError('')
     try {
@@ -141,12 +170,12 @@ export function SalesAnalysisPage() {
   const dimensionLabels: Record<SalesGroupDimension, string> = { BusinessDate: 'يوم العمل', Customer: 'العميل', Store: 'المخزن', Product: 'الصنف', Employee: 'الموظف', PaymentMethod: 'طريقة الدفع' }
   const printFilterSummary = [groupedRequest.from && `من ${groupedRequest.from}`, groupedRequest.to && `إلى ${groupedRequest.to}`, filters.storeId && 'مخزن محدد', filters.customerId && 'عميل محدد', deferredSearch && `بحث: ${deferredSearch}`, `التجميع: ${groupDimension === 'None' ? 'تفصيلي' : dimensionLabels[groupDimension]}`].filter(Boolean).join(' · ')
 
-  return <ReportWorkspace reportId="sales.analysis" title="تحليل المبيعات" purpose="الفواتير المرحلة فقط؛ قيمة الفاتورة التجارية لا تمثل المقبوض النقدي أو صافي الإيراد." filters={filters} onFiltersChange={value => setFilters(current => ({ ...current, ...value }))} search={search} onSearchChange={setSearch} columnOptions={columnOptions} visibleColumns={selectedColumns} onVisibleColumnsChange={setVisibleColumns} actions={canExport ? <ReportOutputMenu onCsv={() => void exportCsv()} onExcel={() => void exportExcel()} onPrint={() => void printFullResult()} disabled={printing}/> : undefined} toolbarFilters={<div className="flex flex-wrap items-end gap-2">
+  return <ReportWorkspace reportId="sales.analysis" title="تحليل المبيعات" purpose="الفواتير المرحلة فقط؛ إجمالي الفاتورة شامل الخدمات الإضافية، ولا يمثل المقبوض النقدي أو صافي الإيراد بعد المرتجعات." filters={filters} onFiltersChange={value => setFilters(current => ({ ...current, ...value }))} search={search} onSearchChange={setSearch} columnOptions={columnOptions} visibleColumns={selectedColumns} onVisibleColumnsChange={setVisibleColumns} actions={canExport ? <ReportOutputMenu onCsv={() => void exportCsv()} onExcel={() => void exportExcel()} onPdf={() => void exportPdf()} onPrint={() => void printFullResult()} disabled={printing}/> : undefined} toolbarFilters={<div className="flex flex-wrap items-end gap-2">
         <Combobox id="sales-analysis-store" className="w-48" label="المخزن" value={filters.storeId ?? null} onChange={value => setFilter('storeId', value ?? undefined)} options={[{ value: '', label: 'كل المخازن' }, ...(stores.data ?? []).map(store => ({ value: store.id, label: `${store.nameAr}${store.isPrimary ? ' · الرئيسي' : ''}` }))]} placeholder="كل المخازن" searchPlaceholder="ابحث عن مخزن"/>
         {canViewCustomers && <Combobox id="sales-analysis-customer" className="w-52" label="العميل" value={filters.customerId ?? null} onChange={value => setFilter('customerId', value ?? undefined)} asyncSearch={async term => (await reportsApi.customers(term, filters.customerId)).map(customer => ({ value: customer.id, label: customer.nameAr, description: customer.code }))} placeholder="كل العملاء" searchPlaceholder="ابحث بالاسم أو الكود" emptyMessage="مفيش عملاء مطابقين"/>}
         <Combobox id="sales-analysis-group" className="w-48" label="تجميع النتائج" value={groupDimension} onChange={value => { setGroupDimension((value as SalesGroupDimension | null) ?? 'None'); setFilters(current => ({ ...current, page: 1 })) }} options={[{ value: 'None', label: 'الفواتير بالتفصيل' }, { value: 'BusinessDate', label: 'حسب يوم العمل' }, ...(canViewCustomers ? [{ value: 'Customer', label: 'حسب العميل' }] : []), { value: 'Store', label: 'حسب المخزن' }, { value: 'Product', label: 'حسب الصنف' }, ...(canViewEmployees ? [{ value: 'Employee', label: 'حسب الموظف' }] : []), ...(canViewPayments ? [{ value: 'PaymentMethod', label: 'حسب طريقة الدفع' }] : [])]} placeholder="تجميع النتائج" searchPlaceholder="ابحث عن تجميع"/>
         <div className="grid gap-1 text-xs font-medium text-muted-foreground"><span>اتجاه التقرير</span><div role="group" aria-label="تجميع المبيعات" className="flex gap-1">{([['day','يومي'],['week','أسبوعي'],['month','شهري']] as const).map(([value,label]) => <Button key={value} type="button" size="sm" variant={(filters.groupBy ?? 'day') === value ? 'secondary' : 'ghost'} aria-pressed={(filters.groupBy ?? 'day') === value} onClick={() => setFilters(current => ({ ...current, groupBy: value, page: 1 }))}>{label}</Button>)}</div></div>
-      </div>} printDocument={printResult?.mode === 'rows' ? <ReportPrintDocument title="تحليل المبيعات" period={`${groupedRequest.from ?? ''} — ${groupedRequest.to ?? ''}`} filters={printFilterSummary} generatedAt={new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: pharmacyTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date())} note="القيمة المعروضة إجمالي الفاتورة التجارية وليست المقبوض النقدي." columns={displayedColumns.filter(column => column.id !== 'open')} rows={printResult.rows as SalesAnalysisRow[]} totals={<span>إجمالي النتائج: {number(data?.totalCount ?? 0)} فاتورة · {money(data?.totalValueText)}</span>}/> : printResult?.mode === 'groups' ? <ReportPrintDocument title="تحليل المبيعات حسب المجموعة" period={`${groupedRequest.from ?? ''} — ${groupedRequest.to ?? ''}`} filters={printFilterSummary} generatedAt={new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: pharmacyTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date())} note="كل قيمة تظهر عند مستوى التجميع المناسب: فاتورة أو سطر بيع أو توزيع دفع." columns={groupColumns} rows={printResult.rows as SalesGroupedItem[]} totals={<span>إجمالي الفواتير {number(grouped.data?.filteredInvoiceCount ?? 0)} · إجمالي السطور {number(grouped.data?.filteredLineCount ?? 0)} · إجمالي توزيعات الدفع {number(grouped.data?.filteredPaymentAllocationCount ?? 0)}</span>}/> : null}>
+      </div>} printDocument={printResult?.mode === 'rows' ? <ReportPrintDocument title="تحليل المبيعات" period={`${groupedRequest.from ?? ''} — ${groupedRequest.to ?? ''}`} filters={printFilterSummary} generatedAt={new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: pharmacyTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date())} note="القيمة المعروضة إجمالي الفاتورة شامل الخدمات الإضافية، وليست المقبوض النقدي." columns={displayedColumns.filter(column => column.id !== 'open')} rows={printResult.rows as SalesAnalysisRow[]} totals={<span>إجمالي النتائج: {number(data?.totalCount ?? 0)} فاتورة · {money(data?.totalValueText)}</span>}/> : printResult?.mode === 'groups' ? <ReportPrintDocument title="تحليل المبيعات حسب المجموعة" period={`${groupedRequest.from ?? ''} — ${groupedRequest.to ?? ''}`} filters={printFilterSummary} generatedAt={new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: pharmacyTime.data?.timeZoneId ?? 'Africa/Cairo' }).format(new Date())} note="كل قيمة تظهر عند مستوى التجميع المناسب: فاتورة أو سطر بيع أو توزيع دفع." columns={groupColumns} rows={printResult.rows as SalesGroupedItem[]} totals={<span>إجمالي الفواتير {number(grouped.data?.filteredInvoiceCount ?? 0)} · إجمالي السطور {number(grouped.data?.filteredLineCount ?? 0)} · إجمالي توزيعات الدفع {number(grouped.data?.filteredPaymentAllocationCount ?? 0)}</span>}/> : null}>
     {exportError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive-muted/20 px-3 py-2 text-xs text-destructive">{exportError}</p>}
     {printError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive-muted/20 px-3 py-2 text-xs text-destructive">{printError}</p>}
     {printing && !printResult && <p role="status" className="text-xs text-muted-foreground">جاري تجهيز كامل النتائج للطباعة…</p>}

@@ -5,7 +5,7 @@ import { usePharmacyTime } from '@/modules/platform'
 import { useReportAccounts, useReportStores, usePaymentFees } from '../hooks/use-reports'
 import { ReportOutputMenu } from '../components/ReportOutputMenu'
 import { ReportPrintDocument } from '../components/ReportPrintDocument'
-import { ReportWorkspace, saveDownload } from '../components/ReportWorkspace'
+import { ReportWorkspace, saveDownload, useUrlReportFilters } from '../components/ReportWorkspace'
 import { reportsApi, type ReportFilters } from '../services/reports.api'
 import type { SalesPaymentFeeItem } from '../types/reports.types'
 
@@ -15,7 +15,7 @@ const methodLabels: Record<string, string> = { Cash: 'نقدي', InstaPay: 'إن
 export function PaymentFeesPage() {
   const pharmacyTime = usePharmacyTime()
   const today = pharmacyTime.data?.businessDate ?? ''
-  const [filters, setFilters] = useState<ReportFilters>({ page: 1, pageSize: 25 })
+  const { filters, setFilters } = useUrlReportFilters()
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [printRows, setPrintRows] = useState<SalesPaymentFeeItem[] | null>(null)
@@ -54,7 +54,7 @@ export function PaymentFeesPage() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر تجهيز التقرير للطباعة.') }
     finally { setExporting(false) }
   }
-  return <ReportWorkspace reportId="financial.payment-fees" title="رسوم الدفع على المبيعات" purpose="رسوم كل تخصيص دفع كما اتحفظت وقت البيع، مع فصل اللي اتدفع من العميل عن مصروف الصيدلية. مش بنعيد حساب الرسوم من الإعدادات الحالية." filters={{ ...filters, from: from || undefined, to: to || undefined }} onFiltersChange={next => setFilters(current => ({ ...current, ...next, page: 1 }))} search={filters.search ?? ''} onSearchChange={search => update({ search })} showPeriod actions={<ReportOutputMenu onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPrint={() => void print()} disabled={exporting || !report.data} />}>
+  return <ReportWorkspace reportId="financial.payment-fees" title="رسوم الدفع على المبيعات" purpose="رسوم كل تخصيص دفع كما اتحفظت وقت البيع، مع فصل اللي اتدفع من العميل عن مصروف الصيدلية. مش بنعيد حساب الرسوم من الإعدادات الحالية." filters={{ ...filters, from: from || undefined, to: to || undefined }} onFiltersChange={next => setFilters(current => ({ ...current, ...next, page: 1 }))} search={filters.search ?? ''} onSearchChange={search => update({ search })} showPeriod actions={<ReportOutputMenu sensitive onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPdf={() => void (async () => { try { const file = await reportsApi.exportPaymentFeesPdf(request); saveDownload(file.blob, file.filename) } catch { setError('تعذر تجهيز PDF. راجع الفترة والصلاحيات وحاول تاني.') } })()} onPrint={() => void print()} disabled={exporting || !report.data} />}>
     {report.data && <section className="grid gap-2 sm:grid-cols-3" aria-label="إجمالي رسوم الدفع">{[['إجمالي الرسوم', report.data.feeAmountText], ['رسوم دفعها العميل', report.data.customerFeeAmountText], ['مصروف رسوم على الصيدلية', report.data.pharmacyFeeAmountText]].map(([label, value]) => <Card key={label}><CardContent className="p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold" dir="ltr"><MoneyDisplay value={value} currency="EGP" /></p></CardContent></Card>)}</section>}
     <div className="flex flex-wrap items-end gap-2"><Combobox id="payment-fees-store" label="المخزن" className="w-52" value={filters.storeId ?? null} onChange={storeId => update({ storeId: storeId ?? undefined, accountId: undefined })} options={[{ value: '', label: 'كل المخازن' }, ...(stores.data ?? []).map(store => ({ value: store.id, label: store.nameAr }))]} placeholder="كل المخازن" searchPlaceholder="ابحث عن مخزن"/><Combobox id="payment-fees-account" label="الحساب" className="w-52" value={filters.accountId ?? null} onChange={accountId => update({ accountId: accountId ?? undefined })} options={[{ value: '', label: 'كل الحسابات' }, ...(accounts.data ?? []).map(account => ({ value: account.accountId, label: account.name }))]} placeholder="كل الحسابات" searchPlaceholder="ابحث عن حساب"/></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

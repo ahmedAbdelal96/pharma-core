@@ -11,6 +11,9 @@ public sealed class QueryPurchasesRequest
     public int PageSize { get; set; } = 25;
     public Guid? SupplierId { get; set; }
     public string? Status { get; set; }
+    /// <summary>Supplier invoice-date range (owner-dashboard purchases drilldown basis).</summary>
+    public DateOnly? From { get; set; }
+    public DateOnly? To { get; set; }
     public PageRequest ToPageRequest() => new(Page, PageSize);
 }
 

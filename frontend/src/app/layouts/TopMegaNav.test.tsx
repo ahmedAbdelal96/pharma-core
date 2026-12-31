@@ -89,7 +89,7 @@ describe('TopMegaNav', () => {
   })
 
   it('shows report discovery to a user with historical reports only', async () => {
-    const container = await renderNav(['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view'])
+    const container = await renderNav(['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view', 'customers.view', 'inventory.stores.view'])
     const reportsTrigger = Array.from(container.querySelectorAll('a,button')).find((item) =>
       item.textContent?.includes('التقارير')
     )

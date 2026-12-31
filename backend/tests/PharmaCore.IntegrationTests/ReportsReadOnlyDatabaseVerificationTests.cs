@@ -88,8 +88,8 @@ public sealed class ReportsReadOnlyDatabaseVerificationTests(ITestOutputHelper o
         var salesAnalysis = await service.SalesAnalysisAsync(new PharmaCore.Api.Modules.Reports.DTOs.SalesAnalysisRequest(start, end, null, null, null, "postedAtUtc", "desc", 1, 25), CancellationToken.None);
         var operatingResult = await service.OperatingResultAsync(new PharmaCore.Api.Modules.Reports.DTOs.OperatingResultRequest(end.Year, end.Month, 1, 25), CancellationToken.None);
         var costing = await service.CostingSummaryAsync(start, end, null, CancellationToken.None);
-        var inventoryLosses = await service.InventoryLossesAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), CancellationToken.None);
-        var inventoryLossCsv = await service.ExportInventoryLossesCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), CancellationToken.None);
+        var inventoryLosses = await service.InventoryLossesAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), new HashSet<string>(["reports.cost.view", "employees.list.view"]), CancellationToken.None);
+        var inventoryLossCsv = await service.ExportInventoryLossesCsvAsync(new PharmaCore.Api.Modules.Reports.DTOs.InventoryLossesRequest(start, end, null, null, 1, 25), new HashSet<string>(["reports.cost.view", "employees.list.view"]), CancellationToken.None);
         var stockReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, null, "product", "asc", 1, 25), CancellationToken.None);
         var stockExpiryReport = await service.StockAvailabilityAsync(new PharmaCore.Api.Modules.Reports.DTOs.StockAvailabilityRequest(null, null, null, end.AddDays(30), "expiry", "asc", 1, 25, end), CancellationToken.None);
         var salesReader = new PharmaCore.Api.Modules.Sales.Services.SalesReportingReader(db, calendar);

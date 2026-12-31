@@ -151,8 +151,10 @@ public sealed class SuppliersPurchasesService(
         var query = dbContext.PurchaseDocuments.AsNoTracking().AsQueryable();
         if (request.SupplierId.HasValue) query = query.Where(x => x.SupplierId == request.SupplierId.Value);
         if (!string.IsNullOrWhiteSpace(request.Status) && Enum.TryParse<PurchaseDocumentStatus>(request.Status, true, out var status)) query = query.Where(x => x.Status == status);
+        if (request.From.HasValue) query = query.Where(x => x.InvoiceDate >= request.From.Value);
+        if (request.To.HasValue) query = query.Where(x => x.InvoiceDate <= request.To.Value);
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderByDescending(x => x.UpdatedAtUtc).ThenByDescending(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        var items = await query.OrderByDescending(x => x.InvoiceDate).ThenByDescending(x => x.UpdatedAtUtc).ThenByDescending(x => x.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
         var tokens = await dbContext.PurchaseDocuments.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.Id)).Select(x => new { x.Id, Token = EF.Property<uint>(x, "xmin") }).ToDictionaryAsync(x => x.Id, x => x.Token, cancellationToken);
         var lineCounts = await dbContext.PurchaseLines.AsNoTracking().Where(x => items.Select(i => i.Id).Contains(x.PurchaseDocumentId)).GroupBy(x => x.PurchaseDocumentId).Select(x => new { PurchaseId = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.PurchaseId, x => x.Count, cancellationToken);
         var supplierNames = await dbContext.Suppliers.AsNoTracking().Where(x => items.Select(i => i.SupplierId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.NameAr, cancellationToken);

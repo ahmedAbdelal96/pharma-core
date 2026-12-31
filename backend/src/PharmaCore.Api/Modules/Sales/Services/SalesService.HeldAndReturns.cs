@@ -293,26 +293,7 @@ public sealed partial class SalesService
     }
 
     private static string? EstimatedHeldTotal(HeldSale held)
-    {
-        decimal total = 0m;
-        foreach (var line in held.Lines)
-        {
-            if (line.UnitPriceText is null
-                || !decimal.TryParse(line.UnitPriceText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var price)
-                || !decimal.TryParse(line.QuantityText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var quantity))
-                return null;
-            var gross = SalesMoneyMath.RoundToPiaster(price * quantity);
-            var discount = 0m;
-            if (ParseDiscountKind(line.DiscountKind) is { } kind && decimal.TryParse(line.DiscountValueText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value))
-                discount = kind == SalesDiscountKind.Fixed ? value : SalesMoneyMath.RoundToPiaster(gross * value / 100m);
-            total += gross - discount;
-        }
-        if (ParseDiscountKind(held.InvoiceDiscountKind) is { } invoiceKind
-            && decimal.TryParse(held.InvoiceDiscountValueText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var invoiceValue))
-            total -= invoiceKind == SalesDiscountKind.Fixed ? invoiceValue : SalesMoneyMath.RoundToPiaster(total * invoiceValue / 100m);
-        total += ParseChargesJson(held.AdditionalChargesJson).Sum(x => decimal.Parse(x.AmountText, CultureInfo.InvariantCulture));
-        return FormatMoney(total);
-    }
+        => SalesMoneyMath.EstimatedHeldTotal(held) is { } total ? FormatMoney(total) : null;
 
     private static HeldSaleResponse MapHeld(HeldSale held)
     {

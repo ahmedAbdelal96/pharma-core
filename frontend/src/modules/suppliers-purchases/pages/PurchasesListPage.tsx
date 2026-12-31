@@ -16,12 +16,12 @@ export function PurchasesListPage() {
   const [page, setPage] = useState(1)
   const [pageSize] = useState(25)
   const [supplierId, setSupplierId] = useState<string>('')
-  const [statusFilter, setStatusFilter] = useState<PurchaseDocumentStatus | ''>('')
   const [searchParams] = useSearchParams()
+  const [statusFilter, setStatusFilter] = useState<PurchaseDocumentStatus | ''>((searchParams.get('status') as PurchaseDocumentStatus | null) ?? '')
   const [view, setView] = useState<'current' | 'held' | 'legacy'>(searchParams.get('view') === 'held' ? 'held' : 'current')
   const deleteHeld = useDeleteHeldPurchase()
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
+  const [fromDate, setFromDate] = useState(searchParams.get('from') ?? '')
+  const [toDate, setToDate] = useState(searchParams.get('to') ?? '')
   const [legacyKind, setLegacyKind] = useState('')
   const [legacySearch, setLegacySearch] = useState('')
 
@@ -36,6 +36,8 @@ export function PurchasesListPage() {
     pageSize,
     supplierId: supplierId || undefined,
     status: view === 'held' ? 'Held' : (statusFilter as PurchaseDocumentStatus) || undefined,
+    from: view === 'held' ? undefined : fromDate || undefined,
+    to: view === 'held' ? undefined : toDate || undefined,
   })
   const { data: legacyData, isLoading: legacyLoading } = useLegacyPurchases({
     page, pageSize, supplierId: supplierId || undefined, from: fromDate || undefined, to: toDate || undefined,
@@ -250,6 +252,10 @@ export function PurchasesListPage() {
         >
           <option value="">جميع حالات الفواتير</option><option value="Draft">مسودة</option><option value="Review">قيد المراجعة</option><option value="Approved">معتمدة - جاهزة للاستلام</option><option value="Receiving">استلام جزئي</option><option value="Posted">استلام مكتمل بالمخزن</option><option value="Cancelled">ملغاة</option><option value="PostingFailed">تعثر الترحيل المخزني</option><option value="Held">معلقة</option>
         </select>}
+        {view !== 'legacy' && <>
+          <label className="text-xs">فاتورة من <input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(1) }} className="h-9 rounded-md border border-input bg-transparent px-2" /></label>
+          <label className="text-xs">إلى <input type="date" value={toDate} onChange={(e) => { setToDate(e.target.value); setPage(1) }} className="h-9 rounded-md border border-input bg-transparent px-2" /></label>
+        </>}
       </div>
 
       {/* Data Table */}

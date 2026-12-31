@@ -5,13 +5,13 @@ import { MoneyDisplay } from '@/common/components'
 import { usePharmacyTime } from '@/modules/platform'
 import { ReportOutputMenu } from '../components/ReportOutputMenu'
 import { ReportPrintDocument } from '../components/ReportPrintDocument'
-import { ReportWorkspace, saveDownload } from '../components/ReportWorkspace'
+import { ReportWorkspace, saveDownload, useUrlReportFilters } from '../components/ReportWorkspace'
 import { useFinancialActivity, useReportAccounts, useReportStores } from '../hooks/use-reports'
 import { reportsApi, type ReportFilters } from '../services/reports.api'
 import type { FinancialActivityItem, FinancialDailyFlow } from '../types/reports.types'
 
 const movementLabels: Record<string, string> = {
-  SaleTender: 'تحصيل مبيعات', CustomerCollection: 'تحصيل من عميل', SaleRefund: 'رد مبيعات', SupplierPayment: 'سداد مورد',
+  SaleTender: 'تحصيل مبيعات', CustomerCollection: 'تحصيل من عميل', CustomerCollectionsNet: 'تحصيلات عملاء صافي عكسها', SaleRefund: 'رد مبيعات', SupplierPayment: 'سداد مورد',
   SupplierRefund: 'رد مورد', SupplierPurchase: 'شراء', SupplierReturn: 'مرتجع مشتريات', CashDeposit: 'إيداع',
   CashWithdrawal: 'سحب', Expense: 'مصروف', OtherIncome: 'دخل تاني', InternalTransfer: 'تحويل بين حسابات',
   OpeningBalance: 'رصيد افتتاحي معتمد', Reversal: 'عكس حركة', PaymentProcessingFee: 'رسوم تحصيل', Adjustment: 'تسوية',
@@ -25,7 +25,7 @@ interface FinancialActivityPageProps { presetMovementType?: string; reportId?: s
 export function FinancialActivityPage({ presetMovementType, reportId = 'financial.activity', title = 'حركة الحسابات المالية', purpose = 'المقبوضات والمدفوعات المسجلة على الحسابات خلال الفترة. رسوم معالجة الدفع تظهر كمصروف منفصل، والمبيعات تظل قيمة تجارية مستقلة.' }: FinancialActivityPageProps = {}) {
   const pharmacyTime = usePharmacyTime()
   const today = pharmacyTime.data?.businessDate ?? ''
-  const [filters, setFilters] = useState<ReportFilters>({ page: 1, pageSize: 25, movementType: presetMovementType })
+  const { filters, setFilters } = useUrlReportFilters({}, presetMovementType ? { movementType: presetMovementType } : {})
   const [visibleColumns, setVisibleColumns] = useState(['businessDate', 'account', 'movementType', 'classification', 'amount', 'source', 'reason', 'actor'])
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
@@ -86,7 +86,7 @@ export function FinancialActivityPage({ presetMovementType, reportId = 'financia
   useEffect(() => { const clear = () => setPrintRows(null); window.addEventListener('afterprint', clear); return () => window.removeEventListener('afterprint', clear) }, [])
 
   const result = report.data
-  return <ReportWorkspace reportId={reportId} title={title} purpose={purpose} filters={{ ...filters, movementType: presetMovementType ?? filters.movementType, from: from || undefined, to: to || undefined }} onFiltersChange={onFiltersChange} search={filters.search ?? ''} onSearchChange={value => update({ search: value })} showPeriod actions={<ReportOutputMenu onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPrint={() => void print()} disabled={exporting || !result} />}
+  return <ReportWorkspace reportId={reportId} title={title} purpose={purpose} filters={{ ...filters, movementType: presetMovementType ?? filters.movementType, from: from || undefined, to: to || undefined }} onFiltersChange={onFiltersChange} search={filters.search ?? ''} onSearchChange={value => update({ search: value })} showPeriod actions={<ReportOutputMenu sensitive onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPdf={() => void (async () => { try { const file = await reportsApi.exportFinancialActivityPdf(request); saveDownload(file.blob, file.filename) } catch { setError('تعذر تجهيز PDF. راجع الفترة والصلاحيات ثم حاول تاني.') } })()} onPrint={() => void print()} disabled={exporting || !result} />}
     columnOptions={columnOptions} visibleColumns={visibleColumns} onVisibleColumnsChange={setVisibleColumns}
     toolbarFilters={<div className="flex min-w-0 flex-wrap items-end gap-2">
       <Combobox id="financial-activity-store" label="المخزن" className="w-52" value={filters.storeId ?? null} onChange={storeId => update({ storeId: storeId ?? undefined, accountId: undefined })} options={[{ value: '', label: 'كل المخازن' }, ...(stores.data ?? []).map(store => ({ value: store.id, label: store.nameAr }))]} placeholder="كل المخازن" searchPlaceholder="ابحث عن مخزن" />

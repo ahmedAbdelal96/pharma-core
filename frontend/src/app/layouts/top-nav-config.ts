@@ -56,7 +56,7 @@ export interface TopNavModule {
 }
 
 const TOP_NAV_MODULE_DEFINITIONS: readonly TopNavModule[] = [
-  { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permissionSetsAnyOf: [['reports.owner-alerts.view'], ['reports.operational.view', 'sales.receipt.reprint'], ['reports.operational.view', 'inventory.stock.view', 'inventory.stores.view'], ['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view']] },
+  { id: 'reports', title: 'التقارير', icon: ChartNoAxesCombined, directPath: '/reports', permissionSetsAnyOf: [['reports.owner-alerts.view'], ['reports.financial.view'], ['reports.operational.view'], ['reports.migration.view', 'sales.receipt.reprint', 'employees.list.view', 'customers.view', 'inventory.stores.view']] },
   {
     id: 'sales',
     title: 'البيع والتحصيل',

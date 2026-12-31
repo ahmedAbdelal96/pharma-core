@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { Button, Card, CardContent, Combobox, DataTable, ExpiryBadge, Input, Pagination, PackQuantityDisplay, BidiText } from '@/common/components'
 import type { ColumnDef, SortState } from '@/common/types/grid.types'
 import { useCurrentUser } from '@/modules/identity'
-import { reportsApi, type ReportFilters } from '../services/reports.api'
+import { reportsApi } from '../services/reports.api'
 import { useExpiryReport, useReportStores } from '../hooks/use-reports'
 import type { ExpiryReportRow } from '../types/reports.types'
-import { ReportWorkspace, saveDownload, useReportSearch } from '../components/ReportWorkspace'
+import { ReportWorkspace, saveDownload, useReportSearch, useUrlReportFilters } from '../components/ReportWorkspace'
 import { ReportOutputMenu } from '../components/ReportOutputMenu'
 import { ReportPrintDocument } from '../components/ReportPrintDocument'
 import { formatExactQuantity } from '../utils/exact-quantity-display'
+import { R13Actions } from '../components/InventoryR13Shared'
 
 const number = (value: number) => new Intl.NumberFormat('ar-EG-u-nu-latn').format(value)
 const bucketLabels: Record<string, string> = { Expired: 'منتهية', NearExpiry: 'قربت تنتهي', UnknownExpiry: 'بدون تاريخ مثبت', Valid: 'سارية' }
@@ -24,8 +25,7 @@ function ExactQuantity({ row }: { row: ExpiryReportRow }) {
 }
 
 export function ExpiryReportPage() {
-  const [filters, setFilters] = useState<ReportFilters>({ page: 1, pageSize: 25, bucket: 'NearExpiry', horizonDays: 180, sortBy: 'expiry', sortDirection: 'asc' })
-  const [search, setSearch] = useState('')
+  const { filters, setFilters, search, setSearch } = useUrlReportFilters({ bucket: 'NearExpiry', horizonDays: 180, sortBy: 'expiry', sortDirection: 'asc' })
   const [exportError, setExportError] = useState('')
   const [printing, setPrinting] = useState(false)
   const [printRows, setPrintRows] = useState<ExpiryReportRow[] | null>(null)
@@ -34,7 +34,7 @@ export function ExpiryReportPage() {
   const stores = useReportStores()
   const user = useCurrentUser()
   const permissions = user.data?.permissions ?? []
-  const canExport = permissions.includes('reports.export.standard')
+  const canExport = permissions.includes('reports.export.standard') && permissions.includes('reports.export.sensitive')
   const request = { ...filters, search: deferredSearch }
   const report = useExpiryReport(request)
   const data = report.data
@@ -50,6 +50,7 @@ export function ExpiryReportPage() {
     { id: 'batch', header: 'رقم التشغيلة', width: '140px', cell: ({ row }) => row.batchReference ? <BidiText>{row.batchReference}</BidiText> : <span className="text-muted-foreground">غير مسجلة</span> },
     { id: 'sellable', header: 'حالة البيع', width: '130px', cell: ({ row }) => row.sellable ? <span className="font-medium text-success">قابل للبيع</span> : <span className="text-warning-foreground">غير قابل للبيع</span> },
     ...(data?.supplierIncluded ? [{ id: 'supplier', header: 'المورد (آخر استلام مرحّل)', width: '190px', className: 'whitespace-normal leading-5', cell: ({ row }: { row: ExpiryReportRow }) => row.supplierNameAr ? <span>{row.supplierNameAr}{row.supplierCount != null && row.supplierCount > 1 ? ` (و${number(row.supplierCount - 1)} مورد آخر)` : ''}</span> : <span className="text-muted-foreground">غير مثبت من استلام مرحّل</span> } as ColumnDef<ExpiryReportRow>] : []),
+    { id: 'actions', header: 'إجراءات', width: '260px', cell: ({ row }) => <R13Actions actions={row.actions} /> },
     ...(data?.costIncluded ? [{ id: 'cost', header: 'قيمة التكلفة المعروفة', align: 'end', width: '170px', cell: ({ row }: { row: ExpiryReportRow }) => row.knownCostValueText == null ? <span className="text-muted-foreground">غير محسومة</span> : <span className="tabular-nums"><BidiText>{row.knownCostValueText}</BidiText> ج.م{row.costStatus === 'Partial' ? ' (جزئية)' : ''}</span> } as ColumnDef<ExpiryReportRow>] : []),
   ]
   const columnOptions = columns.map(column => ({ id: column.id, label: String(column.header) }))
@@ -104,7 +105,7 @@ export function ExpiryReportPage() {
     purpose="الأصناف المنتهية وقربت تنتهي بالكمية والوحدة والتشغيلة عشان تتصرف فيها قبل انتهائها؛ الكميات بوحدة كل رصيد ولا تُجمع وحدات مختلفة."
     filters={filters} onFiltersChange={setFilters} search={search} onSearchChange={setSearch}
     columnOptions={columnOptions} visibleColumns={selectedColumns} onVisibleColumnsChange={setVisibleColumns} showPeriod={false}
-    actions={canExport ? <ReportOutputMenu
+    actions={canExport ? <ReportOutputMenu sensitive
       onCsv={() => void download(() => reportsApi.exportExpiry(request), 'تصدير CSV')}
       onExcel={() => void download(() => reportsApi.exportExpiryExcel(request), 'إنشاء ملف Excel')}
       onPdf={() => void download(() => reportsApi.exportExpiryPdf(request), 'إنشاء ملف PDF')}

@@ -159,6 +159,8 @@ export interface QueryPurchasesRequest {
   pageSize?: number
   supplierId?: string
   status?: PurchaseDocumentStatus
+  from?: string
+  to?: string
 }
 
 export interface LegacyPurchaseLineEvidence {

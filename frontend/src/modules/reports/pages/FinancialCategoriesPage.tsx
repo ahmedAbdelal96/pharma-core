@@ -5,7 +5,7 @@ import type { ColumnDef } from '@/common/types/grid.types'
 import { usePharmacyTime } from '@/modules/platform'
 import { ReportOutputMenu } from '../components/ReportOutputMenu'
 import { ReportPrintDocument } from '../components/ReportPrintDocument'
-import { ReportWorkspace, saveDownload } from '../components/ReportWorkspace'
+import { ReportWorkspace, saveDownload, useUrlReportFilters } from '../components/ReportWorkspace'
 import { useFinancialCategories, useReportAccounts, useReportStores } from '../hooks/use-reports'
 import { reportsApi, type ReportFilters } from '../services/reports.api'
 import type { FinancialCategoryActivityItem } from '../types/reports.types'
@@ -16,7 +16,7 @@ const shiftDate = (value: string, days: number) => { const date = new Date(`${va
 export function FinancialCategoriesPage() {
   const pharmacyTime = usePharmacyTime()
   const today = pharmacyTime.data?.businessDate ?? ''
-  const [filters, setFilters] = useState<ReportFilters>({ page: 1, pageSize: 25 })
+  const { filters, setFilters } = useUrlReportFilters()
   const [visibleColumns, setVisibleColumns] = useState(['kind', 'category', 'documentCount', 'reversedDocumentCount', 'originalAmount', 'reversalAmount', 'netAmount'])
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
@@ -65,7 +65,7 @@ export function FinancialCategoriesPage() {
   useEffect(() => { const clear = () => setPrintRows(null); window.addEventListener('afterprint', clear); return () => window.removeEventListener('afterprint', clear) }, [])
 
   const result = report.data
-  return <ReportWorkspace reportId="financial.categories" title="المصروفات والإيرادات حسب التصنيف" purpose="قارن المستندات المرحلة والعكس وصافي المصروف أو الإيراد الآخر. التحويلات ومتحصلات البيع ورأس مال المالك خارج التصنيفات التشغيلية." filters={{ ...filters, from: from || undefined, to: to || undefined }} onFiltersChange={updateFilters} search={filters.search ?? ''} onSearchChange={search => update({ search })} showPeriod actions={<ReportOutputMenu onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPrint={() => void print()} disabled={exporting || !result} />}
+  return <ReportWorkspace reportId="financial.categories" title="المصروفات والإيرادات حسب التصنيف" purpose="قارن المستندات المرحلة والعكس وصافي المصروف أو الإيراد الآخر. التحويلات ومتحصلات البيع ورأس مال المالك خارج التصنيفات التشغيلية." filters={{ ...filters, from: from || undefined, to: to || undefined }} onFiltersChange={updateFilters} search={filters.search ?? ''} onSearchChange={search => update({ search })} showPeriod actions={<ReportOutputMenu sensitive onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPdf={() => void (async () => { try { const file = await reportsApi.exportFinancialCategoriesPdf(request); saveDownload(file.blob, file.filename) } catch { setError('تعذر تجهيز PDF. راجع الفترة والصلاحيات ثم حاول تاني.') } })()} onPrint={() => void print()} disabled={exporting || !result} />}
     columnOptions={Object.entries(labels).map(([id, label]) => ({ id, label }))} visibleColumns={visibleColumns} onVisibleColumnsChange={setVisibleColumns}
     toolbarFilters={<div className="flex min-w-0 flex-wrap items-end gap-2">
       <Combobox id="financial-categories-kind" label="نوع المستند" className="w-44" value={filters.kind ?? null} onChange={kind => update({ kind: kind ?? undefined })} options={[{ value: '', label: 'الكل' }, { value: 'Expense', label: 'مصروفات' }, { value: 'OtherIncome', label: 'إيراد آخر' }]} placeholder="الكل" />

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Card, CardContent, Combobox } from '@/common/components'
 import type { ColumnDef } from '@/common/types/grid.types'
 import { usePharmacyTime } from '@/modules/platform'
-import { ReportWorkspace, saveDownload } from '../components/ReportWorkspace'
+import { ReportWorkspace, saveDownload, useUrlReportFilters } from '../components/ReportWorkspace'
 import { ReportOutputMenu } from '../components/ReportOutputMenu'
 import { ReportPrintDocument } from '../components/ReportPrintDocument'
 import { GroupedReportTable } from '../components/GroupedReportTable'
@@ -20,11 +20,11 @@ const shiftDate = (value: string, days: number) => {
 export function CostOfSalesPage() {
   const pharmacyTime = usePharmacyTime()
   const today = pharmacyTime.data?.businessDate ?? ''
-  const [filters, setFilters] = useState<ReportFilters>({ page: 1, pageSize: 25 })
+  const { filters, setFilters } = useUrlReportFilters()
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [printGroups, setPrintGroups] = useState<CostOfSalesGroup[] | null>(null)
-  const [dimension, setDimension] = useState<'Invoice' | 'Product'>(filters.dimension ?? 'Invoice')
+  const [dimension, setDimension] = useState<'Invoice' | 'Product'>(filters.dimension === 'Product' ? 'Product' : 'Invoice')
   const stores = useReportStores()
   const to = filters.to || today
   const from = filters.from || (today ? shiftDate(today, -29) : '')
@@ -90,7 +90,7 @@ export function CostOfSalesPage() {
     return { items: result.items, totalCount: result.totalCount }
   }
 
-  return <ReportWorkspace reportId="sales.cogs" title="تكلفة البضاعة المباعة" purpose="تكلفة البيع المعروفة وعكس تكلفة المرتجعات. عند نقص التكلفة يظهر الجزء المعروف فقط." filters={{ ...filters, from: from || undefined, to: to || undefined }} onFiltersChange={updateFilters} search={filters.search ?? ''} onSearchChange={search => update({ search })} showPeriod actions={<ReportOutputMenu onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPrint={print} disabled={exporting || !summary}/>}
+  return <ReportWorkspace reportId="sales.cogs" title="تكلفة البضاعة المباعة" purpose="تكلفة البيع المعروفة وعكس تكلفة المرتجعات. عند نقص التكلفة يظهر الجزء المعروف فقط." filters={{ ...filters, from: from || undefined, to: to || undefined }} onFiltersChange={updateFilters} search={filters.search ?? ''} onSearchChange={search => update({ search })} showPeriod actions={<ReportOutputMenu sensitive onCsv={() => void exportFile(false)} onExcel={() => void exportFile(true)} onPdf={() => void (async () => { try { const file = await reportsApi.exportCostOfSalesGroupsPdf(groupedRequest, dimension); saveDownload(file.blob, file.filename) } catch { setError('تعذر تجهيز PDF. راجع الفترة والصلاحيات ثم حاول تاني.') } })()} onPrint={print} disabled={exporting || !summary}/>}
     toolbarFilters={<div className="flex min-w-0 flex-wrap items-end gap-2"><Combobox id="cogs-store" label="المخزن" className="w-56" value={filters.storeId ?? null} onChange={storeId => update({ storeId: storeId ?? undefined })} options={[{ value: '', label: 'كل المخازن' }, ...(stores.data ?? []).map(store => ({ value: store.id, label: store.nameAr }))]} placeholder="كل المخازن" searchPlaceholder="ابحث عن مخزن"/><Combobox id="cogs-grouping" label="التجميع" className="w-44" value={dimension} onChange={value => updateDimension(value === 'Product' ? 'Product' : 'Invoice')} options={[{ value: 'Invoice', label: 'حسب الفاتورة' }, { value: 'Product', label: 'حسب الصنف' }]} placeholder="حسب الفاتورة"/></div>}
     printDocument={printGroups && summary ? <ReportPrintDocument title="تكلفة البضاعة المباعة" period={<span dir="rtl">من <bdi dir="ltr">{summary.from}</bdi> إلى <bdi dir="ltr">{summary.to}</bdi></span>} filters={`${filters.storeId ? 'مخزن محدد' : 'كل المخازن'} · ${dimension === 'Invoice' ? 'حسب الفاتورة' : 'حسب الصنف'}`} generatedAt={new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' }).format(new Date())} note="عكس تكلفة المرتجعات مربوط بسطر البيع الأصلي. صافي التكلفة المعروف لا يشمل الجزء المجهول أو الجزئي." columns={groupColumns} rows={printGroups} totals={<span>{summary.saleCostCoverageComplete ? 'صافي تكلفة مؤكدة' : 'جزء معروف من صافي التكلفة'} · {summary.netCogsText} ج.م · {count(summary.saleLineCount)} سطر بيع</span>}/> : null}>
     {summary && <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="ملخص تكلفة البيع">

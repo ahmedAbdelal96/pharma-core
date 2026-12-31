@@ -7,7 +7,8 @@ import { useReportCatalog, useReportPreferences, useUpdateReportPreferences } fr
 import type { ReportDefinition, ReportPreferences } from '../types/reports.types'
 
 const iconByKey = { chart: ChartNoAxesCombined, boxes: Boxes, history: Clock3, loss: PackageX, wallet: Wallet, 'wallet-cards': WalletCards } as const
-const titleByGroup: Record<string, string> = { sales: 'البيع والعملاء', inventory: 'الأصناف والمخزون', history: 'بيانات النظام القديم', financial: 'الحسابات المالية' }
+const titleByGroup: Record<string, string> = { management: 'الصيدلية كلها النهارده؟', sales: 'بعتنا قد إيه وكسبنا؟', customers: 'مين عليه ومين له؟', suppliers: 'علينا لمين ولنا عند مين؟', purchases: 'اشترينا من مين وبكام؟', products: 'كل صنف عامل إيه؟', inventory: 'المخزون والنواقص والصلاحية؟', financial: 'الفلوس فين وراحت فين؟', history: 'بيانات النظام القديم؟' }
+const groupOrder = ['management', 'sales', 'customers', 'suppliers', 'purchases', 'products', 'inventory', 'financial', 'history']
 const iconFor = (key: string) => iconByKey[key as keyof typeof iconByKey] ?? Activity
 export function ReportsCenterPage() {
   const user = useCurrentUser()
@@ -24,7 +25,7 @@ export function ReportsCenterPage() {
   const groups = useMemo(() => {
     const grouped = new Map<string, ReportDefinition[]>()
     for (const report of filtered) grouped.set(report.category, [...(grouped.get(report.category) ?? []), report])
-    return [...grouped.entries()]
+    return [...grouped.entries()].sort((a, b) => (groupOrder.indexOf(a[0]) + 100) % 100 - ((groupOrder.indexOf(b[0]) + 100) % 100))
   }, [filtered])
   const update = (next: Pick<ReportPreferences, 'favoriteReportIds' | 'recentReportIds' | 'savedViews' | 'defaultColumnsByReport'>) => {
     if (!preferences.data || savePreferences.isPending) return
@@ -48,7 +49,7 @@ export function ReportsCenterPage() {
   const recent = recentIds.map(id => byId.get(id)).filter((item): item is ReportDefinition => Boolean(item))
 
   return <main className="mx-auto w-full max-w-[1440px] space-y-5 p-4 md:p-6">
-    <PageHeader title="مركز التقارير" subtitle="اختار المعلومة اللي محتاجها، وراجع النتائج بنفس فلاتر كل تقرير." secondaryActions={<span className="flex flex-wrap gap-2">{canViewOwnerAlerts && <Link to="/reports/alerts" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted">تنبيهات المالك</Link>}{canViewDashboard && <Link to="/reports/dashboard" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"><ChartNoAxesCombined className="me-2 size-4"/>ملخص الصيدلية</Link>}</span>}/>
+    <PageHeader title="مركز التقارير" subtitle="كل سؤال عن الصيدلية له تقريره: اختار السؤال، وكل رقم يفتح تفاصيله بنفس الفترة والفلاتر." secondaryActions={<span className="flex flex-wrap gap-2">{canViewOwnerAlerts && <Link to="/reports/alerts" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted">تنبيهات المالك</Link>}{canViewDashboard && <Link to="/reports/dashboard" className="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm font-medium hover:bg-muted"><ChartNoAxesCombined className="me-2 size-4"/>ملخص الصيدلية</Link>}</span>}/>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-semibold text-foreground">دور على تقرير</p><p className="mt-1 text-xs text-muted-foreground">التقارير الظاهرة متاحة حسب صلاحيات حسابك.</p></div><SearchField value={search} onChange={setSearch} placeholder="اسم التقرير أو المعلومة" shortcut="F2" className="max-w-md"/></div>
     {catalog.isError && <ErrorState title="تعذر تحميل التقارير" message={(catalog.error as Error).message} onRetry={() => void catalog.refetch()}/>}
     {!catalog.isError && catalog.isLoading && <Card><CardContent className="py-6 text-sm text-muted-foreground">جاري تحميل التقارير المتاحة…</CardContent></Card>}

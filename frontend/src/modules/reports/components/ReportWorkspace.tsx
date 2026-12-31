@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Download, RotateCcw, Save, Trash2, SlidersHorizontal } from 'lucide-react'
 import { Button, Combobox, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, FilterBar, Input, PageHeader, SearchField } from '@/common/components'
 import type { ReportFilters } from '../services/reports.api'
 import { usePharmacyTime } from '@/modules/platform'
-import { useReportPreferences, useUpdateReportPreferences } from '../hooks/use-reports'
+import { useReportCatalog, useReportPreferences, useUpdateReportPreferences } from '../hooks/use-reports'
 import type { SavedReportView } from '../types/reports.types'
 
 function shift(date: string, delta: number) {
@@ -20,6 +21,46 @@ function monthStart(date: string, offset: number) {
   return value.toISOString().slice(0, 10)
 }
 
+
+const URL_FILTER_KEYS = ['from','to','storeId','customerId','employeeUserId','accountId','settlement','paymentMethod','method','disposition','refundMethod','hasInvoice','status','groupBy','productId','direction','limitState','activity','kind','asOf','includeUndated','supplierId','unitId','paymentMode','financialState','issue','severity','lifecycle','source','movementType','reason','costStatus','asOfBusinessDate','periodDays','sessionId','variance','category','bucket','horizonDays','expiryFrom','expiryTo','includeZero','accountType','currency','categoryId','employeeId','recurrence','document','discrepanciesOnly','dimension','basis','groupKey','linkStatus','module','action','result','resourceType','exceptionsOnly','section','entityType','insertedFrom','insertedTo','sourceTable','expiringAfter','expiringBefore'] as const
+const URL_BOOLEAN_KEYS = new Set(['hasInvoice','includeUndated','discrepanciesOnly','exceptionsOnly','includeZero'])
+const URL_NUMBER_KEYS = new Set(['horizonDays','periodDays'])
+
+/** R17: legacy report pages keep filters+search in the URL like every other
+ * report, so back navigation and shared links restore the exact result. */
+export function useUrlReportFilters<T extends ReportFilters = ReportFilters>(defaults: Partial<NoInfer<T>> = {}, force: Partial<NoInfer<T>> = {}) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [filters, setFilters] = useState<T>(() => {
+    const initial: ReportFilters = { page: 1, pageSize: 25, ...defaults }
+    for (const key of URL_FILTER_KEYS) {
+      const value = searchParams.get(key)
+      if (value) Object.assign(initial, { [key]: URL_BOOLEAN_KEYS.has(key) ? value === 'true' : URL_NUMBER_KEYS.has(key) ? Number(value) || undefined : value })
+    }
+    if (searchParams.get('search')) initial.search = searchParams.get('search') ?? undefined
+    if (searchParams.get('sortBy')) initial.sortBy = searchParams.get('sortBy') ?? undefined
+    if (searchParams.get('sortDirection')) initial.sortDirection = searchParams.get('sortDirection') === 'asc' ? 'asc' : 'desc'
+    const page = Number(searchParams.get('page')); if (page > 1) initial.page = page
+    const pageSize = Number(searchParams.get('pageSize')); if ([10,25,50,100].includes(pageSize)) initial.pageSize = pageSize
+    return { ...initial, ...force } as T
+  })
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
+  useEffect(() => {
+    const next = new URLSearchParams()
+    for (const key of URL_FILTER_KEYS) {
+      const value = filters[key as keyof ReportFilters]
+      if (value !== undefined && value !== null && value !== '') next.set(key, String(value))
+    }
+    const effectiveSearch = search.trim() || filters.search?.trim()
+    if (effectiveSearch) next.set('search', effectiveSearch)
+    if (filters.sortBy && filters.sortBy !== defaults.sortBy) next.set('sortBy', filters.sortBy)
+    if (filters.sortDirection && filters.sortDirection !== (defaults.sortDirection ?? 'desc')) next.set('sortDirection', filters.sortDirection)
+    if ((filters.page ?? 1) > 1) next.set('page', String(filters.page))
+    if ((filters.pageSize ?? 25) !== 25) next.set('pageSize', String(filters.pageSize))
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true })
+  }, [filters, search])
+  return { filters, setFilters, search, setSearch }
+}
+
 export function useReportSearch(value: string) {
   const [search, setSearch] = useState(value)
   useEffect(() => {
@@ -31,8 +72,9 @@ export function useReportSearch(value: string) {
 
 type ReportColumnOption = { id: string; label: string }
 
-function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply }: { reportId: string; filters: ReportFilters; search?: string; visibleColumns: string[]; onApply: (filters: ReportFilters, search: string, columns: string[]) => void }) {
+export function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply }: { reportId: string; filters: ReportFilters; search?: string; visibleColumns: string[]; onApply: (filters: ReportFilters, search: string, columns: string[]) => void }) {
   const preferences = useReportPreferences()
+  const catalog = useReportCatalog()
   const update = useUpdateReportPreferences()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -47,8 +89,8 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
       normalizedFilters[reportKey] = String(value)
     }
     if (search?.trim()) normalizedFilters.search = search.trim()
-    const view: SavedReportView = { id: crypto.randomUUID(), reportId, definitionVersion: 1, name: name.trim(), filters: normalizedFilters, visibleColumns }
-    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: [view, ...preferences.data.savedViews].slice(0, 20), defaultColumnsByReport: preferences.data.defaultColumnsByReport }, { onSuccess: () => { setName(''); setOpen(false); setSelectedId(view.id) } })
+    const view: SavedReportView = { id: crypto.randomUUID(), reportId, definitionVersion: catalog.data?.find(item => item.id === reportId)?.version ?? 1, name: name.trim(), filters: normalizedFilters, visibleColumns }
+    update.mutate({ concurrencyToken: preferences.data.concurrencyToken, favoriteReportIds: preferences.data.favoriteReportIds, recentReportIds: preferences.data.recentReportIds, savedViews: [view, ...preferences.data.savedViews].slice(0, 100), defaultColumnsByReport: preferences.data.defaultColumnsByReport }, { onSuccess: () => { setName(''); setOpen(false); setSelectedId(view.id) } })
   }
   const apply = () => {
     const view = views.find(item => item.id === selectedId)
@@ -56,7 +98,8 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
     const values: Record<string, string> = { ...view.filters }
     if (reportId === 'sales.legacy-activity') { values.from = values.insertedFrom ?? ''; values.to = values.insertedTo ?? ''; delete values.insertedFrom; delete values.insertedTo }
     const next: ReportFilters = { page: 1, pageSize: Number(values.pageSize ?? filters.pageSize ?? 25), sortBy: values.sortBy, sortDirection: values.sortDirection === 'asc' ? 'asc' : 'desc' }
-    for (const [key, value] of Object.entries(values)) if (key !== 'pageSize' && key !== 'sortBy' && key !== 'sortDirection' && key !== 'search') Object.assign(next, { [key]: value })
+    for (const [key, value] of Object.entries(values)) if (key !== 'pageSize' && key !== 'sortBy' && key !== 'sortDirection' && key !== 'search')
+      Object.assign(next, { [key]: ['hasInvoice', 'discrepanciesOnly', 'includeZero', 'includeUndated', 'exceptionsOnly'].includes(key) ? value === 'true' : value })
     onApply(next, values.search ?? '', view.visibleColumns)
   }
   const remove = (view: SavedReportView) => {
@@ -74,17 +117,20 @@ function SavedViewsToolbar({ reportId, filters, search, visibleColumns, onApply 
   </div>
 }
 
-export function ReportWorkspace({ title, purpose, actions, filters, onFiltersChange, search, onSearchChange, reportId, showPeriod = true, children, printDocument, columnOptions = [], visibleColumns, onVisibleColumnsChange, toolbarFilters }: {
-  title: string; purpose: string; actions?: ReactNode; filters?: ReportFilters; onFiltersChange?: (filters: ReportFilters) => void; search?: string; onSearchChange?: (value: string) => void; reportId?: string; showPeriod?: boolean; children: ReactNode; printDocument?: ReactNode; columnOptions?: ReportColumnOption[]; visibleColumns?: string[]; onVisibleColumnsChange?: (columns: string[]) => void; toolbarFilters?: ReactNode
+export function ReportWorkspace({ title, purpose, actions, filters, onFiltersChange, search, onSearchChange, reportId, showPeriod = true, periodOptional = false, children, printDocument, columnOptions = [], visibleColumns, onVisibleColumnsChange, toolbarFilters }: {
+  title: string; purpose: string; actions?: ReactNode; filters?: ReportFilters; onFiltersChange?: (filters: ReportFilters) => void; search?: string; onSearchChange?: (value: string) => void; reportId?: string; showPeriod?: boolean; periodOptional?: boolean; children: ReactNode; printDocument?: ReactNode; columnOptions?: ReportColumnOption[]; visibleColumns?: string[]; onVisibleColumnsChange?: (columns: string[]) => void; toolbarFilters?: ReactNode
 }) {
   const businessTime = usePharmacyTime()
   const viewOptionsRef = useRef<HTMLDetailsElement>(null)
   const today = businessTime.data?.businessDate ?? ''
-  const selectedFrom = filters?.from ?? (today ? shift(today, -29) : '')
-  const selectedTo = filters?.to ?? today
-  const setPeriod = (from: string, to: string) => onFiltersChange?.({ ...filters, from, to, page: 1 })
+  const selectedFrom = filters?.from ?? (periodOptional ? '' : today ? shift(today, -29) : '')
+  const selectedTo = filters?.to ?? (periodOptional ? '' : today)
+  const setPeriod = (from: string, to: string) => {
+    if (periodOptional && (!from || !to)) { onFiltersChange?.({ ...filters, from: undefined, to: undefined, page: 1 }); return }
+    if (from && to) onFiltersChange?.({ ...filters, from, to, page: 1 })
+  }
   const defaultFrom = today ? shift(today, -29) : ''
-  const applied = [showPeriod && filters?.from && (filters.from !== defaultFrom || filters.to !== today) ? 'الفترة' : null, search?.trim() ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null, filters?.status || filters?.costStatus ? 'حالة' : null, filters?.expiringAfter || filters?.expiringBefore ? 'صلاحية' : null].filter(Boolean).length
+  const applied = [showPeriod && filters?.from && (periodOptional || filters.from !== defaultFrom || filters.to !== today) ? 'الفترة' : null, search?.trim() ? 'بحث' : null, filters?.storeId ? 'مخزن' : null, filters?.customerId ? 'عميل' : null, filters?.status || filters?.costStatus ? 'حالة' : null, filters?.expiringAfter || filters?.expiringBefore ? 'صلاحية' : null].filter(Boolean).length
   return <main data-report-workspace data-print-title={title} className="mx-auto w-full max-w-[1600px] space-y-3 p-3 md:p-5 print:p-0">
     <PageHeader title={title} subtitle={<span>{purpose}<span className="ms-2 text-muted-foreground">• بتوقيت الصيدلية</span></span>} breadcrumbs={[{ label: 'التقارير', href: '/reports' }, { label: title }]} secondaryActions={<div className="flex w-full max-w-full flex-wrap justify-end gap-2 print:hidden sm:w-auto">{actions}</div>} />
     <div className="report-screen-content space-y-3">
@@ -92,7 +138,7 @@ export function ReportWorkspace({ title, purpose, actions, filters, onFiltersCha
       {showPeriod && <div className="flex flex-wrap items-center gap-1.5">
         <label className="grid gap-0.5 text-[11px] font-medium text-muted-foreground">من<input aria-label="من تاريخ" type="date" className="h-8 w-[calc(50vw-2rem)] max-w-32 rounded-md border border-input bg-background px-1.5 text-xs text-foreground" value={selectedFrom} max={selectedTo || undefined} onChange={event => setPeriod(event.target.value, selectedTo)} /></label>
         <label className="grid gap-0.5 text-[11px] font-medium text-muted-foreground">إلى<input aria-label="إلى تاريخ" type="date" className="h-8 w-[calc(50vw-2rem)] max-w-32 rounded-md border border-input bg-background px-1.5 text-xs text-foreground" value={selectedTo} min={selectedFrom || undefined} max={today || undefined} onChange={event => setPeriod(selectedFrom, event.target.value)} /></label>
-        <div className="flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto" role="group" aria-label="فترات سريعة">{[['today','النهارده',today,today],['7','7 أيام',shift(today,-6),today],['30','30 يوم',shift(today,-29),today],['month','الشهر',monthStart(today,0),today]].map(([key,label,from,to]) => <Button key={key} type="button" size="sm" disabled={!today} variant={selectedFrom===from&&selectedTo===to?'secondary':'ghost'} className="h-8 px-2 text-xs" onClick={() => setPeriod(from,to)}>{label}</Button>)}
+        <div className="flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto" role="group" aria-label="فترات سريعة">{periodOptional && <Button type="button" size="sm" variant={!filters?.from && !filters?.to ? 'secondary' : 'ghost'} className="h-8 px-2 text-xs" onClick={() => setPeriod('', '')}>كل الفترات</Button>}{[['today','النهارده',today,today],['7','7 أيام',shift(today,-6),today],['30','30 يوم',shift(today,-29),today],['month','الشهر',monthStart(today,0),today]].map(([key,label,from,to]) => <Button key={key} type="button" size="sm" disabled={!today} variant={selectedFrom===from&&selectedTo===to?'secondary':'ghost'} className="h-8 px-2 text-xs" onClick={() => setPeriod(from,to)}>{label}</Button>)}
           <details className="relative"><summary className="flex h-8 cursor-pointer list-none items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">المزيد</summary><div className="absolute end-0 top-9 z-30 grid min-w-36 rounded-md border border-border bg-popover p-1 shadow-lg">{[['yesterday','امبارح',shift(today,-1),shift(today,-1)],['previous','الشهر اللي فات',monthStart(today,-1),shift(monthStart(today,0),-1)],['year','السنة الحالية',today ? `${today.slice(0,4)}-01-01` : '',today]].map(([key,label,from,to]) => <Button key={key} type="button" size="sm" variant="ghost" disabled={!today} className="justify-start text-xs" onClick={() => setPeriod(from,to)}>{label}</Button>)}</div></details>
         </div>
       </div>}

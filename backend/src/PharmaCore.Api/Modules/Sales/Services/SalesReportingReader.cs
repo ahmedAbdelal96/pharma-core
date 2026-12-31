@@ -14,7 +14,7 @@ using PharmaCore.Api.Modules.Sales.Interfaces;
 namespace PharmaCore.Api.Modules.Sales.Services;
 
 /// <summary>Read-only PostgreSQL reporting projections owned by Sales.</summary>
-public sealed class SalesReportingReader(
+public sealed partial class SalesReportingReader(
     PharmaCoreDbContext db,
     IPharmacyCalendar calendar) : ISalesReportingReader
 {
@@ -79,6 +79,7 @@ public sealed class SalesReportingReader(
         public int UnresolvedReturnCount { get; set; }
         public decimal PharmacyPaymentFees { get; set; }
         public int PharmacyFeeAllocationCount { get; set; }
+        public decimal ServiceIncome { get; set; }
     }
 
     public async Task<SalesOperatingActivity> ReadOperatingActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken = default)
@@ -113,6 +114,10 @@ public sealed class SalesReportingReader(
                         WHERE rd.created_at_utc >= {fromUtc} AND rd.created_at_utc < {untilUtc}
                           AND NOT EXISTS (SELECT 1 FROM sale_lines sl WHERE sl.id = rl.original_sale_line_id))::int AS unresolved_return_count
                 FROM return_values value WHERE value.created_at_utc >= {fromUtc} AND value.created_at_utc < {untilUtc}
+            ), service AS (
+                SELECT coalesce(sum(additional_charge_total), 0)::numeric AS service_income
+                FROM sale_documents
+                WHERE status = 'Posted' AND posted_at_utc >= {fromUtc} AND posted_at_utc < {untilUtc}
             ), fees AS (
                 SELECT coalesce(sum(allocation.pharmacy_fee_amount), 0)::numeric AS pharmacy_payment_fees,
                        count(*) FILTER (WHERE allocation.pharmacy_fee_amount <> 0)::int AS pharmacy_fee_allocation_count
@@ -123,12 +128,135 @@ public sealed class SalesReportingReader(
             SELECT sales.invoice_count AS "InvoiceCount", sales.sale_line_count AS "SaleLineCount",
                    sales.gross_sales AS "GrossSales", sales.discounts AS "Discounts",
                    returns.commercial_returns AS "CommercialReturns", returns.unresolved_return_count AS "UnresolvedReturnCount",
-                   fees.pharmacy_payment_fees AS "PharmacyPaymentFees", fees.pharmacy_fee_allocation_count AS "PharmacyFeeAllocationCount"
-            FROM sales CROSS JOIN returns CROSS JOIN fees
+                   fees.pharmacy_payment_fees AS "PharmacyPaymentFees", fees.pharmacy_fee_allocation_count AS "PharmacyFeeAllocationCount",
+                   service.service_income AS "ServiceIncome"
+            FROM sales CROSS JOIN returns CROSS JOIN fees CROSS JOIN service
             """).SingleAsync(cancellationToken);
         return new(calendar.GetBusinessDate(fromUtc), calendar.GetBusinessDate(untilUtc.AddTicks(-1)), row.InvoiceCount,
             row.SaleLineCount, row.GrossSales, row.Discounts, row.CommercialReturns, row.UnresolvedReturnCount,
-            row.PharmacyPaymentFees, row.PharmacyFeeAllocationCount);
+            row.PharmacyPaymentFees, row.PharmacyFeeAllocationCount, row.ServiceIncome);
+    }
+
+
+    public async Task<SalesOwnerDashboardActivity> ReadOwnerDashboardActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, CancellationToken cancellationToken = default)
+    {
+        if (fromUtc >= untilUtc) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة."] });
+        // One repeatable-read snapshot so invoice, line, return and held facts agree.
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken) : null;
+        var invoices = db.SaleDocuments.AsNoTracking()
+            .Where(x => x.Status == SaleDocumentStatus.Posted && x.PostedAtUtc >= fromUtc && x.PostedAtUtc < untilUtc);
+        var invoice = await invoices.GroupBy(_ => 1).Select(g => new
+        {
+            Count = g.Count(), Value = g.Sum(x => x.Total), Service = g.Sum(x => x.AdditionalChargeTotal),
+        }).SingleOrDefaultAsync(cancellationToken);
+        var operating = await ReadOperatingActivityAsync(fromUtc, untilUtc, cancellationToken);
+        var returnsCount = await db.SaleReturns.AsNoTracking()
+            .CountAsync(x => x.Status == SaleReturnStatus.Posted && x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < untilUtc, cancellationToken);
+        var held = await db.HeldSales.AsNoTracking().Include(x => x.Lines)
+            .Where(x => x.Status == HeldSaleStatus.Held)
+            .OrderBy(x => x.CreatedAtUtc).ThenBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+        var heldValues = held.Select(SalesMoneyMath.EstimatedHeldTotal).ToArray();
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
+        return new(invoice?.Count ?? 0, invoice?.Value ?? 0m,
+            (invoice?.Value ?? 0m) - (invoice?.Service ?? 0m), invoice?.Service ?? 0m,
+            operating.Discounts, returnsCount, operating.CommercialReturns, operating.UnresolvedReturnCount,
+            held.Count, heldValues.Where(x => x.HasValue).Sum(x => x!.Value),
+            heldValues.Count(x => !x.HasValue), held.FirstOrDefault()?.CreatedAtUtc);
+    }
+
+    public async Task<SalesOwnerProductPage> ReadOwnerProductPerformanceAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, string? search, string? sortBy, string? sortDirection, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        if (fromUtc >= untilUtc) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["period"] = ["الفترة لازم تكون صحيحة."] });
+        var pageRequest = new PageRequest(page, pageSize);
+        if (pageRequest.PageSize > 100) throw new ApplicationValidationException(new Dictionary<string, string[]> { ["pageSize"] = ["عدد الصفوف في الصفحة لا يتجاوز 100."] });
+        var descending = !string.Equals(sortDirection, "asc", StringComparison.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(sortDirection) && sortDirection is not ("asc" or "desc")
+            && !string.Equals(sortDirection, "asc", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(sortDirection, "desc", StringComparison.OrdinalIgnoreCase))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["sortDirection"] = ["اتجاه الترتيب تصاعدي أو تنازلي فقط."] });
+        var sort = (sortBy ?? "value").Trim().ToLowerInvariant();
+        if (sort is not ("value" or "quantity" or "name" or "invoices"))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["sortBy"] = ["الترتيب بالقيمة أو الكمية أو الاسم أو عدد الفواتير فقط."] });
+        var term = NormalizeSearch(search) ?? string.Empty;
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken) : null;
+        // Product x unit grain: quantities are summed only inside one unit, never across units.
+        // Totals come from their own CTE cross-joined to the page, so a page beyond the
+        // end (or an empty page) still reports the full-filter total, never zero.
+        var rows = await db.Database.SqlQuery<SalesOwnerProductSqlRow>($"""
+            WITH grouped AS (
+                SELECT line.catalog_product_id AS product_id, max(line.product_name_ar_snapshot) AS product_name,
+                       line.unit_definition_id AS unit_id, max(line.unit_name_ar_snapshot) AS unit_name,
+                       sum(line.quantity_text::numeric) AS quantity,
+                       sum(line.line_total) AS line_value,
+                       count(DISTINCT line.sale_document_id)::int AS invoice_count,
+                       count(*)::int AS line_count
+                FROM sale_lines line
+                JOIN sale_documents sale ON sale.id = line.sale_document_id AND sale.status = 'Posted'
+                WHERE sale.posted_at_utc >= {fromUtc} AND sale.posted_at_utc < {untilUtc}
+                  AND (NULLIF({term}, '') IS NULL OR strpos(lower(line.product_name_ar_snapshot), lower({term})) > 0)
+                GROUP BY line.catalog_product_id, line.unit_definition_id
+            ), totals AS (
+                SELECT count(*)::int AS total_count, coalesce(sum(line_value), 0)::numeric AS filtered_value FROM grouped
+            ), paged AS (
+                SELECT * FROM grouped
+                ORDER BY
+                  CASE WHEN {sort} = 'quantity' AND {descending} THEN quantity END DESC NULLS LAST,
+                  CASE WHEN {sort} = 'quantity' AND NOT {descending} THEN quantity END ASC NULLS LAST,
+                  CASE WHEN {sort} = 'invoices' AND {descending} THEN invoice_count END DESC NULLS LAST,
+                  CASE WHEN {sort} = 'invoices' AND NOT {descending} THEN invoice_count END ASC NULLS LAST,
+                  CASE WHEN {sort} = 'name' AND {descending} THEN product_name END DESC NULLS LAST,
+                  CASE WHEN {sort} = 'name' AND NOT {descending} THEN product_name END ASC NULLS LAST,
+                  CASE WHEN {sort} = 'value' AND {descending} THEN line_value END DESC NULLS LAST,
+                  CASE WHEN {sort} = 'value' AND NOT {descending} THEN line_value END ASC NULLS LAST,
+                  product_name ASC, product_id ASC, unit_id ASC
+                OFFSET {pageRequest.Skip} LIMIT {pageRequest.PageSize}
+            )
+            SELECT paged.product_id AS "ProductId", paged.product_name AS "ProductNameAr",
+                   paged.unit_id AS "UnitId", paged.unit_name AS "UnitNameAr",
+                   paged.quantity AS "Quantity", paged.line_value AS "LineValue",
+                   paged.invoice_count AS "InvoiceCount", paged.line_count AS "SaleLineCount",
+                   totals.total_count AS "TotalCount", totals.filtered_value AS "FilteredLineValue"
+            FROM totals LEFT JOIN paged ON true
+            ORDER BY
+              CASE WHEN {sort} = 'quantity' AND {descending} THEN paged.quantity END DESC NULLS LAST,
+              CASE WHEN {sort} = 'quantity' AND NOT {descending} THEN paged.quantity END ASC NULLS LAST,
+              CASE WHEN {sort} = 'invoices' AND {descending} THEN paged.invoice_count END DESC NULLS LAST,
+              CASE WHEN {sort} = 'invoices' AND NOT {descending} THEN paged.invoice_count END ASC NULLS LAST,
+              CASE WHEN {sort} = 'name' AND {descending} THEN paged.product_name END DESC NULLS LAST,
+              CASE WHEN {sort} = 'name' AND NOT {descending} THEN paged.product_name END ASC NULLS LAST,
+              CASE WHEN {sort} = 'value' AND {descending} THEN paged.line_value END DESC NULLS LAST,
+              CASE WHEN {sort} = 'value' AND NOT {descending} THEN paged.line_value END ASC NULLS LAST,
+              paged.product_name ASC, paged.product_id ASC, paged.unit_id ASC
+            """).ToListAsync(cancellationToken);
+        var pattern = $"%{EscapeLike(term)}%";
+        var filteredInvoices = await db.SaleDocuments.AsNoTracking()
+            .Where(sale => sale.Status == SaleDocumentStatus.Posted && sale.PostedAtUtc >= fromUtc && sale.PostedAtUtc < untilUtc
+                && (term == string.Empty || sale.Lines.Any(line => EF.Functions.ILike(line.ProductNameArSnapshot, pattern, "\\"))))
+            .CountAsync(cancellationToken);
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
+        var totalsRow = rows.FirstOrDefault();
+        return new(rows.Where(x => x.ProductId.HasValue).Select(x => new SalesOwnerProductRow(x.ProductId!.Value, x.ProductNameAr ?? string.Empty,
+                x.UnitId!.Value, x.UnitNameAr ?? string.Empty, Format(x.Quantity ?? 0m), x.LineValue ?? 0m,
+                x.InvoiceCount ?? 0, x.SaleLineCount ?? 0)).ToArray(),
+            pageRequest.Page, pageRequest.PageSize, totalsRow?.TotalCount ?? 0,
+            totalsRow?.FilteredLineValue ?? 0m, filteredInvoices);
+    }
+
+    private sealed class SalesOwnerProductSqlRow
+    {
+        public Guid? ProductId { get; set; }
+        public string? ProductNameAr { get; set; }
+        public Guid? UnitId { get; set; }
+        public string? UnitNameAr { get; set; }
+        public decimal? Quantity { get; set; }
+        public decimal? LineValue { get; set; }
+        public int? InvoiceCount { get; set; }
+        public int? SaleLineCount { get; set; }
+        public int TotalCount { get; set; }
+        public decimal FilteredLineValue { get; set; }
     }
 
     public async Task<IReadOnlyList<SalesProductActivity>> ReadProductActivityAsync(DateTimeOffset fromUtc, DateTimeOffset untilUtc, Guid? storeId, CancellationToken cancellationToken = default)
@@ -350,12 +478,19 @@ public sealed class SalesReportingReader(
             Format(item.InvoiceValue),
             peak == 0 ? 0 : (int)Math.Round(item.InvoiceValue * 100m / peak, MidpointRounding.AwayFromZero))).ToArray();
 
-        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
-        var ordered = request.SortBy?.Trim().ToLowerInvariant() switch
+        var descending = !string.Equals(request.SortDirection, "asc", StringComparison.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(request.SortDirection)
+            && !string.Equals(request.SortDirection, "asc", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["sortDirection"] = ["اتجاه الترتيب تصاعدي أو تنازلي فقط."] });
+        var sortBy = request.SortBy?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(sortBy) && sortBy is not ("number" or "total" or "postedatutc" or "posted_at_utc" or "date"))
+            throw new ApplicationValidationException(new Dictionary<string, string[]> { ["sortBy"] = ["الترتيب بوقت الترحيل أو رقم الفاتورة أو القيمة فقط."] });
+        var ordered = sortBy switch
         {
-            "number" => descending ? current.OrderByDescending(item => item.DocumentNumber).ThenBy(item => item.Id) : current.OrderBy(item => item.DocumentNumber).ThenBy(item => item.Id),
-            "total" => descending ? current.OrderByDescending(item => item.Total).ThenBy(item => item.Id) : current.OrderBy(item => item.Total).ThenBy(item => item.Id),
-            _ => descending ? current.OrderByDescending(item => item.PostedAtUtc).ThenByDescending(item => item.Id) : current.OrderBy(item => item.PostedAtUtc).ThenBy(item => item.Id)
+            "number" => descending ? current.OrderByDescending(item => item.DocumentNumber).ThenByDescending(item => item.Id) : current.OrderBy(item => item.DocumentNumber).ThenBy(item => item.Id),
+            "total" => descending ? current.OrderByDescending(item => item.Total).ThenByDescending(item => item.Id) : current.OrderBy(item => item.Total).ThenBy(item => item.Id),
+            _ => descending ? current.OrderByDescending(item => item.PostedAtUtc).ThenByDescending(item => item.DocumentNumber).ThenByDescending(item => item.Id) : current.OrderBy(item => item.PostedAtUtc).ThenBy(item => item.DocumentNumber).ThenBy(item => item.Id)
         };
         var raw = await ordered.Skip(page.Skip).Take(page.PageSize)
             .Select(sale => new
@@ -411,7 +546,7 @@ public sealed class SalesReportingReader(
         var lineSummary = await matchingLines
             .GroupBy(_ => 1).Select(group => new { Count = group.Count(), Mapped = group.Count(line => line.CatalogProductId.HasValue) }).SingleOrDefaultAsync(ct);
         var page = new PageRequest(request.Page, request.PageSize);
-        var descending = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+        var descending = !string.Equals(request.SortDirection, "asc", StringComparison.OrdinalIgnoreCase);
         var ordered = request.SortBy?.Trim().ToLowerInvariant() switch
         {
             "source" => descending ? query.OrderByDescending(x => x.SourceRecordId).ThenByDescending(x => x.Id) : query.OrderBy(x => x.SourceRecordId).ThenBy(x => x.Id),
